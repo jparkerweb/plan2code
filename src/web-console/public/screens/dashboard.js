@@ -12,6 +12,7 @@ import {
   loopDriving,
   learningBusyNow,
   LEARNING_BUSY_MS,
+  learningBusyLimit,
 } from "../selectors.js";
 import { whenTitle, whenWords } from "../labels.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
@@ -29,6 +30,7 @@ import {
   SKILL_CATALOG,
   catalogEntry,
   LOOP_ENTRY,
+  APP_ONLY_ENTRIES,
   OUTSIDE_APP_LINE,
   launchVariant,
   SPEC_STATE_LABELS,
@@ -49,6 +51,7 @@ import {
   learningAction,
   learningReply,
   learningBannerText,
+  learningNearCapText,
   noteSwitchShows,
   noteTabEmpty,
   defaultNoteTicks,
@@ -294,16 +297,17 @@ export function renderDashboard(main) {
   let shown = 0;
   for (const g of CATALOG_GROUPS) {
     const entries = SKILL_CATALOG.filter((e) => e.group === g.id && (!hide || available(e)));
-    // The desktop app's Implementation Loop card closes its group. Outside the
-    // app it is always drawn, grayed, so the feature can be found.
-    const loopCard = LOOP_ENTRY && LOOP_ENTRY.group === g.id && (!page.inApp || !hide || available(LOOP_ENTRY));
-    if (!entries.length && !loopCard) continue;
-    shown += entries.length + (loopCard ? 1 : 0);
+    // The desktop app's Implementation Loop and Review Loop cards close their
+    // group. Outside the app they are always drawn, grayed, so the features can
+    // be found.
+    const loopCards = APP_ONLY_ENTRIES.filter((e) => e.group === g.id && (!page.inApp || !hide || available(e)));
+    if (!entries.length && !loopCards.length) continue;
+    shown += entries.length + loopCards.length;
     const section = el("section", "dash-group");
     section.appendChild(el("h3", "dash-group-title", g.title));
     const grid = el("div", "dash-grid");
     for (const e of entries) grid.appendChild(dashCard(e, menu));
-    if (loopCard) grid.appendChild(dashCard(LOOP_ENTRY, menu));
+    for (const e of loopCards) grid.appendChild(dashCard(e, menu));
     section.appendChild(grid);
     wrap.appendChild(section);
   }
@@ -750,6 +754,8 @@ async function readHandoff(h) {
   }
 }
 
+const REVIEW_LOOP_SKILL = "plan2code-review-loop";
+
 function dashCard(entry, menu) {
   const presentation = entry.appOnly ? loopPresentation(entry, menu) : cardPresentation(entry, scan(), selSpec(), menu);
   // The agent's `recommend` and detail describe the initially selected spec.
@@ -782,6 +788,8 @@ function dashCard(entry, menu) {
   title.appendChild(document.createTextNode(entry.title));
   b.appendChild(title);
   b.appendChild(el("span", "dash-card-blurb", entry.blurb));
+  // A line only the desktop app shows (the Review card's pointer to the Review Loop).
+  if (entry.appNote && page.inApp) b.appendChild(el("span", "dash-card-detail", entry.appNote));
   if (presentation.detail) b.appendChild(el("span", "dash-card-detail", presentation.detail));
   if (!presentation.on && presentation.reason) b.appendChild(el("span", "dash-card-off", presentation.reason));
 
@@ -791,8 +799,8 @@ function dashCard(entry, menu) {
   b.appendChild(foot);
 
   b.addEventListener("click", () => {
-    // The loop card opens its own setup screen instead of a confirm pane.
-    if (entry.appOnly) return hooks.openLoopSetup(selSpec());
+    // A loop card opens its own setup screen instead of a confirm pane.
+    if (entry.appOnly) return entry.skill === REVIEW_LOOP_SKILL ? hooks.openReviewLoopSetup(selSpec()) : hooks.openLoopSetup(selSpec());
     page.dashPick = entry;
     redraw();
   });
@@ -801,7 +809,7 @@ function dashCard(entry, menu) {
   if (entry.appOnly) {
     const wrap = el("div", "dash-card-wrap");
     wrap.appendChild(b);
-    wrap.appendChild(loopHelpLink());
+    wrap.appendChild(loopHelpLink(entry));
     return wrap;
   }
   return b;
@@ -812,15 +820,19 @@ function dashCard(entry, menu) {
 // pre-selected: a person opts into running unattended.
 function loopPresentation(entry, menu) {
   if (!page.inApp) return { on: false, reason: OUTSIDE_APP_LINE, recommended: false, detail: "" };
+  if (entry.skill === REVIEW_LOOP_SKILL && loopDriving()) {
+    return { on: false, reason: "A loop is running. Stop it from the banner at the top of the window first.", recommended: false, detail: "" };
+  }
   return { ...cardPresentation(entry, scan(), selSpec(), menu), recommended: false };
 }
 
 // "How the loop works" under the card: a real button styled as a link, a
 // sibling of the card button inside its wrapper.
-function loopHelpLink() {
-  const a = el("button", "dash-card-link", "How the loop works");
+function loopHelpLink(entry) {
+  const review = entry && entry.skill === REVIEW_LOOP_SKILL;
+  const a = el("button", "dash-card-link", review ? "How the Review Loop works" : "How the loop works");
   a.type = "button";
-  a.addEventListener("click", () => hooks.openHelpOn("loop"));
+  a.addEventListener("click", () => hooks.openHelpOn(review ? "review-loop" : "loop"));
   return a;
 }
 
@@ -1440,16 +1452,17 @@ function learningBanner(sc) {
   const busy = learningBusyNow(state);
   // Review pressed, or the choices just saved: the banner says what the agent
   // is doing, in the same place, so the wait is never silent.
-  const working = busy && (busy.what === "review" || busy.what === "decide") ? busy : null;
+  const working = busy && (busy.what === "review" || busy.what === "decide" || busy.what === "tidy") ? busy : null;
   const text = learningBannerText(sc && sc.learning);
-  if (!text && !working) return null;
+  const nudge = learningNearCapText(sc && sc.learning);
+  if (!text && !nudge && !working) return null;
   const banner = el("div", "callout is-info dash-nudge learn-banner");
   banner.setAttribute("role", "status");
   if (working) {
     banner.classList.add("is-busy");
     banner.setAttribute("aria-busy", "true");
     const line = el("span", "dash-nudge-text learn-busy");
-    line.append(el("span", "spinner tiny"), document.createTextNode(working.what === "review" ? "Opening lessons…" : "Saving your lessons…"));
+    line.append(el("span", "spinner tiny"), document.createTextNode(working.what === "review" ? "Opening lessons…" : working.what === "tidy" ? "Looking over your lessons…" : "Saving your lessons…"));
     banner.appendChild(line);
     if (working.what === "review") {
       const review = el("button", "btn sm primary", "Review");
@@ -1459,14 +1472,21 @@ function learningBanner(sc) {
     }
     return banner;
   }
-  banner.appendChild(el("span", "dash-nudge-text", text));
-  const review = el("button", "btn sm primary", "Review");
-  review.type = "button";
   const why = hooks.learningBlocked();
-  review.disabled = Boolean(why);
-  if (why) review.title = why;
-  review.addEventListener("click", () => sendLearning("review"));
-  banner.appendChild(review);
+  // Each line is its own row with its own button: lessons waiting, and lessons near their limit.
+  const row = (words, label, what, primary) => {
+    const r = el("div", "learn-banner-row");
+    r.appendChild(el("span", "dash-nudge-text", words));
+    const b = el("button", "btn sm" + (primary ? " primary" : ""), label);
+    b.type = "button";
+    b.disabled = Boolean(why);
+    if (why) b.title = why;
+    b.addEventListener("click", () => sendLearning(what));
+    r.appendChild(b);
+    banner.appendChild(r);
+  };
+  if (text) row(text, "Review", "review", true);
+  if (nudge) row(nudge, "Tidy up", "tidy", !text);
   return banner;
 }
 
@@ -1478,7 +1498,7 @@ function learningBanner(sc) {
 function watchLearningBusy(busy) {
   const timer = setInterval(() => {
     if (page.learningBusy !== busy) return clearInterval(timer);
-    if (Date.now() - busy.at > LEARNING_BUSY_MS) {
+    if (Date.now() - busy.at > learningBusyLimit(busy)) {
       clearInterval(timer);
       page.learningBusy = null;
       redraw();
@@ -1493,8 +1513,8 @@ function watchLearningBusy(busy) {
     if (!busy.seen && Date.now() - busy.at < 3000) return;
     clearInterval(timer);
     page.learningBusy = null;
-    if (busy.what === "review") {
-      const none = hooks.banner("No lessons are waiting any more.", "info");
+    if (busy.what === "review" || busy.what === "tidy") {
+      const none = hooks.banner(busy.what === "tidy" ? "Nothing to tidy up right now." : "No lessons are waiting any more.", "info");
       setTimeout(() => hooks.clearBanner(none), 4000);
     }
     redraw();
@@ -1523,13 +1543,13 @@ export async function sendLearning(what) {
   // the agent answers.
   const sc = scan();
   const from = sc && sc.learning && sc.learning.state;
-  if ((what === "switch-on" || what === "switch-off" || what === "review") && from) {
+  if ((what === "switch-on" || what === "switch-off" || what === "review" || what === "tidy") && from) {
     const busy = { what, from, at: Date.now(), seen: false };
     page.learningBusy = busy;
     redraw();
     // One redraw at the limit, so an action the agent never answers stops spinning.
     setTimeout(redraw, LEARNING_BUSY_MS + 500);
-    if (what === "review") watchLearningBusy(busy);
+    if (what === "review" || what === "tidy") watchLearningBusy(busy);
   }
   try {
     const res = await fetch("/submit", {

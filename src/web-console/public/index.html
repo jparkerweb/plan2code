@@ -1129,6 +1129,12 @@
           <path d="M5 12a7 7 0 0 1 12-5l2 2M19 12a7 7 0 0 1-12 5l-2-2" />
           <path d="M19 4v5h-5M5 20v-5h5" />
         </symbol>
+        <symbol id="hi-review-loop" viewBox="0 0 24 24" fill="none">
+          <path d="m17 2.5 4 4-4 4" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <path d="m7 21.5-4-4 4-4" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </symbol>
         <symbol id="hi-git" viewBox="0 0 24 24" fill="none">
           <circle cx="6" cy="5" r="2" />
           <circle cx="6" cy="19" r="2" />
@@ -2512,6 +2518,9 @@
             <strong>by level</strong> (Critical, Warning, Suggestion).
           </li>
           <li>
+            <strong>Review rounds per phase</strong> (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers run up to this many more rounds before the phase is committed.
+          </li>
+          <li>
             It uses the launch agent and model the app is running, and it needs
             <strong>permission checks off</strong>: with them on, an agent would
             wait on a prompt nobody sees, so Start stays grayed out.
@@ -2600,6 +2609,108 @@
           each kind, and <strong>Read the full report</strong> opens it, saved as
           <code>specs/&lt;feature&gt;/LOOP-SUMMARY-&lt;date&gt;.md</code>. After a
           stop, the stop screen shows the report so far.
+        </p>
+      </section>
+
+      <section class="help-panel" data-tab="review-loop">
+        <h3>Review Loop</h3>
+        <p class="help-lead">
+          In the desktop app, the Review Loop reviews a finished change and fixes
+          what it finds, in rounds, on its own. Each round's reviewer starts
+          fresh. The dashboard's Review Loop card starts it.
+        </p>
+        <figure class="help-figure" data-figure="review-loop">
+          <svg class="help-diagram" viewBox="0 0 560 110" role="img" aria-labelledby="hd-review-loop-title hd-review-loop-desc">
+            <title id="hd-review-loop-title">The rounds of a Review Loop</title>
+            <desc id="hd-review-loop-desc">
+              You answer the setup once. Then, each round, a fresh reviewer reviews
+              the change, the findings are fixed and the round is committed. The
+              rounds repeat until one comes back clean or the round cap is reached,
+              and a report is written at the end.
+            </desc>
+            <defs>
+              <marker id="hd-review-loop-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path class="hd-arrow" d="M0 0 L8 4 L0 8 z" />
+              </marker>
+            </defs>
+            <rect class="hd-box" x="1" y="22" width="94" height="40" rx="8" />
+            <rect class="hd-accent" x="117" y="22" width="94" height="40" rx="8" />
+            <rect class="hd-box" x="233" y="22" width="94" height="40" rx="8" />
+            <rect class="hd-box" x="349" y="22" width="94" height="40" rx="8" />
+            <rect class="hd-box" x="465" y="22" width="94" height="40" rx="8" />
+            <text class="hd-label" x="48" y="47" text-anchor="middle">Setup</text>
+            <text class="hd-label hd-accent" x="164" y="47" text-anchor="middle">Review</text>
+            <text class="hd-label" x="280" y="47" text-anchor="middle">Fixes</text>
+            <text class="hd-label" x="396" y="47" text-anchor="middle">Commit</text>
+            <text class="hd-label" x="512" y="47" text-anchor="middle">Report</text>
+            <path class="hd-line" d="M96 42 H114" marker-end="url(#hd-review-loop-arrow)" />
+            <path class="hd-line" d="M212 42 H230" marker-end="url(#hd-review-loop-arrow)" />
+            <path class="hd-line" d="M328 42 H346" marker-end="url(#hd-review-loop-arrow)" />
+            <path class="hd-line" d="M444 42 H462" marker-end="url(#hd-review-loop-arrow)" />
+            <path class="hd-flow" d="M164 16 V8 H396 V16" />
+            <text class="hd-label small" x="280" y="90" text-anchor="middle">once per round, until a clean one</text>
+          </svg>
+          <figcaption>Commit is on only when you leave it on in the setup.</figcaption>
+        </figure>
+        <h4>What it reviews</h4>
+        <ul>
+          <li>
+            <strong>Branch against main, with uncommitted changes</strong>:
+            everything the branch changed since it left main.
+          </li>
+          <li><strong>Uncommitted changes only</strong>: what your working tree holds right now.</li>
+          <li><strong>A spec's work</strong>: the files the chosen spec's phases built.</li>
+        </ul>
+        <p>
+          Round 1 reviews the whole change. Each later round reviews only what
+          the round before it fixed. Please do not edit the project's files while
+          rounds run: anything changed goes into the round.
+        </p>
+        <h4>Rounds and fixes</h4>
+        <ul>
+          <li>
+            Each round has a <strong>fresh reviewer</strong>, whatever the
+            Subagents switch says, and the findings are fixed in the same round.
+            An agent that cannot start helpers runs a reviewer session, then a
+            fixer session.
+          </li>
+          <li>
+            The <strong>round cap</strong> (1 to 6) is the most rounds it runs.
+            It stops sooner on a clean round.
+          </li>
+          <li>
+            Suggestions are listed in the report for you to pick, unless you turn
+            on <strong>Apply Suggestions on their own</strong>; then they are
+            applied in one last pass.
+          </li>
+          <li>
+            With <strong>Commit each round</strong> on, every round is committed
+            to the branch you are on. It never pushes.
+          </li>
+          <li>
+            A round that goes quiet longer than the minutes you set is retried once.
+          </li>
+        </ul>
+        <h4>Stopping it</h4>
+        <ul>
+          <li>
+            <strong>Stop after this round</strong>, on the banner at the top of
+            the window, lets the round finish, then ends the loop.
+          </li>
+          <li>
+            <strong>Stop now</strong> ends the agent at once. The end screen then
+            asks whether to keep or discard what the round had changed.
+          </li>
+        </ul>
+        <h4>The end screen</h4>
+        <p>
+          It says why the loop ended (clean, the round cap, you, or a failure) and
+          <strong>Read the full report</strong> opens what each round found and
+          fixed. Before you sign off you can add another round, up to 6 in all
+          (<strong>Run one more round</strong> after the round cap,
+          <strong>Continue</strong> after another stop), tick Suggestions to apply in one last pass, and squash
+          the round commits into one. After sign-off it offers PR Prep, a Quick
+          task for the Critical and Warning findings still open, or the dashboard.
         </p>
       </section>
 

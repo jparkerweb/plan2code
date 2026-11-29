@@ -272,6 +272,8 @@ function buildHelp() {
       }
       li.appendChild(strong);
       li.appendChild(document.createTextNode(" " + (e.help || e.blurb)));
+      // The app-only pointer (Review's line about the Review Loop), shown in the app.
+      if (e.appNote && page.inApp) li.appendChild(el("span", "help-app-note", " " + e.appNote));
       list.appendChild(li);
     }
     cards.append(head, list);

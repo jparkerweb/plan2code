@@ -58,8 +58,11 @@ export function loadAgentList({ dir = MODULE_DIR, optional = false } = {}) {
       warnings.push(`agents[${index}] skipped: not an object`);
       return;
     }
-    if (entry.kind === "builtin") builtins.push(entry);
-    else if (entry.kind === "template") templates.push(entry);
+    // helpers: the agent can start a subagent from inside a session; a missing
+    // key reads false.
+    const carried = { ...entry, helpers: entry.helpers === true };
+    if (entry.kind === "builtin") builtins.push(carried);
+    else if (entry.kind === "template") templates.push(carried);
     else warnings.push(`agents[${index}] skipped: unknown kind ${JSON.stringify(entry.kind)}`);
   });
   return { builtins, templates, warnings };

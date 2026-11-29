@@ -9,6 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { looksFromMessage, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
@@ -471,8 +472,9 @@ test("the stop buttons: Stop after is a toggle, off on the last phase, and both 
 test("app.js sends the toggle's wish and shows a failed press with a Retry", () => {
   const app = fs.readFileSync(path.join(HERE, "..", "plan2code-app", "ui", "app.js"), "utf8");
   assert.match(app, /invoke\(command, args\)\.then\(hideLoopError/, "a good press clears the error");
-  assert.match(app, /pressLoop\('loop_stop_after_phase', \{ on: !loopStopAfterOn \}\)/);
-  assert.match(app, /pressLoop\('loop_stop_now'\)/);
+  // The press goes to the phase commands for an Implementation Loop and to the Review Loop's own for rounds.
+  assert.match(app, /'loop_stop_after_phase', \{ on: !loopStopAfterOn \}\)/);
+  assert.match(app, /: 'loop_stop_now'\)/);
   assert.match(app, /loopRetryBtn\.hidden = false/, "a failed press offers Retry");
   const html = fs.readFileSync(path.join(HERE, "..", "plan2code-app", "ui", "index.html"), "utf8");
   assert.match(html, /id="loop-error"[^>]*hidden/);
@@ -568,6 +570,93 @@ test("the banner and stop buttons agree for a state carrying stopping, stopAfter
   const last = { ...base, canStopAfter: false };
   assert.equal(loopBanner(last).title, "Implementation loop running");
   assert.equal(loopStopLabels(last).afterDisabled, true);
+});
+
+// The Review Loop's banner: the same states in round words, one pip per round, and the detail the app builds.
+const ROUNDS = { running: true, kind: "rounds", round: 2, rounds: 3, phase: 2, phases: 3, phaseName: "Round 2 of 3: Reviewing", step: "Reviewing", stopAfterRound: false, stopAfterPhase: false, stopping: false, canStopAfter: true, phaseRetried: false, roundCounts: [{ critical: 2, warning: 1 }] };
+
+test("a rounds state says Review Loop, with one pip per round and the app's detail line", () => {
+  const banner = loopBanner(ROUNDS);
+  assert.equal(banner.title, "Review Loop running");
+  assert.equal(banner.detail, "Round 2 of 3: Reviewing");
+  assert.equal(banner.tone, "running");
+  assert.deepEqual(banner.pips, ["done", "current", "todo"]);
+  assert.deepEqual(loopBanner({ ...ROUNDS, round: 1 }).pips, ["current", "todo", "todo"]);
+  assert.deepEqual(loopBanner({ ...ROUNDS, round: 3 }).pips, ["done", "done", "current"]);
+  assert.deepEqual(loopBanner({ ...ROUNDS, rounds: 6, round: 4 }).pips, ["done", "done", "done", "current", "todo", "todo"]);
+});
+
+test("a rounds state in each step: fixing with counts, starting, retrying, waiting, stopping, stop after this round", () => {
+  const fixing = loopBanner({ ...ROUNDS, step: "Fixing", phaseName: "Round 2 of 3: Fixing 3 findings (1 Critical, 2 Warning)" });
+  assert.equal(fixing.title, "Review Loop running");
+  assert.equal(fixing.detail, "Round 2 of 3: Fixing 3 findings (1 Critical, 2 Warning)");
+  // Without the app's detail line the banner builds the plain one from the round and step.
+  assert.equal(loopBanner({ ...ROUNDS, step: "Testing", phaseName: "" }).detail, "Round 2 of 3: Testing");
+  assert.equal(loopBanner({ ...ROUNDS, step: "Testing", phaseName: "Round 2 of 3: Testing", model: "sonnet", effort: "low", strength: "thrifty" }).detail, "Round 2 of 3: Testing \u00b7 Thrifty (sonnet, low)");
+
+  const first = loopBanner({ ...ROUNDS, round: 1, step: "Starting" });
+  assert.equal(first.title, "Starting the Review Loop");
+  assert.equal(first.detail, "Opening a fresh agent for Round 1 of 3.");
+  const next = loopBanner({ ...ROUNDS, step: "Starting" });
+  assert.equal(next.title, "Round 1 done");
+  assert.equal(next.detail, "Opening a fresh agent for Round 2 of 3.");
+  const retry = loopBanner({ ...ROUNDS, step: "Starting", phaseRetried: true });
+  assert.equal(retry.title, "Retrying round 2");
+  assert.match(retry.detail, /crashed or went quiet, so a fresh one is picking up Round 2 of 3/);
+
+  const waiting = loopBanner({ ...ROUNDS, step: "Waiting on you" });
+  assert.equal(waiting.title, "The Review Loop needs your answer");
+  assert.equal(waiting.tone, "waiting");
+  assert.equal(waiting.detail, "Round 2 of 3 is waiting on the question below.");
+
+  const stopping = loopBanner({ ...ROUNDS, stopping: true });
+  assert.equal(stopping.title, "Stopping");
+  assert.deepEqual(stopping.pips, ["done", "current", "todo"]);
+
+  const after = loopBanner({ ...ROUNDS, stopAfterRound: true, stopAfterPhase: true });
+  assert.equal(after.title, "Stopping after this round");
+  assert.match(after.detail, /Round 2 of 3 finishes, is judged and committed, then the Review Loop stops/);
+});
+
+test("a rounds state's stop buttons and window title use round words", () => {
+  assert.deepEqual(loopStopLabels(ROUNDS), { afterText: "Stop after this round", afterDisabled: false, nowDisabled: false });
+  assert.deepEqual(loopStopLabels({ ...ROUNDS, stopAfterRound: true }), { afterText: "Cancel stop after this round", afterDisabled: false, nowDisabled: false });
+  assert.equal(loopStopLabels({ ...ROUNDS, canStopAfter: false }).afterDisabled, true, "the cap round has nothing to stop after");
+  assert.deepEqual(loopStopLabels({ ...ROUNDS, stopping: true }), { afterText: "Stop after this round", afterDisabled: true, nowDisabled: true });
+  assert.equal(loopWindowTitle("C:/git/lunch", ROUNDS), "Review Loop: Round 2 of 3 - lunch");
+  assert.equal(loopWindowTitle("C:/git/lunch", { ...ROUNDS, step: "Waiting on you" }), "Review Loop needs you: Round 2 - lunch");
+});
+
+test("the Suggestions batch and final check are named for what they are, never as a round past the cap", () => {
+  const batch = { ...ROUNDS, round: 3, phase: 3, afterRounds: "Suggestions batch", phaseName: "Suggestions batch: Fixing", step: "Fixing" };
+  const shown = loopBanner(batch);
+  assert.equal(shown.detail, "Suggestions batch: Fixing");
+  assert.deepEqual(shown.pips, ["done", "done", "done"]);
+  assert.equal(loopBanner({ ...batch, step: "Starting" }).detail, "Opening a fresh agent for the suggestions batch.");
+  assert.equal(loopWindowTitle("C:/git/lunch", { ...batch, afterRounds: "Final check" }), "Review Loop: Final check - lunch");
+  assert.doesNotMatch(JSON.stringify(shown), /Round 4|of 3: Fixing/);
+});
+
+test("a phases state renders exactly as before, whatever kind it names", () => {
+  const phases = { running: true, phase: 2, phases: 4, phaseName: "API", step: "Build", stopAfterPhase: false, stopping: false, canStopAfter: true };
+  const plain = loopBanner(phases);
+  assert.equal(plain.title, "Implementation loop running");
+  assert.equal(plain.detail, "Phase 2 of 4: API \u00b7 Build");
+  assert.deepEqual(plain.pips, ["done", "current", "todo", "todo"]);
+  assert.deepEqual(loopBanner({ ...phases, kind: "phases", round: 0, rounds: 0, roundCounts: [], stopAfterRound: false }), plain);
+  assert.deepEqual(loopStopLabels({ ...phases, kind: "phases" }), loopStopLabels(phases));
+  assert.equal(loopWindowTitle("C:/git/lunch", { ...phases, kind: "phases" }), "Loop: Phase 2 of 4 - lunch");
+});
+
+test("app.js hangs round counts on the pips and sends the Review Loop's stop buttons to its own commands", () => {
+  assert.match(APP_JS, /function roundPipTitle\(state, i\)/);
+  assert.match(APP_JS, /pip\.title = roundPipTitle\(state, i\)/);
+  const title = APP_JS.slice(APP_JS.indexOf("function roundPipTitle"), APP_JS.indexOf("function applyLoopState"));
+  assert.match(title, /if \(state\.kind !== 'rounds'\) return `Phase \$\{i \+ 1\}`/, "a phases pip keeps its title");
+  assert.match(title, /Round \$\{i \+ 1\}: \$\{found\.length \? found\.join\(', '\) : 'nothing found'\}/);
+  assert.match(APP_JS, /pressLoop\(loopKind === 'rounds' \? 'review_loop_stop_after' : 'loop_stop_after_phase'/);
+  assert.match(APP_JS, /pressLoop\(rounds \? 'review_loop_stop_now' : 'loop_stop_now'\)/);
+  assert.match(APP_JS, /loopStopAfterOn = !!\(state\.kind === 'rounds' \? state\.stopAfterRound : state\.stopAfterPhase\)/);
 });
 
 test("app.js asks loop_state after attach and again once it listens, without calling a reload a loop's end", () => {
@@ -1047,11 +1136,122 @@ test("barFit drops the model text first, then the status line, and only when the
   assert.deepEqual(barFit({ available: 500, needed: 800 }), { model: false, status: false }, "no parts measured, none claimed");
 });
 
+// The app's ui/ folder over HTTP on a free local port, for a test that needs app.js to run.
+function serveFolder(dir) {
+  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+  const server = http.createServer((req, res) => {
+    const file = path.join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname));
+    if (!file.startsWith(dir) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+test("the bar's step text uses the room the row has; model and status drop before it is cut, and its buttons never shrink", async (t) => {
+  if (!findBrowser()) return t.skip("no Chrome or Edge installed");
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1800, height: 600 } });
+    // Later start-up steps trip over the stub's nulls; the bar is wired before them,
+    // and "the model alone drops" below shows fitBar() ran.
+    page.on("pageerror", () => {});
+    // Enough of __TAURI__ for app.js to run, so its real fitBar() lays out the row:
+    // every command answers null (platform_info a platform), every window call resolves.
+    await page.addInitScript(() => {
+      const resolved = () => Promise.resolve();
+      const win = new Proxy({}, { get: () => resolved });
+      const known = {
+        core: { invoke: (cmd) => Promise.resolve(cmd === "platform_info" ? { os: "linux" } : null), Channel: class {} },
+        window: { getCurrentWindow: () => win },
+        event: { listen: () => Promise.resolve(() => {}) },
+      };
+      window.__TAURI__ = new Proxy(known, { get: (all, key) => all[key] || new Proxy({}, { get: () => resolved }) });
+    });
+    // app.js is a module, which Chrome will not load from file://: serve the folder.
+    const server = await serveFolder(path.dirname(INDEX_HTML_PATH));
+    t.after(() => server.close());
+    await page.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: "networkidle" });
+    await page.evaluate(() => {
+      const show = (id, text) => {
+        const el = document.getElementById(id);
+        el.hidden = false;
+        if (text !== undefined) el.textContent = text;
+      };
+      document.getElementById("agent-none").hidden = true;
+      show("project-menu-button");
+      document.getElementById("project-name").textContent = "plan2code";
+      show("agent-restart");
+      show("agent-menu-button");
+      document.getElementById("agent-name").textContent = "Claude Code";
+      show("agent-model", "opus 5.5 xhigh");
+      document.getElementById("agent-status").textContent = "Working: reading the plan and every phase file";
+      show("next-step");
+      const text = document.getElementById("next-step-text");
+      text.textContent = "npx fetches it quietly first, which can take a minute or two.";
+      text.className = "is-warn is-busy";
+      show("next-step-button", "Update and restart");
+      show("next-step-more", "+1 more");
+      show("next-step-notes");
+    });
+    const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const measure = () =>
+      page.evaluate(() => {
+        const row = document.getElementById("bar-row");
+        const text = document.getElementById("next-step-text");
+        const box = (id) => document.getElementById(id).getBoundingClientRect();
+        const menu = box("app-menu-button");
+        const buttons = ["next-step-button", "next-step-more", "next-step-notes"].map(box);
+        return {
+          noModel: row.classList.contains("no-model"),
+          noStatus: row.classList.contains("no-status"),
+          cut: text.scrollWidth > text.clientWidth,
+          textWidth: text.clientWidth,
+          buttonWidths: buttons.map((b) => Math.round(b.width)),
+          overlap: buttons.some((b) => b.right > menu.left + 0.5),
+          menuInside: menu.width > 0 && menu.right <= row.getBoundingClientRect().right + 0.5,
+        };
+      });
+    await settle();
+    const wide = await measure();
+    assert.deepEqual([wide.noModel, wide.noStatus, wide.cut], [false, false, false], "a wide window shows everything, the whole line included");
+    assert.ok(wide.textWidth > 320, `wider than the old 320px cap (${wide.textWidth}px)`);
+    const seen = new Set();
+    // Down to the app's minimum width (tauri.conf.json minWidth 960).
+    for (let width = 1800; width >= 960; width -= 20) {
+      await page.setViewportSize({ width, height: 600 });
+      await settle();
+      const at = await measure();
+      if (at.cut) assert.ok(at.noModel && at.noStatus, `${width}px: the line is cut only after the model and status dropped`);
+      if (at.noStatus) assert.ok(at.noModel, `${width}px: the model drops before the status`);
+      assert.deepEqual(at.buttonWidths, wide.buttonWidths, `${width}px: the step buttons keep their width`);
+      assert.equal(at.overlap, false, `${width}px: no step button runs under the menu button`);
+      assert.equal(at.menuInside, true, `${width}px: the menu button stays inside the row`);
+      seen.add(`${at.noModel}/${at.noStatus}/${at.cut}`);
+    }
+    assert.ok(seen.has("true/false/false"), `the model alone drops at some width (${[...seen]})`);
+    assert.ok(seen.has("true/true/true"), `the line is cut at the narrowest widths (${[...seen]})`);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("next-step-text")).textOverflow), "ellipsis");
+    // Below the minimum, the row runs out at its end as it always did: the text
+    // has shrunk to nothing, but its buttons are never squeezed under the menu.
+    await page.setViewportSize({ width: 400, height: 600 });
+    await settle();
+    const tight = await measure();
+    assert.deepEqual(tight.buttonWidths, wide.buttonWidths, "400px: the step buttons keep their width");
+    assert.equal(tight.overlap, false, "400px: no step button runs under the menu button");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the top bar collapses instead of scrolling, and +N more is a button that lists the other steps", () => {
   assert.doesNotMatch(INDEX_HTML, /#bar-row \{[^}]*overflow-x: auto/, "no sideways scrolling row");
   assert.match(INDEX_HTML, /#bar-row\.no-model #agent-model, #bar-row\.no-status #agent-status \{ display: none; \}/);
   assert.match(APP_JS, /new ResizeObserver\(scheduleFitBar\)\.observe\(barRowEl\);/);
-  assert.match(APP_JS, /barFit\(\{ available: barRowEl\.clientWidth, needed: barRowEl\.scrollWidth, model, status \}\)/);
+  assert.match(APP_JS, /barFit\(\{ available: barRowEl\.clientWidth, needed: barRowEl\.scrollWidth \+ stepCut, model, status \}\)/);
   assert.doesNotMatch(APP_JS, /barRowEl\.addEventListener\('scroll'/);
   assert.match(INDEX_HTML, /<button id="next-step-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" hidden><\/button>/);
   assert.match(INDEX_HTML, /<div id="more-menu" class="bar-dropdown" role="menu"[^>]*tabindex="-1" hidden><\/div>/);

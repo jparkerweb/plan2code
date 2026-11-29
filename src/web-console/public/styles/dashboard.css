@@ -666,4 +666,13 @@
 .loop-end-details { display: grid; gap: 10px; }
 .loop-end-details > summary { cursor: pointer; font-size: var(--fs-md); color: var(--ink-2); }
 .loop-end-details[open] > summary { margin-bottom: 8px; }
+/* The Review Loop's end: the partial diff, the Suggestions pick and the finished screen. */
+.review-end-partial { display: grid; gap: 10px; }
+.review-end-partial h3 { margin: 0; }
+.review-end-stats { margin: 0; }
+.review-end-diff { max-height: 420px; overflow: auto; border: 1px solid var(--rule); border-radius: 8px; }
+.review-end-suggestions { display: grid; gap: 6px; }
+.review-end-pick span { display: grid; gap: 2px; }
+.review-end-where { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); overflow-wrap: anywhere; }
+.review-end-note { margin: 0; }
 .confirm-note > .confirm-note-retry { justify-self: start; }

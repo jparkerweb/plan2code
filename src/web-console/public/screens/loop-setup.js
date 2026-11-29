@@ -11,6 +11,7 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
+import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 let justPicked = ""; // the strength node picked a moment ago, which alone plays its grow
 // Suggest for me was pressed and has just come back (answer, time-out or failed
@@ -34,26 +35,9 @@ const AFTER_LAST = [
   ["run-finalize", "Run Finalize automatically", "Finalize starts by itself once every phase is built."],
 ];
 
-const STRENGTH_WORDS = [
-  ["thrifty", "Thrifty"],
-  ["balanced", "Balanced"],
-  ["best", "Best"],
-];
-const MATCH_SESSION = "Match my session";
 // How long Suggest for me waits on the dashboard agent before it gives the field back.
 export const SUGGEST_WAIT_MS = 120000;
 
-const DEFAULT_NOTIFY_PARAM = "message";
-// What the setup can send a notification to. `name` is the label for the field
-// the person names, on the kinds that have one.
-const NOTIFY_KINDS = [
-  { id: "query", label: "A web address, with the message in its query string", placeholder: "https://example.com/hook", hint: "The app calls this address with a GET.", name: "Query string name for the message" },
-  { id: "discord", label: "Discord webhook", placeholder: "https://discord.com/api/webhooks/...", hint: "In Discord: Edit Channel, Integrations, Webhooks, then Copy Webhook URL." },
-  { id: "slack", label: "Slack webhook", placeholder: "https://hooks.slack.com/services/...", hint: "An Incoming Webhook URL from your Slack app's settings." },
-  { id: "teams", label: "Microsoft Teams webhook", placeholder: "https://...", hint: 'In Teams: Workflows, the template "Post to a channel when a webhook request is received", then copy its URL.' },
-  { id: "google-chat", label: "Google Chat webhook", placeholder: "https://chat.googleapis.com/v1/spaces/...", hint: "In the space: Apps & integrations, Webhooks, then copy the URL." },
-  { id: "json", label: "A web address, with the message in a JSON body", placeholder: "https://example.com/hook", hint: "The app sends a POST with a JSON object holding the message, for any other service.", name: "JSON field name for the message" },
-];
 const SMART_DETAIL = "A fresh agent reads the review's findings and fixes the ones worth fixing. A skipped Critical stops the phase.";
 
 /** Called by the page's start-up: hear the app's answers to the loop's requests. */
@@ -97,6 +81,7 @@ export async function openLoopSetup(spec) {
   const { phasesLeft, branch, pending, suggestedQuickCheck, remembered, saved, picks, resolved, ...setup } = answer;
   mine.form = {
     review: setup.review !== false,
+    reviewRounds: Number.isInteger(setup.reviewRounds) && setup.reviewRounds >= 0 && setup.reviewRounds <= 6 ? setup.reviewRounds : 2,
     fixMode: setup.fixMode === "levels" ? "levels" : "smart",
     fix: Array.isArray(setup.fix) ? [...setup.fix] : LEVELS.map(([k]) => k),
     commit: setup.commit !== false,
@@ -153,8 +138,6 @@ function ensureResolved(s) {
       redraw();
     });
 }
-
-const hasMapping = (resolved) => Boolean(resolved) && Object.keys(resolved).length > 0;
 
 /** This spec's saved word for a phase, or "" for Match my session. */
 function pickOf(form, spec, phase) {
@@ -220,87 +203,6 @@ export function startBlock(form, facts, appFacts) {
   return "";
 }
 
-/**
- * What is wrong with the web address fields as typed, or "". The server checks
- * again on save; this is the line that shows while typing.
- */
-export function notifyProblem(url, param, kind = "query") {
-  const address = url.trim();
-  if (!address) return "";
-  if (!/^https?:\/\//i.test(address)) return "The web address must start with http:// or https://.";
-  let good = /^https?:\/\/[^/?#@]+([/?#][!-~]*)?$/i.test(address) && !/[^!-~]/.test(address);
-  if (good) {
-    try {
-      good = Boolean(new URL(address).hostname);
-    } catch {
-      good = false;
-    }
-  }
-  if (!good) return "That is not a web address the app can call. Leave out any user name or password, and percent-encode spaces and accents.";
-  const named = NOTIFY_KINDS.some((k) => k.id === kind && k.name);
-  if (named && !/^[A-Za-z0-9._~-]{1,64}$/.test(param.trim() || DEFAULT_NOTIFY_PARAM)) return "The name can only use letters, digits, and - _ . ~";
-  return "";
-}
-
-/**
- * The chat service a pasted address belongs to, or "". A webhook needs a POST:
- * a GET to a Discord webhook answers 200 and posts nothing, so staying on the
- * query string kind would look like it worked.
- */
-export function kindForUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    return "";
-  }
-  const host = parsed.hostname.toLowerCase();
-  const under = (domain) => host === domain || host.endsWith(`.${domain}`);
-  if ((under("discord.com") || under("discordapp.com")) && parsed.pathname.startsWith("/api/webhooks/")) return "discord";
-  if (host === "hooks.slack.com") return "slack";
-  if (host === "chat.googleapis.com") return "google-chat";
-  if (under("logic.azure.com") || under("powerplatform.com") || under("powerautomate.com")) return "teams";
-  return "";
-}
-
-function field(label, hint) {
-  const box = el("div", "loop-field");
-  box.appendChild(el("p", "loop-label", label));
-  if (hint) box.appendChild(el("p", "loop-hint", hint));
-  return box;
-}
-
-function toggle(id, text, checked, onChange) {
-  const label = el("label", "loop-switch");
-  const input = el("input");
-  input.type = "checkbox";
-  input.id = id;
-  input.checked = checked;
-  input.addEventListener("change", () => onChange(input.checked));
-  label.append(input, el("span", null, text));
-  return label;
-}
-
-function radios(name, options, current, onChange) {
-  const group = el("div", "loop-radios");
-  group.setAttribute("role", "radiogroup");
-  for (const [value, text, detail] of options) {
-    const label = el("label", "loop-radio");
-    const input = el("input");
-    input.type = "radio";
-    input.name = name;
-    input.id = `loop-${name}-${value}`;
-    input.checked = current === value;
-    input.addEventListener("change", () => input.checked && onChange(value));
-    const body = el("span", "loop-radio-body");
-    body.appendChild(el("span", "loop-radio-text", text));
-    if (detail) body.appendChild(el("span", "loop-radio-detail", detail));
-    label.append(input, body);
-    group.appendChild(label);
-  }
-  return group;
-}
-
 function factRow(list, label, value) {
   const row = el("div", "loop-fact");
   row.appendChild(el("dt", null, label));
@@ -346,22 +248,6 @@ export function renderLoopSetup(main) {
   actions.appendChild(help);
   pane.appendChild(actions);
   main.appendChild(pane);
-}
-
-/** A plain select: [value, text, disabled?] options, the chosen value, a change handler. */
-function select(id, label, options, value, onChange) {
-  const box = el("select", "loop-select");
-  box.id = id;
-  box.setAttribute("aria-label", label);
-  for (const [v, text, disabled] of options) {
-    const o = el("option", null, text);
-    o.value = v;
-    o.disabled = Boolean(disabled);
-    box.appendChild(o);
-  }
-  box.value = value;
-  box.addEventListener("change", () => onChange(box.value));
-  return box;
 }
 
 /**
@@ -521,7 +407,7 @@ function applySuggestion(s, answer, resolved) {
 }
 
 /** The "Strength per phase" field: the toggle, Set all to, and one row per phase left. */
-function strengthField(s, redo) {
+export function strengthField(s, redo) {
   stopWatchingLine();
   const f = s.form;
   const resolved = s.facts.resolved;
@@ -697,6 +583,7 @@ function drawBody(pane, s) {
 
   const review = field("Review");
   review.appendChild(toggle("loop-review", "Review each phase with a fresh agent before it counts", f.review, (v) => ((f.review = v), redo())));
+  review.appendChild(roundsField(f));
   form.appendChild(review);
 
   if (f.review) {
@@ -735,95 +622,7 @@ function drawBody(pane, s) {
   after.appendChild(radios("afterlast", AFTER_LAST, f.afterLast, (v) => ((f.afterLast = v), redo())));
   form.appendChild(after);
 
-  const notify = field(
-    "Send a notification",
-    "When the loop waits on your answer or ends, except when you stop it yourself, the app sends a short message saying which, with the project, the phase, what it built and how long it took. Leave the address empty to send nothing."
-  );
-  const kindLabel = el("label", "loop-number");
-  kindLabel.appendChild(el("span", null, "Send to"));
-  const kindSelect = el("select", "is-compact loop-text");
-  kindSelect.id = "loop-notify-kind";
-  for (const kind of NOTIFY_KINDS) {
-    const option = el("option", null, kind.label);
-    option.value = kind.id;
-    kindSelect.appendChild(option);
-  }
-  kindSelect.value = f.notifyKind;
-  kindLabel.appendChild(kindSelect);
-  const kindHint = el("p", "loop-hint");
-  const notifyInput = el("input", "is-compact loop-text");
-  notifyInput.type = "text";
-  notifyInput.inputMode = "url";
-  notifyInput.id = "loop-notify-url";
-  notifyInput.value = f.notifyUrl;
-  notifyInput.maxLength = 2000;
-  notifyInput.setAttribute("aria-label", "Web address to call");
-  const paramRow = el("div");
-  const paramLabel = el("label", "loop-number");
-  const paramText = el("span");
-  paramLabel.appendChild(paramText);
-  const paramInput = el("input", "is-compact loop-text loop-param");
-  paramInput.type = "text";
-  paramInput.id = "loop-notify-param";
-  paramInput.value = f.notifyParam;
-  paramInput.placeholder = DEFAULT_NOTIFY_PARAM;
-  paramInput.maxLength = 64;
-  paramLabel.appendChild(paramInput);
-  paramRow.appendChild(paramLabel);
-  const phasesRow = toggle("loop-notify-phases", "Also tell me when each phase is complete", f.notifyPhases, (v) => {
-    f.notifyPhases = v;
-  });
-  const notifyWarn = el("p", "loop-warn");
-  const testRow = el("div", "loop-test");
-  const testButton = el("button", "btn", "Send a test");
-  testButton.type = "button";
-  testButton.id = "loop-notify-test";
-  testButton.addEventListener("click", () => sendTest(s));
-  testRow.appendChild(testButton);
-  const testLine = notifyTestLine();
-  if (testLine) testRow.appendChild(testLine);
-  const showNotify = () => {
-    const kind = NOTIFY_KINDS.find((k) => k.id === f.notifyKind);
-    kindSelect.value = kind.id;
-    kindHint.textContent = kind.hint;
-    notifyInput.placeholder = kind.placeholder;
-    paramText.textContent = kind.name || "";
-    paramRow.hidden = !kind.name || f.notifyUrl.trim() === "";
-    phasesRow.hidden = f.notifyUrl.trim() === "";
-    const problem = notifyProblem(f.notifyUrl, f.notifyParam, kind.id);
-    notifyWarn.textContent = problem;
-    notifyWarn.hidden = !problem;
-    testButton.disabled = Boolean(problem) || f.notifyUrl.trim() === "" || Boolean(page.loopNotifyTest && page.loopNotifyTest.waiting) || s.starting;
-  };
-  // What a test said was about the address as it was.
-  const forgetTest = () => {
-    if (page.loopNotifyTest && !page.loopNotifyTest.waiting) {
-      page.loopNotifyTest = null;
-      testRow.querySelector("p")?.remove();
-    }
-  };
-  notifyInput.addEventListener("input", () => {
-    f.notifyUrl = notifyInput.value;
-    forgetTest();
-    // A pasted webhook picks its own kind, unless the person chose one here.
-    const service = kindForUrl(f.notifyUrl);
-    if (service && f.notifyKind === "query" && !s.notifyKindChosen) f.notifyKind = service;
-    showNotify();
-  });
-  kindSelect.addEventListener("change", () => {
-    f.notifyKind = kindSelect.value;
-    forgetTest();
-    s.notifyKindChosen = true;
-    showNotify();
-  });
-  paramInput.addEventListener("input", () => {
-    f.notifyParam = paramInput.value;
-    forgetTest();
-    showNotify();
-  });
-  showNotify();
-  notify.append(kindLabel, notifyInput, kindHint, paramRow, phasesRow, notifyWarn, testRow);
-  form.appendChild(notify);
+  form.appendChild(notifyFields(s, f, { onTest: () => sendTest(s) }));
 
   const check = field("Quick check", "A command the app runs after each phase, such as npm run build. The page never runs it.");
   const checkInput = el("input", "is-compact loop-text");
@@ -844,20 +643,7 @@ function drawBody(pane, s) {
 
   const retry = field("If a phase crashes or goes quiet");
   retry.appendChild(toggle("loop-retry", "Retry it once", f.retryOnce, (v) => ((f.retryOnce = v), redo())));
-  const silence = el("label", "loop-number");
-  silence.appendChild(el("span", null, "Count the agent as stuck after this many minutes with no activity"));
-  const silenceInput = el("input", "is-compact loop-text loop-narrow");
-  silenceInput.type = "number";
-  silenceInput.id = "loop-silence";
-  silenceInput.min = "1";
-  silenceInput.max = "60";
-  silenceInput.step = "1";
-  silenceInput.value = String(f.silenceMinutes);
-  silenceInput.addEventListener("input", () => {
-    f.silenceMinutes = Number(silenceInput.value);
-  });
-  silence.appendChild(silenceInput);
-  retry.appendChild(silence);
+  retry.appendChild(silenceField(f));
   retry.appendChild(el("p", "loop-hint", "No activity means no file changes, in the project or the agent's session, so allow for your slowest build or test run. Waiting on your answer does not count."));
   form.appendChild(retry);
 
@@ -895,16 +681,6 @@ function drawBody(pane, s) {
   pane.appendChild(foot);
 }
 
-/** The line beside Send a test, or null with nothing to say. */
-function notifyTestLine() {
-  const test = page.loopNotifyTest;
-  if (!test) return null;
-  if (test.waiting) return el("p", "loop-why", "Waiting for the app's confirm...");
-  if (!test.ok) return el("p", "loop-error", test.error);
-  if (test.sent) return el("p", "loop-why", "Sent, and the address answered OK. Check that the message arrived.");
-  return null;
-}
-
 function gitButton() {
   const b = el("button", "btn", "Open the Git board");
   b.type = "button";
@@ -913,6 +689,30 @@ function gitButton() {
     if (entry) hooks.launchSkill(entry);
   });
   return b;
+}
+
+/** "Review rounds per phase": fresh reviewer rounds after a phase's own review, off with Review. */
+function roundsField(f) {
+  const box = el("label", "loop-number");
+  box.appendChild(el("span", null, "Review rounds per phase"));
+  const input = el("input", "is-compact loop-text loop-narrow");
+  input.type = "number";
+  input.id = "loop-review-rounds";
+  input.min = "0";
+  input.max = "6";
+  input.step = "1";
+  input.value = String(f.reviewRounds);
+  input.disabled = !f.review;
+  input.addEventListener("input", () => {
+    f.reviewRounds = Number(input.value);
+  });
+  box.appendChild(input);
+  const wrap = el("div", null);
+  wrap.appendChild(box);
+  wrap.appendChild(
+    el("p", "loop-hint", f.review ? "When a phase's own review leaves a Critical or a Warning, fresh reviewers run up to this many more rounds before the phase is committed. 0 turns them off." : "Applies only with Review on")
+  );
+  return wrap;
 }
 
 /** The form as the console saves it (exported for the page tests). */

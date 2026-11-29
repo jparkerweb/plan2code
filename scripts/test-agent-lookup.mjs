@@ -118,6 +118,13 @@ test("loadAgentList: the shipped agents.json loads with 3 built-ins and 5 templa
   assert.deepEqual(templates.map((a) => a.id), ["copilot", "opencode", "gemini", "pi", "cursor"]);
 });
 
+test("loadAgentList: helpers is true for claude, false for every other shipped entry and for one without the key", (t) => {
+  const { builtins, templates } = loadAgentList({ dir: path.join(ROOT, "src", "launcher") });
+  for (const a of [...builtins, ...templates]) assert.equal(a.helpers, a.id === "claude", a.id);
+  const dir = listDir(t, JSON.stringify({ schema: 1, agents: [{ kind: "template", id: "x", name: "X", command: "x" }, { kind: "template", id: "y", name: "Y", command: "y", helpers: "yes" }] }));
+  assert.deepEqual(loadAgentList({ dir }).templates.map((a) => a.helpers), [false, false]);
+});
+
 test("every shipped template passes normalizeAgents() with no warnings", () => {
   const { templates } = loadAgentList({ dir: path.join(ROOT, "src", "launcher") });
   const { agents, warnings } = normalizeAgents(JSON.stringify({ schema: 1, agents: templates }));

@@ -405,6 +405,23 @@ test("help: the stuck tab is second, and openHelpOn only opens a tab that exists
   assert.match(opener[1], /HELP_TABS\.some\(/, "openHelpOn only opens a tab that exists");
 });
 
+// A link that names a topic Help lacks falls back to wherever Help opened, so
+// each loop's "How it works" link must open a topic of its own that exists.
+test("help: each loop's link opens its own Help topic", () => {
+  const ids = HELP_TABS.map((t) => t.id);
+  assert.ok(ids.includes("review-loop"), "Help has a Review Loop topic");
+  assert.equal(HELP_TABS[ids.indexOf("review-loop")].label, "Review Loop");
+  const dash = publicSource("screens/dashboard.js");
+  const link = dash.match(/function loopHelpLink\(entry\) \{([\s\S]*?)\n\}/);
+  assert.ok(link, "dashboard.js has loopHelpLink");
+  assert.match(link[1], /openHelpOn\(review \? "review-loop" : "loop"\)/, "the dashboard's Review Loop link opens Review Loop, the other opens Implementation Loop");
+  const setup = publicSource("screens/review-loop-setup.js");
+  assert.match(setup, /"How the Review Loop works"/, "the Review Loop setup screen names its own loop");
+  assert.match(setup, /openHelpOn\("review-loop"\)/, "the Review Loop setup screen opens Review Loop");
+  assert.doesNotMatch(setup, /openHelpOn\("loop"\)/, "the Review Loop setup screen never opens Implementation Loop");
+  assert.match(publicSource("screens/loop-setup.js"), /openHelpOn\("loop"\)/, "the Implementation Loop setup still opens Implementation Loop");
+});
+
 test("models: the page's built-in rows match the shipped agent list's builtins", () => {
   const app = publicSource("screens/agents/agents-data.js");
   const list = (src) => JSON.parse(src.match(/const MODEL_CLIS = (\[[^\]]*\]);/)[1]);
