@@ -4,7 +4,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
-## v3.2.0 (2026-11-28)
+## v3.2.0 (2026-11-29)
 
 ### Highlights
 
@@ -23,6 +23,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Learning**: a Tidy up action (in the banner when lessons near their limit, and in the dashboard's menu) proposes merging, rewording, retiring or moving saved lessons, each graded by the same check before you decide.
 - **Learning**: the lessons reader shows under each lesson how often it was followed and when last (recorded on this machine only).
 - **Learning**: a lesson can carry a search (text that should always, or never, appear in some files), so the check and later reads test it against the code and raise a doubt when it stops agreeing.
+- **Learning**: Ask for suggestions on the lessons card can now suggest a Reword with its words, and the row's lesson and Why boxes fill with them when its Reword is open.
 
 ### 🔧 Changed
 
@@ -31,6 +32,10 @@ All notable changes to Plan2Code will be documented in this file.
 - **Learning**: every skill that reads lessons now notes what you ask it to remember (asking why when you gave no reason); the read-only skills' lessons wait for the next lessons card or the dashboard's Review.
 - **For contributors**: the loop machinery both drivers use moved into `loop_shared/`, with new round, boundary and Review Loop driver tests and console and page suites.
 - **For contributors**: new lessons script and page tests cover the check, tidy-ups, follow counts and the near-limit nudge.
+
+### 🐛 Fixed
+
+- **Desktop app**: the top bar's update line (and every other next step there) uses the room the bar has instead of stopping at 320px; in a narrow window the model and status text still give way first.
 
 ## v3.1.5 (2026-11-23)
 
