@@ -115,6 +115,12 @@
 - Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
 - Noted: 2026-11-17, implement-review, checked 2026-11-28
 
+### To run plan2code-app/ui/app.js in a page test, serve the ui folder over HTTP and stub window.__TAURI__, with platform_info answering { os }; from file:// the module never loads.
+- Kind: how-it-works
+- About: scripts/test-app-meter.mjs, plan2code-app/ui/app.js
+- Why: A test that loaded index.html from file:// never ran fitBar(), and a catch-all stub made mountTerminal's top-level await throw.
+- Noted: 2026-11-29, quick-task
+
 ### When a card in src/plan2code-deps.md changes (what it lists or asks), change the same card in src/web-console/notes/deps.md in the same edit: the console builds the card from the notes.
 - Kind: correction
 - About: src/plan2code-deps.md, src/web-console/notes/deps.md

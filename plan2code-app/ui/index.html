@@ -105,8 +105,15 @@
     @media (prefers-reduced-motion: reduce) { #loop-dot, .loop-pip.current { animation: none; } }
     #bar-grow { flex: 1; min-width: 0; }
     /* The one next step for the console or the skills, at the right end. */
-    #next-step { display: flex; align-items: center; gap: 8px; flex: none; }
-    #next-step-text { overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+    /* It takes the room the row has left and is cut, with an ellipsis, only
+       once fitBar() has already dropped the model and status text. The text's
+       column may shrink to nothing, so the box's own floor is its buttons:
+       it never squeezes them, or runs them under the menu button. */
+    #bar-row > #next-step {
+      display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, max-content); grid-auto-columns: max-content;
+      align-items: center; gap: 8px; flex: 0 1 auto;
+    }
+    #next-step > #next-step-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #next-step-text.is-ok { color: var(--ok); }
     #next-step-text.is-warn { color: var(--stage); }
     #next-step-text.is-err { color: var(--warn); }
