@@ -832,7 +832,7 @@ function loopHelpLink(entry) {
   const review = entry && entry.skill === REVIEW_LOOP_SKILL;
   const a = el("button", "dash-card-link", review ? "How the Review Loop works" : "How the loop works");
   a.type = "button";
-  a.addEventListener("click", () => hooks.openHelpOn("loop"));
+  a.addEventListener("click", () => hooks.openHelpOn(review ? "review-loop" : "loop"));
   return a;
 }
 

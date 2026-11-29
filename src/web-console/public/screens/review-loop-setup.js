@@ -186,9 +186,9 @@ export function renderReviewLoopSetup(main) {
   back.type = "button";
   back.addEventListener("click", close);
   actions.appendChild(back);
-  const help = el("button", "linky loop-help", "How the loop works");
+  const help = el("button", "linky loop-help", "How the Review Loop works");
   help.type = "button";
-  help.addEventListener("click", () => hooks.openHelpOn("loop"));
+  help.addEventListener("click", () => hooks.openHelpOn("review-loop"));
   actions.appendChild(help);
   pane.appendChild(actions);
   main.appendChild(pane);

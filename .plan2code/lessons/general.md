@@ -14,7 +14,14 @@
 ### A new file under src/web-console/ needs a row in the AGENTS-architecture console files tables; run scripts/test-web-console-shape.mjs after adding one, since it fails until the row exists.
 - Kind: convention
 - About: scripts/test-web-console-shape.mjs, .agents-docs/AGENTS-architecture-console-page.md
-- Noted: 2026-11-14, implement-review
+- Why: test-web-console-shape.mjs fails on any file under src/web-console/ the console files tables do not list
+- Noted: 2026-11-14, implement-review, checked 2026-11-28
+
+### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
+- Kind: convention
+- About: src/web-console/public/help.js
+- Why: openHelpOn() stays on the default topic for an id Help lacks, so the Review Loop link shipped opening Implementation Loop.
+- Noted: 2026-11-28, quick-task
 
 ### A new page module under src/web-console/public/ must be added to the file list in src/web-console/static.mjs, or the server answers 404 for it and the whole page never draws.
 - Kind: correction
@@ -31,7 +38,8 @@
 ### A no-hop dashboard request goes as a __<name> send; the agent answers with a top-level patch key checked in validate() (patches.mjs), and pointersForSend() maps it to console-launches.md.
 - Kind: convention
 - About: src/web-console/patches.mjs, src/web-console/pointers.mjs
-- Noted: 2026-11-17, quick-task
+- Why: A patch key validate() does not know is refused with exit 3, and a send pointersForSend() does not map leaves the agent without console-launches.md.
+- Noted: 2026-11-17, quick-task, checked 2026-11-28
 
 ### A page screen never imports another screen (the shape test forbids it): what two screens share, such as the loop setup field builders, goes in a module beside state.js, like public/loop-parts.js.
 - Kind: convention
@@ -104,7 +112,8 @@
 ### To drive launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): it marks stdin as a terminal with a preload file and answers each prompt only once it shows on stdout.
 - Kind: convention
 - About: scripts/test-launcher.mjs
-- Noted: 2026-11-17, implement-review
+- Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
+- Noted: 2026-11-17, implement-review, checked 2026-11-28
 
 ### When a card in src/plan2code-deps.md changes (what it lists or asks), change the same card in src/web-console/notes/deps.md in the same edit: the console builds the card from the notes.
 - Kind: correction

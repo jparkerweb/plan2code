@@ -24,6 +24,7 @@ export const HELP_TABS = Object.freeze([
   tab("meter", "Session meter", false),
   tab("build", "Watching a build", false),
   tab("loop", "Implementation Loop", true),
+  tab("review-loop", "Review Loop", true),
   tab("git", "The git board", false),
   tab("deps", "Update dependencies", false),
   tab("subagents", "Subagents", false),
