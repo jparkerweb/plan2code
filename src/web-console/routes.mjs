@@ -35,6 +35,7 @@ import { SHOTS_DIR_NAME, SHOT_NAME, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
 import { readLoopSetup, saveLoopSetup } from "./loop-setup.mjs";
+import { readReviewLoopSetup, saveReviewLoopSetup } from "./review-loop-setup.mjs";
 import { takeSpecCarry } from "./spec-carry.mjs";
 import { resolveStrengths } from "./strengths.mjs";
 import { MARKERS, phaseChecklist } from "./spec-files.mjs";
@@ -136,6 +137,8 @@ const ROUTES = [
   { path: "/workspace/browse", method: "POST", origin: true, run: workspaceBrowse },
   { path: "/loop-setup", method: "GET", run: loopSetupGet },
   { path: "/loop-setup", method: "POST", origin: true, run: loopSetupPost },
+  { path: "/review-loop-setup", method: "GET", run: reviewLoopSetupGet },
+  { path: "/review-loop-setup", method: "POST", origin: true, run: reviewLoopSetupPost },
   { path: "/spec-carry", method: "POST", origin: true, run: specCarry },
   { path: "/cancel", method: "POST", origin: true, run: cancel },
   { path: "/ping", method: "POST", run: ping },
@@ -1871,6 +1874,41 @@ function loopSetupPost(req, res, ctx) {
     if (err || !body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { ok: false, problems: ["the setup must be a JSON object"] });
     try {
       return json(res, 200, { ok: true, setup: saveLoopSetup(loopProject(ctx), body, (s) => phasesLeftOf(loopProject(ctx), s)) });
+    } catch (e) {
+      if (Array.isArray(e.problems)) return json(res, 400, { ok: false, problems: e.problems });
+      return json(res, 500, { error: String(e.message) });
+    }
+  });
+}
+
+// The Review Loop's setup for this project (review-loop-setup.mjs). `?spec=`
+// puts the spec and the spec scope into the answer without saving anything.
+// `?facts=1` adds the read-only facts the screen shows (the branch and the count
+// of uncommitted files, as the loop's setup reads them); `?agent=<id>` adds that
+// agent's resolved strengths. Neither is saved.
+function reviewLoopSetupGet(req, res, ctx, url) {
+  let answer = readReviewLoopSetup(loopProject(ctx));
+  const spec = url && url.searchParams.get("spec");
+  if (spec !== null && spec !== undefined) {
+    if (!/^specs\/[^/\\]+$/.test(spec) || /^specs\/\./.test(spec)) return json(res, 400, { error: "spec must be a folder directly under specs/" });
+    answer = { ...answer, spec, scope: "spec" };
+  }
+  if (url && url.searchParams.get("facts") === "1") {
+    const state = ctx.readState() || {};
+    const pending = state.scan && Number.isInteger(state.scan.pending) ? state.scan.pending : null;
+    answer = { ...answer, branch: state.branch || "", pending };
+  }
+  const agent = url && url.searchParams.get("agent");
+  if (agent) answer = { ...answer, resolved: resolvedStrengthsFor(agent) };
+  return json(res, 200, answer);
+}
+
+function reviewLoopSetupPost(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err && err.tooBig) return json(res, 413, { error: "too large" });
+    if (err || !body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { ok: false, problems: ["the setup must be a JSON object"] });
+    try {
+      return json(res, 200, { ok: true, setup: saveReviewLoopSetup(loopProject(ctx), body) });
     } catch (e) {
       if (Array.isArray(e.problems)) return json(res, 400, { ok: false, problems: e.problems });
       return json(res, 500, { error: String(e.message) });

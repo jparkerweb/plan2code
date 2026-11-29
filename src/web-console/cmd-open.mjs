@@ -42,6 +42,7 @@ import {
   resolveDocFiles,
   resolveDocImages,
   validate,
+  ROUND_ROLES,
 } from "./patches.mjs";
 import {
   initialWorkspace,
@@ -111,14 +112,40 @@ function leavePointer() {
 const EMBED_API = 1;
 
 // The only workflows a loop drives (open --loop).
-const LOOP_WORKFLOWS = ["implement", "implement-review"];
+const LOOP_WORKFLOWS = ["implement", "implement-review", "review"];
 
 // What the loop locks a session with: `driving`, and, when the app started this
 // phase on a strength, its word (PLAN2CODE_LOOP_STRENGTH), which the server's
 // Subagents sync reads so the phase's helpers follow it.
-function loopLock() {
+function loopLock(round) {
   const strength = process.env.PLAN2CODE_LOOP_STRENGTH;
-  return STRENGTH_ORDER.includes(strength) ? { driving: true, strength } : { driving: true };
+  const lock = STRENGTH_ORDER.includes(strength) ? { driving: true, strength } : { driving: true };
+  return round ? { ...lock, ...round } : lock;
+}
+
+// A Review Loop round (open --loop --workflow review) carries its round, role
+// and scope file; every other open refuses them. Returns the stamp, or null.
+function roundFlags(loopMode) {
+  const given = ["round", "role", "scope-file"].filter((f) => args[f] !== undefined);
+  const isRound = loopMode && args.workflow === "review";
+  if (!isRound) {
+    if (given.length) die(`--${given[0]} goes only with --loop --workflow review`, 2);
+    return null;
+  }
+  const n = Number(args.round);
+  if (args.round === undefined || args.round === true || !Number.isInteger(n) || n < 1 || !/^\d+$/.test(String(args.round))) {
+    die("--round must be a positive integer for a Review Loop round", 2);
+  }
+  if (typeof args.role !== "string" || !ROUND_ROLES.includes(args.role)) {
+    die(`--role must be one of ${ROUND_ROLES.join(", ")} for a Review Loop round`, 2);
+  }
+  const scopeFile = args["scope-file"];
+  let isFile = false;
+  try {
+    isFile = typeof scopeFile === "string" && scopeFile !== "" && fs.statSync(scopeFile).isFile();
+  } catch {}
+  if (!isFile) die("--scope-file must name an existing file for a Review Loop round", 2);
+  return { round: n, role: args.role, scopeFile: path.resolve(scopeFile) };
 }
 
 export async function cmdOpen() {
@@ -140,6 +167,7 @@ export async function cmdOpen() {
       die(`--loop goes only with --workflow ${LOOP_WORKFLOWS.join(" or --workflow ")}`, 2);
     }
   }
+  const round = roundFlags(loopMode);
   leavePointer();
   // Under the desktop app the page belongs in the app's window: never the
   // browser, and (unless a session was named) the app's own session, so one
@@ -252,9 +280,10 @@ export async function cmdOpen() {
       } else if (switching) {
         s.workflow = args.workflow;
         // An inline switch (into Review) is not a loop phase.
-        if (!LOOP_WORKFLOWS.includes(args.workflow)) {
+        if (!LOOP_WORKFLOWS.includes(args.workflow) || args.workflow === "review") {
           delete s.loopOutcome;
           delete s.loopEnd;
+          delete s.roundOutcome;
         }
       }
       if (args.title) s.title = args.title;
@@ -270,9 +299,17 @@ export async function cmdOpen() {
       // without it (Fix together with an agent, from a stop screen) is an ordinary,
       // unlocked session. `loopExpect` goes with the lock: the app restamps it
       // on its next look, so a stale setup never judges a new run.
-      if (loopMode) s.loop = loopLock();
-      else {
+      if (loopMode) {
+        // A different round or role never inherits the last one's report: its
+        // outcome and its `report` doc go, so the report proof is that run's own.
+        if (round && (s.loop?.round !== round.round || s.loop?.role !== round.role)) {
+          delete s.roundOutcome;
+          s.docs = (s.docs || []).filter((d) => d && d.id !== "report");
+        }
+        s.loop = loopLock(round);
+      } else {
         delete s.loop;
+        delete s.roundOutcome;
         delete s.loopExpect;
         // The loop's cards mean nothing without it, and validate() refuses
         // handledBy outside a loop session, which would wedge every post.
@@ -302,7 +339,7 @@ export async function cmdOpen() {
     // Only a freshly opened dashboard plays Planny's wake-up.
     if (args.workflow === "dashboard") state.wake = true;
     // Locked from the first frame, before the state is first written.
-    if (loopMode) state.loop = loopLock();
+    if (loopMode) state.loop = loopLock(round);
     // The setup session's hand-over data (forCli + the token /handover
     // checks), created with the state so the first write already has it.
     if (args.workflow === "setup") {
@@ -583,6 +620,9 @@ export async function cmdOpen() {
     ...owed,
     ...(remote.remote ? { remote: remote.remote } : {}),
     ...(notes.length ? { note: notes.join(" ") } : {}),
+    // A Review Loop round reads its own notes once, the way a phase agent is
+    // pointed at notes/loop.md by its skill: the console names the file.
+    ...(round ? { read: [path.join(HERE, "notes", "review-loop.md")] } : {}),
   });
   advanceSubagents(dir, subCursor);
   // After the print, never before it: the page and the link wait for nothing.

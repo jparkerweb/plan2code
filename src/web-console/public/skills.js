@@ -42,10 +42,10 @@
 //   card       the dashboard card (group, chip, title, blurb, about, and
 //              `spec: true` when it takes the picked spec), or null; an
 //              optional `help` is Help's line for the card when it differs
-//              from `blurb`, and `icon` names the `ci-*` symbol in
+//              from `blurb`, `appNote` is a line only the desktop app shows (card and Help), and `icon` names the `ci-*` symbol in
 //              index.html's card-icons sheet drawn before the title
 //   appOnly    the entry is a card the desktop app alone offers (the
-//              Implementation Loop): no workflow, no installed skill, and no
+//              Implementation Loop and the Review Loop): no workflow, no installed skill, and no
 //              list derived from the workflows (WORKFLOWS, the meter, the
 //              resume command, Help's card list) holds it. `skill` is an id
 //              only; `workflow` is null. Use FLOW_SKILLS for those lists.
@@ -283,6 +283,32 @@ export const SKILLS = Object.freeze([
         "Builds every remaining phase of the spec without you at the keyboard. Each phase gets a fresh agent that builds it and reviews it. The app checks the result against the spec, runs your quick check, commits, and moves on. It stops at the first phase that goes wrong and tells you why. Desktop app only.",
     },
   }),
+  // The desktop app's Review Loop, a second app-only card beside the
+  // Implementation Loop: it runs review and fix rounds over a finished change,
+  // each round checked by a fresh reviewer. Any project state lights it; the
+  // setup screen picks the scope.
+  skill({
+    skill: "plan2code-review-loop",
+    workflow: null,
+    appOnly: true,
+    label: "Review Loop",
+    name: "Review Loop",
+    pose: null,
+    builds: false, phased: false, metered: false, templates: false,
+    weight: null, started: null, ran: null, resume: null,
+    subagents: null,
+    states: "any",
+    greyed: null,
+    card: {
+      group: "pipeline",
+      chip: "Step 3",
+      title: "Review Loop",
+      icon: "loop",
+      blurb: "Review and fix in rounds on its own, each round checked by a fresh reviewer.",
+      about:
+        "Reviews a finished change and fixes what it finds, round after round, without you at the keyboard. The first round reviews everything in scope; each later round reviews only what the last round changed, with a reviewer that never saw the fix being written. It stops on a clean round, at the round cap, or when you say so, then hands back one report and the usual sign-off. Desktop app only.",
+    },
+  }),
   skill({
     skill: "plan2code-4-finalize",
     workflow: "finalize",
@@ -343,6 +369,7 @@ export const SKILLS = Object.freeze([
       title: "Review",
       icon: "review",
       blurb: "A second opinion on the changes. Problems ranked, and you pick what gets fixed.",
+      appNote: "In the app, the Review Loop runs review and fix rounds on its own.",
       about:
         "A fresh-eyes pass over what changed: bugs, gaps, and the things the builder was too close to see. Problems come back ranked with a suggestion each, you pick which ones get fixed, and it fixes them.",
     },

@@ -130,6 +130,14 @@ export const page = {
   // The setup screen the dashboard's Implementation Loop card opened, or null
   // (screens/loop-setup.js owns the shape).
   loopSetup: null,
+  // The Review Loop's setup screen (screens/review-loop-setup.js owns the shape), what
+  // the app answered to `review-loop-facts`, and `{ ok, error }` once it answered a
+  // `review-loop-start`.
+  reviewLoopSetup: null,
+  reviewFacts: null,
+  reviewStart: null,
+  // `{ kind, ok, error }` once the app answered a press on the Review Loop's end screen.
+  reviewAction: null,
   loopFacts: null,
   loopStart: null,
   loopNotifyTest: null,

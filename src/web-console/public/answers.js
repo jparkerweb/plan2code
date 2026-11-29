@@ -733,6 +733,13 @@ const LOOP_SKILL = SKILLS.find((s) => s.appOnly && s.card);
 export const LOOP_ENTRY = LOOP_SKILL
   ? { skill: LOOP_SKILL.skill, command: "Desktop app only", workflow: null, appOnly: true, ...LOOP_SKILL.card }
   : null;
+// The Review Loop's card, the second app-only entry: same shape, own setup screen.
+const REVIEW_LOOP_SKILL = SKILLS.find((s) => s.appOnly && s.card && s !== LOOP_SKILL);
+export const REVIEW_LOOP_ENTRY = REVIEW_LOOP_SKILL
+  ? { skill: REVIEW_LOOP_SKILL.skill, command: "Desktop app only", workflow: null, appOnly: true, ...REVIEW_LOOP_SKILL.card }
+  : null;
+// Every app-only card, in the order the dashboard draws them.
+export const APP_ONLY_ENTRIES = Object.freeze([LOOP_ENTRY, REVIEW_LOOP_ENTRY].filter(Boolean));
 export const OUTSIDE_APP_LINE = "Runs only in the Plan2Code desktop app.";
 
 // A workflow by the name its dashboard card gives it ("Implement"), for the
@@ -851,7 +858,7 @@ export function cardAvailability(entry, scan, sel, lookup = stateFor) {
   const hasAgents = Boolean(scan && scan.hasAgents);
   const state = sel && sel.state && sel.state !== "unrecognized" ? sel.state : null;
   const next = sel ? Boolean(state) && NEXT_FOR_STATE[state] === entry.skill : entry.skill === "plan2code-0-pathfinder";
-  const rule = skillByName(entry.skill) || (entry.appOnly ? LOOP_SKILL : null);
+  const rule = skillByName(entry.skill) || (entry.appOnly ? SKILLS.find((s) => s.appOnly && s.skill === entry.skill) || LOOP_SKILL : null);
   if (!rule || !rule.states) return ON;
 
   // The three cards whose rules read the scan rather than the spec.

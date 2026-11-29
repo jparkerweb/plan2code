@@ -600,11 +600,17 @@ pub fn git_head_short(project: &Path) -> Option<String> {
     (run.ok && !hash.is_empty()).then(|| hash.to_string())
 }
 
-/// The full hash of `HEAD`, when there is a commit.
-pub fn git_head_full(project: &Path) -> Option<String> {
+/// The full hash of `HEAD` (40 or 64 hex characters), or why there is none.
+pub fn git_head_full(project: &Path) -> Result<String, String> {
     let run = run_limited(git(project, &["rev-parse", "HEAD"]), None, QUICK_LIMIT);
     let hash = run.output.trim();
-    (run.ok && !hash.is_empty()).then(|| hash.to_string())
+    if !run.ok {
+        return Err("git could not read the current commit".to_string());
+    }
+    if !matches!(hash.len(), 40 | 64) || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("git did not return a full commit id".to_string());
+    }
+    Ok(hash.to_string())
 }
 
 /// The paths `git status --porcelain=v1 -z` lists (renames name the new path).
@@ -796,6 +802,36 @@ mod tests {
             .map(|path| path.shown)
             .collect();
         assert_eq!(all, [".env", "a.txt", "b.txt"]);
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn the_full_head_hash_starts_with_the_short_one() {
+        if Command::new("git").arg("--version").output().is_err() {
+            assert!(std::env::var_os("CI").is_none(), "git is not on PATH");
+            return;
+        }
+        let repo = std::env::temp_dir().join(format!("plan2code-head-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let git_in = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git_in(&["init", "-q"]);
+        assert!(git_head_full(&repo).is_err(), "no commit yet");
+        std::fs::write(repo.join("a.txt"), "x").unwrap();
+        git_in(&["add", "-A"]);
+        git_in(&["commit", "-q", "--no-gpg-sign", "-m", "first"]);
+        let full = git_head_full(&repo).unwrap();
+        let short = git_head_short(&repo).unwrap();
+        assert!(full.starts_with(&short), "{full} / {short}");
+        assert!(matches!(full.len(), 40 | 64));
         let _ = std::fs::remove_dir_all(&repo);
     }
 

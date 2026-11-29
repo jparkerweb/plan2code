@@ -479,6 +479,15 @@ stopped, its actions sit beside a **Back to the dashboard** button that opens
 a fresh dashboard in the frame, no agent needed, and its status line marks it
 as your move rather than leaving a stale "starting" line behind.
 
+Review rounds per phase (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers run up to this many more rounds before the phase is committed.
+
+The **Review Loop** card, also app only, sits beside the Implementation Loop's: it reviews and fixes a
+finished change in rounds while you are away (round 1 the whole change, each later round only the last
+round's fixes, a fresh reviewer every time), stops on a clean round, the round cap, your stop or a failure,
+and ends on its own screen with the report, **Continue**, the Suggestions pick, an optional squash, **PR
+Prep**, **Fix what's left by hand** and **Back to the dashboard**. The desktop app's guide covers it under
+"Review Loop".
+
 A stopped loop also offers **Ask a question**, first in the row. The app ended
 its agent when the loop stopped, so the Ask tab says no agent is available;
 the button wakes an ordinary agent on the same page, without starting the loop

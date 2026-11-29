@@ -55,6 +55,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
+import { renderReviewLoopEnd } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -239,6 +240,7 @@ function loopEndKey(end) {
  * its agent made; the report behind the button holds them all).
  */
 export function renderLoopEnd(end) {
+  if (end.kind === "review") return renderReviewLoopEnd(end);
   const card = el("article", "card handoff loop-end");
   const finished = end.kind === "finished";
   card.appendChild(el("p", "card-kicker", finished ? "Loop finished" : "Loop stopped"));

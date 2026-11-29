@@ -29,6 +29,7 @@ const SPEC_KEY = /^specs\/[^/\\.][^/\\]*$/;
 
 export const LOOP_DEFAULTS = Object.freeze({
   review: true,
+  reviewRounds: 2,
   fixMode: "smart",
   fix: Object.freeze([...LEVELS]),
   commit: true,
@@ -67,6 +68,9 @@ export function loopSetupProblems(entry) {
   }
   if (!Array.isArray(entry.fix) || !entry.fix.every((l) => LEVELS.includes(l)) || new Set(entry.fix).size !== entry.fix.length) {
     problems.push(`"fix" must list distinct levels from ${LEVELS.join(", ")}`);
+  }
+  if (!Number.isInteger(entry.reviewRounds) || entry.reviewRounds < 0 || entry.reviewRounds > 6) {
+    problems.push('"reviewRounds" must be a whole number from 0 to 6');
   }
   if (!FIX_MODES.includes(entry.fixMode)) problems.push(`"fixMode" must be one of ${FIX_MODES.join(", ")}`);
   if (!ON_QUESTION.includes(entry.onQuestion)) problems.push(`"onQuestion" must be one of ${ON_QUESTION.join(", ")}`);
