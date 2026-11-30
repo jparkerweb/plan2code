@@ -11,6 +11,10 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: text size buttons in the top bar, between the megaphone and the die: [-], the current size and [+] scale all the console's text in seven steps from 80% to 150%, the size returns to 100% when you click it, your choice is kept with your other looks, and Back to default on the Appearance tab resets it.
 - **Learning**: the Tidy up banner has a Not now button that hides it until your saved lessons change (remembered on this machine only).
 
+### 🔧 Changed
+
+- **Git**: committing from the board takes one card, the commit subject and a choice of Commit only or Commit and push, answered in one send; choosing push is the yes, so the Commit this? and Push confirms are gone.
+
 ### 🐛 Fixed
 
 - **Learning**: the Tidy up banner stays hidden once a Tidy up finds nothing to do, until your saved lessons change; before, it came straight back and Tidy up only said there was nothing to tidy.
