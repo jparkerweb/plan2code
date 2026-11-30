@@ -126,6 +126,49 @@ export function writePause(cwd, paused, now) {
   return { paused: true, since };
 }
 
+/* ------------------------------------------------------- the tidy-up quiet */
+
+/**
+ * A short fingerprint of the project's saved lessons (every `.md` file's name
+ * and text under `.plan2code/lessons/`, in name order). It changes when a
+ * lesson is added, merged, reworded or retired, and only then. Reads only; a
+ * missing folder or an unreadable file counts as empty.
+ */
+export function lessonsFingerprint(cwd = process.cwd()) {
+  const dir = path.join(worktreeOf(cwd), ".plan2code", "lessons");
+  const hash = crypto.createHash("sha1");
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".md")).sort();
+  } catch {}
+  for (const name of names) {
+    let text = "";
+    try {
+      text = fs.readFileSync(path.join(dir, name), "utf8");
+    } catch {}
+    hash.update(`${name}\0${text}\0`);
+  }
+  return hash.digest("hex");
+}
+
+/** The lessons a tidy-up already looked over (or the person waved off), or null. */
+export function readTidyQuiet(cwd) {
+  const data = readJson(path.join(storeDir(cwd), "tidy-quiet.json"));
+  if (!data || typeof data !== "object" || data.format !== FORMAT || typeof data.fingerprint !== "string") return null;
+  return data.fingerprint;
+}
+
+/**
+ * Remember that the lessons as they are now need no tidy-up nudge: a tidy-up
+ * proposed nothing, or the person pressed Not now. `now` pins the clock.
+ */
+export function writeTidyQuiet(cwd, now) {
+  const fingerprint = lessonsFingerprint(cwd);
+  ensureDir(storeDir(cwd));
+  writeJsonAtomic(path.join(storeDir(cwd), "tidy-quiet.json"), { format: FORMAT, fingerprint, at: toDate(now).toISOString() });
+  return fingerprint;
+}
+
 /* ------------------------------------------------------------ follow counts */
 
 /** One line per "Following a lesson" moment, on this machine only. */
@@ -330,6 +373,8 @@ export function learningScan(cwd = process.cwd(), { now, read = learningState } 
     pausedSince: s.pausedSince || null,
     waiting: Number.isInteger(waiting.count) ? waiting.count : 0,
     oldestDays: Number.isInteger(waiting.oldestDays) ? waiting.oldestDays : 0,
-    nearCap: s.state === "on" && lessonsNearCap(cwd),
+    // Crowded, and not already looked over: a tidy-up that proposed nothing (or
+    // a Not now) quiets the nudge until the saved lessons change.
+    nearCap: s.state === "on" && lessonsNearCap(cwd) && readTidyQuiet(cwd) !== lessonsFingerprint(cwd),
   };
 }

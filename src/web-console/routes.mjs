@@ -53,7 +53,7 @@ import { cleanSetting, offered } from "./public/subagents.js";
 import { DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
 import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
-import { followCounts, learningScan, learningState, writePause } from "./learning.mjs";
+import { followCounts, learningScan, learningState, writePause, writeTidyQuiet } from "./learning.mjs";
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import {
   NotepadError,
@@ -100,6 +100,7 @@ const ROUTES = [
   { path: "/looks", method: "POST", origin: true, run: looksPost },
   { path: "/subagents", method: "POST", origin: true, run: subagentsPost },
   { path: "/learning/pause", method: "POST", origin: true, run: learningPause },
+  { path: "/learning/tidy-quiet", method: "POST", origin: true, run: learningTidyQuiet },
   { path: "/learning/state", method: "GET", run: learningStateGet },
   { path: "/learning/lessons", method: "GET", run: learningLessons },
   { path: "/pr-host", method: "POST", origin: true, run: prHost },
@@ -660,17 +661,40 @@ function subagentsPost(req, res, ctx) {
 // store), never inside the project. It needs no agent: the dashboard's
 // scan.learning is patched in place and pushed, so the row repaints at once.
 function learningPause(req, res, ctx) {
+  return learningWrite(req, res, ctx, {
+    valid: (body) => typeof body.paused === "boolean",
+    states: ["on", "paused"],
+    write: (worktree, body) => writePause(worktree, body.paused),
+    event: (body) => ({ type: "learning-pause", paused: body.paused }),
+  });
+}
+
+// Learning's tidy-up quiet (learning.mjs): a Tidy up that proposed nothing, or
+// the banner's Not now, hides the tidy-up nudge until the saved lessons change.
+// Machine-local like the pause, and only while Learning is on.
+function learningTidyQuiet(req, res, ctx) {
+  return learningWrite(req, res, ctx, {
+    valid: () => true,
+    states: ["on"],
+    write: (worktree) => writeTidyQuiet(worktree),
+    event: () => ({ type: "learning-tidy-quiet" }),
+  });
+}
+
+// The shared body of the Learning routes that write on this machine: check the
+// body and the state, write, patch the dashboard's scan in place and push it.
+function learningWrite(req, res, ctx, { valid, states, write, event }) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
-    if (!body || typeof body !== "object" || typeof body.paused !== "boolean") return json(res, 400, { error: "bad-request" });
+    if (!body || typeof body !== "object" || !valid(body)) return json(res, 400, { error: "bad-request" });
     const worktree = ctx.worktree() || ctx.project;
     let learning;
     let written = null;
     let agentWrote = false;
     try {
       const current = learningState(worktree, undefined, { prune: false });
-      if (current.state !== "on" && current.state !== "paused") return json(res, 409, { error: "not-on" });
-      writePause(worktree, body.paused);
+      if (!states.includes(current.state)) return json(res, 409, { error: "not-on" });
+      write(worktree, body);
       learning = learningScan(worktree);
       written = updateState(ctx.dir, (fresh) => {
         if (!fresh || !fresh.scan || typeof fresh.scan !== "object") return null;
@@ -700,7 +724,7 @@ function learningPause(req, res, ctx) {
         } catch {}
       }
     }
-    noteEvent(ctx.dir, { type: "learning-pause", paused: body.paused });
+    noteEvent(ctx.dir, event(body));
     ctx.pushState();
     return json(res, 200, { ok: true, learning });
   });

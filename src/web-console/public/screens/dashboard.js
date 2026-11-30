@@ -16,6 +16,7 @@ import {
 } from "../selectors.js";
 import { whenTitle, whenWords } from "../labels.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
+import { postJson } from "../net.js";
 import { el, approvalTip, mdInto, releasesLink, copyButton, lightDismiss, icon, SVG_NS } from "../render.js";
 import { needsRoleNudge, ROLE_NOT_SET } from "../starters.js";
 import { looks, saveLooks } from "../looks.js";
@@ -1483,11 +1484,31 @@ function learningBanner(sc) {
     if (why) b.title = why;
     b.addEventListener("click", () => sendLearning(what));
     r.appendChild(b);
+    if (what === "tidy") {
+      // Not now needs no agent: the server remembers it, on this machine only,
+      // and the nudge stays hidden until the saved lessons change.
+      const later = el("button", "btn sm", "Not now");
+      later.type = "button";
+      later.title = "Hide this until your lessons change.";
+      later.addEventListener("click", () => quietTidyNudge());
+      r.appendChild(later);
+    }
     banner.appendChild(r);
   };
   if (text) row(text, "Review", "review", true);
   if (nudge) row(nudge, "Tidy up", "tidy", !text);
   return banner;
+}
+
+// Hide the tidy-up nudge until the saved lessons change (POST /learning/tidy-quiet;
+// the server pushes the patched scan, so the banner redraws without it). Used by
+// Not now and by a Tidy up that came back with nothing to propose. A failure is
+// quiet: the nudge simply stays, as it did before.
+async function quietTidyNudge() {
+  try {
+    await postJson("/learning/tidy-quiet", {});
+  } catch {}
+  redraw();
 }
 
 // The agent finishing with nothing to show ends the wait early: a Review whose
@@ -1514,6 +1535,9 @@ function watchLearningBusy(busy) {
     clearInterval(timer);
     page.learningBusy = null;
     if (busy.what === "review" || busy.what === "tidy") {
+      // A tidy-up with nothing to propose is an answer: remember it, so the
+      // nudge does not come straight back for the same lessons.
+      if (busy.what === "tidy") quietTidyNudge();
       const none = hooks.banner(busy.what === "tidy" ? "Nothing to tidy up right now." : "No lessons are waiting any more.", "info");
       setTimeout(() => hooks.clearBanner(none), 4000);
     }
