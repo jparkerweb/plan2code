@@ -1,6 +1,6 @@
 [package]
 name = "plan2code-app"
-version = "3.2.0"
+version = "3.2.1"
 description = "Plan2Code desktop app"
 edition = "2021"
 publish = false

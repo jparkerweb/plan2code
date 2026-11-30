@@ -170,7 +170,8 @@ test("the die sits right of the megaphone and opens on the picker, a ledger row 
   await pastTheIntro(s);
   await iconUsable(s, "the dashboard");
   const next = await s.page.evaluate(() => document.getElementById("btn-feedback").nextElementSibling?.id);
-  assert.equal(next, "btn-activities");
+  assert.equal(next, "text-size", "the text size control sits between the megaphone and the die");
+  assert.equal(await s.page.evaluate(() => document.getElementById("text-size").nextElementSibling?.id), "btn-activities");
   await openPicker(s);
   // Snake's seeded best makes it the one played row; the rest sit under Not played yet, A to Z.
   assert.deepEqual(await cardTitles(s), ["Snake", "Bounce Road", "Bug Hunt", "Bumper Ring", "Crossing Rush", "Flock Dash", "Ghoul Rush", "Hot Potato", "Light Trails", "Mini golf", "Rapids Run", "Stack Deploy", "Sunset Drive"]);

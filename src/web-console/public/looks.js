@@ -4,7 +4,7 @@
 // `looks` is a live binding: every file reads the current object, and only
 // this file replaces it.
 
-import { DEFAULT_ACCENT, soundPrefs, soundFilePrefs, DEFAULT_CARD_WIDTH, ACCENTS, accentId, cardWidth, soundKey, soundFileKey } from "./palette.js";
+import { DEFAULT_ACCENT, soundPrefs, soundFilePrefs, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, TEXT_SIZES, ACCENTS, accentId, cardWidth, textSize, soundKey, soundFileKey } from "./palette.js";
 import { normalizeRole, ROLE_NOT_SET } from "./starters.js";
 import { bootData, hooks } from "./state.js";
 import { el } from "./render.js";
@@ -32,6 +32,8 @@ export const DEFAULT_LOOKS = {
   // Which sound file each pickable cue plays (soundFileQuestion: "sound-03").
   ...soundFilePrefs(null),
   width: DEFAULT_CARD_WIDTH,
+  // The top bar's text size, in percent (palette.js TEXT_SIZES).
+  textSize: DEFAULT_TEXT_SIZE,
   hideUnavailable: true,
   // Skip the wake-up intro: never play the dashboard's first-open wake-up (Planny asleep), off by default.
   skipIntro: false,
@@ -77,6 +79,7 @@ export function adoptLooks(saved) {
   Object.assign(looks, soundFilePrefs(looks));
   if (typeof looks.hideUnavailable !== "boolean") looks.hideUnavailable = DEFAULT_LOOKS.hideUnavailable;
   looks.width = cardWidth(looks.width);
+  looks.textSize = textSize(looks.textSize);
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
@@ -190,6 +193,18 @@ const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 
 const effectiveTheme = () => (looks.theme === "system" ? (systemDark() ? "dark" : "light") : looks.theme);
 
+// The top bar's text size control: the label says the size, and a button at an end of the range is spent.
+function paintTextSize() {
+  const at = TEXT_SIZES.indexOf(looks.textSize);
+  const label = $("btn-text-size");
+  if (!label) return;
+  label.textContent = looks.textSize + "%";
+  // The accessible name replaces the visible text, so it carries the size too.
+  label.setAttribute("aria-label", `Text size ${looks.textSize}%, back to 100%`);
+  $("btn-text-smaller").setAttribute("aria-disabled", String(at <= 0));
+  $("btn-text-larger").setAttribute("aria-disabled", String(at >= TEXT_SIZES.length - 1));
+}
+
 export function applyLooks() {
   const root = document.documentElement;
   // The desktop app's shell wears this page's theme and highlight: the resolved
@@ -208,6 +223,9 @@ export function applyLooks() {
   // Before the accent's early return, so a default accent never skips it.
   if (looks.width === DEFAULT_CARD_WIDTH) root.removeAttribute("data-width");
   else root.dataset.width = looks.width;
+  if (looks.textSize === DEFAULT_TEXT_SIZE) root.removeAttribute("data-text-size");
+  else root.dataset.textSize = String(looks.textSize);
+  paintTextSize();
 
   // The default lives in the stylesheet, where it is written once per theme.
   // Clearing the override is how it gets its own values back.

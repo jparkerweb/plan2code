@@ -249,6 +249,17 @@ export function cardWidth(value) {
   return typeof value === "string" && Object.hasOwn(CARD_WIDTHS, value) ? value : DEFAULT_CARD_WIDTH;
 }
 
+// The text size steps, in percent, for the top bar's [-] and [+]. Here for the
+// same reason the card widths are: the page validates a saved `looks.textSize`
+// with textSize(), and the server paints the first-load `data-text-size`.
+export const TEXT_SIZES = [80, 90, 100, 110, 120, 135, 150];
+
+export const DEFAULT_TEXT_SIZE = 100;
+
+export function textSize(value) {
+  return TEXT_SIZES.includes(value) ? value : DEFAULT_TEXT_SIZE;
+}
+
 // The sound files a person can give a cue, sound-01 to sound-19, served from
 // /sounds/<name>.mp3 (static.mjs).
 export const SOUND_FILES = Array.from({ length: 19 }, (_, i) => `sound-${String(i + 1).padStart(2, "0")}`);

@@ -104,16 +104,11 @@
 - About: plan2code-app/ui/theme-early.js
 - Noted: 2026-11-17, implement-review
 
-### The launcher's prompts each open a new readline on stdin, so a test piping several answers at once loses all but the first; drive a multi-prompt flow by writing each answer after a short delay.
+### To drive several launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): each prompt opens a new readline on stdin, so piping all answers at once loses every one after the first.
 - Kind: how-it-works
-- About: src/launcher/plan2code.js
-- Noted: 2026-11-15, implement-review
-
-### To drive launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): it marks stdin as a terminal with a preload file and answers each prompt only once it shows on stdout.
-- Kind: convention
-- About: scripts/test-launcher.mjs
+- About: src/launcher/plan2code.js, scripts/test-launcher.mjs
 - Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
-- Noted: 2026-11-17, implement-review, checked 2026-11-28
+- Noted: 2026-11-15, implement-review
 
 ### To run plan2code-app/ui/app.js in a page test, serve the ui folder over HTTP and stub window.__TAURI__, with platform_info answering { os }; from file:// the module never loads.
 - Kind: how-it-works

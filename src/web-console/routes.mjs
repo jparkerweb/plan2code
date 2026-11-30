@@ -50,7 +50,7 @@ import {
 import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, workflowLabel, workflowTitle } from "./public/answers.js";
 import { CHAT_LIMIT, CHAT_MAX_CHARS } from "./public/chat.js";
 import { cleanSetting, offered } from "./public/subagents.js";
-import { DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, accentId, cardWidth } from "./public/palette.js";
+import { DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
 import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
 import { followCounts, learningScan, learningState, writePause } from "./learning.mjs";
@@ -369,6 +369,10 @@ function renderIndex(ctx) {
   // keys, so there is nothing to escape.
   if (looks && cardWidth(looks.width) !== DEFAULT_CARD_WIDTH) {
     htmlAttrs += ` data-width="${cardWidth(looks.width)}"`;
+  }
+  // Likewise the text size: a fixed list of whole numbers, nothing to escape.
+  if (looks && textSize(looks.textSize) !== DEFAULT_TEXT_SIZE) {
+    htmlAttrs += ` data-text-size="${textSize(looks.textSize)}"`;
   }
   const title = (state && state.title) || "Session";
   const workflow = state && state.workflow;

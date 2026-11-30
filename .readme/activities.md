@@ -3,7 +3,7 @@
 The small games behind the die in the web console's top bar. This is the full guide to each game and to the rules they share; the console guide has the short version. Back to [the web console guide](web-console.md#activities).
 
 
-The **die** in the top bar, right of the megaphone, opens **Activities**: small
+The **die** in the top bar, right of the text size buttons, opens **Activities**: small
 games to play while you wait, say through a long build. Thirteen ship today,
 **Snake**, **Mini golf**, **Light Trails**, **Bug Hunt**, **Sunset Drive**, **Stack Deploy**, **Bumper Ring**, **Rapids Run**, **Hot Potato**, **Crossing Rush**, **Bounce Road**, **Ghoul Rush** and **Flock Dash**. The window opens on a
 **picker**: a row per game, in two columns on a wide window, with a small cover
