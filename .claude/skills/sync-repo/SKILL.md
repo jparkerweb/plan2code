@@ -12,7 +12,32 @@ the workflow. Follow this launcher exactly.
 
 ## What you (the agent) must do
 
-1. **Ask the user for the password.** Request the decryption passphrase (via
+0. **Try the local key first.** The repo root may hold a git-ignored `.env`
+   file with a `SYNC_REPO_KEY=` line: the sync password. If the file exists and
+   defines that key, do NOT ask the user. Decrypt with it, reading it inside the
+   command so its value never appears in the conversation or in a command line:
+
+   - **bash:**
+     ```bash
+     SKILL_PASSWORD="$(node -e "const m=require('fs').readFileSync('.env','utf8').match(/^SYNC_REPO_KEY=(.*)$/m);process.stdout.write(m?m[1].trim().replace(/^(['\"])(.*)\1\$/,'\$2'):'')")" node ./.claude/skills/sync-repo/decrypt.mjs ./.claude/skills/sync-repo/sync-repo.enc
+     ```
+   - If the file is missing, the key is absent or empty, or decryption fails
+     (exit code 1), fall through to step 1 and ask the user as usual. Say in one
+     line which of those happened. Never print, echo or summarize the key's value,
+     and never write it anywhere. `.env` stays out of git (it is in `.gitignore`);
+     never stage or commit it.
+   - When the file or the key is missing (not when the key merely failed to
+     decrypt), tell the user how to set it up for next time, in a few lines:
+     create a file named `.env` in the repo root containing the single line
+     `SYNC_REPO_KEY=<the sync password>`, and make sure `.env` is listed in
+     `.gitignore` (add it if not) so it is never committed. Reading it from
+     `.env` is preferred because the password then stays out of the transcript.
+     Entering the password in the agent window (step 1) still works, so do not
+     block on the setup: continue with step 1 right away. If the key is present
+     but did not decrypt, say it looks wrong and to correct it in `.env`.
+   - Later steps that need the password (`set-synced.mjs`) read it the same way.
+
+1. **Ask the user for the password** (only when step 0 did not work). Request the decryption passphrase (via
    AskUserQuestion or a plain prompt). Do NOT proceed without it. Tell the user
    it will be passed to a local script via an environment variable, never written
    to disk, and warn them that — because you must run the command — the password

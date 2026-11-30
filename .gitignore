@@ -1,3 +1,4 @@
+.env
 specs/
 specs--completed/
 dist/
