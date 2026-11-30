@@ -82,24 +82,14 @@ If `$CHANGELOG_VERSION` > `$RELEASE_VERSION`, compute:
 - `title = "v$CHANGELOG_VERSION"` (plan2code keeps the `v` prefix in release titles)
 - `notes` = the header line `# What's New 🎉`, one blank line, the **fixed header** below (with `$CHANGELOG_VERSION` filled in), one blank line, then the **highlights**, one blank line, then `$SECTION` verbatim (`$SECTION` already starts with the `## vX.Y.Z` heading). Build this as a real multi-line string with **actual newlines** — the `\n\n` shorthand shown elsewhere means "a blank line," never the literal two-character sequence `\` + `n`. Getting this wrong would run the header and the first CHANGELOG heading together with a stray `\n\n` in the published body.
 
-**The fixed header** (the same on every release, so a visitor to the release page finds the install and update commands and the right file without reading the changelog):
+**The fixed header** (the same on every release, so a visitor to the release page finds the install and update commands without reading the changelog):
 
 ````markdown
 **Install:** `npx --allow-git=all git+https://github.com/jparkerweb/plan2code.git#release`  
 **Update:** `plan2code update`
-
-The installer downloads the right app for your system and puts it in place for you, so you only need the files below for a manual download.
-
-| Your system | File |
-| --- | --- |
-| Windows (64-bit Intel or AMD) | `plan2code-app-$CHANGELOG_VERSION-windows-x64.exe` |
-| macOS (Apple silicon) | `plan2code-app-$CHANGELOG_VERSION-macos-arm64` |
-| macOS (Intel) | `plan2code-app-$CHANGELOG_VERSION-macos-x64` |
-| Linux (64-bit Intel or AMD) | `plan2code-app-$CHANGELOG_VERSION-linux-x64` |
-| Any system: check a download | `plan2code-app-$CHANGELOG_VERSION-SHA256SUMS.txt` |
-
-The app files are not code-signed. See [the desktop app guide](https://github.com/jparkerweb/plan2code/blob/main/docs/desktop-app.md#the-app-is-not-code-signed) for what your system may ask and how to answer.
 ````
+
+Do not add the manual-download file table, the installer paragraph or the "not code-signed" note to the notes: the maintainer does not want them in release bodies.
 
 Check the install command against the README's "See it" line before publishing; if it has changed, the README wins.
 
