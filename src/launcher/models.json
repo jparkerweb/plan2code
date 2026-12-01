@@ -6,6 +6,10 @@
       "label": "your account setting"
     },
     {
+      "id": "haiku",
+      "label": "fast and efficient Haiku"
+    },
+    {
       "id": "sonnet",
       "label": "latest Sonnet"
     },
@@ -14,26 +18,26 @@
       "label": "latest Opus"
     },
     {
-      "id": "haiku",
-      "label": "fast and efficient Haiku"
-    },
-    {
-      "id": "opusplan",
-      "label": "Opus in plan mode, Sonnet otherwise"
-    },
-    {
       "id": "fable",
       "label": "Fable for your hardest tasks"
     },
     {
       "id": "best",
       "label": "same model as Opus"
+    },
+    {
+      "id": "opusplan",
+      "label": "Opus in plan mode, Sonnet otherwise"
     }
   ],
   "devin": [
     {
       "id": "adaptive",
       "label": "Adaptive"
+    },
+    {
+      "id": "swe-2-flash-high",
+      "label": "SWE-2 Flash High"
     },
     {
       "id": "swe-2-medium",
@@ -44,20 +48,16 @@
       "label": "SWE-2 High"
     },
     {
-      "id": "claude-opus-5-5-low",
-      "label": "Claude Opus 5.5 Low"
+      "id": "swe-2-1-medium",
+      "label": "SWE-2.1 Medium"
     },
     {
-      "id": "claude-opus-5-5-medium",
-      "label": "Claude Opus 5.5 Medium"
+      "id": "swe-2-1-high",
+      "label": "SWE-2.1 High"
     },
     {
-      "id": "claude-opus-5-5-high",
-      "label": "Claude Opus 5.5 High"
-    },
-    {
-      "id": "claude-sonnet-5-5-low",
-      "label": "Claude Sonnet 5.5 Low"
+      "id": "claude-haiku-5-5-high",
+      "label": "Claude Haiku 5.5 High"
     },
     {
       "id": "claude-sonnet-5-5-medium",
@@ -68,56 +68,12 @@
       "label": "Claude Sonnet 5.5 High"
     },
     {
-      "id": "gpt-6-luna-low",
-      "label": "GPT-6 Luna Low Thinking"
+      "id": "claude-opus-5-5-medium",
+      "label": "Claude Opus 5.5 Medium"
     },
     {
-      "id": "gpt-6-luna-medium",
-      "label": "GPT-6 Luna Medium Thinking"
-    },
-    {
-      "id": "gpt-6-luna-high",
-      "label": "GPT-6 Luna High Thinking"
-    },
-    {
-      "id": "glm-5-3-high",
-      "label": "GLM-5.3 High"
-    },
-    {
-      "id": "gpt-6-1-sol-low",
-      "label": "GPT-6.1 Sol Low Thinking"
-    },
-    {
-      "id": "gpt-6-1-sol-medium",
-      "label": "GPT-6.1 Sol Medium Thinking"
-    },
-    {
-      "id": "gpt-6-1-sol-high",
-      "label": "GPT-6.1 Sol High Thinking"
-    },
-    {
-      "id": "claude-haiku-5-5-high",
-      "label": "Claude Haiku 5.5 High"
-    },
-    {
-      "id": "gpt-6-astra-low",
-      "label": "GPT-6 Astra Low Thinking"
-    },
-    {
-      "id": "gpt-6-astra-medium",
-      "label": "GPT-6 Astra Medium Thinking"
-    },
-    {
-      "id": "gpt-6-astra-high",
-      "label": "GPT-6 Astra High Thinking"
-    },
-    {
-      "id": "swe-2-flash-high",
-      "label": "SWE-2 Flash High"
-    },
-    {
-      "id": "claude-fable-5-2-low",
-      "label": "Claude Fable 5.2 Low"
+      "id": "claude-opus-5-5-high",
+      "label": "Claude Opus 5.5 High"
     },
     {
       "id": "claude-fable-5-2-medium",
@@ -128,8 +84,40 @@
       "label": "Claude Fable 5.2 High"
     },
     {
-      "id": "gemini-4-hydrogen-low",
-      "label": "Gemini 4 Hydrogen Low"
+      "id": "fusion-claude-opus-5-5-medium-sidekick-swe-2-1-medium",
+      "label": "Fusion (Claude Opus 5.5 Medium + SWE-2.1 Medium)"
+    },
+    {
+      "id": "gpt-6-luna-medium",
+      "label": "GPT-6 Luna Medium Thinking"
+    },
+    {
+      "id": "gpt-6-luna-high",
+      "label": "GPT-6 Luna High Thinking"
+    },
+    {
+      "id": "gpt-6-1-sol-medium",
+      "label": "GPT-6.1 Sol Medium Thinking"
+    },
+    {
+      "id": "gpt-6-1-sol-high",
+      "label": "GPT-6.1 Sol High Thinking"
+    },
+    {
+      "id": "gpt-6-astra-medium",
+      "label": "GPT-6 Astra Medium Thinking"
+    },
+    {
+      "id": "gpt-6-astra-high",
+      "label": "GPT-6 Astra High Thinking"
+    },
+    {
+      "id": "gemini-3-8-flash-medium",
+      "label": "Gemini 3.8 Flash Medium"
+    },
+    {
+      "id": "gemini-3-8-flash-high",
+      "label": "Gemini 3.8 Flash High"
     },
     {
       "id": "gemini-4-hydrogen-medium",
@@ -140,8 +128,12 @@
       "label": "Gemini 4 Hydrogen High"
     },
     {
-      "id": "gemini-4-neon-low",
-      "label": "Gemini 4 Neon Low"
+      "id": "gemini-4-carbon-medium",
+      "label": "Gemini 4 Carbon Medium"
+    },
+    {
+      "id": "gemini-4-carbon-high",
+      "label": "Gemini 4 Carbon High"
     },
     {
       "id": "gemini-4-neon-medium",
@@ -150,32 +142,36 @@
     {
       "id": "gemini-4-neon-high",
       "label": "Gemini 4 Neon High"
+    },
+    {
+      "id": "glm-5-3-high",
+      "label": "GLM-5.3 High"
     }
   ],
   "codex": [
     {
-      "id": "gpt-6-astra",
-      "label": "GPT-6 Astra"
-    },
-    {
-      "id": "gpt-6.1-sol",
-      "label": "GPT-6.1 Sol"
+      "id": "gpt-6-luna",
+      "label": "GPT-6 Luna"
     },
     {
       "id": "gpt-6.1-terra",
       "label": "GPT-6.1 Terra"
     },
     {
-      "id": "gpt-6-luna",
-      "label": "GPT-6 Luna"
-    },
-    {
-      "id": "gpt-6.2-astra",
-      "label": "GPT-6.2 Astra"
+      "id": "gpt-6.1-sol",
+      "label": "GPT-6.1 Sol"
     },
     {
       "id": "gpt-6.2-sol",
       "label": "GPT-6.2 Sol"
+    },
+    {
+      "id": "gpt-6-astra",
+      "label": "GPT-6 Astra"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "label": "GPT-6.2 Astra"
     }
   ],
   "strengths": {
@@ -198,7 +194,7 @@
         "model": "swe-2-flash-high"
       },
       "balanced": {
-        "model": "swe-2-high"
+        "model": "swe-2-1-high"
       },
       "best": {
         "model": "claude-opus-5-5-medium"

@@ -22,6 +22,7 @@ export const POINTER_FILES = {
   workspace: "console-workspace.md",
   subagents: "console-subagents.md",
   review: "building-review.md",
+  interface: "console-interface.md",
   learning: "console-launches.md",
 };
 

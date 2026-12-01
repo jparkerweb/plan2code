@@ -171,8 +171,9 @@ The same journey is four commands, each in a new conversation:
 3. `/plan2code-3-implement specs/task-api/overview.md`, once per phase. It finds the next open phase itself.
 4. `/plan2code-4-finalize specs/task-api/overview.md`. Verifies, updates docs, and archives the spec.
 
-Add `--web` to any of them (for example `/plan2code-1-plan --web`) to open that step straight on the
-web console without being asked. Every command and argument is in the README's
+Typed on their own they start in your saved default (say "make the terminal my default" once to
+set it; until then they ask). Add `--web` to any of them (for example `/plan2code-1-plan --web`) to
+open that step straight on the web console for one session. Every command and argument is in the README's
 [Prefer the terminal?](../README.md#prefer-the-terminal) section. You can switch between terminal and
 console at any point, because the files under `specs/` are the only state.
 

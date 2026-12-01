@@ -1,9 +1,9 @@
-// Plan2Code Web Console - the small commands: keep, forget, delete-spec, handoff, delete-handoff, status and stop.
+// Plan2Code Web Console - the small commands: keep, forget, delete-spec, handoff, delete-handoff, status, stop and interface.
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { SESSIONS_DIR, appendEvent, readJson } from "./files.mjs";
+import { HERE, HOME_DIR, INTERFACE_FILE, INTERFACES, SESSIONS_DIR, appendEvent, ensureDir, nowIso, readJson, savedInterface, writeJsonAtomic } from "./files.mjs";
 import { SERVER_MAX_LIFE_MS, attachmentName, healthOk, listHandles, pidAlive, projectRoot, repoRoots, resultWaiting, sessionDir } from "./sessions.mjs";
 import { removeSpec } from "./scan.mjs";
 import { isOpen, rule } from "./patches.mjs";
@@ -303,4 +303,55 @@ export async function cmdStop() {
     } catch {}
   }
   print({ ok: true, stopped, ...(skipped ? { skippedStaleHandles: skipped } : {}) });
+}
+
+/* ------------------------------------------------------------ interface */
+
+// Every skill's first step: terminal or web console? The answer comes from the
+// person's request, else their one saved default, and only when neither says
+// does a skill ask. An answer is never saved on its own: the person opts in to
+// a default by asking for one. The rule is printed here rather than written
+// into every skill prompt: those sit at their size limit, and one copy
+// cannot drift.
+const INTERFACE_NAMES = { web: "web console", terminal: "terminal" };
+const INTERFACE_CUES =
+  "Cues for the web console: --web, `Use the web console for this session.`, or words such as " +
+  "web console, Plan2Code UI, browser page, interactive HTML session. Cues for the terminal: " +
+  "--terminal, or asking for the terminal. A task that is merely about web code is not a cue. " +
+  "Drop a flag from the argument.";
+
+function interfaceRule(saved) {
+  const set = `node "${path.join(HERE, "console.mjs")}" interface --set web|terminal`;
+  const switching =
+    'Mid-session, "web console" or "terminal" from the person switches (console-interface.md → Switching mid-session) and leaves the default alone.';
+  if (saved) {
+    return (
+      `Use the ${INTERFACE_NAMES[saved]}: it is the person's saved default, so do not ask. ` +
+      `Only a cue in their request for this skill overrides it, for this session only. ${INTERFACE_CUES} ` +
+      `${switching} Asked to change the default: ${set}; --set ask clears it, so the next skill asks again.`
+    );
+  }
+  return (
+    `No default saved. A cue in the person's request decides. ${INTERFACE_CUES} ` +
+    "Without one, ask: web console (suggested: a browser page, easier for sign-offs) or terminal. " +
+    "Save nothing from the answer. After asking, add one line: say \"make the terminal (or web console) my default\" " +
+    `and no skill asks again. Asked for a default: ${set}. ${switching}`
+  );
+}
+
+export function cmdInterface() {
+  if (args.set === undefined) {
+    const saved = savedInterface();
+    print({ interface: saved, rule: interfaceRule(saved) });
+    return;
+  }
+  if (args.set === "ask") {
+    fs.rmSync(INTERFACE_FILE, { force: true });
+    print({ ok: true, interface: null });
+    return;
+  }
+  if (!INTERFACES.includes(args.set)) die("--set takes web, terminal or ask", 2);
+  ensureDir(HOME_DIR);
+  writeJsonAtomic(INTERFACE_FILE, { interface: args.set, at: nowIso() });
+  print({ ok: true, interface: args.set });
 }

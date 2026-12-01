@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.2.1 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.2.2 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -277,9 +277,10 @@ Each one is a card on the dashboard and a command in your agent. Which cards lig
 
 ### Prefer the terminal?
 
-Every skill also runs right in the terminal. Each one asks at the start whether you want the web
-console or the terminal; add `--web` to skip the question and go straight to the web console:
-`/plan2code-1-plan --web plan a REST API for tasks`.
+Every skill also runs right in the terminal. Typed on its own, a skill starts in your saved default;
+with none saved it asks "web console or terminal?" each time, until you say "make the terminal (or
+web console) my default". Add `--web` (`/plan2code-1-plan --web plan a REST API for tasks`) or
+`--terminal` to override that for one session.
 
 ---
 

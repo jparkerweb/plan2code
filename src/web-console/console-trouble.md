@@ -6,7 +6,7 @@
 | `wait` returns 20 | `open --resume <sid>`, give the new link; nothing they typed is lost |
 | They close the tab | Nothing: drafts are saved and the link restores everything |
 | Your session ends mid-flight | Their answers stay on disk; a fresh session runs `status` (or `open --resume`, which reports `pendingResult:true`) and `wait` returns them |
-| They ask to go back to the terminal | `finish`, then `stop`, and continue; files under `specs/` are unchanged |
+| They ask to go back to the terminal | Post the "Carrying on in the terminal" `finish`, then `stop`, and continue (`console-interface.md` → Switching mid-session); files under `specs/` are unchanged |
 | The page is dead, the server will not answer, or the session is abandoned with no finish | `stop --session <sid> --force` (a plain `stop` with no finish is refused, exit 3) |
 | Picking up a paused session | `open --resume <sid>` clears the paused `finish` and its open questions; re-ask what you need (`console-stop.md`) |
 | The same result arrives twice | Your harness killed `wait` after the hand-over. Handle it once; most of a repeated patch is harmless since items merge by id, but `thread` appends: leave out entries you already sent |

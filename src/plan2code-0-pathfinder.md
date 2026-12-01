@@ -12,7 +12,7 @@ Read references/grilling.md at the first question you grill (Chart Step 2, or a 
 
 ## Interface
 
-The FIRST thing you do, before anything else in this file — before Step 0: ask **web console** (browser page, suggested) or **terminal**? Console → run `node "<D>/console.mjs" open --workflow pathfinder` before reading (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir), then read <D>/console.md and <D>/notes/pathfinder.md. Switchable anytime. If the argument already says which (`--web` or `Use the web console for this session.`), take it and do not ask; drop the flag. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Step 0.
+The FIRST thing you do, before anything else in this file — before Step 0: **terminal** or **web console**? Run `node "<D>/console.mjs" interface` (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir) and follow its rule: the request or the saved default decides; ask only if it says so or the command fails. Console → run `node "<D>/console.mjs" open --workflow pathfinder` before reading, then read <D>/console.md and <D>/notes/pathfinder.md. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Step 0.
 
 ## Backend
 

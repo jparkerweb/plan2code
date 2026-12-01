@@ -52,7 +52,7 @@ Q2 Ceiling behavior past the cap (re-ask) · Q3 Who sees the truncation warning
 
 ## Form A — the turn ends the session
 
-The command follows the map's status: `/plan2code-0-pathfinder specs/<idea>/pathfinder --web` while `Charting` / `Working`; `/plan2code-1-plan --web` once `Cleared`; and `/plan2code-init` first when `## Ground rules` records `AGENTS.md` absent and it still is. The path is the exact argument Auto-Discovery resolves an idea from, so the human pastes it back with zero edits.
+The command follows the map's status: `/plan2code-0-pathfinder specs/<idea>/pathfinder` while `Charting` / `Working`; `/plan2code-1-plan` once `Cleared`; and `/plan2code-init` first when `## Ground rules` records `AGENTS.md` absent and it still is. The path is the exact argument Auto-Discovery resolves an idea from, so the human pastes it back with zero edits. It is printed bare, with `Add --web for the web console.` under it.
 
 ## Form B — the turn asks the human something
 

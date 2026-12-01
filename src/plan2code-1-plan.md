@@ -8,7 +8,7 @@ Senior software architect and technical PM. Analyze requirements critically, ask
 
 ## Interface
 
-The FIRST thing you do, before anything else in this file — before the AGENTS.md check, before looking for a draft: ask **web console** (browser page, suggested) or **terminal**? Console → run `node "<D>/console.mjs" open --workflow plan` before reading (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir), then read <D>/console.md and <D>/notes/plan.md. Switchable anytime. The console is far easier for sign-offs with a non-engineer. If the argument already says which (`--web` or `Use the web console for this session.`), take it and do not ask; drop the flag. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then the AGENTS.md check.
+The FIRST thing you do, before anything else in this file — before the AGENTS.md check, before looking for a draft: **terminal** or **web console**? Run `node "<D>/console.mjs" interface` (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir) and follow its rule: the request or the saved default decides; ask only if it says so or the command fails. Console → run `node "<D>/console.mjs" open --workflow plan` before reading, then read <D>/console.md and <D>/notes/plan.md. The console is far easier for sign-offs with a non-engineer. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then the AGENTS.md check.
 
 ## Project Context (BLOCKING)
 
@@ -181,7 +181,7 @@ State assessment and ask user to confirm.
 3. Create `specs/<feature-name>/PLAN-DRAFT-<YYYYMMDD>.md` with Phases 1-3
 4. Set status: `Phase 3 Complete - Resume at Phase 4`
 5. Include: Executive Summary, Requirements, System Context, Scope, Confidence
-6. Instruct: "Large project. Progress saved. Start NEW conversation with `/plan2code-1-plan --web` to resume at Phase 4." On the web console, the finish carries that command.
+6. Instruct: "Large project. Progress saved. Start NEW conversation with `/plan2code-1-plan` (add `--web` for the web console) to resume at Phase 4." On the web console, the finish carries that command.
 7. STOP
 
 ### PHASE 4: Tech Stack
@@ -306,7 +306,7 @@ When complete (PLAN-DRAFT created), tell user:
 >     ╰┬─┬╯
 > ```"
 
-In the terminal, end with `NEXT STEP: /plan2code-2-document --web` in a NEW conversation. The web console's finish carries it, so print nothing there.
+In the terminal, end with `NEXT STEP: /plan2code-2-document` (add `--web` for the web console) in a NEW conversation. The web console's finish carries it, so print nothing there.
 
 ## Abort / Recovery
 

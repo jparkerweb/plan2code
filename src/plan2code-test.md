@@ -8,7 +8,7 @@ Finds code no test covers and writes the missing tests. Asks where to look, find
 
 ## Interface
 
-The FIRST thing you do, before anything else in this file, before reading the code: ask **web console** (browser page, suggested) or **terminal**? Console → run `node "<D>/console.mjs" open --workflow test` before reading (<D>: references/web-console/ beside this SKILL.md (~/.agents/skills/plan2code-test/references/web-console/ globally) or the dir in ~/.plan2code/console/console-dir), then read <D>/console.md and <D>/notes/test.md. Every question, the plan and the results go through it. Switchable anytime. If the argument already says which (`--web` or `Use the web console for this session.`), take it and do not ask; drop the flag. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Project Context.
+The FIRST thing you do, before anything else in this file, before reading the code: **terminal** or **web console**? Run `node "<D>/console.mjs" interface` (<D>: references/web-console/ beside this SKILL.md (~/.agents/skills/plan2code-test/references/web-console/ globally) or the dir in ~/.plan2code/console/console-dir) and follow its rule: the request or the saved default decides; ask only if it says so or the command fails. Console → run `node "<D>/console.mjs" open --workflow test` before reading, then read <D>/console.md and <D>/notes/test.md. Every question, the plan and the results go through it. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Project Context.
 
 ## Project Context
 
@@ -133,11 +133,11 @@ Write the missing tests for [scope]: [N] source files with no test, across [runn
 [Commands confirmed, coverage run or skipped, nearest tests read]
 
 ---
-**Next:** New conversation with `/plan2code-1-plan --web`, attach this file.
+**Next:** New conversation with `/plan2code-1-plan` (add `--web` for the web console), attach this file.
 Resume at Phase 2 (System Context).
 ```
 
-3. Say: "Created `specs/<name>/PLAN-DRAFT-<date>.md`. Start a new conversation with `/plan2code-1-plan --web` to continue." End the run (Session End, escalated).
+3. Say: "Created `specs/<name>/PLAN-DRAFT-<date>.md`. Start a new conversation with `/plan2code-1-plan` (add `--web` for the web console) to continue." End the run (Session End, escalated).
 
 ### Step 4: Style
 
@@ -191,7 +191,7 @@ Work summary: the scope, how gaps were found (matching, and coverage run or skip
 
 **Next step**, as the closing line:
 - A bug was kept: "NEXT STEP (NEW conversation): `/plan2code-diagnose` with `[test file]` › `[case]` as the reproduction."
-- Escalated: "NEXT STEP (NEW conversation): `/plan2code-1-plan --web` with `specs/<name>/PLAN-DRAFT-<date>.md`."
+- Escalated: "NEXT STEP (NEW conversation): `/plan2code-1-plan` (add `--web` for the web console) with `specs/<name>/PLAN-DRAFT-<date>.md`."
 - Otherwise: "Commit the new tests with `/plan2code-git`."
 
 On the console, post `finish` with the tests added and their results in `headline`, `"dashboard": true`, and `command` `/plan2code-diagnose` when a bug was kept (`/plan2code-1-plan` when escalated), else no `command`. No `commit` field: `body` says to commit the new tests with `/plan2code-git`.

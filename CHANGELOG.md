@@ -4,6 +4,19 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.2.2 (2026-11-30)
+
+### ✨ Added
+
+- **Remembered interface**: a skill started on its own opens in your saved default, terminal or web console, instead of asking every run. With no default saved it asks as before, and saves nothing until you say "make the terminal (or web console) my default" (`console.mjs interface --set`, saved in `~/.plan2code/console/interface.json` for every project). `--web`, `--terminal` or plain words override it for one session, and a session can switch either way mid-run. The desktop app and the dashboard always use the web console. Next-step commands are printed bare, with a note that `--web` opens the web console; the console's own finish card still adds `--web`.
+- **launcher**: Devin's model menu offers SWE-2.1, Gemini 4 Carbon and Gemini 3.8 Flash at Medium and High, and a Fusion model (Claude Opus 5.5 Medium with SWE-2.1 Medium as its sidekick).
+
+### 🔧 Changed
+
+- **launcher**: the model menus are sorted by vendor, lighter models before stronger ones, Medium before High.
+- **launcher**: Devin's menu no longer lists Low-effort models, to stay within its 30 entries. If you chose one for Thrifty, Balanced or Best, the loop now uses the shipped choice; add the model under User Preferences, Agents & models, Add a model to keep using it.
+- **Implementation Loop**: Devin's Balanced strength uses SWE-2.1 High (was SWE-2 High), at the same price.
+
 ## v3.2.1 (2026-11-29)
 
 ### ✨ Added

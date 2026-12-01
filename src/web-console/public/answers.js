@@ -451,8 +451,8 @@ export function workflowLabel(workflow) {
 export const CONSOLE_WORKFLOWS = FLOW_SKILLS.map((s) => s.command).filter(Boolean);
 
 // Rides on the end of the command as part of the skill's argument. Every
-// console skill takes it as the answer to "web console or terminal?" instead
-// of asking again. It must stay clear of "brief", "recap" and "minutes":
+// console skill takes it as a one-session cue for the web console, ahead of
+// the person's saved default. It must stay clear of "brief", "recap" and "minutes":
 // pathfinder reads any of those in its argument as a request for a brief.
 export const CONTINUE_IN_CONSOLE = "--web";
 
@@ -464,7 +464,7 @@ const CONSOLE_SENTENCE = /\s*Use the web console for this session\.?/gi;
  * What the Copy button on the finished screen puts on the clipboard.
  *
  * Someone who worked the whole session in the browser should land back in the
- * browser, not be asked the interface question as though they were new. The
+ * browser, even when their saved default is the terminal. The
  * `--web` flag goes on the same line as the command, because what follows a
  * slash command is its argument, and a pasted second line is not reliably that.
  * A command written with the long sentence is copied with the flag instead.

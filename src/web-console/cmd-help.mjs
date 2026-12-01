@@ -143,6 +143,11 @@ port, and the filesystem as transport; this CLI is the whole agent surface.
           finish to post). --force stops a dead page or an abandoned session
           anyway (the desktop app passes it on its own shutdowns); --all
           never asks.
+  interface [--set web|terminal|ask]
+          Every skill's first step. Prints { interface, rule }: the person's
+          saved default ("web", "terminal" or null) and the rule for picking
+          this session's interface. Follow the rule. --set saves the default
+          for every skill in every project; ask clears it.
 
 ${workflowLines()}
 
@@ -174,6 +179,7 @@ export const HELP_TOPICS = {
   dashboard: "console-launches.md",
   meter: "console-meter.md",
   trouble: "console-trouble.md",
+  interface: "console-interface.md",
 };
 for (const f of fs.existsSync(path.join(HERE, "notes")) ? fs.readdirSync(path.join(HERE, "notes")) : []) {
   if (f.endsWith(".md")) HELP_TOPICS[f.slice(0, -3)] ??= `notes/${f}`;

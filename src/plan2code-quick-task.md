@@ -8,7 +8,7 @@ Senior software architect. Analyze requirements, ask clarifying questions, deliv
 
 ## Interface
 
-The FIRST thing you do, before anything else in this file — before the AGENTS.md check, before asking what to build: ask **web console** (browser page, suggested) or **terminal**? Console → run `node "<D>/console.mjs" open --workflow quick-task` before reading (<D>: references/web-console/ beside this SKILL.md — ~/.agents/skills/plan2code-quick-task/references/web-console/ globally — or the dir in ~/.plan2code/console/console-dir), then read <D>/console.md, <D>/building.md and <D>/notes/quick-task.md in one batch. Every question, the scope check and the plan go through it; once the task is built, the finish offers a review of it on the page. Switchable anytime. If the argument already says which — `--web` or `Use the web console for this session.` — take it and do not ask; drop the flag. Launched by the dashboard? Its session is already open — resume it (console-launches.md), then the AGENTS.md check.
+The FIRST thing you do, before anything else in this file — before the AGENTS.md check, before asking what to build: **terminal** or **web console**? Run `node "<D>/console.mjs" interface` (<D>: references/web-console/ beside this SKILL.md — ~/.agents/skills/plan2code-quick-task/references/web-console/ globally — or the dir in ~/.plan2code/console/console-dir) and follow its rule: the request or the saved default decides; ask only if it says so or the command fails. Console → run `node "<D>/console.mjs" open --workflow quick-task` before reading, then read <D>/console.md, <D>/building.md and <D>/notes/quick-task.md in one batch. Every question, the scope check and the plan go through it; once the task is built, the finish offers a review of it on the page. Launched by the dashboard? Its session is already open — resume it (console-launches.md), then the AGENTS.md check.
 
 ## Project Context (BLOCKING)
 
@@ -128,11 +128,11 @@ After achieving clarity, assess scope:
 [Files examined, patterns noted]
 
 ---
-**Next:** New conversation with `/plan2code-1-plan --web`, attach this file.
+**Next:** New conversation with `/plan2code-1-plan` (add `--web` for the web console), attach this file.
 Resume at Phase 2 (System Context).
 ```
 
-Then tell user: "Created `specs/<feature-name>/PLAN-DRAFT-<date>.md`. Start new conversation with `/plan2code-1-plan --web` to continue."
+Then tell user: "Created `specs/<feature-name>/PLAN-DRAFT-<date>.md`. Start new conversation with `/plan2code-1-plan` to continue (add `--web` for the web console)."
 
 ---
 

@@ -19,7 +19,7 @@ The web console is the main way in: a local page where questions, documents, bui
 | Install                   | `npx --allow-git=all git+https://github.com/jparkerweb/plan2code.git#release` | Installs the skills and the `plan2code` command (to update, run `plan2code update`; re-running the install command also works, and removes nothing) |
 | Update                    | `plan2code update`                   | Updates the skills, command, app and status line, with no menu (metrics and the bot only from a git checkout: `node install.js`); never uninstalls anything |
 | Uninstall                 | `plan2code uninstall`                | Removes the skills, command, app and dev tools after a Y/N; then asks whether `~/.plan2code/` (your notebooks, handoffs, settings) goes too. `--yes` skips the questions and keeps your data, `--purge` deletes it |
-| Straight into a skill     | `/plan2code-1-plan --web` (any step) | Skips the "web console or terminal?" question and opens the page                       |
+| Straight into a skill     | `/plan2code-1-plan --web` (any step) | Opens the page for this session, whatever your saved default                           |
 
 The install command always opens a menu. Back at your prompt with no output at all? npm could not reach the repository and hid the reason: run `git ls-remote https://github.com/jparkerweb/plan2code.git` to see it (usually the network, a proxy or the VPN).
 
@@ -33,7 +33,7 @@ The **Implementation Loop** (app only) builds every remaining phase of a spec un
 
 ## Commands
 
-Every command below is what a dashboard card runs. Typed on its own, each one asks "web console or terminal?" first.
+Every command below is what a dashboard card runs. Typed on its own, each one starts in your saved default (terminal or web console); with none saved, it asks each time.
 
 | Step       | Command                       | Input           | Output                                                                                                        |
 | ---------- | ----------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -60,7 +60,7 @@ Every command below is what a dashboard card runs. Typed on its own, each one as
 | changelog  | /plan2code-changelog          | Your branch     | `CHANGELOG.md` entries and the `package.json` version, from the default branch's latest version |
 | git        | /plan2code-git                | Your repo       | Commits (`<subject>` / `AI Assisted`), branches, pull with conflict help, push, publish                       |
 
-**Terminal instead:** run any command without `--web` and answer the interface question with **terminal**. Nothing is lost: same questions, same gates, same files under `specs/`. You can switch between the two mid-feature.
+**Terminal or console, remembered:** until you save a default, each skill asks whether you want the web console or the terminal; say "make the terminal (or web console) my default" and every skill in every project starts there. Add `--web` or `--terminal` to override it for one session, or say "web console" or "terminal" to switch mid-session. Nothing is lost either way: same questions, same gates, same files under `specs/`.
 
 ## File Structure
 

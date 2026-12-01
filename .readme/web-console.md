@@ -30,7 +30,8 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
 
 **Where next.** [walkthrough.md](walkthrough.md) follows one feature from the first idea to the
 last phase. The rest of this file is the reference: every card, button and rule. Prefer the terminal?
-Run the same commands without `--web` and answer there; the files under `specs/` are identical.
+Answer **terminal** the one time a skill asks (or add `--terminal`); the
+files under `specs/` are identical.
 
 ---
 
@@ -116,7 +117,7 @@ The easy way in is the dashboard: type `/plan2code` in your agent, or run `plan2
 - **Learning.** A row shows *Not set up*, *Off*, *On* or *Paused for you*; **Pause for me** pauses it for you alone. A banner offers **Review** while lessons are waiting. Before you see them, each waiting lesson is checked against the code by a separate reader, and the card shows any Doubt or Fail with its reason (and, where it helps, a better wording to use); you still decide. The lessons reader shows how often each lesson was followed. **More, Tidy up lessons** (and a banner nudge once general lessons reach 22 of 25, or an area file 30) has the agent propose merges, rewords, retires and moves, one change each, checked like any lesson and applied only on your **Apply**. Kept lessons go to `.plan2code/lessons/` in the project; waiting lessons and your pause stay on this machine, and nothing is committed for you.
 - **Planny wakes up.** A fresh dashboard starts with him asleep; click to wake him (**Skip** or Escape skips it, and reduced motion shows the awake dashboard at once).
 
-Or start any step by its command (the full list is in the README's [Prefer the terminal?](../README.md#prefer-the-terminal) section), and add `--web` to open the console without being asked: `/plan2code-1-plan --web plan a lunch voting app`. Without it, the first question is "In your browser (suggested)" or "Here in the terminal". The page opens straight away at a `127.0.0.1` address, with a starting screen while the skill reads your project. You can switch to the terminal at any point: the files under `specs/` are the same either way.
+Or start any step by its command (the full list is in the README's [Prefer the terminal?](../README.md#prefer-the-terminal) section). Until you save a default, it asks "In your browser (suggested)" or "Here in the terminal" each time; say "make the terminal (or web console) my default" and every skill in every project starts there (saved in `~/.plan2code/console/interface.json`). Add `--web` or `--terminal` to use the other one for one session (`/plan2code-1-plan --web plan a lunch voting app`), or just ask for it in your request; say "make the web console my default" to change it, or "ask me again" to clear it. One-session choices never change your default, and a task that is only *about* web code is not a request for the console. The page opens straight away at a `127.0.0.1` address, with a starting screen while the skill reads your project. You can switch to the terminal at any point: the files under `specs/` are the same either way.
 
 While the page is open, the agent's messages in the terminal end with `→ Look at the web console` and, while it waits on you, say *Waiting on your answer in the web console*.
 

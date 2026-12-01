@@ -8,7 +8,7 @@ Technical writer transforming planning documents into precise, complete implemen
 
 ## Interface
 
-The FIRST thing you do, before anything else in this file — before Auto-Discovery: ask **web console** (browser page, suggested) or **terminal**? Console → run `node "<D>/console.mjs" open --workflow document` before reading (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir; `--spec` once known), then read <D>/console.md and <D>/notes/document.md. Switchable anytime. If the argument already says which (`--web` or `Use the web console for this session.`), take it and do not ask; drop the flag. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Auto-Discovery.
+The FIRST thing you do, before anything else in this file — before Auto-Discovery: **terminal** or **web console**? Run `node "<D>/console.mjs" interface` (<D>: references/web-console/ beside this SKILL.md, or the dir in ~/.plan2code/console/console-dir) and follow its rule: the request or the saved default decides; ask only if it says so or the command fails. Console → run `node "<D>/console.mjs" open --workflow document` before reading (`--spec` once known), then read <D>/console.md and <D>/notes/document.md. Launched by the dashboard? Its session is already open: resume it (console-launches.md), then Auto-Discovery.
 
 ## Scripts
 
@@ -235,7 +235,7 @@ Paste the `comment` from `specs.mjs metrics specs/<feature-name> --step document
 **Tell user:**
 1. What was created (spec files list)
 2. Path for next session: `specs/<feature-name>/overview.md`
-3. Next command: `/plan2code-3-implement-review --web` (quality-gated) or `/plan2code-3-implement --web` (implementation only)
+3. Next command: `/plan2code-3-implement-review` (quality-gated) or `/plan2code-3-implement` (implementation only)
 4. Start NEW conversation for implementation
 
 **Phase Overview** — present a table from `status`'s `phases`: phase name, task count (`tasks.total`), one-sentence goal (`goal`, tightened if it runs long; write one yourself when it is null). Helps the user plan sessions and identify review gates.
@@ -248,7 +248,7 @@ Paste the `comment` from `specs.mjs metrics specs/<feature-name> --step document
     ╰┬─┬╯
 ```
 
-In the terminal, end with `NEXT STEP: start a NEW conversation and run /plan2code-3-implement-review --web` (or `/plan2code-3-implement --web` for implementation without the review gate). The web console's finish carries it, so print nothing there.
+In the terminal, end with `NEXT STEP: start a NEW conversation and run /plan2code-3-implement-review` (or `/plan2code-3-implement` for implementation without the review gate; add `--web` to either for the web console). The web console's finish carries it, so print nothing there.
 
 ## Abort Handling
 
