@@ -4,6 +4,17 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.2.3 (2026-12-02)
+
+### 🔧 Changed
+
+- **Docs**: the README banner carries the tagline "Plan it. Approve it. Let it build." and the Apache 2.0 license.
+
+### 🐛 Fixed
+
+- **Docs**: the desktop app pictures in the README, the desktop app guide and the landing page (the launch card, the app with its terminal docked, and the Implementation Loop's setup, banner and stop screen) are real captures instead of labeled placeholders.
+- **For contributors**: `node scripts/capture-screenshots.mjs --app` captures the five desktop app pictures from the app's own page with a stand-in for its Rust side, `node scripts/make-banner.mjs` draws the banner from the console's step poses, and `make-app-placeholders` is gone.
+
 ## v3.2.2 (2026-11-30)
 
 ### ✨ Added
