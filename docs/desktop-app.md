@@ -127,7 +127,7 @@ separate context-window meter of its own, so there is only ever one gauge to rea
 threshold is tuned. The terminal panel has its own toolbar: dock it to the bottom or the right, collapse
 it to a thin strip, or maximize it; its size is remembered. An "agent may need you" badge appears on a
 collapsed or small panel once the agent has sat quiet for a while. **Change project** (in the project
-menu) asks first if an agent is running, then stops it and the console before opening the new folder. It shows the same folder picker, with **Choose a folder** first and the recent folders under it (the one already open is left out); Cancel or Escape keeps the project as it is.
+menu) asks first if an agent is running, then stops it and the console before opening the new folder, where the same agent starts again on the same model, effort and permission mode (with no agent in use, the launch card shows instead). It shows the same folder picker, with **Choose a folder** first and the recent folders under it (the one already open is left out); Cancel or Escape keeps the project as it is.
 
 If the console itself ever needs reconnecting (it stopped, or the skills were just updated), every path
 to that offers the same **Reconnect the console** button — never "Restart the console" in one place and
@@ -326,11 +326,11 @@ findings still open, including ones an earlier round could not fix. From there:
 
 When a newer release is out, the app's top bar shows **Update available** with **Update and restart**
 and a **What's new** link to the release page. **Update and restart** installs the newest release (the
-same installer `plan2code update` runs, with its progress in the bar) and then reopens the app on the
+same installer `plan2code update` runs; the bar shows its compact progress lines, ending in the installer summary) and then reopens the app on the
 same project; no terminal is needed. A running file cannot be overwritten on Windows, but the installer
 renames it aside and the app then restarts into the new one. If an agent or a loop is running, the app
 asks first (the same check as closing the window, with Stay as the default); answer Stay and the bar
-offers **Restart Plan2Code** for when you are ready. If the update fails, the app you have keeps running
+offers **Restart Plan2Code** for when you are ready. If the update fails or runs past its five-minute limit, the child installer is stopped, the app you have keeps running
 and the bar says why; you can press the button again or run `plan2code update` in a terminal. After the
 restart the bar says **Updated to vX** once. The app asks again every few hours while it stays open, and
 says so when it cannot check (git missing, or no answer from GitHub). The dashboard's own **Update

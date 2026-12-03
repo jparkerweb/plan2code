@@ -92,8 +92,9 @@ file directly after checking it against the release's checksum list.
 - [ ] **Change project** in the top bar's project menu, with an agent running: it asks first, then the folder
       picker (Choose a folder, then recent folders) opens; canceling the picker leaves the running agent and its project untouched
 - [ ] Start the app with no arguments: it shows the folder picker, not the last project; a recent folder opens in one click
-- [ ] Change project, pick a different folder: the old agent and console stop, the new folder opens
-      on the launch card (or the checklist, if its own first run has not passed yet)
+- [ ] Change project, pick a different folder: the old agent and console stop, and the same agent starts in the new folder
+      on the same model and mode, with its dashboard showing (the launch card, or the checklist if its own
+      first run has not passed yet, only when no agent was in use)
 - [ ] Reload the window (or navigate away and back) while an agent is running: the terminal redraws
       from where it was, not blank, and the dashboard reconnects to the same session
 - [ ] When the app and the installed skills differ in version, the bar's right end offers **Update

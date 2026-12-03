@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.2.3 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.2.4 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -308,6 +308,8 @@ the requirements.
 
 **Too many or too few phases.** Fix it in Step 2 — a phase should be a logical grouping of work, not
 a fixed size.
+
+**An update seems stuck on old content.** `plan2code update` normally fetches the newest release's slim `install-vX.Y.Z` ref. Name the release you want, or roll back, with `plan2code update --tag vX.Y.Z`; a release without a slim ref is fetched by its plain tag on purpose. `plan2code update --main` installs the full source for development. `--force` fetches nothing newer: it only skips the `Already on` stop and reinstalls the version already fetched.
 
 **The agent runs on another machine, or over SSH.** The page is served on `127.0.0.1` of the machine
 the agent runs on, so your browser can only reach it there. A forwarded port often works; otherwise

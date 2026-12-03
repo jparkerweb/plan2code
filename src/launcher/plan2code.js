@@ -1678,48 +1678,75 @@ function spawnCommand(file, args, options) {
  * npx's exit code through. No agent starts. That one install updates the skills, this launcher
  * and the desktop app (when it is installed) together, so the three never drift apart.
  *
- * It installs the newest `vX.Y.Z` release tag, found with the same `git ls-remote --tags` rule
- * the console's release check uses (update-check.mjs, copied beside this file), so a person is
- * never moved onto work a published release does not have yet. `--main` is the old behavior (the
- * tip of `main`); `--tag <ref>` installs that tag or branch (the desktop app's Update skills
- * button pins the app's own tag this way, and it is how to go back to an earlier release);
- * `--force` reinstalls even when the version is already current. `--main`, and a `--tag` naming a
- * branch rather than a vX.Y.Z release, always reinstall: unreleased work keeps the last release's
- * version, so the installer's "Already on" check would otherwise install nothing.
+ * It installs the newest release, found in one `git ls-remote --tags --heads` snapshot read with
+ * the rules of update-check.mjs (copied beside this file), so a person is never moved onto work a
+ * published release does not have yet. A release is named by its logical `vX.Y.Z` everywhere the
+ * person reads it, while npx fetches its slim immutable `install-vX.Y.Z` tag when the snapshot
+ * advertises one (the plain tag otherwise). `--main` is the old behavior (the tip of `main`);
+ * `--tag <ref>` installs that tag or branch (the desktop app's Update skills button pins the app's
+ * own tag this way, and it is how to go back to an earlier release: a `vX.Y.Z` there is mapped to
+ * its install tag the same way, and falls back to the plain tag when the snapshot has none or
+ * cannot be read); `--force` reinstalls even when the version is already current. `--main`, and a
+ * `--tag` naming a branch rather than a vX.Y.Z release, always reinstall: unreleased work keeps
+ * the last release's version, so the installer's "Already on" check would otherwise install
+ * nothing.
  */
-async function runUpdate({ tag, main, force } = {}) {
-  let ref = tag;
-  if (ref === undefined && !main) {
-    const latest = await newestReleaseTag();
-    if (!latest) {
+async function runUpdate({ tag, main, force, notice } = {}) {
+  if (notice) console.log(c.dim(notice));
+  const release = tag !== undefined && RELEASE_TAG.test(tag);
+  let refs;
+  if (tag === undefined && !main) {
+    refs = await newestRelease();
+    if (!refs) {
       console.error(`${ce.red('plan2code:')} could not find the newest Plan2Code release (git ls-remote did not answer).`);
       console.error('Check your network, then run plan2code update again, or use --main (the newest work, not a release) or --tag <release> (for example --tag v3.0.2).');
       return process.exit(1);
     }
-    ref = `v${latest}`;
+  } else if (release) {
+    const found = await readRefSnapshot();
+    refs = (found && found.checker.installRefForRelease(tag, found.snapshot)) || { releaseRef: tag, fetchRef: tag };
+  } else if (tag !== undefined) {
+    refs = { fetchRef: tag };
   }
-  console.log(ref === undefined ? 'Updating Plan2Code to the newest work on main...' : `Updating Plan2Code to ${ref}...`);
+  console.log(refs ? `Updating Plan2Code to ${refs.releaseRef || refs.fetchRef}...` : 'Updating Plan2Code to the newest work on main...');
   console.log(c.dim('One update covers the skills, the plan2code command and the desktop app (when installed).'));
   console.log(c.dim('npx fetches it quietly first, which can take a minute or two.'));
-  const unreleased = main || (tag !== undefined && !/^v\d+\.\d+\.\d+$/.test(tag));
-  return runInstaller(['--update', ...(force || unreleased ? ['--force'] : [])], ref);
+  const unreleased = main || (tag !== undefined && !release);
+  return runInstaller(['--update', ...(force || unreleased ? ['--force'] : [])], refs);
+}
+
+/** A logical release ref, `vX.Y.Z`. */
+const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+/**
+ * One `git ls-remote --tags --heads` snapshot, parsed: `{ checker, snapshot }` with `checker` the
+ * update-check.mjs module (beside this file once installed, or in the repository's web-console
+ * folder when run from a checkout), or null when it cannot be read. PLAN2CODE_LS_REMOTE_FILE
+ * names a file holding `git ls-remote` output to use instead of asking git: the tests' stand-in
+ * for the network. Nothing is cached: each update asks once.
+ */
+async function readRefSnapshot() {
+  try {
+    const file = [path.join(__dirname, 'update-check.mjs'), path.join(__dirname, '..', 'web-console', 'update-check.mjs')].find((f) => fs.existsSync(f));
+    if (!file) return null;
+    const checker = await import(require('url').pathToFileURL(file).href);
+    const stub = process.env.PLAN2CODE_LS_REMOTE_FILE;
+    const text = stub ? fs.readFileSync(stub, 'utf8') : await checker.runLsRemote();
+    if (typeof text !== 'string') return null;
+    return { checker, snapshot: checker.parseLsRemoteSnapshot(text) };
+  } catch {
+    return null;
+  }
 }
 
 /**
- * The newest release's version (X.Y.Z), or null when it cannot be found. The tag list comes from
- * update-check.mjs's own `git ls-remote --tags` run and its own pick, beside this file once
- * installed (or in the repository's web-console folder when run from a checkout).
- * PLAN2CODE_LS_REMOTE_FILE names a file holding `git ls-remote --tags` output to use instead of
- * asking git: the tests' stand-in for the network.
+ * The newest release as update-check.mjs's chooseReleaseRef() maps it, `{ releaseRef, fetchRef,
+ * synthetic, version }`, or null when it cannot be found.
  */
-async function newestReleaseTag() {
+async function newestRelease() {
   try {
-    const checker = [path.join(__dirname, 'update-check.mjs'), path.join(__dirname, '..', 'web-console', 'update-check.mjs')].find((file) => fs.existsSync(file));
-    if (!checker) return null;
-    const mod = await import(require('url').pathToFileURL(checker).href);
-    const stub = process.env.PLAN2CODE_LS_REMOTE_FILE;
-    const text = stub ? fs.readFileSync(stub, 'utf8') : await mod.runLsRemote();
-    return mod.latestTag(text);
+    const found = await readRefSnapshot();
+    return found ? found.checker.chooseReleaseRef(found.snapshot) : null;
   } catch {
     return null;
   }
@@ -1734,21 +1761,28 @@ async function newestReleaseTag() {
  */
 async function runUninstall(flags) {
   console.log('Uninstalling Plan2Code...');
-  const latest = await newestReleaseTag();
-  return runInstaller(['--uninstall', ...flags], latest ? `v${latest}` : undefined);
+  return runInstaller(['--uninstall', ...flags], (await newestRelease()) || undefined);
 }
 
-/** Run install.js through npx with the given flags, passing npx's exit code through. */
-function runInstaller(installerArgs, tag) {
+/**
+ * Run install.js through npx with the given flags, passing npx's exit code through. `refs` is a
+ * ref name (the fetch ref), or `{ fetchRef, releaseRef }` when the fetched ref stands for a
+ * logical release; neither means the tip of main.
+ */
+function runInstaller(installerArgs, refs) {
+  const { fetchRef, releaseRef } = typeof refs === 'string' ? { fetchRef: refs } : refs || {};
   const npx = findOnPath('npx');
   if (!npx) {
     console.error(`${ce.red('plan2code:')} npx was not found on your PATH. It comes with Node.js 18+ (https://nodejs.org).`);
     return process.exit(127);
   }
-  const spec = tag ? `git+${REPO_URL}#${tag}` : `git+${REPO_URL}`;
+  const spec = fetchRef ? `git+${REPO_URL}#${fetchRef}` : `git+${REPO_URL}`;
   // The ref was picked on purpose (main included): install.js's release redirect, there for
-  // launchers older than the release channel, must leave this run where it is.
-  const env = { ...process.env, PLAN2CODE_INSTALL_REF: tag || 'main' };
+  // launchers older than the release channel, must leave this run where it is. The logical
+  // release travels beside it, so an `install-vX.Y.Z` fetch still knows it is `vX.Y.Z`.
+  const env = { ...process.env, PLAN2CODE_INSTALL_REF: fetchRef || 'main' };
+  if (releaseRef) env.PLAN2CODE_RELEASE_REF = releaseRef;
+  else delete env.PLAN2CODE_RELEASE_REF;
   const child = spawnCommand(npx, ['--yes', '--allow-git=all', spec, ...installerArgs], { stdio: 'inherit', env });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {});
@@ -1802,7 +1836,19 @@ async function releaseNotice() {
   } catch {}
 }
 
-/** `{ tag, main, force }` from the words after `update`, or `{ error }` naming what is wrong. */
+/**
+ * A `--tag` value as the update uses it: an exact `install-vX.Y.Z` (the fetch ref of a release)
+ * becomes its logical `vX.Y.Z` with a one-line `notice`, so going back is always by release name;
+ * any other `install-v...` is `{ error }`; every other branch or tag is left as it is, `{ ref }`.
+ */
+function normalizeUpdateTagInput(ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('install-v')) return { ref };
+  const m = /^install-(v\d+\.\d+\.\d+)$/.exec(ref);
+  if (!m) return { error: `${ref} is not a release install tag: use --tag with the release, for example --tag v3.0.2` };
+  return { ref: m[1], notice: `${ref} is how release ${m[1]} is fetched; updating by its release name, ${m[1]}.` };
+}
+
+/** `{ tag, main, force, notice? }` from the words after `update`, or `{ error }` naming what is wrong. */
 function parseUpdateArgs(args) {
   const out = { main: false, force: false };
   for (let i = 0; i < args.length; i++) {
@@ -1812,7 +1858,10 @@ function parseUpdateArgs(args) {
     else if (arg === '--tag') {
       const ref = args[i + 1];
       if (!ref || ref.startsWith('--')) return { error: '--tag needs a release or branch, for example --tag v3.0.2' };
-      out.tag = ref;
+      const normalized = normalizeUpdateTagInput(ref);
+      if (normalized.error) return { error: normalized.error };
+      out.tag = normalized.ref;
+      if (normalized.notice) out.notice = normalized.notice;
       i++;
     } else return { error: `unknown option for update: ${arg}` };
   }
@@ -2024,4 +2073,4 @@ async function launch() {
 // Run only when invoked directly; requiring the file (the tests do) is load-only.
 if (require.main === module) launch();
 
-module.exports = { nodeVersionProblem, usageText, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder };
+module.exports = { nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder };
