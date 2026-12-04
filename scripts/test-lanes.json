@@ -43,6 +43,7 @@
     "test-web-console-diff-parse.mjs",
     "test-web-console-git-board.mjs",
     "test-web-console-prototypes.mjs",
+    "test-web-console-relative-urls.mjs",
     "test-web-console-send-state.mjs",
     "test-web-console-shape.mjs",
     "test-web-console-skills.mjs",

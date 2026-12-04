@@ -83,7 +83,7 @@ test("the page carries its first state, title and badge, so the first paint need
   assert.ok(html.includes(`<h1 id="title">Lunch &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; app</h1>`));
   assert.ok(html.includes('<span class="pill is-accent is-caps badge" id="badge">Building</span>'));
   assert.ok(html.includes("Starting Implement"), "the static starting screen names the skill");
-  assert.ok(html.includes('rel="modulepreload" href="/app.js"'));
+  assert.ok(html.includes('rel="modulepreload" href="app.js"'));
   cli(["stop", "--session", res.json.sid, "--force"]);
 });
 

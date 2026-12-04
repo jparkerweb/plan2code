@@ -65,7 +65,7 @@ async function askAgain(button, status, reply) {
   button.disabled = true;
   button.textContent = "Asking…";
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [{ i: "__changes", type: "changes" }], reply }),

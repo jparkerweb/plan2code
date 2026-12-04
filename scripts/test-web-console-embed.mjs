@@ -121,6 +121,6 @@ test("the page-closed signal is a keepalive fetch, which carries the page's orig
   const core = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "screens", "core.js"), "utf8");
   const wire = core.slice(core.indexOf("export function wireChrome()"));
   const pagehide = wire.slice(0, wire.indexOf("});"));
-  assert.match(pagehide, /fetch\("\/bye", \{ method: "POST", keepalive: true \}\)/, pagehide);
+  assert.match(pagehide, /fetch\("bye", \{ method: "POST", keepalive: true \}\)/, pagehide);
   assert.doesNotMatch(core, /navigator\.sendBeacon\(/, "no beacon call left anywhere in the page's core");
 });

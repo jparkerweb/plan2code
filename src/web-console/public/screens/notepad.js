@@ -160,7 +160,7 @@ async function send() {
   sending = true;
   const sent = rev;
   const tab = saveTab;
-  const res = await postJson("/notepad/text?tab=" + tab, { text: editor.getValue() });
+  const res = await postJson("notepad/text?tab=" + tab, { text: editor.getValue() });
   sending = false;
   // The tab was deleted or left behind while this was out: nothing in the
   // answer applies to what is on screen now.
@@ -231,7 +231,7 @@ async function makeEditor() {
 // be reached or answered oddly.
 async function readNote(tab) {
   try {
-    const res = await fetch("/notepad" + (tab ? "?tab=" + encodeURIComponent(tab) : ""), { cache: "no-store" });
+    const res = await fetch("notepad" + (tab ? "?tab=" + encodeURIComponent(tab) : ""), { cache: "no-store" });
     let body = null;
     try {
       body = await res.json();
@@ -323,7 +323,7 @@ async function showTab(id, remember = true) {
     return false;
   }
   show(res.body);
-  if (remember && activeId) postJson("/notepad/tab/last", { id: activeId });
+  if (remember && activeId) postJson("notepad/tab/last", { id: activeId });
   return true;
 }
 
@@ -349,7 +349,7 @@ async function reorder(order, focus) {
   tabBar.focusTab(focus);
   const at = order.indexOf(focus);
   if (at >= 0) inform(`Moved ${nameOf(focus)} to position ${at + 1} of ${order.length}`);
-  const res = await postJson("/notepad/tab/order", { order });
+  const res = await postJson("notepad/tab/order", { order });
   if (res.status === 200) return;
   // Refused: draw what the server has, and say why.
   tabs = before;
@@ -438,7 +438,7 @@ function closeNameForm(toFocus = true) {
 async function createNamed(name) {
   // The tab on screen is saved first, then the new one is made and shown.
   if (!(await settled())) return nameError(STAY);
-  const res = await postJson("/notepad/tab", { name });
+  const res = await postJson("notepad/tab", { name });
   const id = res.body && res.body.id;
   if (res.status !== 200 || !TAB_ID_RE.test(String(id))) {
     return nameError(errorSentence(res.status === 0 ? null : res.body && res.body.error));
@@ -456,7 +456,7 @@ async function createNamed(name) {
 
 async function renameTo(name) {
   const id = activeId;
-  const res = await postJson("/notepad/tab/rename", { id, name });
+  const res = await postJson("notepad/tab/rename", { id, name });
   if (res.status !== 200) {
     const code = res.status === 0 ? null : res.body && res.body.error;
     if (code !== "no-such-tab") return nameError(errorSentence(code));
@@ -530,7 +530,7 @@ async function confirmDelete() {
   busy = true;
   drawTabs();
   paintDelete();
-  const res = await postJson("/notepad/tab/delete", { id });
+  const res = await postJson("notepad/tab/delete", { id });
   const code = res.status === 0 ? null : res.body && res.body.error;
   busy = false;
   stage = "none";
@@ -592,14 +592,14 @@ async function upload(entry) {
   entry.status = "uploading";
   if (live(entry)) drawStrip();
   if (!entry.id) {
-    const res = await postJpeg("/notepad/image?tab=" + entry.tab, encoded.blob);
+    const res = await postJpeg("notepad/image?tab=" + entry.tab, encoded.blob);
     const id = res.body && res.body.id;
     if (res.status !== 200 || !IMAGE_ID_RE.test(String(id))) return failed(entry, res);
     entry.id = id;
     // The server names the URL (it carries the tab).
     entry.url = res.body.url;
   }
-  const res = await postJpeg("/notepad/thumb?id=" + entry.id + "&tab=" + entry.tab, encoded.thumbBlob);
+  const res = await postJpeg("notepad/thumb?id=" + entry.id + "&tab=" + entry.tab, encoded.thumbBlob);
   if (res.status !== 200) return failed(entry, res);
   pending.delete(entry.key);
   entry.status = "ready";
@@ -756,7 +756,7 @@ async function remove(entry) {
   if (entry.id) {
     entry.deleting = true;
     drawStrip();
-    const res = await postJson("/notepad/image/delete?tab=" + entry.tab, { id: entry.id });
+    const res = await postJson("notepad/image/delete?tab=" + entry.tab, { id: entry.id });
     entry.deleting = false;
     // The tab was left (or deleted) while this was out: nothing here to update.
     if (!live(entry)) return;

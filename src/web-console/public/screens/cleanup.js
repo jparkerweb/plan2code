@@ -141,7 +141,7 @@ async function scanCleanup() {
   $("cleanup-scan").disabled = true;
   $("cleanup-delete").disabled = true;
   setCleanupStatus("Looking…", false);
-  const { status, body } = await postJson("/cleanup", { scan: true });
+  const { status, body } = await postJson("cleanup", { scan: true });
   if (gen !== cleanupGen) return;
   $("cleanup-scan").disabled = false;
   $("cleanup-delete").disabled = false;
@@ -169,7 +169,7 @@ async function deleteCleanup() {
   $("cleanup-scan").disabled = true;
   setCleanupStatus("Deleting…", false);
   cleanupBusy = true;
-  const { status, body } = await postJson("/cleanup", { delete: ids }).finally(() => {
+  const { status, body } = await postJson("cleanup", { delete: ids }).finally(() => {
     cleanupBusy = false;
   });
   if (gen !== cleanupGen) return;

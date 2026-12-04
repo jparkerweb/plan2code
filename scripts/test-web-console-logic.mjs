@@ -2297,7 +2297,7 @@ test("page: the Workspace dialog, meter pill and new modules are in the page, wi
   assert.ok(pill, "the pill sits in .ident");
   assert.ok(pill[0].includes('class="meter-track"') && pill[0].includes('class="meter-fill"'));
   for (const m of ["workspace.js", "meter.js", "mentions.js", "favicon.js"]) {
-    assert.ok(html.includes(`rel="modulepreload" href="/${m}"`), `the page preloads ${m}`);
+    assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
   }
   // The CSP refuses style attributes and inline script: the new markup has neither.
   const added = [

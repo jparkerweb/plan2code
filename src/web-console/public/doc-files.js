@@ -14,7 +14,7 @@ export function blockBody(b, doc) {
   if (typeof b.image !== "string") return md(b.md, "md");
   const fig = el("figure", "doc-figure");
   const img = el("img", "doc-img");
-  img.src = "/shots/" + b.image.split("/").pop();
+  img.src = "shots/" + b.image.split("/").pop();
   // The caption already says it: an alt repeating it is read twice, and shows
   // twice in an export whose picture would not load.
   img.alt = "";
@@ -126,8 +126,9 @@ h4.md-h, h5.md-h, h6.md-h { font-size: 15px; }
 // Only this session's uploaded images may ride along in a saved file: any other
 // address on this origin (/state, say) would copy session data into something
 // meant to be shared. A remote image keeps its own address; anything else on
-// this origin becomes its alt text.
-const INLINE_UPLOAD = /^\/(?:uploads\/[0-9a-f-]{36}\.jpg|shots\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(?:png|jpe?g|webp))$/i;
+// this origin becomes its alt text. Matched on the path below the page's own
+// folder: `/` in a browser tab, the frame's prefix in the macOS app.
+const INLINE_UPLOAD = /^(?:uploads\/[0-9a-f-]{36}\.jpg|shots\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(?:png|jpe?g|webp))$/i;
 
 function imageToAlt(img) {
   const alt = img.getAttribute("alt") || "";
@@ -148,7 +149,9 @@ async function inlineImage(img) {
     img.setAttribute("src", url.href);
     return;
   }
-  if (!INLINE_UPLOAD.test(url.pathname) || url.search) return imageToAlt(img);
+  const folder = new URL(".", location.href).pathname;
+  const below = url.pathname.startsWith(folder) ? url.pathname.slice(folder.length) : "";
+  if (!INLINE_UPLOAD.test(below) || url.search) return imageToAlt(img);
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(String(res.status));

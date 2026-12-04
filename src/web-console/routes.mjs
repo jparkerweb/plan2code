@@ -1430,7 +1430,8 @@ function upload(req, res, ctx) {
         id,
         kind: "image",
         path: file,
-        url: "/uploads/" + id + ".jpg",
+        // Page-relative, for the macOS app's frame prefix (takeFramePrefix).
+        url: "uploads/" + id + ".jpg",
         name: uploadLabel(req, "image.jpg"),
         size: buf.length,
       });
