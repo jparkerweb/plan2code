@@ -162,13 +162,23 @@ fn platform_info() -> serde_json::Value {
 
 // What the launch card offers per agent: whether its CLI is on PATH (else how
 // to install it), and whether it takes its own reasoning effort; plus the
-// warnings about agents.json.
+// warnings about agents.json. A refresh runs the person's login shell, which
+// can take seconds with a slow profile, so the work runs on a blocking thread:
+// a sync command would run on the main thread and freeze the window meanwhile.
 #[tauri::command]
-fn agent_availability(refresh: Option<bool>) -> serde_json::Value {
+async fn agent_availability(refresh: Option<bool>) -> Result<serde_json::Value, String> {
+    let refresh = refresh == Some(true);
+    tauri::async_runtime::spawn_blocking(move || agent_list(refresh))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// The agent list `agent_availability` answers with.
+fn agent_list(refresh: bool) -> serde_json::Value {
     // "Check again" also works the PATH out again and re-reads the shipped
     // agent list, so a CLI whose installer added a new folder to PATH, or a
     // list an update rewrote, is seen without restarting the app.
-    if refresh == Some(true) {
+    if refresh {
         node_check::refresh_path();
         agents::refresh_agent_list();
     }
@@ -2758,7 +2768,7 @@ mod tests {
         // Every entry carries the shared lookup's state: found (on PATH),
         // outside (needing setup, not missing) or missing, with `folder` for
         // where an outside hit lives.
-        let json = agent_availability(None);
+        let json = agent_list(false);
         let entries = json["agents"].as_array().unwrap();
         assert!(!entries.is_empty());
         let mut builtins = 0;
@@ -2775,6 +2785,17 @@ mod tests {
             }
         }
         assert!(builtins >= 3, "claude, devin and codex are listed");
+    }
+
+    #[test]
+    fn the_availability_command_is_awaited_not_run_on_the_ui_thread() {
+        // Check again re-runs the login shell, then the interactive config
+        // (up to 5 s with slow ones). A sync command runs on the main thread and freezes the
+        // window that long, so the command is a future that hands the work
+        // to a blocking thread; awaiting it gives the same list.
+        let json = tauri::async_runtime::block_on(agent_availability(None))
+            .expect("the blocking task finished");
+        assert_eq!(json, agent_list(false));
     }
 
     /// A real console, the same way `tests/console_supervisor.rs` sets one
