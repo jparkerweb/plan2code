@@ -521,6 +521,197 @@ fn a_phase_start_runs_on_its_model_and_env_and_leaves_the_launch_choice_alone() 
     h.manager.stop();
 }
 
+/// Counts the manager's `ended` calls.
+fn count_ends(h: &Harness) -> Arc<Mutex<usize>> {
+    let ends = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&ends);
+    h.manager.set_ended(Arc::new(move || {
+        *counter.lock().unwrap() += 1;
+    }));
+    ends
+}
+
+/// Wait (briefly) for `ends` to reach `want`, then make sure it stays there.
+fn expect_ends(h: &mut Harness, ends: &Arc<Mutex<usize>>, want: usize, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while *ends.lock().unwrap() < want && Instant::now() < deadline {
+        h.pump_for(Duration::from_millis(50));
+    }
+    // A late exit of an agent already counted must not count again.
+    h.pump_for(Duration::from_millis(500));
+    assert_eq!(*ends.lock().unwrap(), want, "{what}");
+}
+
+#[test]
+fn ended_runs_once_for_an_agent_that_exits_by_itself() {
+    let mut h = Harness::new();
+    let ends = count_ends(&h);
+    h.start_and_wait_ready();
+    h.type_line("EXIT 7");
+    h.wait_state("Ended", |s| matches!(s.state, AgentState::Ended { .. }));
+    expect_ends(&mut h, &ends, 1, "one natural end");
+    // Nothing is running now: a stop ends nothing more.
+    h.manager.stop();
+    expect_ends(&mut h, &ends, 1, "a stop with no running agent");
+}
+
+#[test]
+fn ended_runs_once_for_a_stopped_agent_and_never_for_a_stop_of_none() {
+    let mut h = Harness::new();
+    let ends = count_ends(&h);
+    h.manager.stop();
+    expect_ends(&mut h, &ends, 0, "a stop before any start");
+    h.start_and_wait_ready();
+    h.manager.stop();
+    expect_ends(&mut h, &ends, 1, "one stop of a running agent");
+}
+
+#[test]
+fn ended_runs_once_for_the_old_agent_on_restart_and_on_a_fresh_start() {
+    let mut h = Harness::new();
+    let ends = count_ends(&h);
+    h.start_and_wait_ready();
+    h.manager.restart().unwrap();
+    h.wait_for_output(READY, 2);
+    expect_ends(&mut h, &ends, 1, "the restarted agent's old one");
+    h.manager
+        .start_fresh("/plan2code next".to_string())
+        .unwrap();
+    h.wait_for_output(READY, 3);
+    expect_ends(&mut h, &ends, 2, "the old agent a fresh start replaced");
+    h.manager.stop();
+    expect_ends(&mut h, &ends, 3, "the last agent, stopped");
+}
+
+#[test]
+fn an_ended_agent_takes_the_consoles_it_announced_and_only_those() {
+    use plan2code_app_lib::console_supervisor::{stop_announced_on_end, AnnouncedConsoles};
+
+    let mut h = Harness::new();
+    let announced = Arc::new(AnnouncedConsoles::default());
+    let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = Arc::clone(&stopped);
+    h.manager.set_ended(stop_announced_on_end(
+        Arc::clone(&announced),
+        || None,
+        move |sid| {
+            log.lock().unwrap().push(sid.to_string());
+        },
+    ));
+    h.start_and_wait_ready();
+    announced.record("s1");
+    h.manager.stop();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stopped.lock().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Recorded after the end: it belongs to whatever comes next.
+    announced.record("s2");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*stopped.lock().unwrap(), vec!["s1"]);
+    assert_eq!(announced.take_all(), vec!["s2"], "s2 was never taken");
+}
+
+/// Starts the harness's agent, has it leave a child that ignores the
+/// terminal's hangup in its process group, and returns that child's pid.
+#[cfg(unix)]
+fn start_with_stray(h: &mut Harness) -> u32 {
+    h.start_and_wait_ready();
+    h.type_line("STRAY");
+    h.wait_for_output("STRAY ", 1);
+    let stray: u32 = h
+        .seen
+        .rsplit("STRAY ")
+        .next()
+        .unwrap()
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .unwrap()
+        .parse()
+        .expect("the stray child's pid");
+    assert!(process_alive(stray), "the stray child should be running");
+    stray
+}
+
+/// Waits out the hangup grace for `stray` to go, then kills it if it is
+/// still there, so a failing test leaves nothing running. True if it went.
+#[cfg(unix)]
+fn stray_gone(stray: u32) -> bool {
+    use plan2code_app_lib::pty_host::HANGUP_GRACE;
+
+    let deadline = Instant::now() + HANGUP_GRACE + Duration::from_secs(2);
+    while process_alive(stray) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let gone = !process_alive(stray);
+    if !gone {
+        let _ = std::process::Command::new("kill")
+            .args(["-9", &stray.to_string()])
+            .status();
+    }
+    gone
+}
+
+/// An agent that ends by itself leaves its process group alone: work the
+/// person asked it to leave running (a dev server it backgrounded) stays up,
+/// as it did before the app ended process groups at all.
+#[cfg(unix)]
+#[test]
+fn an_agent_that_exits_by_itself_leaves_its_process_group_running() {
+    let mut h = Harness::new();
+    let stray = start_with_stray(&mut h);
+    h.type_line("EXIT 0");
+    h.wait_state("Ended", |s| matches!(s.state, AgentState::Ended { .. }));
+    assert!(
+        !stray_gone(stray),
+        "the stray child was ended with an agent that exited by itself"
+    );
+}
+
+/// An agent the app stops (quit, a project switch) takes its process group
+/// with it, a child that ignores the terminal's hangup included.
+#[cfg(unix)]
+#[test]
+fn a_stopped_agent_takes_its_process_group_with_it() {
+    let mut h = Harness::new();
+    let stray = start_with_stray(&mut h);
+    h.manager.stop();
+    assert!(
+        stray_gone(stray),
+        "the stray child outlived its stopped agent"
+    );
+}
+
+/// A Restart or New Session replaces the agent, and its process group goes
+/// with the old one.
+#[cfg(unix)]
+#[test]
+fn a_replaced_agent_takes_its_process_group_with_it() {
+    let mut h = Harness::new();
+    let stray = start_with_stray(&mut h);
+    h.manager.restart().unwrap();
+    assert!(
+        stray_gone(stray),
+        "the stray child outlived its replaced agent"
+    );
+    h.manager.stop();
+}
+
+/// Quitting right after New Session: the replaced agent's grace is still
+/// running on a thread that would end with the app.
+#[cfg(unix)]
+#[test]
+fn a_stop_right_after_a_restart_waits_for_the_replaced_agents_process_group() {
+    let mut h = Harness::new();
+    let stray = start_with_stray(&mut h);
+    h.manager.restart().expect("restart");
+    h.manager.stop();
+    let left = process_alive(stray);
+    assert!(stray_gone(stray), "the stray child outlived its grace");
+    assert!(!left, "the stray child was still there when stop returned");
+}
+
 #[test]
 fn a_phase_start_with_no_launch_choice_is_refused() {
     let h = Harness::new();
