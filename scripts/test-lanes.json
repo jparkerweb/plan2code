@@ -3,6 +3,7 @@
     "test-agent-lookup.mjs",
     "test-agents-file.mjs",
     "test-app-meter.mjs",
+    "test-app-smoke-frame.mjs",
     "test-browser-helper.mjs",
     "test-check-console-openings.mjs",
     "test-check-doc-size.mjs",
@@ -53,6 +54,7 @@
     "test-web-console-tones.mjs"
   ],
   "skipFast": [
+    "test-app-smoke-agent.mjs",
     "test-console-stub.mjs",
     "test-console-wire-budgets.mjs",
     "test-fast.mjs",
