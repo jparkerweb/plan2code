@@ -11,6 +11,7 @@ use std::thread;
 use serde::Serialize;
 
 use crate::agents::{agent_launch_spec, Agent, PermissionMode};
+use crate::log;
 use crate::pty_host::{PtyHost, StartOptions};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -734,7 +735,7 @@ impl Shared {
         // the log, since the bar's reason is gone once a new agent starts.
         if let Some((choice, _)) = &inner.last_start {
             if let Some(line) = exit_log_line(choice.kind.id(), &reason) {
-                eprintln!("{line}");
+                log::line(&line);
             }
         }
         inner.state = AgentState::Ended { reason };

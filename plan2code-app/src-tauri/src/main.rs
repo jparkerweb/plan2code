@@ -16,6 +16,7 @@ use plan2code_app_lib::console_supervisor::{
 use plan2code_app_lib::console_supervisor::{
     find_console_dir, stop_announced_on_end, stop_console_session,
 };
+use plan2code_app_lib::log;
 use plan2code_app_lib::loop_driver::{self, Hooks, LastLoop, LoopFacts, LoopSlot};
 use plan2code_app_lib::models;
 use plan2code_app_lib::node_check;
@@ -370,7 +371,9 @@ fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
     let stopped = find_console_dir()
         .and_then(|console_dir| stop_console_session(&console_dir, project_dir, sid));
     if let Err(error) = stopped {
-        eprintln!("plan2code: could not stop the console {sid}: {error}");
+        log::line(&format!(
+            "plan2code: could not stop the console {sid}: {error}"
+        ));
     }
 }
 
@@ -843,7 +846,9 @@ fn shutdown_with(state: &AppState) {
         if let Some(mut console) = guard.take() {
             if let Err(error) = stop_supervised(state, &mut console) {
                 let sid = &console.session().sid;
-                eprintln!("plan2code: could not stop the console {sid}: {error}");
+                log::line(&format!(
+                    "plan2code: could not stop the console {sid}: {error}"
+                ));
             }
         }
     }
@@ -2219,6 +2224,19 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             build_mac_menu(app)?;
+            // A plain `kill`, Ctrl+C or a closed terminal runs the quit cleanup, then exits,
+            // instead of ending the app with its consoles still running. `shutdown`, not
+            // `quit_app`: a signal never starts a pending update's restart.
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                if let Err(error) = plan2code_app_lib::term_signal::on_terminate(move || {
+                    shutdown(&handle);
+                    handle.exit(0);
+                }) {
+                    eprintln!("plan2code: a signal may skip the quit cleanup: {error}");
+                }
+            }
             spawn_node_check(app.handle().clone());
             Ok(())
         })

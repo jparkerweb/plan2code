@@ -120,6 +120,13 @@ fn node_command(console_dir: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
+    // Ctrl+C and a closing terminal signal the app's whole process group: a stop running there
+    // would end before it stopped its console.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     command
 }
 
@@ -893,6 +900,25 @@ mod tests {
         announced.finish_stops();
 
         assert_eq!(*stopped.lock().unwrap(), vec!["s1"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_console_call_runs_in_a_process_group_of_its_own() {
+        // Ctrl+C and a closing terminal signal the app's whole group: a stop
+        // already running there ended before it stopped its console.
+        let console = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let mut child = node_command(&console)
+            .arg("help")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("node starts");
+        let pid = child.id() as i32;
+        // SAFETY: getpgid only reads; the child is not waited for yet, so its id is its own.
+        let group = unsafe { libc::getpgid(pid) };
+        let _ = child.wait();
+        assert_eq!(group, pid);
     }
 
     #[test]
