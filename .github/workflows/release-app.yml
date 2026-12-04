@@ -193,7 +193,7 @@ jobs:
         # The README's first install is `npx --allow-git=all git+https://github.com/jparkerweb/plan2code.git#release`, so new users
         # get the newest release and never a half-finished main, and exact updates fetch the
         # immutable `install-vX.Y.Z` tag. scripts/publish-install-refs.mjs builds one synthetic
-        # commit holding only the runtime payload (install.js, package.json, version.json, src/)
+        # commit holding only the runtime payload (install.js, package.json, version.json, LICENSE, NOTICE, src/)
         # and a manifest binding it to this tag, then pushes it to both refs in one atomic push.
         # Last step, after the release is public: a failure earlier leaves both refs on the
         # previous release. Fast-forward only (no --force), and an existing install tag is never

@@ -57,6 +57,8 @@ export function compactRuntimeFiles(version) {
     "install.js": readRepo("install.js"),
     "package.json": `${JSON.stringify(pkg, null, 2)}\n`,
     "version.json": `${JSON.stringify(versionJson, null, 2)}\n`,
+    "LICENSE": readRepo("LICENSE"),
+    "NOTICE": readRepo("NOTICE"),
   };
 
   for (const rel of walkFiles(path.join(ROOT, "src"), path.join(ROOT, "src"))) {
