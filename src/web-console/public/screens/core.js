@@ -2503,8 +2503,11 @@ async function openOutside(href) {
 
 export function wireChrome() {
   addEventListener("pagehide", () => {
+    // A keepalive fetch, not sendBeacon: WebKit sends a beacon from a page
+    // with `referrer-policy: no-referrer` with `Origin: null`, which /bye's
+    // origin check refuses.
     try {
-      navigator.sendBeacon("/bye");
+      fetch("/bye", { method: "POST", keepalive: true }).catch(() => {});
     } catch {}
     // A page that goes away leaves no dot on the app's taskbar behind it.
     tellAttention("plain");
