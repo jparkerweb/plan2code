@@ -4,6 +4,23 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.2.4 (2026-12-03)
+
+### ✨ Added
+
+- **Installer**: first installs and updates fetch a slim, runtime-only `release` branch and immutable `install-vX.Y.Z` tags instead of the whole repository, which the release workflow now publishes after each release. `--main`, branches and plain `vX.Y.Z` tags still work as before.
+
+### 🔧 Changed
+
+- **Installer**: each skill is copied into the shared skills store once, with a journal and rollback, and agents are linked by a single `skills add`; before, every agent's copy was rewritten, which made installs and updates slow.
+- **Installer**: the shared console is staged in a checksummed folder and switched in only when complete, so an interrupted install or update no longer leaves a half-written console; the pinned `skills` CLI is now an exact version chosen by your Node version.
+- **Update check**: `plan2code update` picks the newest release and fetches its slim ref when one exists, and falls back to the full tag when it does not.
+- **For contributors**: `npm test` leaves out the Activities game suites; run them with `npm run test:games` when a game changes.
+
+### 🐛 Fixed
+
+- **Desktop app**: Change project, and picking a recent folder, now starts the same agent again in the new folder, on the same model, effort and permission mode; before, the new folder showed the launch card and an empty terminal until you pressed Start.
+
 ## v3.2.3 (2026-12-02)
 
 ### 🔧 Changed

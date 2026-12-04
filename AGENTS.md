@@ -57,6 +57,8 @@ Build commands, installer menu options, non-interactive skill-build verification
 
 Run the targeted suites for the part you changed, not the full `npm test`, when a change stays inside one area (a game, one console page, the launcher, one skill script); the full run is for changes to shared code, sync merges, version bumps and before a PR. The area-to-suite table is in "Targeted tests first".
 
+Never run the Activities game tests as part of the full suite: `npm test` leaves them out, and they run only on request with `npm run test:games` (the owner runs them by hand when a game changes).
+
 Details: [Development Commands](./.agents-docs/AGENTS-development-commands.md)
 
 ## Test map

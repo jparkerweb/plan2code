@@ -38,6 +38,11 @@ const readline = require('readline');
 const crypto = require('crypto');
 const { execSync, execFileSync, spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const { performance } = require('perf_hooks');
+const { createTiming } = require('./src/installer/timing.js');
+const skillsCliRunner = require('./src/installer/skills-cli.js');
+const canonicalSkills = require('./src/installer/canonical-skills.js');
+const consoleStage = require('./src/installer/console-stage.js');
 
 // Load project version metadata
 let projectVersion = { name: 'Plan2Code', version: 'unknown' };
@@ -50,6 +55,18 @@ try {
 } catch (err) {
   // Silently continue with default version if file is not found or invalid
 }
+
+const bootstrapMark = performance.now();
+
+function installerTiming() {
+  return createTiming({
+    ref: process.env.PLAN2CODE_INSTALL_REF,
+    version: projectVersion.version,
+    mode: process.env.PLAN2CODE_BENCH_MODE,
+  });
+}
+
+installerTiming().timingEvent('bootstrap-start');
 
 // Color codes for display (ANSI escape sequences). Color only on a real terminal, and never when
 // NO_COLOR is set to anything: piped output and NO_COLOR runs get empty strings, so every
@@ -151,6 +168,8 @@ const CONSOLE_STUB_VERSION_TOKEN = '__PLAN2CODE_VERSION__';
 // The same pattern as CONSOLE_VERSION_DIR in src/web-console/sessions.mjs, which keeps these
 // folders out of Cleanup.
 const CONSOLE_VERSION_DIR = /^\d+\.\d+\.\d+$/;
+// A stage or backup of a version folder that an interrupted install left (console-stage.js).
+const CONSOLE_RESIDUE_DIR = /^\d+\.\d+\.\d+\.(?:install|backup)-\d+-\d+$/;
 
 // ============================================================================
 // SYNC PROMPTS CONFIGURATION (merged from sync-prompts.js)
@@ -819,6 +838,19 @@ function listFilesRecursive(dir, prefix = '') {
   return out;
 }
 
+// Which source file each verbatim build buffer was read from. buildSkills() copies those with
+// copyFileSync instead of writing the bytes: on Windows the platform copy is several times faster
+// than writing each new file, and most of the build (the console, its media, the references) is
+// verbatim. Generated files (SKILL.md, the stub, version.txt) have no entry and are written.
+const BUILD_SOURCE = new WeakMap();
+
+/** fs.readFileSync of a file copied into the build unchanged, remembered for buildSkills(). */
+function readBuildSource(absPath) {
+  const bytes = fs.readFileSync(absPath);
+  BUILD_SOURCE.set(bytes, absPath);
+  return bytes;
+}
+
 /**
  * The web console's files, split two ways. `local` is what each skill carries: the forwarding
  * stub (with the version baked in) and the markdown the agent reads by path. `shared` is the
@@ -833,7 +865,7 @@ function loadConsoleFiles(errors) {
   try {
     for (const relPath of listFilesRecursive(source)) {
       const key = relPath.split(path.sep).join('/');
-      const bytes = fs.readFileSync(path.join(source, relPath));
+      const bytes = readBuildSource(path.join(source, relPath));
       shared.set(key, bytes);
       if (key.endsWith('.md') && !key.startsWith('public/')) local.set(key, bytes);
     }
@@ -844,7 +876,7 @@ function loadConsoleFiles(errors) {
     errors.push(`Could not read the web console sources: ${err.message}`);
   }
   shared.set('version.txt', Buffer.from(`${version}\n`));
-  shared.set('version.json', fs.readFileSync(path.join(__dirname, 'version.json')));
+  shared.set('version.json', readBuildSource(path.join(__dirname, 'version.json')));
   return { local, shared, version };
 }
 
@@ -877,7 +909,7 @@ function computeExpectedSkills() {
         const absPath = path.join(srcRefDir, relPath);
         expected.set(
           `${SKILLS_DIR_NAME}/${skillName}/references/${relPath.split(path.sep).join('/')}`,
-          fs.readFileSync(absPath)
+          readBuildSource(absPath)
         );
       }
     }
@@ -896,13 +928,13 @@ function computeExpectedSkills() {
             const targetPath = reference.target ? path.join(reference.target, relPath) : relPath;
             expected.set(
               `${SKILLS_DIR_NAME}/${skillName}/references/${targetPath.split(path.sep).join('/')}`,
-              fs.readFileSync(path.join(absSource, relPath))
+              readBuildSource(path.join(absSource, relPath))
             );
           }
         } else {
           expected.set(
             `${SKILLS_DIR_NAME}/${skillName}/references/${reference.target}`,
-            fs.readFileSync(absSource)
+            readBuildSource(absSource)
           );
         }
       } catch (err) {
@@ -924,7 +956,7 @@ function computeExpectedSkills() {
           errors.push(`src/${SHARED_SCRIPTS_DIR}/${name} (named by ${skillName}) does not exist`);
           continue;
         }
-        scripts.set(name, fs.readFileSync(abs));
+        scripts.set(name, readBuildSource(abs));
       }
       if (fs.existsSync(ownScriptsDir)) {
         for (const relPath of listFilesRecursive(ownScriptsDir)) {
@@ -933,12 +965,12 @@ function computeExpectedSkills() {
             errors.push(`src/${path.basename(ownScriptsDir)}/${name} collides with a ${name === 'version.json' ? 'generated file' : 'shared script'} of the same name`);
             continue;
           }
-          scripts.set(name, fs.readFileSync(path.join(ownScriptsDir, relPath)));
+          scripts.set(name, readBuildSource(path.join(ownScriptsDir, relPath)));
         }
       }
       // The version the scripts report (the finalize feedback payload needs it, and an
       // installed skill has no repo version.json to read).
-      scripts.set('version.json', fs.readFileSync(path.join(__dirname, 'version.json')));
+      scripts.set('version.json', readBuildSource(path.join(__dirname, 'version.json')));
     }
     for (const [name, content] of scripts) {
       expected.set(`${SKILLS_DIR_NAME}/${skillName}/scripts/${name}`, content);
@@ -1013,7 +1045,9 @@ function buildSkills(quiet = false) {
     }
     try {
       fs.mkdirSync(path.dirname(absPath), { recursive: true });
-      fs.writeFileSync(absPath, content);
+      const from = BUILD_SOURCE.get(content);
+      if (from) fs.copyFileSync(from, absPath);
+      else fs.writeFileSync(absPath, content);
       stats.written++;
       if (!quiet) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} ${relPath}`);
     } catch (err) {
@@ -1064,36 +1098,53 @@ function verifySkillsSync() {
  * console's own override, which the tests use). Read when called, never at load.
  */
 function consoleHomeDir() {
-  return process.env.PLAN2CODE_CONSOLE_HOME || path.join(os.homedir(), '.plan2code', 'console');
+  return consoleStage.consoleHomeDir();
+}
+
+/** The version this installer carries, read from version.json when called. */
+function consoleVersion() {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).version;
+}
+
+/** The built console for a version: skills/_console/<version>/. */
+function builtConsoleDir(version = consoleVersion()) {
+  return path.join(SKILLS_DIR, CONSOLE_SHARED_DIR, version);
+}
+
+/** Say why the shared console could not go in, the one line every caller prints. */
+function printConsoleFailure(home, err) {
+  console.error(`  ${ERR_COLORS.RED}${MARKS.FAIL}${ERR_COLORS.RESET} Could not install the shared console into ${home}: ${err.message}`);
+}
+
+/** Print a commit's warnings (a copy in place, a backup that stayed) as warning lines, quiet or not. */
+function printConsoleWarnings(committed) {
+  for (const line of committed.warnings) console.log(`  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} ${line}`);
 }
 
 /**
  * Put the console built under skills/_console/<version>/ at <console home>/<version>/, point
- * console-dir at it, and remove every other version folder. Nothing else in the console home is
+ * console-dir at it, and remove every other version folder. The copy is staged and checked before
+ * it replaces anything (src/installer/console-stage.js). Nothing else in the console home is
  * touched: sessions/, looks.json, console-dir's siblings and any other kept entry stay as they
  * are. Returns true on success, false after saying why not. `sweep: false` keeps the old version
  * folders for now: an install calls sweepOldConsoles() once `skills add` has worked, so a failed
  * update leaves the old stubs, which name the old version, still able to find their console.
+ * `ops` replaces the rename, remove and copy calls, for the tests.
  */
-function installSharedConsole({ quiet = false, source: builtFrom, sweep = true } = {}) {
-  const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).version;
-  const source = builtFrom || path.join(SKILLS_DIR, CONSOLE_SHARED_DIR, version);
+function installSharedConsole({ quiet = false, source: builtFrom, sweep = true, ops } = {}) {
+  const version = consoleVersion();
+  const source = builtFrom || builtConsoleDir(version);
   const home = consoleHomeDir();
-  const dest = path.join(home, version);
+  let committed;
   try {
-    if (!fs.existsSync(path.join(source, 'console.mjs'))) throw new Error(`${source} is not built`);
-    fs.mkdirSync(home, { recursive: true });
-    // A server still running from this folder holds files open on Windows: the copy below
-    // overwrites them in place when the removal cannot.
-    try { fs.rmSync(dest, { recursive: true, force: true }); } catch (err) { /* overwritten below */ }
-    fs.cpSync(source, dest, { recursive: true, force: true });
-    fs.writeFileSync(path.join(home, 'console-dir'), `${dest}\n`);
+    committed = consoleStage.commitConsole(consoleStage.stageConsole({ version, source, home }), { ops });
   } catch (err) {
-    console.error(`  ${ERR_COLORS.RED}${MARKS.FAIL}${ERR_COLORS.RESET} Could not install the shared console into ${home}: ${err.message}`);
+    printConsoleFailure(home, err);
     return false;
   }
+  printConsoleWarnings(committed);
   if (sweep) sweepOldConsoles({ quiet, version });
-  if (!quiet) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Shared console ${version} installed in ${dest}`);
+  if (!quiet) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Shared console ${version} installed in ${committed.dest}`);
   return true;
 }
 
@@ -1113,6 +1164,9 @@ function sweepOldConsoles({ quiet = false, version } = {}) {
       if (!quiet) console.log(`  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} Kept old console ${entry.name}: ${err.message}`);
     }
   }
+  // And what an interrupted update to another version left beside them: its stage or backup.
+  const residue = consoleStage.sweepConsoleResidue({ home, keepVersion: version });
+  if (!quiet) for (const name of residue.removed) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Removed leftover console ${name}`);
 }
 
 function cleanLegacyPaths(quiet = false) {
@@ -1148,76 +1202,155 @@ function cleanLegacyPaths(quiet = false) {
 // SKILLS CLI DELEGATION
 // ============================================================================
 
-// The skills CLI runs pinned to one exact version, so a new release of it can never change an install
-// between two runs of the same Plan2Code. Checked against npm on 2026-11-08 (latest was 1.7.6); raise it
+// The `skills` CLI (https://skills.sh) owns distribution: it links each skill from
+// ~/.agents/skills into every supported agent's skills directory, so one canonical copy serves
+// Claude Code, Cursor, Copilot, Windsurf, Codex, Zed and ~20 more. The installer writes that
+// canonical copy itself, once (src/installer/canonical-skills.js), and the CLI only links it.
+// The CLI runs pinned to one exact version per Node line (src/installer/skills-cli.js), so a new
+// release of it can never change an install between two runs of the same Plan2Code; raise a pin
 // on purpose, after trying an install, never by switching back to an unpinned `npx skills`.
-const SKILLS_CLI_VERSION = '1.7.6';
-const SKILLS_CLI = `npx --yes skills@${SKILLS_CLI_VERSION}`;
+const SKILLS_CLI_VERSION = skillsCliRunner.selectSkillsCliVersion(process.versions.node);
+const SKILLS_CLI = skillsCliRunner.skillsCliDisplay(SKILLS_CLI_VERSION);
 const BENIGN_SKILLS_FAILURE = /does not support (global|project) skill installation/i;
 
-function execSkillsCli(args) {
-  const options = {
-    encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, npm_config_loglevel: 'error' },
-  };
-  try {
-    return { ok: true, output: String(execSync(`${SKILLS_CLI} ${args}`, options)).trim() };
-  } catch (err) {
-    return { ok: false, output: `${err.stdout || ''}\n${err.stderr || ''}`.trim() };
-  }
+let resolvedSkillsCli = null;
+
+/**
+ * How this run starts the pinned CLI, worked out once: npx's cached copy run by node directly
+ * when there is one, npx otherwise.
+ */
+function skillsCli() {
+  if (!resolvedSkillsCli) resolvedSkillsCli = skillsCliRunner.resolveSkillsCli(SKILLS_CLI_VERSION);
+  return resolvedSkillsCli;
 }
 
-function runSkillsCli(args) {
-  const result = execSkillsCli(args);
+/**
+ * Run a `skills` CLI subcommand (`args` an argument list) and capture its combined output.
+ *
+ * Returns the trimmed output on success, or null if the command failed. Everything is captured
+ * rather than streamed: the CLI prints ~100 lines of banner and per-agent boxes per install,
+ * which duplicates the summary this installer prints anyway. Callers surface what matters.
+ */
+function runSkillsCli(args, cli = skillsCli()) {
+  const result = execSkillsCli(args, cli);
   return result.ok ? result.output : null;
 }
 
 /**
- * `execSkillsCli` without blocking: the CLI runs through `spawn`, so a spinner can tick while it
- * works. Resolves to the same `{ ok, output }` shape: the trimmed stdout on success, stdout and
- * stderr together on a failure.
+ * The npx folder (`<cache>/_npx/<hash>`) this copy runs from, or null when it is not an npx copy.
  */
-function execSkillsCliAsync(args) {
-  return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
-    let child;
+function npxCopyRoot(dir = __dirname) {
+  for (let current = dir; ; ) {
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    if (path.basename(parent) === '_npx') return current;
+    current = parent;
+  }
+}
+
+/**
+ * After a successful install from an npx copy (never a git checkout), drop what it no longer needs:
+ * the built `skills/` folder (about 37 MB; the store and the console home hold the real copies, and
+ * every run builds it again), and the npx folders older Plan2Code releases left (each spec gets
+ * its own `_npx/<hash>`, about 65 MB, and npm never removes them). Only folders whose one package
+ * is Plan2Code's git URL, untouched for a day, so a run still going elsewhere is left alone.
+ * Best effort: nothing here can fail the install. `now` and `dir` are for tests.
+ */
+function removeNpxLeftovers({ dir = __dirname, now = Date.now() } = {}) {
+  const removed = [];
+  if (fs.existsSync(path.join(dir, '.git'))) return removed;
+  const own = npxCopyRoot(dir);
+  if (!own) return removed;
+  try {
+    fs.rmSync(path.join(dir, SKILLS_DIR_NAME), { recursive: true, force: true });
+  } catch {}
+  const npxRoot = path.dirname(own);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(npxRoot, { withFileTypes: true });
+  } catch {
+    return removed;
+  }
+  const DAY = 24 * 60 * 60 * 1000;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const folder = path.join(npxRoot, entry.name);
+    if (path.resolve(folder) === path.resolve(own)) continue;
     try {
-      child = spawn(`${SKILLS_CLI} ${args}`, {
-        shell: true,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, npm_config_loglevel: 'error' },
-        windowsHide: true,
-      });
-    } catch (err) {
-      resolve({ ok: false, output: err.message });
-      return;
-    }
-    child.stdin.end();
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', (err) => resolve({ ok: false, output: `${stdout}\n${stderr || err.message}`.trim() }));
-    child.on('close', (code) => {
-      resolve(code === 0 ? { ok: true, output: stdout.trim() } : { ok: false, output: `${stdout}\n${stderr}`.trim() });
-    });
-  });
+      const pkg = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+      const packages = (pkg && pkg._npx && pkg._npx.packages) || [];
+      const ours = packages.length === 1 && /^git\+https:\/\/github\.com\/jparkerweb\/plan2code\.git(?:#|$)/i.test(String(packages[0]));
+      if (!ours || now - fs.statSync(folder).mtimeMs < DAY) continue;
+      fs.rmSync(folder, { recursive: true, force: true });
+      removed.push(entry.name);
+    } catch {}
+  }
+  return removed;
+}
+
+/**
+ * A failed canonical swap: its message, and when putting a skill back failed too, which ones, so
+ * the person knows some skills are missing until the next run rather than reading "nothing changed".
+ */
+function printCanonicalError(error) {
+  console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} ${error.message}`);
+  const failed = Array.isArray(error.rollbackErrors) ? error.rollbackErrors : [];
+  if (failed.length === 0) return;
+  console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} ${failed.length} skill(s) could not be put back, so they are missing until the installer runs again:`);
+  for (const line of failed) console.log(`    ${COLORS.DIM}${line}${COLORS.RESET}`);
+}
+
+/**
+ * Before anything is replaced: with no cached copy of the pinned CLI (npx has to fetch it), check
+ * it can run at all, so an offline machine or a blocked registry changes nothing instead of getting
+ * a new console and skill store with no agent links. A cached copy needs no network and no check.
+ * True when the CLI can run; false after printing what to do.
+ */
+function skillsCliReachable(cli = skillsCli()) {
+  if (!cli || cli.kind !== 'npx') return true;
+  if (runSkillsCli(['--version'], cli) !== null) return true;
+  console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} Could not run the ${COLORS.BRIGHT}skills${COLORS.RESET} CLI. Nothing was changed.`);
+  console.log(`
+  ${COLORS.DIM}Plan2Code installs through skills.sh, which needs Node 18+ and network access.${COLORS.RESET}`);
+  console.log(`  ${COLORS.DIM}Check that this works, then re-run the installer:${COLORS.RESET}`);
+  console.log(`    ${COLORS.CYAN}${SKILLS_CLI} --version${COLORS.RESET}`);
+  console.log('');
+  return false;
+}
+
+/**
+ * Lower-level form of runSkillsCli that always reports both the exit status and the output,
+ * so a caller can decide how much of a failure to show.
+ */
+function execSkillsCli(args, cli = skillsCli()) {
+  return skillsCliRunner.execSkillsCliSync(cli, args);
+}
+
+/**
+ * `execSkillsCli` without blocking, so a spinner can tick while it works. Resolves to the same
+ * `{ ok, output }` shape: the trimmed stdout on success, stdout and stderr together on a failure.
+ */
+function execSkillsCliAsync(args, cli = skillsCli()) {
+  return skillsCliRunner.execSkillsCliAsync(cli, args);
 }
 
 /** Run `skills add` with a spinner and elapsed seconds while it works (one plain line when piped). */
-async function addSkillsWithSpinner(args, label) {
+async function addSkillsWithSpinner(args, label, cli = skillsCli()) {
   const spinner = createSpinner(label).start();
   try {
-    return await execSkillsCliAsync(args);
+    return await execSkillsCliAsync(args, cli);
   } finally {
     spinner.stop();
   }
 }
 
 function skillNameArgs() {
-  return `-s ${SOURCE_PROMPTS.map(generateSkillName).join(' ')}`;
+  return `-s ${expectedSkillNames().join(' ')}`;
+}
+
+/** The names of the skills this build produces, in build order. */
+function expectedSkillNames() {
+  return SOURCE_PROMPTS.map(generateSkillName);
 }
 
 function extractSkillsFailures(output) {
@@ -1241,7 +1374,7 @@ function reportSkillsOutput(result) {
 }
 
 function ensureSkillsCli() {
-  const version = runSkillsCli('--version');
+  const version = runSkillsCli(['--version']);
   if (version !== null) {
     console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} skills CLI ${COLORS.DIM}${version.split('\n').pop()}${COLORS.RESET}`);
     return true;
@@ -1289,8 +1422,8 @@ function removeInstalledSkills(scope, { quiet = false } = {}) {
   // clears the store and unlinks every agent. Passing the full build list alongside what was
   // found also sweeps stray copies an earlier version left outside the store.
   const names = [...new Set([...installed, ...SOURCE_PROMPTS.map(generateSkillName)])];
-  const scopeFlag = scope === 'global' ? '-g ' : '';
-  if (runSkillsCli(`remove ${names.join(' ')} ${scopeFlag}-y`) === null) {
+  const scopeFlag = scope === 'global' ? ['-g'] : [];
+  if (runSkillsCli(['remove', ...names, ...scopeFlag, '-y']) === null) {
     if (!quiet) console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} Could not remove installed skills`);
     return -1;
   }
@@ -1298,6 +1431,143 @@ function removeInstalledSkills(scope, { quiet = false } = {}) {
     if (!quiet) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Removed: ${name}`);
   }
   return installed.length;
+}
+
+/** The `-g` flag for a scope, as an argument list. */
+function scopeArgs(scope) {
+  return scope === 'global' ? ['-g'] : [];
+}
+
+/** The ref this copy was fetched for, written into the canonical manifest (null from a checkout). */
+function installSourceRef() {
+  return process.env.PLAN2CODE_RELEASE_REF || process.env.PLAN2CODE_INSTALL_REF || null;
+}
+
+/**
+ * Unlink skills this build no longer has. The skills CLI goes first, for those names only, so it
+ * can unwind the agent links and copies it made; their canonical folders are removed only once
+ * it has. No retired names means no CLI call. Returns `{ ok, removed, warnings }`.
+ */
+function removeRetiredSkills(scope, retiredNames, { cli = skillsCli(), cwd = process.cwd(), home = os.homedir() } = {}) {
+  if (retiredNames.length === 0) return { ok: true, removed: [], warnings: [] };
+  const result = execSkillsCli(['remove', ...retiredNames, ...scopeArgs(scope), '-y'], cli);
+  if (!result.ok) {
+    return { ok: false, removed: [], warnings: [`Could not remove retired skills ${retiredNames.join(', ')}; they stay until the next install`] };
+  }
+  const cleaned = canonicalSkills.removeRetiredCanonical(scope, retiredNames, { cwd, home });
+  return { ok: true, removed: cleaned.removed, warnings: cleaned.warnings };
+}
+
+/**
+ * The source `skills add` links from for this CLI pin. The current pin takes the canonical store
+ * itself and only links what is already in place. The legacy 1.5.x pin skips every agent when the
+ * source is the canonical store (its installSkillForAgent returns `skipped` before it creates the
+ * link), so Claude Code, Devin and the other non-universal agents would get nothing: it is given
+ * the built `skills/` folder instead, as every install was before the canonical store, and copies
+ * the same files over the staged ones before linking.
+ */
+function agentLinkSource(scope, { cli = skillsCli(), cwd = process.cwd(), home = os.homedir(), builtDir = SKILLS_DIR } = {}) {
+  if (cli && cli.pin === skillsCliRunner.SKILLS_CLI_PINS.legacy) return builtDir;
+  return canonicalSkills.canonicalRoot(scope, cwd, home);
+}
+
+/**
+ * Link every expected skill from the canonical store into each agent: one `skills add`, from the
+ * source agentLinkSource() picks for this CLI pin.
+ */
+function refreshAgentLinks(scope, expectedNames, { cli = skillsCli(), cwd = process.cwd(), home = os.homedir() } = {}) {
+  const source = agentLinkSource(scope, { cli, cwd, home });
+  return addSkillsWithSpinner(['add', source, ...scopeArgs(scope), '-s', ...expectedNames, '-y'], 'Running skills add...', cli);
+}
+
+/** The by-hand `skills add` command for a scope's store, for a failure message. */
+function skillsAddCommand(scope, { cwd = process.cwd(), home = os.homedir() } = {}) {
+  const source = agentLinkSource(scope, { cwd, home });
+  return `${SKILLS_CLI} add "${source}"${scope === 'global' ? ' -g' : ''} ${skillNameArgs()} -y`;
+}
+
+/** The one message for a `skills add` that did not work: what the CLI needs, and the command to try. */
+function printSkillsCliFailure(command, { fromProject = false } = {}) {
+  console.log(`${COLORS.RED}${MARKS.FAIL} The skills CLI (skills@${SKILLS_CLI_VERSION}) could not link the skills.${COLORS.RESET}`);
+  console.log(`  ${COLORS.DIM}Plan2Code installs through skills.sh, which needs Node 18+ and network access the first time.${COLORS.RESET}`);
+  console.log(`  ${COLORS.DIM}Re-run the installer, or run it by hand${fromProject ? ' from your project root' : ''}:${COLORS.RESET}`);
+  console.log(`    ${COLORS.CYAN}${command}${COLORS.RESET}\n`);
+}
+
+/**
+ * Put the built skills in a scope's canonical store once and link every agent to it: stage the
+ * whole tree and check it, swap the stage in (journal and backups, rolled back on failure),
+ * remove retired names after the commit, then one `skills add` from the store. A store an earlier run left half done (a
+ * journal, a stage or a backup beside it) is reconciled first. Returns `{ ok, stage, result, retired, error }`: `result` the add's
+ * `{ ok, output }`, `error` the staging or swap failure that stopped it before the add.
+ */
+async function installCanonicalSkills(scope, { builtDir = SKILLS_DIR, expectedNames = expectedSkillNames(), cli = skillsCli(), cwd = process.cwd(), home = os.homedir(), version = projectVersion.version } = {}) {
+  const timing = installerTiming();
+  const where = { cwd, home, version, sourceRef: installSourceRef() };
+  const warn = (line) => console.log(`  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} ${line}`);
+  if (canonicalSkills.hasCanonicalResidue(scope, cwd, home)) {
+    try {
+      const recovered = canonicalSkills.reconcileCanonicalSkills(scope, builtDir, expectedNames, where);
+      for (const line of recovered.warnings || []) warn(line);
+    } catch (error) {
+      warn(`Could not finish an earlier interrupted install: ${error.message}`);
+    }
+  }
+
+  let stage;
+  const stageMark = performance.now();
+  try {
+    stage = canonicalSkills.stageCanonicalSkills({ scope, builtDir, expectedNames, ...where });
+  } catch (error) {
+    timing.timingDuration('canonical-staged', stageMark, { result: 'failed' });
+    return { ok: false, error };
+  }
+  timing.timingDuration('canonical-staged', stageMark, { result: 'staged', files: stage.files.length });
+
+  const commitMark = performance.now();
+  try {
+    const committed = canonicalSkills.commitCanonicalSkills(stage);
+    for (const line of committed.warnings) warn(line);
+  } catch (error) {
+    timing.timingDuration('canonical-committed', commitMark, { result: 'failed' });
+    return { ok: false, stage, error };
+  }
+  timing.timingDuration('canonical-committed', commitMark, { result: 'committed' });
+
+  // Retired skills go only once the new ones are in: a swap that rolls back leaves them, and their
+  // agent links, exactly as they were.
+  const retiredMark = performance.now();
+  const retiredNames = canonicalSkills.retiredSkillNames(scope, expectedNames, { cwd, home });
+  const retired = removeRetiredSkills(scope, retiredNames, { cli, cwd, home });
+  for (const line of retired.warnings) warn(line);
+  canonicalSkills.sweepBrokenLinks(scope, { cwd, home });
+  timing.timingDuration('retired-removed', retiredMark, { result: retired.ok ? 'removed' : 'failed', count: retired.removed.length });
+
+  const linksMark = performance.now();
+  progressLine('Refreshing agent links…');
+  const result = await refreshAgentLinks(scope, expectedNames, { cli, cwd, home });
+  timing.timingDuration('links-refreshed', linksMark, { result: result.ok ? 'updated' : 'failed' });
+  return { ok: result.ok, stage, retired, result };
+}
+
+/**
+ * Whether the global store already holds this version's skills, complete and unchanged, as its
+ * manifest records: part of what lets `plan2code update` answer "Already on".
+ */
+function canonicalSkillsCurrent(version = projectVersion.version) {
+  return canonicalSkills.validateCanonicalManifest('global', expectedSkillNames(), { version }).complete;
+}
+
+/**
+ * Whether the shared console for this version is fully in place: part of what lets
+ * `plan2code update` answer "Already on".
+ */
+function sharedConsoleCurrent(version = projectVersion.version) {
+  try {
+    return consoleStage.consoleInstallState({ version, home: consoleHomeDir() }).complete;
+  } catch {
+    return false;
+  }
 }
 
 // ============================================================================
@@ -1308,53 +1578,108 @@ function removeInstalledSkills(scope, { quiet = false } = {}) {
  * Execute installation. `unattended` (plan2code update) asks nothing and skips the getting-started
  * steps; `outcome` receives `skills` and `launcher` as true or false for update's per-piece report.
  */
-async function install({ unattended = false, outcome = {} } = {}) {
+async function install({ unattended = false, outcome = {}, consoleOps, canonical: installCanonical = installCanonicalSkills } = {}) {
   // An unattended install (plan2code update) is compact: no heading box, no summary table, no
   // mascot and no closing banner. update() prints the one summary, and shows what is printed
   // here only when a step goes wrong.
   if (!unattended) displaySectionHeader('Installing skills');
+
+  const skillsPieceMark = performance.now();
+  let skillsPieceFinished = false;
+  const finishSkillsPiece = (result) => {
+    if (skillsPieceFinished) return;
+    skillsPieceFinished = true;
+    installerTiming().timingDuration('piece-installed', skillsPieceMark, { piece: 'skills', result });
+  };
+
+  // skills/ is build output — always regenerate so uncommitted src/ edits are picked up
+  // and stale trees reconcile.
+  const skillsBuildMark = performance.now();
+  progressLine('Preparing skills…');
   if (!buildSkills(true)) {
     console.log(`${COLORS.RED}${MARKS.FAIL} Failed to build ${SKILLS_DIR_NAME}/ from src/${COLORS.RESET}`);
+    finishSkillsPiece('failed');
     return 1;
   }
+  installerTiming().timingDuration('skills-built', skillsBuildMark);
   console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Built ${SOURCE_PROMPTS.length} skills from src/`);
-  if (!ensureSkillsCli()) return 1;
-  // The skills carry only a stub; the console they forward to goes in with them.
-  if (!installSharedConsole({ quiet: true, sweep: false })) {
-    outcome.skills = false;
+  const cli = skillsCli();
+  if (!skillsCliReachable(cli)) {
+    finishSkillsPiece('failed');
     return 1;
   }
+  // The skills carry only a stub; the console they forward to goes in first, staged and checked,
+  // then committed. Until that commit has worked nothing an agent reads has changed, so a console
+  // that cannot go in leaves the installed skills exactly as they were.
+  const consoleMark = performance.now();
+  progressLine('Preparing console…');
+  const consoleFailed = (err, step) => {
+    printConsoleFailure(consoleHomeDir(), err);
+    installerTiming().timingDuration(step, consoleMark, { result: 'failed' });
+    outcome.skills = false;
+    finishSkillsPiece('failed');
+    return 1;
+  };
+  let consoleStaged;
+  try {
+    consoleStaged = consoleStage.stageConsole({ version: consoleVersion(), source: builtConsoleDir(), home: consoleHomeDir() });
+  } catch (err) {
+    return consoleFailed(err, 'console-staged');
+  }
+  installerTiming().timingDuration('console-staged', consoleMark, { files: consoleStaged.manifest.files.length });
+  let consoleCommitted;
+  try {
+    consoleCommitted = consoleStage.commitConsole(consoleStaged, { ops: consoleOps });
+  } catch (err) {
+    return consoleFailed(err, 'console-committed');
+  }
+  printConsoleWarnings(consoleCommitted);
+  installerTiming().timingDuration('console-committed', consoleMark, { result: consoleCommitted.fallbackUsed ? 'copied-in-place' : 'installed' });
 
-  // Clear previous installs before writing anything new. The CLI goes first so it can unwind
-  // its own store and links properly; the legacy sweep then picks up pre-2.2 remnants.
-  removeInstalledSkills('global', { quiet: true });
+  // Pre-2.2 installs left files the skills CLI knows nothing about; sweep those first.
   const legacy = cleanLegacyPaths(true);
-  console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Cleared the previous install`);
   if (legacy.removed > 0) {
     console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Cleaned ${legacy.removed} legacy file(s) from pre-2.2 installs`);
   }
   if (!unattended) console.log('');
 
   console.log(`${COLORS.BRIGHT}Installing ${SOURCE_PROMPTS.length} skills for all your agents${COLORS.RESET}`);
-  const result = await addSkillsWithSpinner(`add "${SKILLS_DIR}" -g ${skillNameArgs()} -y`, 'Running skills add...');
+  progressLine('Replacing skills…');
+  const canonical = await installCanonical('global', { cli });
+  if (canonical.retired && canonical.retired.removed.length > 0) {
+    console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Removed ${canonical.retired.removed.length} retired skill(s): ${canonical.retired.removed.join(', ')}`);
+  }
+  if (canonical.error) printCanonicalError(canonical.error);
+  const result = canonical.result || { ok: false, output: '' };
   reportSkillsOutput(result);
+  finishSkillsPiece(result.ok ? 'updated' : 'failed');
   const failed = !result.ok;
   outcome.skills = !failed;
   if (!failed) {
     console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Skills installed`);
     recordInstalled('skills');
     sweepOldConsoles({ quiet: true });
+    removeNpxLeftovers();
   }
   console.log('');
 
   // The `plan2code` command opens the dashboard skill, so it's only worth adding once the
   // skills themselves are in place.
   const launcherOutcome = {};
+  const launcherMark = performance.now();
+  if (!failed) progressLine('Installing plan2code command…');
   const launcherFailed = failed ? false : (await installLauncher({ quiet: true, unattended, outcome: launcherOutcome })) !== 0;
+  if (!failed) {
+    installerTiming().timingDuration('piece-installed', launcherMark, { piece: 'launcher', result: launcherFailed ? 'failed' : 'updated' });
+  }
   outcome.launcher = !failed && !launcherFailed;
 
   // The desktop app comes last and is an extra: its failure leaves the install a success.
+  const appMark = performance.now();
   if (!failed && !launcherFailed) await offerDesktopApp({ unattended, outcome });
+  if (!failed && !launcherFailed) {
+    installerTiming().timingDuration('piece-installed', appMark, { piece: 'app', result: desktopAppState(outcome) });
+  }
   const appState = desktopAppState(outcome);
 
   // Summary
@@ -1373,8 +1698,9 @@ async function install({ unattended = false, outcome = {} } = {}) {
   }
 
   if (failed) {
-    console.log(`${COLORS.RED}${MARKS.FAIL} skills add failed. Re-run, or install by hand:${COLORS.RESET}`);
-    console.log(`    ${COLORS.CYAN}${SKILLS_CLI} add "${SKILLS_DIR}" -g ${skillNameArgs()} -y${COLORS.RESET}\n`);
+    if (canonical.error) console.log(`${COLORS.RED}${MARKS.FAIL} The skills could not be put in place, so nothing was linked. Re-run the installer to try again.${COLORS.RESET}\n`);
+    else printSkillsCliFailure(skillsAddCommand('global'));
+    finishSkillsPiece('failed');
     return 1;
   }
 
@@ -1395,6 +1721,7 @@ async function install({ unattended = false, outcome = {} } = {}) {
     console.log('');
   }
 
+  finishSkillsPiece(failed ? 'failed' : 'updated');
   return launcherFailed ? 1 : 0;
 }
 
@@ -1580,7 +1907,8 @@ async function installProjectSkills() {
     return 1;
   }
   console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Built ${SOURCE_PROMPTS.length} skills from src/`);
-  if (!ensureSkillsCli()) return 1;
+  const cli = skillsCli();
+  if (!skillsCliReachable(cli)) return 1;
   // Project skills forward to the same shared console in the home folder.
   if (!installSharedConsole({ quiet: true, sweep: false })) return 1;
 
@@ -1598,23 +1926,71 @@ async function installProjectSkills() {
   }
 
   console.log(`${COLORS.BRIGHT}Installing ${SOURCE_PROMPTS.length} skills for all your agents${COLORS.RESET}`);
-  const result = await addSkillsWithSpinner(`add "${SKILLS_DIR}" ${skillNameArgs()} -y`, 'Running skills add...');
+  const canonical = await installCanonicalSkills('project', { cli, cwd: projectDir });
+  if (canonical.error) printCanonicalError(canonical.error);
+  const result = canonical.result || { ok: false, output: '' };
   reportSkillsOutput(result);
   console.log('');
   if (!result.ok) {
-    console.log(`${COLORS.RED}${MARKS.FAIL} skills add failed. Run it by hand from your project root:${COLORS.RESET}`);
-    console.log(`    ${COLORS.CYAN}${SKILLS_CLI} add "${SKILLS_DIR}" ${skillNameArgs()} -y${COLORS.RESET}\n`);
+    if (canonical.error) console.log(`${COLORS.RED}${MARKS.FAIL} The skills could not be put in place, so nothing was linked. Re-run the installer to try again.${COLORS.RESET}\n`);
+    else printSkillsCliFailure(skillsAddCommand('project', { cwd: projectDir }), { fromProject: true });
     return 1;
   }
   sweepOldConsoles({ quiet: true });
   console.log(`${COLORS.GREEN}${MARKS.DONE} Installed into ${projectDir}${COLORS.RESET}\n`);
-  console.log(`${COLORS.DIM}  Check the new directories aren't gitignored, or your agents won't see them.${COLORS.RESET}\n`);
+  console.log(`${COLORS.DIM}  Check the new directories aren't gitignored, or your agents won't see them.${COLORS.RESET}`);
+  console.log(`${COLORS.DIM}  .agents/skills/${canonicalSkills.MANIFEST_NAME} records which skill files this install put there; commit it with the skills.${COLORS.RESET}\n`);
   return 0;
 }
 
 // ============================================================================
 // INTERACTIVE MENU
 // ============================================================================
+
+/**
+ * What this copy of the installer can do for the metrics and bot CLIs: `{ metrics, bot }`, each
+ * `{ present, maintainable, reason }`. Both commands run from the install folder, so they are
+ * maintainable only from a git checkout (`.git` beside install.js), the same rule update follows;
+ * a runtime payload fetched by npx may not carry them at all. `reason` says why not, or is null.
+ */
+function devToolCapabilities({ dir = __dirname } = {}) {
+  const checkout = fs.existsSync(path.join(dir, '.git'));
+  const tool = (folder) => {
+    const present = fs.existsSync(path.join(dir, folder));
+    if (!present) return { present, maintainable: false, reason: `not in this copy of Plan2Code; it comes with a git checkout (run node install.js there)` };
+    if (!checkout) return { present, maintainable: false, reason: `checkout only: its command runs from the install folder, which npx can delete (run node install.js from a git checkout)` };
+    return { present, maintainable: true, reason: null };
+  };
+  return { metrics: tool('plan2code-metrics'), bot: tool('plan2code-bot') };
+}
+
+/**
+ * The Advanced menu for these capabilities: `{ lines, letters, notes, everything }`. From a git
+ * checkout it is the full menu; otherwise the metrics and bot letters are left out, a dim note
+ * says why, and Everything installs only what can be maintained (`everything` lists those pieces).
+ */
+function advancedMenu(capabilities = devToolCapabilities()) {
+  const metrics = capabilities.metrics.maintainable;
+  const bot = capabilities.bot.maintainable;
+  const all = metrics && bot;
+  const lines = [
+    `${COLORS.BRIGHT}Advanced options${COLORS.RESET}`,
+    '',
+    `${COLORS.BRIGHT}L.${COLORS.RESET}  ${COLORS.BLUE}LOCAL${COLORS.RESET}      Install skills into the current project only`,
+    ...(metrics ? [`${COLORS.BRIGHT}M.${COLORS.RESET}  ${COLORS.GREEN}METRICS${COLORS.RESET}    Install plan2code-metrics CLI only`] : []),
+    `${COLORS.BRIGHT}S.${COLORS.RESET}  ${COLORS.GREEN}STATUS${COLORS.RESET}     Install Claude Code status line`,
+    ...(bot ? [`${COLORS.BRIGHT}B.${COLORS.RESET}  ${COLORS.GREEN}BOT${COLORS.RESET}        Install plan2code-bot CLI only`] : []),
+    `${COLORS.BRIGHT}D.${COLORS.RESET}  ${COLORS.GREEN}COMMAND${COLORS.RESET}    Install the plan2code command only`,
+    `${COLORS.BRIGHT}E.${COLORS.RESET}  ${COLORS.MAGENTA}EVERYTHING${COLORS.RESET} ${all ? 'Install Plan2Code + all dev tools' : 'Install Plan2Code + the dev tools this copy can keep up to date'}`,
+    `${COLORS.BRIGHT}Q.${COLORS.RESET}  ${COLORS.DIM}BACK${COLORS.RESET}       Return to main menu`,
+  ];
+  const letters = ['L', ...(metrics ? ['M'] : []), 'S', ...(bot ? ['B'] : []), 'D', 'E', 'Q'];
+  const notes = [];
+  if (!metrics) notes.push(`Metrics CLI: ${capabilities.metrics.reason}`);
+  if (!bot) notes.push(`Bot CLI: ${capabilities.bot.reason}`);
+  const everything = [...(bot ? ['bot'] : []), ...(metrics ? ['metrics'] : []), 'statusline', 'skills'];
+  return { lines, letters, notes, everything };
+}
 
 /**
  * Run interactive menu interface
@@ -1691,28 +2067,28 @@ function runInteractive() {
     // A path: ADVANCED sub-menu
     if (input === 'A') {
       console.log('');
-      printBox([
-        `${COLORS.BRIGHT}Advanced options${COLORS.RESET}`,
-        '',
-        `${COLORS.BRIGHT}L.${COLORS.RESET}  ${COLORS.BLUE}LOCAL${COLORS.RESET}      Install skills into the current project only`,
-        `${COLORS.BRIGHT}M.${COLORS.RESET}  ${COLORS.GREEN}METRICS${COLORS.RESET}    Install plan2code-metrics CLI only`,
-        `${COLORS.BRIGHT}S.${COLORS.RESET}  ${COLORS.GREEN}STATUS${COLORS.RESET}     Install Claude Code status line`,
-        `${COLORS.BRIGHT}B.${COLORS.RESET}  ${COLORS.GREEN}BOT${COLORS.RESET}        Install plan2code-bot CLI only`,
-        `${COLORS.BRIGHT}D.${COLORS.RESET}  ${COLORS.GREEN}COMMAND${COLORS.RESET}    Install the plan2code command only`,
-        `${COLORS.BRIGHT}E.${COLORS.RESET}  ${COLORS.MAGENTA}EVERYTHING${COLORS.RESET} Install Plan2Code + all dev tools`,
-        `${COLORS.BRIGHT}Q.${COLORS.RESET}  ${COLORS.DIM}BACK${COLORS.RESET}       Return to main menu`,
-      ]);
+      const menu = advancedMenu();
+      printBox(menu.lines);
+      for (const note of menu.notes) console.log(`  ${COLORS.DIM}${note}${COLORS.RESET}`);
       console.log('');
-      const customAnswer = await question(`${COLORS.CYAN}Choose an option${COLORS.RESET} (L, M, S, B, D, E, Q) [Q]: `);
+      const customAnswer = await question(`${COLORS.CYAN}Choose an option${COLORS.RESET} (${menu.letters.join(', ')}) [Q]: `);
       const customInput = customAnswer.trim().toUpperCase() || 'Q';
+      const offered = menu.letters.includes(customInput);
+      // M or B from a copy that cannot keep that tool up to date: say why, rather than dropping
+      // back to the main menu as if nothing had been typed.
+      const unavailable = { M: ['Metrics CLI', 'metrics'], B: ['Bot CLI', 'bot'] }[customInput];
+      if (unavailable && !offered) {
+        console.log(`\n  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} ${unavailable[0]} is not available here: ${devToolCapabilities()[unavailable[1]].reason}\n`);
+      }
 
-      // A > E: install everything (skills + bot + metrics + Claude status line)
+      // A > E: install everything this copy can maintain (skills + Claude status line, plus bot
+      // and metrics from a git checkout)
       if (customInput === 'E') {
         rl.close();
-        const botResult = installPlan2CodeBot();
-        console.log('');
-        const metricsResult = installPlan2CodeMetrics();
-        console.log('');
+        const botResult = menu.everything.includes('bot') ? installPlan2CodeBot() : 0;
+        if (menu.everything.includes('bot')) console.log('');
+        const metricsResult = menu.everything.includes('metrics') ? installPlan2CodeMetrics() : 0;
+        if (menu.everything.includes('metrics')) console.log('');
         const statusLineResult = await installStatusLine();
         console.log('');
         const installResult = await install();
@@ -1727,7 +2103,7 @@ function runInteractive() {
       }
 
       // A > M: install metrics CLI only
-      if (customInput === 'M') {
+      if (customInput === 'M' && offered) {
         rl.close();
         const result = installPlan2CodeMetrics();
         process.exit(result);
@@ -1741,7 +2117,7 @@ function runInteractive() {
       }
 
       // A > B: install bot CLI only
-      if (customInput === 'B') {
+      if (customInput === 'B' && offered) {
         rl.close();
         const result = installPlan2CodeBot();
         process.exit(result);
@@ -3257,6 +3633,7 @@ async function offerDesktopApp({ unattended = false, outcome = {} } = {}) {
   }
   if (unattended) {
     if (record && (record.pieces.includes('app') || (record.skipped || []).includes('app'))) return;
+    progressLine('Installing desktop app…');
     await installDesktopApp({ quiet: true, unattended, outcome });
     return;
   }
@@ -3379,6 +3756,8 @@ function uninstallSkillsPiece(report, { cli = { ensure: ensureSkillsCli, remove:
   const legacy = cleanLegacyPaths(true);
   removed += legacy.removed;
   if (legacy.errors > 0) failed.push(`${legacy.errors} file(s) from earlier versions`);
+  // The store's manifest, journal and any stage or backup copies an interrupted run left.
+  failed.push(...canonicalSkills.removeCanonicalMetadata(canonicalSkills.canonicalRoot('global')).failed);
   if (failed.length === 0) forgetInstalled('skills');
   return { removed, failed, detail: removed > 0 ? String(removed) : '' };
 }
@@ -3409,7 +3788,8 @@ function removeConsoleFolders(report, { stop = stopConsoleServers } = {}) {
   } catch {
     return;
   }
-  const versions = entries.filter((entry) => entry.isDirectory() && CONSOLE_VERSION_DIR.test(entry.name));
+  // Every version folder, and any stage or backup of one an interrupted install left (console-stage.js).
+  const versions = entries.filter((entry) => entry.isDirectory() && (CONSOLE_VERSION_DIR.test(entry.name) || CONSOLE_RESIDUE_DIR.test(entry.name)));
   const pointer = path.join(home, 'console-dir');
   if (versions.length === 0 && !fs.existsSync(pointer)) return;
   const stopped = stop(home);
@@ -3720,8 +4100,32 @@ const UPDATE_STEPS = {
   bot: installPlan2CodeBot,
 };
 
+/** The progress line an update shows as it starts a piece on its own (install() names its own steps). */
+const PIECE_PROGRESS = { launcher: 'Installing plan2code command…', app: 'Installing desktop app…', statusline: 'Installing status line…' };
+
 /** The name of each installed piece as the update and uninstall summaries print it. */
 const PIECE_LABELS = { skills: 'Skills', launcher: 'plan2code command', app: 'Desktop app', statusline: 'Status line', metrics: 'Metrics', bot: 'Bot' };
+
+/**
+ * Where an unattended update's coarse progress lines go while it runs, or null (an interactive
+ * run, which prints its own headings and stays as it was). Set by updatePieces() only.
+ */
+let progressWriter = null;
+
+/**
+ * One coarse progress line ("Preparing skills…") for an unattended update. It is written past
+ * captureOutput(), which holds back each piece's detailed console.log output, so the person sees
+ * the long local steps go by; it never carries the skills CLI's own output.
+ */
+function progressLine(text) {
+  if (progressWriter) progressWriter(text);
+}
+
+/** The default progress writer: one dim line straight to stdout. */
+function writeProgressToStdout(text) {
+  process.stdout.write(`  ${COLORS.DIM}${text}${COLORS.RESET}
+`);
+}
 
 /**
  * Run `fn` (sync or async) with console.log captured, so a step that prints its own headings and
@@ -3750,11 +4154,12 @@ function releaseNotesUrl(version) {
  * Reinstall whatever ~/.plan2code/install.json lists, without the menu or any prompt, and print
  * one compact summary: `Updating <old> -> <new>` (or `Already on <new>`, which stops early unless
  * `force`, and only when the installed command's bin/version.json agrees with the record whenever
- * the record lists `launcher`), one line per piece by its human name, then the release notes link and the restart
+ * the record lists `launcher`, and the canonical skills manifest and the shared console are complete
+ * for it whenever the record lists `skills`), one line per piece by its human name, then the release notes link and the restart
  * hint. Each piece's own output is held back and shown only when that piece warns or fails.
  * Returns the exit code: 0 when every piece updated, 1 naming the pieces that failed.
  */
-async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims, force = false } = {}) {
+async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims, force = false, skillsCurrent = canonicalSkillsCurrent, consoleCurrent = sharedConsoleCurrent, progress = writeProgressToStdout, devTools = devToolCapabilities() } = {}) {
   const record = readInstallRecord();
   const version = projectVersion.version;
   const before = record && typeof record.version === 'string' ? record.version : null;
@@ -3763,7 +4168,14 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
   // launcher too old to pass --force on) left the record new and the command old, and every later
   // update stopped here. The command's own version.json says what is really in place.
   const launcherVersion = pieces.includes('launcher') ? installedLauncherVersion() : version;
-  if (before === version && launcherVersion === version && !force) {
+  // The same for the skills: the canonical store's manifest must say this version, complete and
+  // unchanged, or an interrupted swap would stop here too.
+  const sameVersion = before === version && launcherVersion === version;
+  const skillsInPlace = sameVersion && pieces.includes('skills') ? skillsCurrent(version) : true;
+  // And the shared console the skills forward to: its folder complete for this version, named by
+  // console-dir, with no interrupted copy or backup of it left beside it.
+  const consoleInPlace = sameVersion && pieces.includes('skills') ? consoleCurrent(version) : true;
+  if (sameVersion && skillsInPlace && consoleInPlace && !force) {
     console.log(`${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Already on ${version}`);
     console.log(`${COLORS.DIM}Run plan2code update --force to install it again.${COLORS.RESET}`);
     return 0;
@@ -3772,18 +4184,24 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
   if (before === version && launcherVersion !== version && !force) {
     console.log(`${COLORS.DIM}The plan2code command is still on ${launcherVersion || 'an unknown version'}, so everything is installed again.${COLORS.RESET}`);
   }
+  if (sameVersion && (!skillsInPlace || !consoleInPlace) && !force) {
+    const unfinished = [!skillsInPlace && 'the installed skills do not match it on disk', !consoleInPlace && 'the shared console is not complete'].filter(Boolean).join(' and ');
+    console.log(`${COLORS.DIM}${version} is installed, but ${unfinished}, so it is installed again.${COLORS.RESET}`);
+  }
   if (!record) console.log(`${COLORS.DIM}No install record found; updating the skills and the plan2code command.${COLORS.RESET}`);
 
   recordVersionHold = { version: before };
+  progressWriter = progress;
   try {
-    return await updatePieces({ steps, cleanShims, pieces, before, version });
+    return await updatePieces({ steps, cleanShims, pieces, before, version, devTools });
   } finally {
     recordVersionHold = null;
+    progressWriter = null;
   }
 }
 
 /** update()'s body once it has decided to install: the pieces, the summary, and the version stamp. */
-async function updatePieces({ steps, cleanShims, pieces, before, version }) {
+async function updatePieces({ steps, cleanShims, pieces, before, version, devTools }) {
 
   await captureOutput(async () => cleanShims());
 
@@ -3803,11 +4221,14 @@ async function updatePieces({ steps, cleanShims, pieces, before, version }) {
     if (!pieces.includes(piece) || piece in results) continue;
     // The metrics and bot commands run from this folder: from npx's cache (which the launcher
     // note above calls free to delete) they would break once it is cleared, so only a checkout updates them.
-    if ((piece === 'metrics' || piece === 'bot') && !fs.existsSync(path.join(__dirname, '.git'))) {
+    if ((piece === 'metrics' || piece === 'bot') && !devTools[piece].maintainable) {
       results[piece] = 'kept (update it from a git checkout: node install.js)';
+      installerTiming().timingEvent('piece-installed', { piece, result: results[piece], durationMs: 0 });
       continue;
     }
     const outcome = {};
+    const pieceMark = piece !== 'skills' ? performance.now() : null;
+    if (PIECE_PROGRESS[piece]) progressLine(PIECE_PROGRESS[piece]);
     const run = await captureOutput(() => steps[piece]({ quiet: true, unattended: true, outcome }));
     if (run.error) {
       results[piece] = `failed: ${run.error.message}`;
@@ -3826,6 +4247,9 @@ async function updatePieces({ steps, cleanShims, pieces, before, version }) {
     if (piece === 'skills' && outcome.launcher === true) results.launcher = 'updated';
     // The same for the app, when install() brought it in for the first time.
     if (piece === 'skills' && outcome.app === true) results.app = 'updated';
+    if (piece !== 'skills') {
+      installerTiming().timingDuration('piece-installed', pieceMark, { piece, result: results[piece] });
+    }
     surface(run.lines, Boolean(run.error) || run.value !== 0);
   }
 
@@ -3869,19 +4293,27 @@ async function updatePieces({ steps, cleanShims, pieces, before, version }) {
 // Launchers older than the release channel run `plan2code update` (and uninstall) as
 // `npx git+<repo> --update`, which is the tip of main, and so does an install command copied from
 // an older README. Without this, those people would get unreleased work. When this copy came from
-// an npx fetch of a commit that no `vX.Y.Z` tag points at, it hands the same command to the
-// newest release instead. Any run the current launcher starts says which ref it picked on purpose
+// an npx fetch of a commit no intentional ref names, it hands the same command to the newest
+// release instead, fetched through its slim immutable `install-vX.Y.Z` tag when one is advertised.
+// Any run the current launcher starts says which ref it picked on purpose
 // (PLAN2CODE_INSTALL_REF, `--main` included), and a checkout (`node install.js`) is never under
 // node_modules, so neither is redirected. Anything unknown (no lock file, no network) also means
 // no redirect: the run goes on exactly as before.
 
-/** The commit npx fetched this copy from (from npm's hidden lock file beside it), or null. */
+/**
+ * The commit npx fetched this copy from, or null. npm's hidden lock file sits in the
+ * `node_modules` folder above the package and keys it by its path below that folder:
+ * `node_modules/plan2code`, or `node_modules/@scope/plan2code` for a scoped name.
+ */
 function fetchedCommit(dir = __dirname) {
-  const modules = path.dirname(dir);
+  const parent = path.dirname(dir);
+  const scoped = path.basename(parent).startsWith('@');
+  const modules = scoped ? path.dirname(parent) : parent;
   if (path.basename(modules) !== 'node_modules') return null;
+  const key = ['node_modules', ...(scoped ? [path.basename(parent)] : []), path.basename(dir)].join('/');
   try {
     const lock = JSON.parse(fs.readFileSync(path.join(modules, '.package-lock.json'), 'utf8'));
-    const entry = lock && lock.packages && lock.packages[`node_modules/${path.basename(dir)}`];
+    const entry = lock && lock.packages && lock.packages[key];
     const m = entry && typeof entry.resolved === 'string' ? /#([0-9a-f]{40})$/i.exec(entry.resolved) : null;
     return m ? m[1].toLowerCase() : null;
   } catch {
@@ -3890,45 +4322,85 @@ function fetchedCommit(dir = __dirname) {
 }
 
 /**
- * The release tag to hand this run to, as `vX.Y.Z`, or null to run here. `lsRemote` is
- * `git ls-remote --tags` output and `newest` its newest release (update-check.mjs's pick). A
- * commit any release tag points at (peeled or not) stays, so an older launcher's
- * `update --tag v3.0.2` and the `#release` branch are left alone.
+ * Whether the npx spec this copy was fetched with names `commit` itself (`...plan2code.git#<sha>`,
+ * full or abbreviated to 7+ characters), read from npx's own `_npx/<hash>/package.json`. False when
+ * that file cannot be read or the spec names a branch, a tag or nothing.
  */
-function releaseRedirectRef({ commit, lsRemote, newest, env = process.env }) {
-  if (env.PLAN2CODE_INSTALL_REF || !commit || !newest || typeof lsRemote !== 'string') return null;
-  for (const line of lsRemote.split(/\r?\n/)) {
-    const m = /^([0-9a-f]{40})\s+refs\/tags\/v\d+\.\d+\.\d+(\^\{\})?$/i.exec(line.trim());
-    if (m && m[1].toLowerCase() === commit) return null;
+function npxSpecPinsCommit(commit, dir = __dirname) {
+  const root = npxCopyRoot(dir);
+  if (!root || !commit) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const packages = (pkg && pkg._npx && pkg._npx.packages) || [];
+    return packages.some((spec) => {
+      const m = /#([0-9a-f]{7,40})$/i.exec(String(spec));
+      return Boolean(m && commit.toLowerCase().startsWith(m[1].toLowerCase()));
+    });
+  } catch {
+    return false;
   }
-  return `v${newest}`;
+}
+
+/**
+ * Where to hand this run, `{ releaseRef, fetchRef, synthetic }`, or null to run here. `snapshot`
+ * is update-check.mjs's parseLsRemoteSnapshot() of one `git ls-remote --tags --heads` answer and
+ * `newest` its chooseReleaseRef() of that same snapshot. A ref picked on purpose
+ * (PLAN2CODE_INSTALL_REF) stays, and so does a commit any intentional ref names: a plain or
+ * synthetic release tag (peeled or not), the `release` branch, or a branch other than main (one
+ * on main's own tip cannot be told from main, so it does not count). Only a commit none of them
+ * names, an old launcher's fetch of main's unreleased tip, is redirected, so a slim `release`
+ * tip is never sent to the heavier plain tag.
+ */
+function releaseRedirectRef({ commit, snapshot, newest, env = process.env }) {
+  if (env.PLAN2CODE_INSTALL_REF || !commit || !newest || !newest.fetchRef || !snapshot) return null;
+  const heads = snapshot.heads || {};
+  const intentional = [
+    ...Object.values(snapshot.tags || {}),
+    ...Object.values(snapshot.installTags || {}),
+    ...Object.values(snapshot.peeledTags || {}),
+    ...Object.entries(heads)
+      .filter(([name, sha]) => name === 'release' || (name !== 'main' && sha !== heads.main))
+      .map(([, sha]) => sha),
+  ];
+  if (intentional.includes(commit.toLowerCase())) return null;
+  return { releaseRef: newest.releaseRef, fetchRef: newest.fetchRef, synthetic: !!newest.synthetic };
 }
 
 /**
  * Run the newest release's installer with the same options when this copy is unreleased work
- * fetched by an older launcher. Resolves the child's exit code, or null to carry on here.
+ * fetched by an older launcher. One snapshot decides both what is newest and what counts as
+ * intentional. Resolves the child's exit code, or null to carry on here.
  */
 async function redirectToRelease(argv) {
   if (!argv.every((a) => /^--[a-z]+$/.test(a))) return null;
   const commit = fetchedCommit();
   if (!commit || process.env.PLAN2CODE_INSTALL_REF) return null;
-  let ref = null;
+  // A published release payload (`install-vX.Y.Z`, or the `release` branch a README install takes)
+  // carries its install-ref manifest beside install.js: it is a release, so there is nothing to
+  // redirect, and the git ls-remote that would only confirm that is skipped.
+  if (fs.existsSync(path.join(__dirname, '.plan2code-install-ref.json'))) return null;
+  // `npx git+...#<sha>` names one exact commit on purpose: run it as asked.
+  if (npxSpecPinsCommit(commit)) return null;
+  let refs = null;
   try {
     const checker = await import(pathToFileURL(UPDATE_CHECK_SRC).href);
     const stub = process.env.PLAN2CODE_LS_REMOTE_FILE;
     const lsRemote = stub ? fs.readFileSync(stub, 'utf8') : await checker.runLsRemote();
-    ref = releaseRedirectRef({ commit, lsRemote, newest: checker.latestTag(lsRemote) });
+    if (typeof lsRemote !== 'string') return null;
+    const snapshot = checker.parseLsRemoteSnapshot(lsRemote);
+    refs = releaseRedirectRef({ commit, snapshot, newest: checker.chooseReleaseRef(snapshot) });
   } catch {
     return null;
   }
-  if (!ref) return null;
-  console.log(`This installer is unreleased work from main, so Plan2Code is switching to the newest release, ${ref}.`);
+  if (!refs) return null;
+  console.log(`This installer is unreleased work from main, so Plan2Code is switching to the newest release, ${refs.releaseRef}.`);
   console.log(`${COLORS.DIM}Fetching it can take a minute or two.${COLORS.RESET}`);
-  const command = ['npx', '--yes', '--allow-git=all', `git+https://github.com/jparkerweb/plan2code.git#${ref}`, ...argv].join(' ');
+  const command = ['npx', '--yes', '--allow-git=all', `git+https://github.com/jparkerweb/plan2code.git#${refs.fetchRef}`, ...argv].join(' ');
+  const env = { ...process.env, PLAN2CODE_INSTALL_REF: refs.fetchRef, PLAN2CODE_RELEASE_REF: refs.releaseRef };
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(command, { shell: true, stdio: 'inherit', env: { ...process.env, PLAN2CODE_INSTALL_REF: ref } });
+      child = spawn(command, { shell: true, stdio: 'inherit', env });
     } catch {
       resolve(null);
       return;
@@ -3962,15 +4434,33 @@ function runCommand(argv) {
 // Run only when invoked directly; requiring the file (the update tests do) is load-only.
 if (require.main === module) {
   const argv = process.argv.slice(2);
+  const timedExit = argv.includes('--build-skills') || argv.includes('--verify-skills') || argv[0] === '--update' || argv[0] === '--uninstall' || argv.length === 0;
+  if (timedExit) {
+    process.once('exit', () => {
+      installerTiming().timingDuration('installer-end', bootstrapMark);
+    });
+  }
 
   // Non-interactive build hooks for the generated skills/ artifact.
   if (argv.includes('--build-skills')) {
+    installerTiming().timingEvent('installer-start');
     process.exit(buildSkills() ? 0 : 1);
   } else if (argv.includes('--verify-skills')) {
+    installerTiming().timingEvent('installer-start');
     process.exit(verifySkillsSync() ? 0 : 1);
   } else {
-    redirectToRelease(argv).then((code) => (code === null ? runCommand(argv) : process.exit(code)));
+    const redirectMark = performance.now();
+    installerTiming().timingEvent('redirect-start');
+    redirectToRelease(argv).then((code) => {
+      installerTiming().timingDuration('redirect-end', redirectMark, { redirected: code !== null });
+      if (code === null) {
+        installerTiming().timingEvent('installer-start');
+        runCommand(argv);
+      } else {
+        process.exit(code);
+      }
+    });
   }
 }
 
-module.exports = { fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
+module.exports = { npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
