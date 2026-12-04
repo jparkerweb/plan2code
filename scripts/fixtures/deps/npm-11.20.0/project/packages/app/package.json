@@ -1,8 +1,0 @@
-{
-  "name": "fixture-app",
-  "version": "1.0.0",
-  "dependencies": {
-    "is-number": "^6.0.0",
-    "ms": "^2.1.1"
-  }
-}
