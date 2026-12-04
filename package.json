@@ -1,6 +1,6 @@
 {
   "name": "plan2code",
-  "version": "3.2.4",
+  "version": "3.2.5",
   "private": true,
   "license": "Apache-2.0",
   "engines": {
@@ -10,7 +10,7 @@
     "plan2code-install": "./install.js"
   },
   "scripts": {
-    "prepare": "husky",
+    "setup:hooks": "husky",
     "build:skills": "node install.js --build-skills",
     "fix:eol": "node scripts/fix-line-endings.mjs",
     "set-version": "node scripts/set-version.mjs",

@@ -4,10 +4,12 @@
 ## Common Commands
 
 ```bash
-# Install dev dependencies (sets up husky pre-commit hooks only; each sub-package
-# below needs its own npm install. Running `npm test` needs Node 20+; users of
+# Install dev dependencies, then turn on the husky pre-commit hooks, once per clone. Never put
+# this in a `prepare` script: the install ref publisher refuses it, since npm would install
+# every dev dependency on each user's machine. (Each sub-package below needs its own npm install. Running `npm test` needs Node 20+; users of
 # the installed skills still need only Node 18+)
 npm install
+npm run setup:hooks
 
 # Run the interactive installer
 node install.js
