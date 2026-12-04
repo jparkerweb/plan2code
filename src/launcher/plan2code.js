@@ -1560,6 +1560,17 @@ function isEmptyFolder(dir) {
 }
 
 /**
+ * Whether a finished picker means the person canceled. Pickers exit 0 or 1 with nothing printed
+ * when canceled, but osascript also exits 1 when it fails, so on macOS an exit 1 is a cancel
+ * only when stderr carries its "User canceled" number, -128.
+ */
+function pickerCancelled(status, stdout, stderr, platform = process.platform) {
+  if ((stdout || '').trim()) return false;
+  if (status === 0) return true;
+  return status === 1 && (platform !== 'darwin' || String(stderr || '').includes('(-128)'));
+}
+
+/**
  * Ask for the project folder: the native picker when there is one, a typed path otherwise.
  * Returns the folder, or null when the person canceled.
  */
@@ -1577,10 +1588,10 @@ async function pickFolder() {
       windowsHide: true,
     });
     const folder = (result.stdout || '').trim();
-    // Pickers exit 0 or 1 with nothing printed when canceled; anything else means the picker
-    // itself failed, so fall through to the typed prompt rather than giving up.
+    // Anything but a pick or a cancel means the picker itself failed, so fall through to the
+    // typed prompt rather than giving up.
     if (!result.error && folder && result.status === 0) return path.resolve(folder);
-    if (!result.error && !folder && (result.status === 0 || result.status === 1)) return null;
+    if (!result.error && pickerCancelled(result.status, result.stdout, result.stderr)) return null;
   }
 
   const answer = (await ask(`Project folder ${c.green(`[${start}]`)}: `)).trim().replace(/^["']|["']$/g, '');
@@ -2073,4 +2084,4 @@ async function launch() {
 // Run only when invoked directly; requiring the file (the tests do) is load-only.
 if (require.main === module) launch();
 
-module.exports = { nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder };
+module.exports = { nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder, pickerCancelled };
