@@ -11,7 +11,8 @@ All notable changes to Plan2Code will be documented in this file.
 - **Desktop app**: on macOS the dashboard shows in the app's window. WebKit gives that frame no cookie, so it signs in by a path prefix.
 - **Desktop app**: on macOS and Linux, every quit (close button, menu, Dock, Ctrl+C, a closed terminal, `kill`) stops the agent, what it started and the dashboards it opened. An agent that ends by itself still leaves running what it was asked to keep running.
 - **Desktop app**: on macOS, Cmd+Q and the menu's Quit ask first while an agent is running.
-- **Desktop app**: on macOS and Linux, a start from the Dock, Finder or a desktop entry finds Node and agents set up in your shell's interactive config, such as nvm in `~/.zshrc`. A hung shell profile delays the start by about 5 seconds at most.
+- **Desktop app**: on macOS and Linux, a start from the Dock, Finder or a desktop entry finds Node and agents set up in your shell's interactive config, such as nvm in `~/.zshrc`. A shell profile that never answers is given up on after 5 seconds (15 when the interactive config is read too), and the Node check then names the slow shell and offers Check again instead of asking you to install Node.
+- **Desktop app**: on macOS and Linux, quitting stops the dashboards side by side, and a dashboard whose page goes away without saying so (the app crashed or was force quit) stops two minutes later instead of after its 30-minute idle limit.
 - **Desktop app**: on macOS, Ctrl+V in the terminal goes to the agent, so Claude Code can take a pasted picture, and Cmd+V pastes without a Paste menu.
 - **Desktop app**: on macOS, the Dock shows Planny's icon and the window opens in front of the terminal that started it.
 - **Desktop app**: after Change project, "The console stopped" no longer covers the new project, and Stop now in either loop no longer holds up the window.

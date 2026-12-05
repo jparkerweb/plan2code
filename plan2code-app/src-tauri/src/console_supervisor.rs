@@ -5,9 +5,9 @@
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -620,16 +620,59 @@ impl StopError {
     }
 }
 
+/// How long one `console.mjs stop` may run. Its own checks give a busy server
+/// a 1.5 s and then a 5 s look (`cmd-small.mjs`), so this sits above both; past
+/// it the stop is ended and reported, so a quit never hangs on one console.
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn run_stop(console_dir: &Path, project_dir: &Path, sid: &str) -> Result<(), StopError> {
-    let output = node_command(console_dir)
+    run_stop_within(console_dir, project_dir, sid, STOP_TIMEOUT)
+}
+
+fn run_stop_within(
+    console_dir: &Path,
+    project_dir: &Path,
+    sid: &str,
+    timeout: Duration,
+) -> Result<(), StopError> {
+    let mut child = node_command(console_dir)
         .args(stop_args(sid))
         .current_dir(project_dir)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| StopError::NotRun(err(e)))?;
-    if !output.status.success() {
+    // Read on a thread of its own, so a full pipe never blocks the stop.
+    let stderr = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = pipe.read_to_string(&mut text);
+            text
+        })
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            waited => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(StopError::Failed(match waited {
+                    Err(e) => format!("console stop failed: {e}"),
+                    _ => format!("console stop took over {timeout:?} and was ended"),
+                }));
+            }
+        }
+    };
+    if !status.success() {
+        let text = stderr
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default();
         return Err(StopError::Failed(format!(
             "console stop failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            text.trim()
         )));
     }
     Ok(())
@@ -894,6 +937,24 @@ mod tests {
         announced.finish_stops();
 
         assert_eq!(*stopped.lock().unwrap(), vec!["s1"]);
+    }
+
+    #[test]
+    fn a_stop_that_hangs_is_ended_at_its_deadline() {
+        // A console whose `stop` never finishes: the quit must not wait on it.
+        let dir = std::env::temp_dir().join(format!("p2c-hung-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("console.mjs"), "setInterval(() => {}, 1000);\n").unwrap();
+        let started = Instant::now();
+        let result = run_stop_within(&dir, &dir, "s1", Duration::from_millis(800));
+        let took = started.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+        match result {
+            Err(StopError::Failed(message)) => assert!(message.contains("took over"), "{message}"),
+            Err(StopError::NotRun(message)) => panic!("node did not start: {message}"),
+            Ok(()) => panic!("a stop that never finished passed"),
+        }
+        assert!(took < Duration::from_secs(3), "took {took:?}");
     }
 
     #[cfg(unix)]

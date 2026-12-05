@@ -95,11 +95,15 @@ struct NodeReport {
 
 /// Run the Node check off the main thread and publish its result: store it,
 /// tell the page, and on a failure show the dialog and end the app, as
-/// `main()` did before the window existed (FR-13).
+/// `main()` did before the window existed (FR-13). When the person's shell
+/// timed out while asked for its PATH, Node may well be installed, so that
+/// dialog offers Check again, which asks the shell once more.
 fn spawn_node_check(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
+    std::thread::spawn(move || loop {
         let status = node_check::check_node();
         let problem = node_check::problem_message(&status);
+        let shell_timed_out =
+            status == node_check::NodeStatus::Missing && node_check::shell_timed_out().is_some();
         let version = match &status {
             node_check::NodeStatus::Ok(version) => Some(version.clone()),
             _ => None,
@@ -117,23 +121,42 @@ fn spawn_node_check(app: tauri::AppHandle) {
             *slot = report.clone();
         }
         let _ = app.emit("node-status", &report);
-        if let Some(message) = problem {
-            // The first button is the default: Open nodejs.org, then the app ends either way.
-            let open_site = app
+        let Some(message) = problem else {
+            return;
+        };
+        if shell_timed_out {
+            // Check again is the default; Quit ends the app.
+            let again = app
                 .dialog()
                 .message(&message)
-                .title("Plan2Code needs Node.js")
-                .kind(MessageDialogKind::Error)
+                .title("Plan2Code could not look for Node.js")
+                .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Open nodejs.org".to_string(),
+                    "Check again".to_string(),
                     "Quit".to_string(),
                 ))
                 .blocking_show();
-            if open_site {
-                let _ = open_url("https://nodejs.org");
+            if again {
+                node_check::refresh_path();
+                continue;
             }
             std::process::exit(1);
         }
+        // The first button is the default: Open nodejs.org, then the app ends either way.
+        let open_site = app
+            .dialog()
+            .message(&message)
+            .title("Plan2Code needs Node.js")
+            .kind(MessageDialogKind::Error)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Open nodejs.org".to_string(),
+                "Quit".to_string(),
+            ))
+            .blocking_show();
+        if open_site {
+            let _ = open_url("https://nodejs.org");
+        }
+        std::process::exit(1);
     });
 }
 
@@ -540,7 +563,10 @@ fn refuse_while_looping(state: &AppState, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+// Async, like the other commands that may wait on the PATH lookup: the first start
+// can wait for the person's shell (node_check::resolved_path), and must not freeze
+// the window meanwhile.
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // one argument per key the frontend passes to invoke
 fn agent_start(
     app: tauri::AppHandle,
@@ -583,7 +609,7 @@ fn agent_resize(state: State<'_, AppState>, cols: u16, rows: u16) -> Result<(), 
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn agent_restart(state: State<'_, AppState>) -> Result<(), String> {
     refuse_while_looping(&state, "agent")?;
     current_agent(&state)
@@ -831,7 +857,7 @@ fn quit_app(app: &tauri::AppHandle) {
     shutdown(app);
     if let Some(plan) = restart {
         if let Err(error) = spawn_restart(&plan) {
-            eprintln!("plan2code: restart failed: {error}");
+            log::line(&format!("plan2code: restart failed: {error}"));
         }
     }
     app.exit(0);
@@ -874,11 +900,17 @@ fn shutdown_with(state: &AppState) {
 
 // After `shutdown_with`, stops every announced console still recorded, each
 // before returning. On Windows the agent's Job Object ends those consoles.
+/// The stops run side by side, each on its own thread and each bounded by the
+/// console stop's deadline, so a quit waits for the slowest one, not their sum.
 #[cfg(unix)]
-fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str)) {
-    for sid in state.announced.take_all() {
-        stop_sid(&sid);
-    }
+fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str) + Sync) {
+    let sids = state.announced.take_all();
+    let stop_sid = &stop_sid;
+    std::thread::scope(|scope| {
+        for sid in &sids {
+            scope.spawn(move || stop_sid(sid));
+        }
+    });
 }
 
 // Waits for the threads an agent's end or a new page started (macOS and Linux)
@@ -2462,11 +2494,10 @@ mod tests {
 
         shutdown_with(&state);
         stop_other_announced(&state, stop);
-        assert_eq!(
-            *stopped.lock().unwrap(),
-            vec!["s1", "s2"],
-            "both, before returning"
-        );
+        // Side by side, so in no set order.
+        let mut both = stopped.lock().unwrap().clone();
+        both.sort();
+        assert_eq!(both, vec!["s1", "s2"], "both, before returning");
 
         shutdown_with(&state);
         stop_other_announced(&state, stop);
@@ -2474,6 +2505,26 @@ mod tests {
             stopped.lock().unwrap().len(),
             2,
             "a second shutdown stops nothing"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_quit_stops_announced_consoles_side_by_side() {
+        // Each stop runs `node`: one after another, three slow ones would cost
+        // the quit three times as long.
+        let state = state_for("project-a");
+        for sid in ["s1", "s2", "s3"] {
+            state.announced.record(sid);
+        }
+        let started = std::time::Instant::now();
+        stop_other_announced(&state, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(600))
+        });
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(1500),
+            "took {took:?}, not side by side"
         );
     }
 

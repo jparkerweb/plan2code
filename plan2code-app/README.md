@@ -16,6 +16,8 @@ The app is optional. The Node web console and the skills never depend on it, so 
 
 **No agent installed.** The first-run checklist and the launch card show what an agent CLI is, each built-in's install command and an **Install page** link, and a note that other agents are added under Agents. Install one, press **Check again** (the app looks at `PATH` and `agents.json` again), and Start works without restarting the app.
 
+**Started from the Dock, Finder or a desktop entry (macOS, Linux).** The app asks your login shell for its `PATH` (up to 5 s), and reads your interactive config too (`~/.zshrc`, up to 10 s) only when Node or every agent is still missing, and on **Check again**. So an agent installed by npm under nvm in `~/.zshrc` shows up at start only when no other agent was already found; press **Check again** to see it. Every shell the app starts this way has `PLAN2CODE_RESOLVING_ENVIRONMENT=1` set, so a slow or terminal-only line in a startup file can skip itself: `[ -n "$PLAN2CODE_RESOLVING_ENVIRONMENT" ] || eval "$(ssh-agent)"`. A shell that runs past its limit is named in the Node check, which offers **Check again** instead of sending you to install Node.
+
 **Taskbar signal.** The console page tells the app when it is busy, your move, or needs attention (the same states as its tab icon), and the app shows it:
 
 | System | Your move | Needs attention |

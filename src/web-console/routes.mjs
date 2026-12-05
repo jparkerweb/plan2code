@@ -569,6 +569,12 @@ function events(req, res, ctx, url) {
   req.on("close", () => {
     ctx.clients.delete(res);
     ctx.browsers = ctx.clients.size;
+    // The last page gone without its `/bye` (an app that crashed or was force
+    // quit, a killed browser) counts as a closed tab, so the server still stops
+    // two minutes later rather than at the end of the idle window. closedTab()
+    // acts only once no page is left; a reload reconnects at once, and its
+    // first request moves the deadline back.
+    ctx.closedTab();
   });
 }
 

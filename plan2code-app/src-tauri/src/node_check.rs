@@ -88,7 +88,7 @@ fn node_override_dir(args: &[String]) -> Option<String> {
 /// because its terminal-only lines can start daemons that leave the shell's
 /// process group, out of reach of the kill.
 #[cfg(unix)]
-fn login_shell_path(args: &[String], inherited: &str, always_interactive: bool) -> Option<String> {
+fn login_shell_path(args: &[String], inherited: &str, always_interactive: bool) -> ShellLookup {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
     let agents = crate::agents::path_agent_commands();
     login_shell_path_for(
@@ -110,19 +110,46 @@ fn login_shell_path_for(
     inherited: &str,
     agents: &[String],
     always_interactive: bool,
-) -> Option<String> {
+) -> ShellLookup {
     let known = match node_override_dir(args) {
         Some(dir) => format!("{dir}:{inherited}"),
         None => inherited.to_string(),
     };
-    path_from_shell(shell, &known, agents, always_interactive)
+    shell_lookup(shell, &known, agents, always_interactive, SHELL_BUDGET)
 }
 
 /// How long the login run, and the interactive config run, may each take.
 #[cfg(unix)]
-const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(3);
+#[derive(Clone, Copy, Debug)]
+struct ShellBudget {
+    login: Duration,
+    interactive: Duration,
+}
+
+/// Generous, since the lookup runs on a background thread after the window
+/// opens: a slow but working profile (nvm and a prompt theme in `.zshrc` on a
+/// cold start can take seconds) must not read as Node missing. Only a hung
+/// profile waits the budget out, and the Node check then says it timed out.
 #[cfg(unix)]
-const INTERACTIVE_PATH_TIMEOUT: Duration = Duration::from_secs(2);
+const SHELL_BUDGET: ShellBudget = ShellBudget {
+    login: Duration::from_secs(5),
+    interactive: Duration::from_secs(10),
+};
+
+/// Set in the environment of every shell the lookup starts, so a startup
+/// file can skip lines that only make sense in a terminal (a daemon, a
+/// prompt theme): `[ -n "$PLAN2CODE_RESOLVING_ENVIRONMENT" ] || ...`.
+#[cfg(unix)]
+pub const RESOLVING_ENV_VAR: &str = "PLAN2CODE_RESOLVING_ENVIRONMENT";
+
+/// What the shell lookup found: the PATH, if any, and how long the shell ran
+/// before it was given up on, if it never answered.
+#[cfg(unix)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShellLookup {
+    path: Option<String>,
+    timed_out: Option<Duration>,
+}
 
 /// The most of a shell's output kept while looking for the markers.
 #[cfg(unix)]
@@ -157,20 +184,21 @@ fn kill_process_group(child: &mut std::process::Child) {
 /// so it is used whole; if it fails, the login answer is kept. bash reads its
 /// profile files either way, not `.bashrc`, as Terminal's login shells do.
 /// `inherited` is this app's PATH plus any `--node` folder, `agents` the agent
-/// commands to look for (an empty list requires none), and
-/// `always_interactive` is Check again.
+/// commands to look for (an empty list requires none), `always_interactive`
+/// is Check again, and `budget` how long each run may take.
 #[cfg(unix)]
-fn path_from_shell(
+fn shell_lookup(
     shell: &Path,
     inherited: &str,
     agents: &[String],
     always_interactive: bool,
-) -> Option<String> {
+    budget: ShellBudget,
+) -> ShellLookup {
     let started = Instant::now();
-    let login = shell_path(shell, false, LOGIN_PATH_TIMEOUT);
+    let login = shell_path(shell, false, budget.login);
     // `shell_path` returns at its limit only for a shell that never answered;
     // one that fails returns well before it.
-    let timed_out = login.is_none() && started.elapsed() >= LOGIN_PATH_TIMEOUT;
+    let timed_out = login.is_none() && started.elapsed() >= budget.login;
     let found = |program: &str| {
         login.as_deref().is_some_and(|p| holds_program(p, program))
             || holds_program(inherited, program)
@@ -181,32 +209,45 @@ fn path_from_shell(
     let ready = found("node") && (agents.is_empty() || agents.iter().any(|agent| found(agent)));
     if is_csh(shell) || timed_out || (ready && !always_interactive) {
         if login.is_none() {
-            eprintln!(
+            crate::log::line(&format!(
                 "plan2code: {} gave no PATH from its login config (it {}); using the PATH this app started with",
                 shell.display(),
                 if timed_out {
-                    format!("took over {LOGIN_PATH_TIMEOUT:?}")
+                    format!("took over {:?}", budget.login)
                 } else {
                     "failed".to_string()
                 }
-            );
+            ));
         }
-        return login;
+        return ShellLookup {
+            path: login,
+            timed_out: timed_out.then_some(budget.login),
+        };
     }
-    let found = shell_path(shell, true, INTERACTIVE_PATH_TIMEOUT);
+    let asked = Instant::now();
+    let found = shell_path(shell, true, budget.interactive);
+    // Like the login run: only a shell that never answered reaches the limit.
+    let interactive_timed_out = found.is_none() && asked.elapsed() >= budget.interactive;
     if found.is_none() {
-        eprintln!(
-            "plan2code: {} gave no PATH with its interactive config (it failed or took over {:?}); using {}",
+        crate::log::line(&format!(
+            "plan2code: {} gave no PATH with its interactive config (it {}); using {}",
             shell.display(),
-            INTERACTIVE_PATH_TIMEOUT,
+            if interactive_timed_out {
+                format!("took over {:?}", budget.interactive)
+            } else {
+                "failed".to_string()
+            },
             if login.is_some() {
                 "its login PATH"
             } else {
                 "the PATH this app started with"
             }
-        );
+        ));
     }
-    found.or(login)
+    ShellLookup {
+        path: found.or(login),
+        timed_out: interactive_timed_out.then_some(budget.interactive),
+    }
 }
 
 /// Whether one of `path`'s absolute folders holds an executable regular file
@@ -273,7 +314,9 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
         }
         cmd.arg("-c").arg(&command).stdin(Stdio::null());
     }
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.env(RESOLVING_ENV_VAR, "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     // SAFETY: setsid(2) is async-signal-safe and touches no memory of this
     // process, so it may run between fork and exec. The new session has no
     // controlling terminal, so an interactive shell cannot take the launcher's
@@ -401,15 +444,33 @@ fn shell_name(shell: &str) -> String {
     }
 }
 
-static RESOLVED_PATH: Mutex<Option<String>> = Mutex::new(None);
+/// The worked-out PATH, and whether the person's shell timed out while it was
+/// asked for its own (macOS and Linux; never on Windows).
+#[derive(Clone, Debug)]
+struct Resolved {
+    path: String,
+    shell_timed_out: Option<std::time::Duration>,
+}
+
+static RESOLVED: Mutex<Option<Resolved>> = Mutex::new(None);
+
+fn resolved() -> Resolved {
+    let mut cached = RESOLVED.lock().unwrap_or_else(|e| e.into_inner());
+    cached.get_or_insert_with(|| build_path(false)).clone()
+}
 
 /// The PATH every process this app spawns should run with: an explicit
 /// `--node`'s directory first, then (macOS and Linux) the login shell's own
 /// PATH, then this process's own PATH, each included only once. Worked out
 /// once per launch, and again only on `refresh_path`.
 pub fn resolved_path() -> String {
-    let mut cached = RESOLVED_PATH.lock().unwrap_or_else(|e| e.into_inner());
-    cached.get_or_insert_with(|| build_path(false)).clone()
+    resolved().path
+}
+
+/// How long the person's shell ran before the PATH lookup gave up on it, when
+/// it never answered: the Node check then says so instead of "not found".
+pub fn shell_timed_out() -> Option<std::time::Duration> {
+    resolved().shell_timed_out
 }
 
 /// Work the PATH out again, for "Check again" after an agent CLI was
@@ -419,10 +480,10 @@ pub fn resolved_path() -> String {
 /// PATH has never had.
 pub fn refresh_path() {
     let fresh = build_path(true);
-    *RESOLVED_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(fresh);
+    *RESOLVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(fresh);
 }
 
-fn build_path(fresh: bool) -> String {
+fn build_path(fresh: bool) -> Resolved {
     let args: Vec<String> = std::env::args().collect();
     let inherited = std::env::var("PATH").unwrap_or_default();
     let mut parts = Vec::new();
@@ -432,9 +493,13 @@ fn build_path(fresh: bool) -> String {
     // A refresh is Check again, usually right after an install edited the
     // shell's interactive config, so it always reads that config too.
     #[cfg(unix)]
-    if let Some(login) = login_shell_path(&args, &inherited, fresh) {
-        parts.push(login);
-    }
+    let shell_timed_out = {
+        let lookup = login_shell_path(&args, &inherited, fresh);
+        parts.extend(lookup.path);
+        lookup.timed_out
+    };
+    #[cfg(not(unix))]
+    let shell_timed_out = None;
     // This process's PATH is whatever its parent had, which is stale when
     // that parent (a terminal, the launcher) started before an installer
     // added a folder: a custom agent was then offered only some of the time.
@@ -453,7 +518,10 @@ fn build_path(fresh: bool) -> String {
     if !fresh {
         parts.extend(saved);
     }
-    parts.join(if cfg!(windows) { ";" } else { ":" })
+    Resolved {
+        path: parts.join(if cfg!(windows) { ";" } else { ":" }),
+        shell_timed_out,
+    }
 }
 
 /// The system then the user PATH as saved in the registry, with `%NAME%`
@@ -567,12 +635,31 @@ pub fn node_binary_path() -> Option<String> {
 
 /// The plain message shown when the check fails; `None` when Node is fine.
 pub fn problem_message(status: &NodeStatus) -> Option<String> {
-    problem_message_from(status, &path_source_label())
+    problem_message_with(status, &path_source_label(), shell_timed_out())
 }
 
 /// `problem_message` with the PATH source named by the caller, so a test need
 /// not depend on this machine's shell.
 pub fn problem_message_from(status: &NodeStatus, source: &str) -> Option<String> {
+    problem_message_with(status, source, None)
+}
+
+/// `problem_message_from`, told whether the shell timed out. A Node that was
+/// not found while the shell never answered may well be installed, so that
+/// message names the slow shell instead of sending the person to install Node.
+pub fn problem_message_with(
+    status: &NodeStatus,
+    source: &str,
+    shell_timed_out: Option<std::time::Duration>,
+) -> Option<String> {
+    if let (NodeStatus::Missing, Some(limit)) = (status, shell_timed_out) {
+        return Some(format!(
+            "Plan2Code needs Node.js {MIN_NODE_MAJOR} or newer, and could not look for it: {source} took over {} s to report its PATH.
+
+If Node.js is installed, make your shell's startup files quicker (a line can check PLAN2CODE_RESOLVING_ENVIRONMENT to skip itself here), then choose Check again.",
+            limit.as_secs()
+        ));
+    }
     let advice = format!(
         "Install the current LTS release from https://nodejs.org and start Plan2Code again.
 
@@ -711,6 +798,26 @@ mod tests {
         assert!(text.contains("Looked on PATH from fish."));
         assert!(text.contains("https://nodejs.org"));
         assert!(problem_message_from(&NodeStatus::Ok("v20.0.0".into()), "fish").is_none());
+    }
+
+    #[test]
+    fn a_shell_that_timed_out_is_named_instead_of_a_missing_node() {
+        let limit = Some(std::time::Duration::from_secs(10));
+        let text = problem_message_with(&NodeStatus::Missing, "zsh", limit).unwrap();
+        assert!(text.contains("zsh took over 10 s"), "{text}");
+        assert!(text.contains("Check again"), "{text}");
+        assert!(
+            text.contains("PLAN2CODE_RESOLVING_ENVIRONMENT"),
+            "names the variable a startup file can check: {text}"
+        );
+        assert!(!text.contains("it was not found"), "{text}");
+        // A Node that was found, too old or fine, says what it always said.
+        let old = NodeStatus::TooOld("v16.0.0".into());
+        assert_eq!(
+            problem_message_with(&old, "zsh", limit),
+            problem_message_from(&old, "zsh")
+        );
+        assert!(problem_message_with(&NodeStatus::Ok("v20.0.0".into()), "zsh", limit).is_none());
     }
 
     #[test]
@@ -1167,15 +1274,19 @@ mod tests {
         );
         let started = std::time::Instant::now();
         // No node on either PATH, so the interactive config is asked for and
-        // hangs: the login answer it was asked after is kept.
+        // hangs: the login answer it was asked after is kept, and the lookup
+        // says how long the shell was given.
         assert_eq!(
-            path_from_shell(&shell, "/usr/bin", NO_AGENTS, false).as_deref(),
-            Some("/login/bin")
+            shell_lookup(&shell, "/usr/bin", NO_AGENTS, false, TEST_BUDGET),
+            ShellLookup {
+                path: Some("/login/bin".to_string()),
+                timed_out: Some(TEST_BUDGET.interactive),
+            }
         );
         // A quick login answer, then the interactive timeout: room for a busy
         // runner, and far short of the 30 s sleep the hung config would take.
         assert!(
-            started.elapsed() < INTERACTIVE_PATH_TIMEOUT + std::time::Duration::from_millis(1400),
+            started.elapsed() < TEST_BUDGET.interactive + std::time::Duration::from_millis(1400),
             "took {:?}",
             started.elapsed()
         );
@@ -1184,6 +1295,40 @@ mod tests {
     /// No agent command to look for: the tests that are about Node alone.
     #[cfg(unix)]
     const NO_AGENTS: &[String] = &[];
+
+    /// Short limits for the tests that wait one out on a hung shell.
+    #[cfg(unix)]
+    const TEST_BUDGET: ShellBudget = ShellBudget {
+        login: std::time::Duration::from_secs(2),
+        interactive: std::time::Duration::from_secs(2),
+    };
+
+    /// The PATH the lookup finds with the app's own limits.
+    #[cfg(unix)]
+    fn path_from_shell(
+        shell: &std::path::Path,
+        inherited: &str,
+        agents: &[String],
+        always_interactive: bool,
+    ) -> Option<String> {
+        shell_lookup(shell, inherited, agents, always_interactive, SHELL_BUDGET).path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_shell_the_lookup_starts_is_told_it_is_being_asked_for_its_path() {
+        let dir = scratch("marker");
+        // The startup file a person writes: it reads the variable to decide.
+        let shell = fake_shell(
+            &dir,
+            "zsh",
+            &format!("PATH=/marker/${RESOLVING_ENV_VAR}\neval \"$last\""),
+        );
+        assert_eq!(
+            path_from_shell(&shell, "/usr/bin", NO_AGENTS, false).as_deref(),
+            Some("/marker/1")
+        );
+    }
 
     /// A folder in `dir` holding an executable file named `node`.
     #[cfg(unix)]
@@ -1431,11 +1576,20 @@ mod tests {
             let _ = std::fs::remove_file(&pids);
             let started = std::time::Instant::now();
             assert_eq!(
-                path_from_shell(&shell, "/usr/bin", NO_AGENTS, always_interactive),
-                None
+                shell_lookup(
+                    &shell,
+                    "/usr/bin",
+                    NO_AGENTS,
+                    always_interactive,
+                    TEST_BUDGET
+                ),
+                ShellLookup {
+                    path: None,
+                    timed_out: Some(TEST_BUDGET.login),
+                }
             );
             assert!(
-                started.elapsed() < LOGIN_PATH_TIMEOUT + std::time::Duration::from_millis(1500),
+                started.elapsed() < TEST_BUDGET.login + std::time::Duration::from_millis(1500),
                 "took {:?}",
                 started.elapsed()
             );
@@ -1463,13 +1617,17 @@ mod tests {
         let args = vec!["plan2code".to_string()];
         // At start, node on the login PATH is enough.
         assert_eq!(
-            login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, false).as_deref(),
+            login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, false)
+                .path
+                .as_deref(),
             Some(login.as_str())
         );
         assert!(!ran.exists(), "the interactive config ran at start");
         // Check again reads it anyway: an install has usually just edited it.
         assert_eq!(
-            login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, true).as_deref(),
+            login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, true)
+                .path
+                .as_deref(),
             Some(interactive.as_str())
         );
         assert!(
@@ -1493,7 +1651,9 @@ mod tests {
             vec!["plan2code".to_string(), format!("--node={given}/node")],
         ] {
             assert_eq!(
-                login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, false).as_deref(),
+                login_shell_path_for(&shell, &args, "/usr/bin", NO_AGENTS, false)
+                    .path
+                    .as_deref(),
                 Some("/usr/bin")
             );
             assert!(!ran.exists(), "the interactive config ran: {args:?}");
