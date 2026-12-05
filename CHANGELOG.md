@@ -8,18 +8,18 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### 🐛 Fixed
 
-- **Desktop app**: on macOS the dashboard now shows in the app's window. Before, WebKit gave that part of the window no sign-in cookie, so every request was refused.
-- **Desktop app**: on macOS and Linux, quitting now stops the running agent together with what it started, and the dashboards it opened, however you quit: the close button, the menu, the Dock, Ctrl+C, a closed terminal or a plain `kill`. An agent that ends by itself still leaves a dev server it was asked to keep running.
-- **Desktop app**: on macOS, Cmd+Q and the menu's Quit ask first while an agent is running, as the close button does, and one click answers the question even when the window was in the background.
-- **Desktop app**: on macOS and Linux, starting from the Dock, Finder or a desktop entry now finds Node and agents set up only in your shell's interactive config, such as nvm in `~/.zshrc`. A slow or hung shell profile holds up the start by about 5 seconds at most; before, there was no limit.
-- **Desktop app**: on macOS, Ctrl+V in the terminal reaches the agent, so Claude Code can take a pasted picture, and Cmd+V pastes without a Paste menu first.
-- **Desktop app**: on macOS, the Dock shows Planny's icon while the app runs, and the window opens in front of the terminal that started it.
-- **Desktop app**: after Change project, "The console stopped" no longer covers the new project, and Stop now in either loop no longer holds up the window while the agent ends.
-- **Web console and launcher**: on macOS, a folder picker that fails no longer acts like Cancel: Workspace says Browse is not available, and `plan2code` asks you to type the folder. On every system, Browse opens at the nearest folder still there when the last one is gone.
-- **Web console**: the Card width choices in User Preferences no longer run into each other at the Narrow width, and the page's closing signal is no longer refused in Safari and the macOS app.
-- **Quick Task**: the See it running card, shown after a build, no longer says that nothing has been changed yet.
-- **For contributors**: every URL the console page uses must be page-relative (`fetch("state")`, never `fetch("/state")`), because one that starts with a slash fails in the macOS app and nowhere else. `scripts/test-web-console-relative-urls.mjs` names any that does.
-- **For contributors**: on macOS, the `app` workflow now fails when the dashboard never connects inside the app (manual runs and pull requests labeled `full-matrix`), and the release checklist covers the macOS fixes above.
+- **Desktop app**: on macOS the dashboard shows in the app's window. WebKit gives that frame no cookie, so it signs in by a path prefix.
+- **Desktop app**: on macOS and Linux, every quit (close button, menu, Dock, Ctrl+C, a closed terminal, `kill`) stops the agent, what it started and the dashboards it opened. An agent that ends by itself still leaves running what it was asked to keep running.
+- **Desktop app**: on macOS, Cmd+Q and the menu's Quit ask first while an agent is running.
+- **Desktop app**: on macOS and Linux, a start from the Dock, Finder or a desktop entry finds Node and agents set up in your shell's interactive config, such as nvm in `~/.zshrc`. A hung shell profile delays the start by about 5 seconds at most.
+- **Desktop app**: on macOS, Ctrl+V in the terminal goes to the agent, so Claude Code can take a pasted picture, and Cmd+V pastes without a Paste menu.
+- **Desktop app**: on macOS, the Dock shows Planny's icon and the window opens in front of the terminal that started it.
+- **Desktop app**: after Change project, "The console stopped" no longer covers the new project, and Stop now in either loop no longer holds up the window.
+- **Web console and launcher**: on macOS, a failed folder picker says so instead of acting like Cancel. On every system, Browse opens at the nearest folder that still exists.
+- **Web console**: User Preferences' Card width choices no longer overlap at the Narrow width, and the page-closed signal is no longer refused in Safari and the macOS app.
+- **Quick Task**: the See it running card no longer says nothing has been changed yet.
+- **For contributors**: console page URLs must be page-relative (`fetch("state")`, not `fetch("/state")`). `scripts/test-web-console-relative-urls.mjs` enforces it.
+- **For contributors**: on macOS, the `app` workflow fails when the dashboard never connects inside the app (manual runs and pull requests labeled `full-matrix`), and the release checklist covers these fixes.
 
 ## v3.2.6 (2026-12-04)
 

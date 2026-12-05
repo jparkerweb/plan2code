@@ -1,12 +1,9 @@
-//! SIGTERM (a plain `kill`), SIGINT (Ctrl+C) and SIGHUP (the terminal closed) end a process at
-//! once by default, so the app's quit cleanup never ran and the consoles its agents had opened
-//! kept running. Here they are caught instead and handed to a thread of its own, which runs the
-//! cleanup it was given, once. The handler only writes one byte to a pipe, which a signal handler
-//! may safely do; the thread does the work.
-//! A second SIGTERM or SIGINT ends the process at once, so a cleanup that stalls never leaves a
-//! plain `kill` unable to end the app. A repeated SIGHUP does not: closing a terminal can send it
-//! twice at once, from the shell and from the terminal itself, and the commands the cleanup runs
-//! ignore it too.
+//! Catches SIGTERM (a plain `kill`), SIGINT (Ctrl+C) and SIGHUP (the terminal closed), which by
+//! default end the app before its quit cleanup, and runs that cleanup once on a thread of its own.
+//! The handler only writes one byte to a pipe, which is async-signal-safe.
+//! A second SIGTERM or SIGINT ends the process at once, so a stalled cleanup never blocks `kill`.
+//! A repeated SIGHUP does not: closing a terminal can send it twice, from the shell and the
+//! terminal itself.
 //! Unix only: Windows has none of these to catch.
 
 use std::io;
@@ -99,8 +96,8 @@ pub fn on_terminate(cleanup: impl FnOnce() + Send + 'static) -> io::Result<()> {
                 // The pipe failed: no cleanup can be signalled any more, so none runs.
                 return;
             }
-            // For the commands the cleanup runs, which start with this process's ignored signals:
-            // a repeated SIGHUP would end one before it has done its work.
+            // The commands the cleanup runs inherit ignored signals, so a repeated SIGHUP
+            // cannot end one before it has done its work.
             // SAFETY: ignoring a signal installs no handler.
             unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
             cleanup();
@@ -108,8 +105,8 @@ pub fn on_terminate(cleanup: impl FnOnce() + Send + 'static) -> io::Result<()> {
     for signal in SIGNALS {
         // SAFETY: a zeroed sigaction is a valid one to read the current action into, and, with the
         // handler set and an empty mask, to install. SA_RESTART resumes the calls the signal
-        // interrupts elsewhere in the app, and SA_RESETHAND puts the default action back once the
-        // handler has run, so a second one ends the app; SIGHUP goes without it.
+        // interrupts elsewhere in the app, and SA_RESETHAND puts the default action back as the
+        // handler is entered, so a second one ends the app; SIGHUP goes without it.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             if libc::sigaction(signal, std::ptr::null(), &mut action) != 0 {

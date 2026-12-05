@@ -934,7 +934,7 @@ test("with the Narrow card width in a wide window, no Appearance choice overflow
     await s.page.waitForFunction((w) => (document.documentElement.getAttribute("data-width") ?? "comfortable") === w, width);
     assert.deepEqual(await crampedChoices(s), [], width);
   }
-  // A small window still stacks the choices in one column, as before.
+  // A small window still stacks the choices in one column.
   await s.page.setViewportSize({ width: 600, height: 800 });
   await s.page.waitForFunction(() => getComputedStyle(document.querySelector("#prefs-panel-appearance .looks-row.four")).gridTemplateColumns.split(" ").length === 1);
 });

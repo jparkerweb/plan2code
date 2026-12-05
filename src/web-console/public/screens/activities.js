@@ -654,8 +654,8 @@ async function loadGame(entry) {
   if (games.has(entry.id)) return games.get(entry.id);
   if (!loading.has(entry.id)) {
     const made = (async () => {
-      // `module` is page-relative, as every URL the page uses is, and import()
-      // takes no bare path: resolved against the page, as fetch() would.
+      // `module` is page-relative, and import() rejects a bare path and
+      // resolves against this module, so it is resolved against the page.
       const def = entry.game || (await import(new URL(entry.module, document.baseURI).href)).default;
       defs.set(entry.id, def);
       if (def.lowerIsBetter) lowerIsBetter.add(entry.id);

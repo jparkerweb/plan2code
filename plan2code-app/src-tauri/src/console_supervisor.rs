@@ -412,7 +412,7 @@ impl ConsoleSupervisor {
             return Ok(());
         }
         let result = run_stop(&self.console_dir, &self.project_dir, &self.session.sid);
-        // Only a stop that could not run at all leaves the flag clear, as before.
+        // Only a stop that could not run at all leaves the flag clear.
         if !matches!(result, Err(StopError::NotRun(_))) {
             self.stopped = true;
         }
@@ -420,10 +420,8 @@ impl ConsoleSupervisor {
     }
 }
 
-/// `console.mjs stop --session <sid> --force` for any session, run in the
-/// project folder: the same stop `ConsoleSupervisor::stop` runs, for a console
-/// this app does not supervise (one an agent announced and the window has
-/// since moved on from).
+/// Runs `console.mjs stop --session <sid> --force` in the project folder, as
+/// `ConsoleSupervisor::stop` does, for a console this app does not supervise.
 pub fn stop_console_session(
     console_dir: &Path,
     project_dir: &Path,
@@ -440,13 +438,11 @@ struct Announced {
 }
 
 /// The console sessions this app's agents announced on macOS and Linux, by
-/// sid, in the order they came: the ones to stop when the agent that opened
-/// them ends, when the window moves on from one an ended agent left, or when
-/// the app quits. Consoles the app started itself are never recorded here, and
-/// one the app stopped for good is forgotten; the bar's stop, which keeps the
-/// session to start it again, leaves it recorded. Also holds the threads still
-/// stopping consoles after an agent's end or a new page, so a quit can wait for
-/// them.
+/// sid, in the order they came: stopped when the agent that opened them ends,
+/// when the window moves on from one an ended agent left, or at the quit.
+/// Consoles the app started itself are never recorded; the bar's stop, which
+/// keeps the session to start it again, leaves one recorded. Also holds the
+/// threads still stopping consoles, so a quit can wait for them.
 #[derive(Default)]
 pub struct AnnouncedConsoles {
     consoles: Mutex<Vec<Announced>>,
@@ -554,21 +550,18 @@ impl AnnouncedConsoles {
     }
 }
 
-/// The hook an agent manager runs when an agent ends (`AgentManager::set_ended`):
-/// it takes every console `announced` holds at once, inside the hook, so a
-/// console the next agent announces later is never taken by mistake, then
-/// stops each with `stop` on a thread of its own, since a stop runs `node` and
-/// the hook must return quickly. The console the window follows (`followed`)
-/// is left to the supervisor and recorded again, as left: stopped under the
-/// window, the bar's health poll would only start it again as a server no one
-/// tracks. It is stopped once the window moves on (`stop_left`), here if that
-/// happened while this thread was deciding, or at the quit. `followed` is asked
-/// on that thread too: it takes the console lock, held across `node` runs,
-/// while the hook runs with the agent manager locked. A caller about to stop
-/// the followed console waits for the thread first (`finish_stops`), so it is
-/// never recorded again after that stop.
-/// The macOS and Linux stand-in for Windows' Job Object, which ends every
-/// console an agent opened along with it.
+/// The hook an agent manager runs when an agent ends (`AgentManager::set_ended`),
+/// the macOS and Linux stand-in for Windows' Job Object. It takes every console
+/// `announced` holds at once, inside the hook, so one the next agent announces
+/// is never taken, then stops each with `stop` on a thread of its own: a stop
+/// runs `node`, and the hook must return quickly. The console the window follows
+/// (`followed`) is recorded again as left instead since, stopped under the
+/// window, the bar's health poll would start it again as a server no one tracks;
+/// it is stopped when the window moves on (`stop_left`) or at the quit.
+/// `followed` is asked on that thread: it takes the console lock, held across
+/// `node` runs, while the hook runs with the agent manager locked. A caller
+/// about to stop the followed console calls `finish_stops` first, so it is not
+/// recorded again after that stop.
 pub fn stop_announced_on_end<K, F>(
     announced: Arc<AnnouncedConsoles>,
     followed: K,
@@ -602,8 +595,8 @@ where
                 }
             }
             if left {
-                // A page that took the window since the question above found
-                // nothing left to stop yet.
+                // A page that took the window after `followed()` was asked
+                // found nothing left to stop yet.
                 for sid in record.take_left(followed().as_deref()) {
                     stop(&sid);
                 }
@@ -709,8 +702,8 @@ mod tests {
     #[test]
     fn an_agents_end_asks_which_console_the_window_follows_off_its_own_thread() {
         // The hook runs with the agent manager locked, and the followed check
-        // takes the console lock, which is held across `node` runs: asked
-        // there, typing into the terminal stalled behind a console stop.
+        // takes the console lock, held across `node` runs: asked in the hook,
+        // it would stall typing in the terminal behind a console stop.
         let announced = Arc::new(AnnouncedConsoles::default());
         let asked_on = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&asked_on);
@@ -735,8 +728,8 @@ mod tests {
     #[test]
     fn an_agents_end_leaves_the_console_the_window_follows_and_keeps_it_recorded() {
         // New Session ends the old agent while the window still shows its
-        // console: stopping it there only had the bar's poll bring it back as
-        // a server nobody tracked, which then outlived the quit.
+        // console: stopped there, the bar's poll would start it again as a
+        // server no one tracks, which would outlive the quit.
         let announced = Arc::new(AnnouncedConsoles::default());
         let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = Arc::clone(&stopped);
@@ -810,7 +803,8 @@ mod tests {
     }
 
     /// An agent's end whose console `old` the window shows, where `meanwhile`
-    /// runs right after the hook asked which console that is: what it stopped.
+    /// runs right after the hook asked which console that is. Returns what was
+    /// stopped and what stays recorded.
     fn stopped_by_an_end_while<M>(meanwhile: M) -> (Vec<String>, Vec<String>)
     where
         M: Fn(&AnnouncedConsoles) -> &'static str + Send + Sync + 'static,
@@ -905,8 +899,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_console_call_runs_in_a_process_group_of_its_own() {
-        // Ctrl+C and a closing terminal signal the app's whole group: a stop
-        // already running there ended before it stopped its console.
         let console = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
         let mut child = node_command(&console)
             .arg("help")

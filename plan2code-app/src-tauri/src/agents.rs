@@ -1150,11 +1150,10 @@ pub fn custom_agents() -> (Vec<CustomAgent>, Vec<String>) {
         .unwrap_or_default()
 }
 
-/// The command of every built-in and custom agent that the lookup searches
-/// PATH for by name, each once, in list order. A command with a folder in it
-/// runs from there, whatever PATH holds, so it is left out. The PATH lookup at
-/// start (`node_check::login_shell_path`) reads the shell's interactive config
-/// when none of these is on the login PATH.
+/// The built-in and custom agent commands looked up on PATH by name, each once,
+/// in list order. A command with a folder in it runs from there, whatever PATH
+/// holds, so it is left out. `node_check::login_shell_path` reads the shell's
+/// interactive config when none of these is on the login PATH.
 #[cfg(unix)]
 pub fn path_agent_commands() -> Vec<String> {
     let (custom, _) = custom_agents();
@@ -1687,8 +1686,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_path_agent_commands_are_the_bare_names_each_once() {
-        // The baked built-ins, then a custom list with a repeat, a quoted
-        // name, a command with a folder in it and an empty one.
+        // The baked built-ins, then custom commands: a repeat, a quoted name,
+        // two with a folder and a blank one.
         let builtins = parse_agent_list(BAKED_AGENTS).expect("the baked list parses");
         let custom = [
             "codex",

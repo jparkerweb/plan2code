@@ -1416,7 +1416,7 @@ test("clipboardAction on a Mac: Ctrl+V goes to the agent, Cmd+V is left to the w
 });
 
 test("clipboardAction off a Mac: every key decides exactly as before the Mac rule", () => {
-  // The rule as it was before Ctrl+V was left to the agent on a Mac.
+  // The rule without its Mac branch, written out on its own.
   const before = (event, hasSelection) => {
     if (event.altKey) return null;
     const key = event.key.toLowerCase();

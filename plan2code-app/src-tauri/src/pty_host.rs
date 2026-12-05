@@ -43,9 +43,8 @@ pub struct PtyHost {
     /// a process id that may have been given to something else.
     #[cfg(unix)]
     exited: Arc<AtomicBool>,
-    /// Set once `end_group` has seen the process group empty (or killed what
-    /// was left of it), so `kill`'s late group kill never signals a group id
-    /// that may since have been given to something else.
+    /// Set once `end_group` has seen the process group empty or killed it, so
+    /// `kill`'s late group kill never signals a group id that may be reused.
     #[cfg(unix)]
     group_done: Arc<AtomicBool>,
     /// A Windows Job Object the spawned process was assigned to, so ending
@@ -196,12 +195,10 @@ impl PtyHost {
         if cfg!(windows) {
             return Ok(());
         }
-        // portable-pty only sends SIGHUP on macOS and Linux, and only to the
-        // command itself. It starts the command under `setsid`, so the
-        // command's pid is also its process group's id: hang up the whole
-        // group too, then, after the grace period, kill whatever of the group
-        // is still there. A process that left the group (`setsid`, a detached
-        // child) is out of reach here.
+        // portable-pty sends SIGHUP only to the command, on macOS and Linux. It
+        // starts the command under `setsid`, so its pid is also its process
+        // group's id: hang up the group too, and kill what is left of it after
+        // the grace period. A process that left the group is out of reach.
         #[cfg(unix)]
         if let Some(pid) = self.pid {
             // SAFETY: plain signal to the command's own process group.
@@ -214,9 +211,8 @@ impl PtyHost {
                     // SAFETY: plain signal to a process id the command still holds.
                     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
                 }
-                // The group outlives its leader while any member is left; signal 0
-                // only asks whether one is. Once `end_group` saw it gone, its id
-                // may belong to another group by now: leave it alone.
+                // Signal 0 asks whether any member of the group is left. Once
+                // `end_group` saw it gone, its id may have been reused.
                 // SAFETY: plain signals to the command's own process group.
                 if !group_done.load(Ordering::SeqCst)
                     && unsafe { libc::kill(-(pid as i32), 0) } == 0
@@ -228,10 +224,10 @@ impl PtyHost {
         result
     }
 
-    /// For after `kill` and `wait` when the app is about to exit: `kill`'s
-    /// grace thread dies with the app, so this blocks until nothing of the
-    /// command's process group is left, killing what is still there after
-    /// `HANGUP_GRACE`. A no-op on Windows, where `kill` ended the Job Object.
+    /// Blocks until the command's process group is empty, killing what is left
+    /// after `HANGUP_GRACE`. For after `kill` and `wait` when the app is about to
+    /// exit, since `kill`'s grace thread dies with the app. A no-op on Windows,
+    /// where `kill` ends the Job Object.
     pub fn end_group(&self) {
         #[cfg(unix)]
         if let Some(pid) = self.pid {

@@ -79,18 +79,14 @@ fn node_override_dir(args: &[String]) -> Option<String> {
 /// launch never gets. Windows sets PATH outside any shell's startup files, so
 /// this is unix only.
 ///
-/// The rule: ask the login shell first, within `LOGIN_PATH_TIMEOUT` (3 s),
-/// since Homebrew and most installers put their PATH lines in its files. Ask
-/// again with the interactive config too (`.zshrc`, where nvm, fnm and asdf
-/// usually put Node and the agents `npm install -g` adds under it), within
-/// `INTERACTIVE_PATH_TIMEOUT` (2 s), only when `node` or every agent command
-/// is missing from both the login and the inherited PATH, or on Check again
-/// (`refresh_path`). Never after a login timeout, which would hang the same
-/// way. So a hung login profile adds at most 3 s to the start, and the slowest
-/// case 5 s. The interactive config is left out when it is not needed because
-/// its terminal-only lines can start daemons that leave the shell's process
-/// group, out of reach of any kill here. Details in `path_from_shell` and
-/// `shell_path`.
+/// Asks the login shell first, where Homebrew and most installers put their
+/// PATH lines. Asks again with the interactive config (`.zshrc`, where nvm,
+/// fnm and asdf usually put Node and the agents `npm install -g` adds there)
+/// only when `node` or every agent command is missing from both the login and
+/// inherited PATH, or on Check again, and never after a login timeout, which
+/// would hang the same way. The interactive config is otherwise left out
+/// because its terminal-only lines can start daemons that leave the shell's
+/// process group, out of reach of the kill.
 #[cfg(unix)]
 fn login_shell_path(args: &[String], inherited: &str, always_interactive: bool) -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
@@ -122,8 +118,7 @@ fn login_shell_path_for(
     path_from_shell(shell, &known, agents, always_interactive)
 }
 
-/// How long the shell may take as a login shell, then with its interactive
-/// config when that is asked too (see `login_shell_path`).
+/// How long the login run, and the interactive config run, may each take.
 #[cfg(unix)]
 const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(unix)]
@@ -141,11 +136,10 @@ const SHELL_POLL: Duration = Duration::from_millis(10);
 #[cfg(unix)]
 const LINGER_GRACE: Duration = Duration::from_millis(200);
 
-/// SIGKILL to `child`'s whole process group (it leads one, through
-/// `setsid`), then reap it, so nothing a profile started in that group
-/// outlives the call. Called once the shell has exited too: while any member
-/// is left, the id still names this group; once it is empty the kill finds
-/// nothing, barring the id's reuse within that moment.
+/// SIGKILL `child`'s whole process group (it leads one, through `setsid`),
+/// then reap it, so nothing a profile started in that group outlives the call.
+/// Also used after the shell exited: the id names the group while any member
+/// is left, and the kill finds nothing once it is empty (barring id reuse).
 #[cfg(unix)]
 fn kill_process_group(child: &mut std::process::Child) {
     if let Ok(pgid) = i32::try_from(child.id()) {
@@ -158,14 +152,12 @@ fn kill_process_group(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-/// The login shell's PATH, then the interactive config's when it is needed,
-/// by the rule `login_shell_path` describes. The interactive answer holds the
-/// login PATH as well, so it is used whole; when it fails, the login answer is
-/// kept. (bash, asked either way, reads `.bash_profile`, `.bash_login` or
-/// `.profile`, not `.bashrc`, as Terminal's login shells do.) `inherited` is
-/// the PATH this app has without the shell (with the `--node` folder, when
-/// there is one), `agents` the agent commands looked up by name
-/// (`agents::path_agent_commands`; an empty list asks for none), and
+/// The login shell's PATH, then the interactive config's when needed, by the
+/// rule on `login_shell_path`. The interactive answer includes the login PATH,
+/// so it is used whole; if it fails, the login answer is kept. bash reads its
+/// profile files either way, not `.bashrc`, as Terminal's login shells do.
+/// `inherited` is this app's PATH plus any `--node` folder, `agents` the agent
+/// commands to look for (an empty list requires none), and
 /// `always_interactive` is Check again.
 #[cfg(unix)]
 fn path_from_shell(
@@ -218,9 +210,8 @@ fn path_from_shell(
 }
 
 /// Whether one of `path`'s absolute folders holds an executable regular file
-/// named `program` (a symlink to one counts). Nothing is run: this only
-/// decides whether the interactive config is worth asking. A relative entry is
-/// never searched, since what it names depends on where the app happens to run.
+/// named `program` (a symlink to one counts). Relative entries are skipped:
+/// what they name depends on the app's working directory.
 #[cfg(unix)]
 fn holds_program(path: &str, program: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -240,14 +231,13 @@ fn is_csh(shell: &Path) -> bool {
         .is_some_and(|name| name == "csh" || name == "tcsh")
 }
 
-/// The PATH `shell` ends up with as a login shell (and an interactive one
-/// when `interactive`), or `None` when it fails, prints no PATH, or takes
-/// longer than `timeout`. The shell has no input and no terminal, and its
-/// whole process group is killed when it ends, by itself or at the timeout. A
-/// shell that answered but lingers (a slow logout file, an EXIT trap) is ended
-/// after `LINGER_GRACE` and its answer kept. csh and tcsh ignore
-/// `interactive`: they get `-l` alone and the command on stdin, and their
-/// `.cshrc` runs either way.
+/// The PATH `shell` reports as a login shell (and interactive, when
+/// `interactive`), or `None` when it fails, prints no PATH, or exceeds
+/// `timeout`. It runs with no input and no terminal, and its whole process
+/// group is killed when it ends. A shell that answered but lingers (a slow
+/// logout file, an EXIT trap) is ended after `LINGER_GRACE`, its answer kept.
+/// csh and tcsh ignore `interactive`: they get `-l` alone and the command on
+/// stdin, and their `.cshrc` runs either way.
 #[cfg(unix)]
 fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<String> {
     use std::io::{Read, Write};
@@ -285,11 +275,10 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::null());
     // SAFETY: setsid(2) is async-signal-safe and touches no memory of this
-    // process, so it may run between fork and exec. A new session has no
-    // controlling terminal, so an interactive shell started under the
-    // launcher's terminal cannot take that terminal and be stopped; it is
-    // also a new process group, so the timeout's kill reaches every
-    // descendant.
+    // process, so it may run between fork and exec. The new session has no
+    // controlling terminal, so an interactive shell cannot take the launcher's
+    // terminal and be stopped, and its new process group lets the kill reach
+    // every descendant.
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() == -1 {
@@ -322,7 +311,6 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
         })
     });
 
-    // The end marker is in: the answer is complete.
     let answered = || {
         let kept = sink.lock().unwrap_or_else(|e| e.into_inner());
         kept.windows(end.len()).any(|w| w == end.as_bytes())
@@ -341,9 +329,9 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
                     answered_at = Some(now);
                 }
                 match answered_at {
-                    // Answered, then lingering past the grace: a slow logout
-                    // file or an EXIT trap, which would otherwise cost the
-                    // answer (and, at login, the fallback's answer too).
+                    // Answered but still running past the grace (a slow
+                    // logout file, an EXIT trap): keep the answer rather than
+                    // lose it at the timeout.
                     Some(at) if now >= at + LINGER_GRACE => {
                         kill_process_group(&mut child);
                         break None;
@@ -368,10 +356,9 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
             kill_process_group(&mut child);
             return None;
         }
-        // Something the profile started in the background can hold the pipe
-        // open after the shell exits: stop waiting once the end marker is in,
-        // and in any case once the timeout is up. Then end that job, as the
-        // linger and timeout paths do, which also lets the reader finish.
+        // A background job the profile started can hold the pipe open after
+        // the shell exits: wait only for the end marker or the deadline, then
+        // kill the group, which also lets the reader finish.
         if let Some(reader) = reader {
             while !reader.is_finished() && Instant::now() < deadline && !answered() {
                 std::thread::sleep(SHELL_POLL);
@@ -384,8 +371,7 @@ fn shell_path(shell: &Path, interactive: bool, timeout: Duration) -> Option<Stri
     let from = text.find(&start)? + start.len();
     let path = &text[from..from + text[from..].find(&end)?];
     // A shell that does not expand "$PATH" (nushell, for one) prints it as it
-    // stands; with no absolute folder at all, the answer is not a PATH. One is
-    // enough: a real PATH may also carry relative entries such as `.`.
+    // stands, so an answer needs one absolute folder to count as a PATH.
     let is_a_path = path.split(':').any(|entry| entry.starts_with('/'));
     is_a_path.then(|| path.to_string())
 }
@@ -735,8 +721,7 @@ mod tests {
         assert_eq!(shell_name(""), "sh");
     }
 
-    /// A fresh, empty folder of this test's own, removed when the test ends,
-    /// whether it passes or fails.
+    /// A fresh, empty folder for one test, removed when it ends, pass or fail.
     #[cfg(unix)]
     struct Scratch(std::path::PathBuf);
 
@@ -768,16 +753,11 @@ mod tests {
     /// that gets `-l [-i] -c <command>`, with `last` set to the command. Each
     /// body sets its own PATH, so no test touches this process's environment.
     ///
-    /// It is run once before it is returned: macOS checks a newly written
-    /// script on its first run, one at a time, which took 230 to 680 ms with
-    /// five at once (later runs: about 15 ms), longer than a short timeout.
-    ///
-    /// On Linux that first run can fail with ETXTBSY ("Text file busy"):
-    /// another test thread that forks while `write` still holds the file open
-    /// gives its child a copy of the write descriptor until that child execs
-    /// (rust-lang/rust#114554). The window is a few microseconds, so the run
-    /// is retried briefly; once one run has started, no write descriptor is
-    /// left anywhere and later runs are safe.
+    /// Run once before it is returned: macOS checks a new script on its first
+    /// run, one at a time, which can outlast a short timeout when tests run in
+    /// parallel. That run is retried on ETXTBSY: on Linux, a thread that forks
+    /// while `write` holds the file open passes the write descriptor to its
+    /// child until it execs (rust-lang/rust#114554).
     #[cfg(unix)]
     fn fake_shell(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
@@ -832,12 +812,12 @@ mod tests {
         );
     }
 
-    /// For a fake that hangs: the test waits this long, so it stays short.
+    /// Timeout for a fake that hangs: the test waits all of it.
     #[cfg(unix)]
     const SHORT: std::time::Duration = std::time::Duration::from_millis(300);
 
-    /// For a fake that answers: it returns as soon as the fake exits, so a
-    /// generous limit costs nothing and keeps a busy runner from failing it.
+    /// Timeout for a fake that answers: it returns as soon as the fake exits,
+    /// so a generous limit costs nothing and spares a busy runner.
     #[cfg(unix)]
     const ROOMY: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -848,9 +828,8 @@ mod tests {
         let shell = fake_shell(
             &dir,
             "zsh",
-            // `echo "$last"` stands in for a profile that echoes or replays
-            // commands: the markers sit in the command only in halves, so the
-            // echoed command text can never pass for the answer.
+            // `echo "$last"` stands in for a profile that echoes commands; the
+            // markers sit in the command only in halves, so it cannot match.
             "echo 'Welcome back'\nprintf 'no newline here'\necho \"$last\"\nPATH=/fake/a:/fake/b\neval \"$last\"\necho\necho 'see you'",
         );
         assert_eq!(
@@ -863,8 +842,7 @@ mod tests {
     #[test]
     fn shell_path_always_asks_as_a_login_shell() {
         let dir = scratch("login");
-        // Answers only when `-l` comes first: the login profile is where
-        // Homebrew and most installers put their PATH lines.
+        // Answers only when `-l` comes first.
         let shell = fake_shell(
             &dir,
             "zsh",
@@ -1084,12 +1062,10 @@ mod tests {
     #[test]
     fn an_answer_with_no_absolute_folder_is_no_path() {
         let dir = scratch("not-a-path");
-        // A shell that does not expand "$PATH" (nushell, for one) prints it
-        // as it stands: joined into the app's PATH it would find nothing.
+        // nushell, for one, does not expand "$PATH" and prints it as is.
         let literal = fake_shell(&dir, "nu", "PATH='$PATH'\neval \"$last\"");
         assert_eq!(shell_path(&literal, true, ROOMY), None);
-        // A real PATH may carry relative entries too; one absolute folder
-        // is enough to show it is a PATH, and it is kept as it is.
+        // One absolute folder among relative entries is a PATH, kept as is.
         let mixed = fake_shell(&dir, "zsh", "PATH=.:/usr/bin:bin\neval \"$last\"");
         assert_eq!(
             shell_path(&mixed, true, ROOMY).as_deref(),
@@ -1143,9 +1119,8 @@ mod tests {
     fn a_csh_with_no_node_is_still_asked_once_even_on_check_again() {
         let dir = scratch("csh-once-no-node");
         let runs = dir.join("runs");
-        // Its answer has no node, which for another shell would mean asking
-        // again with the interactive config; csh has no lighter config to
-        // leave out, so a second run would only repeat the first.
+        // With no node in its answer another shell would be asked again with
+        // the interactive config; csh reads `.cshrc` either way, so it is not.
         let shell = fake_shell(
             &dir,
             "csh",
@@ -1197,9 +1172,8 @@ mod tests {
             path_from_shell(&shell, "/usr/bin", NO_AGENTS, false).as_deref(),
             Some("/login/bin")
         );
-        // A quick login answer, then the 2 s interactive timeout. Room for a
-        // busy runner, and far short of the 30 s sleep, so the hung config
-        // was not waited on.
+        // A quick login answer, then the interactive timeout: room for a busy
+        // runner, and far short of the 30 s sleep the hung config would take.
         assert!(
             started.elapsed() < INTERACTIVE_PATH_TIMEOUT + std::time::Duration::from_millis(1400),
             "took {:?}",
@@ -1211,8 +1185,7 @@ mod tests {
     #[cfg(unix)]
     const NO_AGENTS: &[String] = &[];
 
-    /// A folder in `dir` holding an executable file named `node`, as nvm,
-    /// Homebrew or Volta leave one. `holds_program` never runs it.
+    /// A folder in `dir` holding an executable file named `node`.
     #[cfg(unix)]
     fn node_in(dir: &std::path::Path, folder: &str) -> String {
         programs_in(dir, folder, &["node"])
@@ -1232,15 +1205,13 @@ mod tests {
         bin.display().to_string()
     }
 
-    /// The agent commands the tests below look for.
     #[cfg(unix)]
     fn agents(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
     }
 
-    /// A fake shell whose PATH is `login` as a login shell and `interactive`
-    /// when also given `-i`, and which leaves `<dir>/ran-interactive` behind
-    /// when given `-i`, so a test can tell whether the interactive config ran.
+    /// A fake shell whose PATH is `login`, or `interactive` when also given
+    /// `-i`, which also creates `<dir>/ran-interactive` for the test to check.
     #[cfg(unix)]
     fn two_config_shell(
         dir: &std::path::Path,
@@ -1282,9 +1253,8 @@ mod tests {
         std::fs::set_permissions(plain.join("node"), std::fs::Permissions::from_mode(0o644))
             .unwrap();
         assert!(!holds_program(&plain.display().to_string(), "node"));
-        // A relative entry names a folder that depends on where the app
-        // happens to run, so it is never searched, even one that reaches a
-        // real node from here.
+        // A relative entry is never searched, even one that reaches a real
+        // node from here.
         assert!(!holds_program("", "node"));
         let cwd = std::env::current_dir().unwrap();
         let up = "../".repeat(cwd.components().count() - 1);

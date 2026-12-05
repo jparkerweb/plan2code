@@ -1,15 +1,13 @@
 #!/usr/bin/env node
-// A stand-in agent for CI's smoke run of the built app (.github/workflows/app.yml).
-// Point PLAN2CODE_APP_AGENT_BIN at this file. Like a real agent, it opens a web
-// console dashboard, with the environment the app gave it, so the console
-// announces itself to the window and the dashboard frame has something to
-// connect to (smoke-frame.mjs then checks it did). The repo's fake-agent opens
-// no console, so it cannot stand in for this.
+// A stand-in agent for CI's smoke run of the built app (.github/workflows/app.yml);
+// point PLAN2CODE_APP_AGENT_BIN at it. Like a real agent, it opens a web console
+// dashboard with the environment the app gave it, so the console announces
+// itself to the window and the dashboard frame has something to connect to
+// (smoke-frame.mjs checks it did). fake-agent opens no console.
 //
-// It needs PLAN2CODE_CONSOLE_DIR (the folder holding console.mjs), ignores the
-// arguments the app passes a real agent, and then waits on its input until it
-// closes. It starts nothing else: the console server is detached, and the
-// smoke run stops it with `console.mjs stop --all`.
+// Needs PLAN2CODE_CONSOLE_DIR (the folder holding console.mjs), ignores the
+// app's arguments, and waits until its input closes. The console server is
+// detached; the smoke run stops it with `console.mjs stop --all`.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 

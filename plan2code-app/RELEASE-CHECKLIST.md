@@ -46,11 +46,10 @@ file directly after checking it against the release's checksum list.
       still finds Node and the installed CLIs, and the console and an agent still start
 - [ ] macOS: the same from Finder with Node set up by nvm in `~/.zshrc` only (not `~/.zprofile`):
       Node and the agent are still found. With Node and an agent on the login PATH instead
-      (Homebrew, or nvm in `~/.zprofile`), `~/.zshrc` is not read at start, only on Check again;
-      with Homebrew's Node there but the agent installed by npm under nvm in `~/.zshrc`, the agent
-      is still found at start. A hung `~/.zprofile`
-      delays the start by 3 s at most and a hung `~/.zshrc` by 2 s; only a slow `~/.zprofile`
-      followed by a hung `~/.zshrc` reaches 5 s
+      (Homebrew, or nvm in `~/.zprofile`), `~/.zshrc` is read only on Check again, not at start;
+      with Homebrew's Node but the agent installed by npm under nvm in `~/.zshrc`, the agent is
+      still found at start. A hung `~/.zprofile` delays the start by 3 s at most and a hung
+      `~/.zshrc` by 2 s; only a slow `~/.zprofile` followed by a hung `~/.zshrc` reaches 5 s
 - [ ] macOS and Linux: when the installer puts the `plan2code` command in a folder that is not on
       PATH, its closing steps say so and name the line to add and the startup file to add it to;
       done as written, `plan2code` runs in a new terminal
@@ -141,7 +140,7 @@ Do each of Claude Code, Devin and Codex for a few minutes:
       work, then a fresh agent starts on the same agent, model, effort and permission mode, and the
       dashboard shows the pick-up chip with a brief that matches the session
 - [ ] macOS and Linux: once New Session's dashboard shows, `ps -Ao pid,command | grep server.mjs` lists
-      the new console only; the old one stopped when the window moved on from it
+      the new console only; the old one has stopped
 - [ ] An agent that ends by itself leaves the app asking nothing until New Session or **Change agent**
       (in the agent menu) is pressed; Change agent reopens the launch card with a real choice to make again
 - [ ] Closing the window while an agent runs asks first, and "no" keeps the window open

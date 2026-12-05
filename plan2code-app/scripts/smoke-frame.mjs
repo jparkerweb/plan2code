@@ -1,7 +1,6 @@
 // Checks the app's dashboard frame connected to its console, for CI's macOS smoke
-// run (.github/workflows/app.yml). A window that comes up but never signs its
-// frame in looks alive to a process check; the console's own browser count
-// does not lie.
+// run (.github/workflows/app.yml). A window whose frame never signs in still
+// passes a process check; the console's own browser count does not.
 //
 //   node smoke-frame.mjs [<console home>] [--timeout-ms N]
 //

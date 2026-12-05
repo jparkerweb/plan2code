@@ -162,9 +162,8 @@ fn platform_info() -> serde_json::Value {
 
 // What the launch card offers per agent: whether its CLI is on PATH (else how
 // to install it), and whether it takes its own reasoning effort; plus the
-// warnings about agents.json. A refresh runs the person's login shell, which
-// can take seconds with a slow profile, so the work runs on a blocking thread:
-// a sync command would run on the main thread and freeze the window meanwhile.
+// warnings about agents.json. Async, so a refresh, which can spend seconds in
+// the person's shell, runs on a blocking thread instead of freezing the window.
 #[tauri::command]
 async fn agent_availability(refresh: Option<bool>) -> Result<serde_json::Value, String> {
     let refresh = refresh == Some(true);
@@ -437,13 +436,13 @@ fn current_agent(state: &AppState) -> Option<Arc<AgentManager>> {
 // page from a loopback dev server, so the window is asked for its real URL.
 /// A page the agent's `open` announced: the supervisor follows it, or adopts
 /// it when the agent started the console (the app owns its stop from there).
-/// Says whether the window should show it. The console an ended agent left
-/// under the window stops here, since the window has moved on from it (macOS
-/// and Linux). A session outside this app's console store is refused: `cargo
-/// test` run by the agent inside the app once announced a test's throwaway
-/// console, the window followed it, and when the test shut it down the
-/// reconnect opened an empty dashboard, so the build's own page was never seen
-/// again.
+/// Says whether the window should show it. A session outside this app's
+/// console store is refused: `cargo test` run by the agent inside the app
+/// once announced a test's throwaway console, the window followed it, and
+/// when the test shut it down the reconnect opened an empty dashboard, so the
+/// build's own page was never seen again.
+/// On macOS and Linux, a console an ended agent left under the window stops
+/// here, since the window has moved on from it.
 fn take_announced(
     state: &AppState,
     notice: &PageNotice,
@@ -766,10 +765,9 @@ fn confirm_quit(app: &tauri::AppHandle) {
         QuitCase::Waiting => MessageDialogKind::Info,
         QuitCase::Working => MessageDialogKind::Warning,
     };
-    // A close button pressed on a window in the background leaves the app inactive, and the
-    // window's web view does not take the first click on an inactive window, so the question
-    // would need a click to activate the window before Quit or Stay is heard. A minimized window
-    // would show it to nobody. So the window comes forward, as the key window, before it asks.
+    // A window closed from the background leaves the app inactive, and its web view ignores the
+    // first click on an inactive window; a minimized one would show the question to nobody. So
+    // the window comes forward, as the key window, before it asks.
     #[cfg(target_os = "macos")]
     if let Some(window) = app.get_webview_window("main") {
         if window.is_minimized().unwrap_or(false) {
@@ -839,9 +837,8 @@ fn quit_app(app: &tauri::AppHandle) {
     app.exit(0);
 }
 
-// The one cleanup every quit runs: from `quit_app`, and on macOS and Linux
-// from `RunEvent::Exit` too, for the routes that never pass through
-// `quit_app`. A second call finds nothing left to stop.
+// The cleanup every quit runs: from `quit_app`, and on macOS and Linux also
+// from `RunEvent::Exit` for routes that skip `quit_app`. Safe to call twice.
 fn shutdown(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     shutdown_with(&state);
@@ -875,9 +872,8 @@ fn shutdown_with(state: &AppState) {
     }
 }
 
-// macOS and Linux, after `shutdown_with`: stops every console an agent
-// announced that is still recorded, each before returning. On Windows the
-// agent's Job Object ends those consoles.
+// After `shutdown_with`, stops every announced console still recorded, each
+// before returning. On Windows the agent's Job Object ends those consoles.
 #[cfg(unix)]
 fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str)) {
     for sid in state.announced.take_all() {
@@ -885,11 +881,10 @@ fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str)) {
     }
 }
 
-// Waits for what an agent's end or a new page still has running on a thread
-// (macOS and Linux): stopping consoles, and, after an end, deciding whether to
-// keep the one the window follows recorded. Called before taking the console
-// lock to stop that console, since the end's thread takes the lock too, and a
-// decision made after the stop would record it again.
+// Waits for the threads an agent's end or a new page started (macOS and Linux)
+// to finish stopping consoles and deciding whether the followed one stays
+// recorded. Call it before taking the console lock: an end's thread takes that
+// lock too, and a decision made after the stop would record the console again.
 fn settle_agent_ends(state: &AppState) {
     #[cfg(unix)]
     state.announced.finish_stops();
@@ -1459,11 +1454,9 @@ fn console_stop(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 /// Stop the console but keep its supervisor, so a start after a stop opens
-/// the same session again instead of finding nothing to start. Unlike the
-/// other stops, this one leaves an announced console recorded: the supervisor
-/// keeps its session to start it again, and from then on it stops as any
-/// announced console does, with its agent, once the window moves on from one
-/// an ended agent left, or at the quit.
+/// the same session again instead of finding nothing to start.
+/// Unlike the other stops, it leaves an announced console recorded, since the
+/// supervisor may start it again; it then stops as any announced console does.
 fn console_stop_impl(state: &AppState) -> Result<(), String> {
     settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
@@ -2101,9 +2094,8 @@ fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-// macOS takes an app's Dock and Cmd+Tab icon from its `.app` bundle, but the app ships as a bare
-// program (`tauri build --no-bundle`), so without this the Dock shows the generic "exec" icon.
-// Tauri sets the icon this way in dev builds only; this does the same in every build.
+// macOS takes the Dock and Cmd+Tab icon from an `.app` bundle, and the app ships as a bare program
+// (`tauri build --no-bundle`), so it sets the icon itself, as Tauri does in dev builds only.
 #[cfg(target_os = "macos")]
 const APP_ICON_ICNS: &[u8] = include_bytes!("../icons/icon.icns");
 
@@ -2130,9 +2122,8 @@ fn set_app_icon() {
     unsafe { app.setApplicationIconImage(Some(&icon)) };
 }
 
-// A bare program the launcher starts from a terminal is not made the active app, so its window
-// opened behind that terminal. Once, at start: later shows of the window leave the active app
-// alone.
+// A bare program started from a terminal is not made the active app, so its window would open
+// behind that terminal. Called once, at start; later shows leave the active app alone.
 #[cfg(target_os = "macos")]
 fn activate_app() {
     let Some(mtm) = objc2::MainThreadMarker::new() else {
@@ -2292,9 +2283,8 @@ fn main() {
             set_app_icon();
             #[cfg(target_os = "macos")]
             activate_app();
-            // A plain `kill`, Ctrl+C or a closed terminal runs the quit cleanup, then exits,
-            // instead of ending the app with its consoles still running. `shutdown`, not
-            // `quit_app`: a signal never starts a pending update's restart.
+            // A plain `kill`, Ctrl+C or a closed terminal still runs the quit cleanup. `shutdown`,
+            // not `quit_app`: a signal never starts a pending update's restart.
             #[cfg(unix)]
             {
                 let handle = app.handle().clone();
@@ -2311,18 +2301,16 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building the Plan2Code app")
         .run(|app, event| {
-            // The app is going, by whatever route: clean up here too. On macOS,
-            // Dock Quit sends `terminate:`, which raises only this and never asks
-            // first, and a quit with no agent active still stops the console this
-            // way. After `quit_app` this finds nothing left.
+            // Every exit cleans up here, including a quit with no agent active and, on
+            // macOS, Dock Quit, whose `terminate:` raises only this event and never asks.
+            // After `quit_app` it finds nothing left.
             #[cfg(unix)]
             if let tauri::RunEvent::Exit = event {
                 shutdown(app);
             }
-            // An exit nobody asked for in code (`code: None`) asks first while an
-            // agent works; one with `code` set is `quit_app`'s own. On macOS,
-            // Cmd+Q and the app menu's Quit go through the app's own Quit item
-            // (`build_mac_menu`), and Dock Quit never reaches here.
+            // An exit not asked for in code (`code: None`) asks first while an agent
+            // works; one with `code` set is `quit_app`'s own. On macOS, Cmd+Q goes through
+            // the app's own Quit item (`build_mac_menu`) and Dock Quit never reaches here.
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..
             } = event
@@ -2541,8 +2529,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_new_page_stops_the_console_an_ended_agent_left_under_the_window() {
-        // New Session: the old agent's console stayed up with no page in it,
-        // until the next agent's end, the quit or its own idle limit.
+        // New Session: the console the ended agent left under the window stops
+        // once the next agent's page is taken.
         let state = state_for("project-a");
         *state.console.lock().unwrap() = Some(following_the_build());
         state.announced.record("build");
@@ -2570,9 +2558,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_console_the_app_stopped_is_forgotten_so_no_later_end_stops_it_again() {
-        // A project switch stops the console the window follows, which its
-        // agent announced: still recorded, the next project's agent's end and
-        // the quit each ran `console.mjs stop` on it again.
+        // A project switch stops the followed console its agent announced and
+        // forgets it, so neither the next agent's end nor the quit stops it again.
         let state = state_for("project-a");
         *state.console.lock().unwrap() = Some(following_the_build());
         state.announced.record("build");
@@ -2878,10 +2865,8 @@ mod tests {
 
     #[test]
     fn the_availability_command_is_awaited_not_run_on_the_ui_thread() {
-        // Check again re-runs the login shell, then the interactive config
-        // (up to 5 s with slow ones). A sync command runs on the main thread and freezes the
-        // window that long, so the command is a future that hands the work
-        // to a blocking thread; awaiting it gives the same list.
+        // A refresh can spend seconds in the person's shell, so the command is a
+        // future that hands the work to a blocking thread; awaited, it gives the same list.
         let json = tauri::async_runtime::block_on(agent_availability(None))
             .expect("the blocking task finished");
         assert_eq!(json, agent_list(false));
@@ -2976,10 +2961,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_console_the_bar_stopped_and_started_again_still_stops_at_the_quit() {
-        // The bar's Reconnect (or a skills update) stops the console its
-        // agent announced and starts it again on the same session. When the
-        // window then follows the next agent's page, the quit must still stop
-        // that console: once forgotten at the stop, it outlived the app.
+        // The bar's Reconnect (or a skills update) stops the console its agent
+        // announced and starts it again on the same session; once the window
+        // follows the next agent's page, the quit must still stop that console.
         let Some((_env, sup)) = real_console() else {
             return;
         };

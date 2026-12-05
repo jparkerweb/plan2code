@@ -364,8 +364,7 @@ function imageEntries(dirs) {
   return [...seen.values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-// Page-relative, as every link the page uses is: the macOS app's frame has the
-// page under a path prefix (routes.mjs, takeFramePrefix).
+// Page-relative, for the macOS app's frame prefix (routes.mjs, takeFramePrefix).
 const imageUrl = (tab, id, thumb) => "notepad/images/" + tab + "/" + id + (thumb ? ".thumb" : "") + ".jpg";
 
 /**

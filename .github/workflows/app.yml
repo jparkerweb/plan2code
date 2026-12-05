@@ -181,13 +181,12 @@ jobs:
       - name: Smoke-test the dashboard frame connects (macOS)
         if: runner.os == 'macOS'
         shell: bash
-        # A window whose dashboard frame never signs in still passes the alive check above
-        # (WebKit gives the frame no cookie, so macOS signs it in by a path prefix:
-        # takeFramePrefix in routes.mjs). Here the app autostarts
-        # scripts/smoke-agent.mjs, which opens a real console as an agent would, and
-        # scripts/smoke-frame.mjs waits up to 60s for that console's /health to count the
-        # frame as a browser. Runs only where the matrix has macOS: manual runs and pull
-        # requests labeled `full-matrix`.
+        # A window whose dashboard frame never signs in (on macOS by a path prefix,
+        # takeFramePrefix in routes.mjs) still passes the alive check above. The app
+        # autostarts scripts/smoke-agent.mjs, which opens a real console, and
+        # scripts/smoke-frame.mjs waits up to 60s for its /health to count the frame.
+        # Runs only where the matrix has macOS: manual runs and pull requests labeled
+        # `full-matrix`.
         run: |
           project="$(mktemp -d)"
           export PLAN2CODE_CONSOLE_HOME="$(mktemp -d)"

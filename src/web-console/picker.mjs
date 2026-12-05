@@ -266,10 +266,10 @@ export function pickFolder(start, prompt, { spawnImpl = spawn, platform = proces
     try {
       child = spawnImpl(picker.command, picker.args, {
         env: { ...process.env, ...(picker.env || {}) },
-        // stderr is piped only on macOS, where osascript's (-128) there is
-        // what tells a cancel from a failure, and is always read, keeping
-        // only its end: a pipe nobody reads fills up and blocks a chatty
-        // picker before it can exit. Elsewhere it is not needed.
+        // stderr is piped only on macOS, where osascript's (-128) tells a
+        // cancel from a failure. It is always read, keeping only its end: a
+        // pipe nobody reads fills up and blocks a chatty picker before it can
+        // exit.
         stdio: ["ignore", "pipe", platform === "darwin" ? "pipe" : "ignore"],
         windowsHide: true,
       });

@@ -654,8 +654,7 @@ fn stray_gone(stray: u32) -> bool {
 }
 
 /// An agent that ends by itself leaves its process group alone: work the
-/// person asked it to leave running (a dev server it backgrounded) stays up,
-/// as it did before the app ended process groups at all.
+/// person asked it to leave running (a dev server it backgrounded) stays up.
 #[cfg(unix)]
 #[test]
 fn an_agent_that_exits_by_itself_leaves_its_process_group_running() {
@@ -698,8 +697,8 @@ fn a_replaced_agent_takes_its_process_group_with_it() {
     h.manager.stop();
 }
 
-/// Quitting right after New Session: the replaced agent's grace is still
-/// running on a thread that would end with the app.
+/// A stop right after a replace waits for the old agent's process group: its
+/// grace runs on a thread that would end with the app.
 #[cfg(unix)]
 #[test]
 fn a_stop_right_after_a_restart_waits_for_the_replaced_agents_process_group() {

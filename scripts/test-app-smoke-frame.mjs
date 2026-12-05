@@ -99,9 +99,8 @@ test("smoke frame: refuses to run with no console home", async () => {
 });
 
 test("smoke frame: the CI step keeps the console from opening a browser, so only the frame can count", () => {
-  // Inside the app the console opens no browser of its own. If the app's signal
-  // to it were lost, `open` would start the runner's browser, which signs in by
-  // cookie and would pass this check with the frame dead.
+  // Without it, a lost in-app signal would let `open` start the runner's
+  // browser, which signs in by cookie and passes the check with the frame dead.
   const workflow = fs.readFileSync(path.join(HERE, "../.github/workflows/app.yml"), "utf8");
   const start = workflow.indexOf("- name: Smoke-test the dashboard frame connects (macOS)");
   assert.ok(start >= 0, "the frame step is there");

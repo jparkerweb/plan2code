@@ -158,8 +158,7 @@ export function handle(req, res, ctx) {
   const port = ctx.port();
   if (!hostOk(req, ctx)) return send(res, 403, "", "text/plain");
 
-  // Before anything reads the path: the macOS app's frame comes in under its
-  // prefix, which comes off here, once.
+  // Before anything reads the path: strip the macOS app's frame prefix.
   const framed = takeFramePrefix(req, ctx);
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
   const pathname = url.pathname;
@@ -206,11 +205,10 @@ function signIn(req, res, ctx, url) {
   const given = url.pathname.slice(3).replace(/\/$/, "");
   if (!ctx.token || !timingSafeEq(given, ctx.token)) return send(res, 403, "Not found", "text/plain");
   ctx.touch();
-  // The macOS app's frame goes under its prefix instead (takeFramePrefix):
-  // WebKit on macOS gives that cross-site frame no cookie, Lax included. A
-  // browser tab that sends `Sec-Fetch-Dest: document` keeps the cookie, so
-  // the prefix stays out of its address bar. A client that sends no such
-  // header gets the prefix, the answer that works for the frame.
+  // macOS WebKit gives the app's cross-site frame no cookie, Lax included, so
+  // the frame goes to its prefix instead (takeFramePrefix). A browser tab sends
+  // `Sec-Fetch-Dest: document` and keeps the cookie, so the prefix stays out of
+  // its address bar; a client that sends no such header gets the prefix.
   const key = frameKey(ctx);
   if (key && req.headers["sec-fetch-dest"] !== "document") {
     res.writeHead(302, baseHeaders({ location: `/f/${key}/` }));
@@ -237,8 +235,8 @@ function signIn(req, res, ctx, url) {
 //   request after the sign-in is a 403: the app shows "its page did not show
 //   in this window". Lax, without Secure, is kept and sent there (measured in
 //   WebKitGTK 2.52 under both its cookie policies). macOS WebKit drops even
-//   Lax in a cross-site frame, so the macOS app's frame never gets this
-//   cookie: signIn() sends it under its path prefix instead (takeFramePrefix).
+//   Lax in a cross-site frame, so signIn() sends the macOS app's frame to its
+//   path prefix instead (takeFramePrefix).
 function cookieSameSite(ancestor) {
   if (ancestor === "'none'") return "SameSite=Strict";
   if (ancestor === "tauri://localhost") return "SameSite=Lax";
@@ -2121,29 +2119,25 @@ function authed(req, ctx) {
   return c ? timingSafeEq(c, ctx.token) : false;
 }
 
-// The macOS app's frame signs in by a path prefix, not by cookie. The app's
-// page is tauri://localhost, cross-site to this server, and WebKit gives a
-// cross-site frame no cookie in any form (its third-party cookie blocking has
-// no switch). So the sign-in link sends that frame to /f/<key>/ on this same
-// 127.0.0.1 address, and a request under exactly that prefix is signed in.
-// The key is a hash of the token, still 128 bits, so the token itself never
-// sits in the frame's address. Unlike the HttpOnly cookie, the key is
-// readable by the page's own script (location.pathname), so this relies on
-// the page's strict CSP keeping any other script out. Off (null) everywhere
-// else, Windows and Linux included. Not a host name such as <key>.localhost:
-// macOS tries it on [::1] first, where another process can listen on the
-// same port and be handed the key.
+// The macOS app's frame signs in by the path prefix /f/<key>/, not a cookie:
+// its page, tauri://localhost, is cross-site to this server, and macOS WebKit
+// gives a cross-site frame no cookie at all (its third-party cookie blocking
+// has no switch). The key is a 128-bit hash of the token, so the token never
+// sits in the frame's address. Unlike the HttpOnly cookie, the page's own
+// script can read the key (location.pathname), so this relies on the page's
+// strict CSP keeping any other script out. Null outside the macOS app. Not a
+// host name such as <key>.localhost: macOS tries it on [::1] first, where
+// another process can listen on the same port and be handed the key.
 function frameKey(ctx) {
   if (process.platform !== "darwin" || embedAncestor() !== "tauri://localhost" || !ctx.token) return null;
   return crypto.createHash("sha256").update(ctx.token).digest("hex").slice(0, 32);
 }
 
 // True, with the prefix taken off req.url, for a request under the frame's
-// prefix. It comes off the raw request line, not the parsed path, so the
-// routes that refuse anything URL parsing had to fold (`..`) still see it.
-// Only the first prefix comes off: a second is just a path, and nothing
-// serves it. The page asks for everything page-relative (no leading slash),
-// so the same page works at / in a browser tab and under the prefix here.
+// prefix. It comes off the raw request line, not the parsed path, so routes
+// that refuse a path URL parsing had to fold (`..`) still see it. Only the
+// first prefix comes off; a second is just a path. The page uses only
+// page-relative URLs, so it works at / in a browser tab and under the prefix.
 const FRAME_PREFIX = /^\/f\/([^/]*)\//;
 
 function takeFramePrefix(req, ctx) {

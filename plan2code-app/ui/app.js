@@ -976,11 +976,10 @@ let consoleKnown = false;
 // an answer that comes back afterward is about a console that is gone.
 let consoleEpoch = 0;
 
-// The project moved on, and its console was stopped on purpose: nothing is
-// known here again until the new agent opens a page. Left known, the next
-// poll found no console and put "The console stopped" over the new agent's
-// start, or the launch card; left in the frame, the old page showed its "Lost
-// contact" around it.
+// After a project switch, which stops the old console on purpose: nothing is
+// known here until the new agent opens a page. Otherwise the next poll finds no
+// console and puts "The console stopped" over the new agent's start or the
+// launch card, and the old page in the frame shows its "Lost contact".
 function forgetConsole() {
   consoleEpoch += 1;
   consoleKnown = false;
