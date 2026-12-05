@@ -43,3 +43,8 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - Kind: how-it-works
 - About: install.js
 - Noted: 2026-11-17, implement-review
+
+### update() says Already on from the record, command, skills and console; the app file is judged only by install.json's appVersion, so a piece that can stay old needs its own recorded version.
+- Kind: how-it-works
+- About: install.js
+- Noted: 2026-12-04, quick-task

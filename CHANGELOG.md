@@ -4,6 +4,24 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.2.6 (2026-12-04)
+
+### ✨ Added
+
+- **Web console**: when the Notes panel is stacked under the question (window 1080px wide or narrower), a drag handle on its top edge makes it taller or shorter; arrow keys nudge it, a double-click gives back the automatic height, and the size is kept between sessions.
+
+### 🔧 Changed
+
+- **Web console**: the dashboard's Implementation Loop and Review Loop cards are gone; Implement's and Review's confirm panes carry a Loop checkbox instead (app only, disabled outside the app and while a loop runs), whose Start opens the matching loop setup screen.
+- **Skills**: every skill prompt, the console card and the Ask chat contract now say to reply in US English unless the person asks for another language, so replies and question cards stay in English when the person's messages or the project's files are not.
+- **Desktop app**: when the skills are newer than the app, the bar now reads "Update to latest: vX.Y.Z" with an Update and restart button, instead of "Skills vX.Y.Z are newer than this app" with no way forward.
+- **Launcher**: Devin's Balanced choice maps to Sonnet 5.5 Medium instead of SWE-2.1 High.
+
+### 🐛 Fixed
+
+- **Installer**: `plan2code update` and the app's Update and restart now fetch the desktop app again when `install.json` does not record it at this version, instead of stopping at Already on while the app file stays on an older release; the record keeps the app's version as `appVersion`, so a machine already on the app gets one app reinstall on its next update.
+- **Web console**: after you press Finalize, Continue building, Fix together or Back to the dashboard on the Implementation Loop end screen, the button now shows a spinner and a working label and stays disabled until the page moves on; the Review Loop end screen's pressed button shows the same spinner.
+
 ## v3.2.5 (2026-12-03)
 
 ### 🔧 Changed

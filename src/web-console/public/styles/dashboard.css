@@ -162,7 +162,7 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.dash-grid > .dash-card, .dash-grid > .dash-card-wrap { flex: 0 0 calc((100% - (var(--dash-cols) - 1) * 12px) / var(--dash-cols)); min-width: 0; }
+.dash-grid > .dash-card { flex: 0 0 calc((100% - (var(--dash-cols) - 1) * 12px) / var(--dash-cols)); min-width: 0; }
 .dash-grid.is-centered { justify-content: center; }
 
 /* A card is a button, so it carries the usual reset; panel look, lifts on hover. */
@@ -390,6 +390,8 @@
 .confirm-rule { width: 100%; height: 0; margin: 6px 0 2px; border: 0; border-top: 1px solid var(--accent); }
 .confirm-review { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; color: var(--ink-2); cursor: pointer; }
 .confirm-review input { accent-color: var(--accent, currentColor); }
+.confirm-loop.is-off { color: var(--ink-3); cursor: default; }
+.confirm-loop-off { margin: -6px 0 8px; font-size: var(--fs-xs); color: var(--ink-3); font-style: italic; }
 .confirm-cmd { margin: 2px 0 0; }
 .confirm-cmd code {
   font-family: var(--mono);
@@ -550,12 +552,6 @@
 
 
 /* --------------------------------------------- the Implementation Loop */
-
-/* A span: a link may not sit inside a button. */
-/* The loop card's wrapper: the card button, and its link under it. */
-.dash-card-wrap { display: flex; flex-direction: column; gap: 6px; }
-.dash-card-wrap > .dash-card { flex: 1 1 auto; }
-.dash-card-link { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-xs); color: var(--accent); text-decoration: underline; cursor: pointer; }
 
 /* The setup screen: the confirm pane's width, with a left-aligned form. */
 .loop-setup { display: grid; justify-items: stretch; text-align: left; gap: 14px; }

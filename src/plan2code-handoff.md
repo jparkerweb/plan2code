@@ -1,5 +1,7 @@
 # plan2code-handoff
 
+**Language:** Write every reply, question, option and summary in US English, even when the person's messages or the project's files are in another language. Switch only when the person asks for a different language.
+
 Turn everything useful in the current conversation into a single, self-contained
 handoff document that lets a *different* agent — a new session, a teammate's
 session, or a subagent — resume the work without re-reading this transcript.

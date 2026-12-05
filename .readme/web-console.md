@@ -475,14 +475,16 @@ the `/plan2code` command instead. That command is on both of these screens
 anyway, for starting the dashboard in a fresh conversation — the better choice
 after a long skill, since a fresh conversation starts with a clean context.
 
-The Implementation Loop's own end screen works the same way: finished or
-stopped, its actions sit beside a **Back to the dashboard** button that opens
+The Implementation Loop is app only: with a spec picked, open **Implement** on the dashboard, tick its
+**Loop** checkbox, and press **Set up Implementation Loop**. Its setup asks how many review rounds
+per phase to allow (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers
+run up to that many more rounds before the phase is committed. Its own end screen works the same way:
+finished or stopped, its actions sit beside a **Back to the dashboard** button that opens
 a fresh dashboard in the frame, no agent needed, and its status line marks it
 as your move rather than leaving a stale "starting" line behind.
 
-Review rounds per phase (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers run up to this many more rounds before the phase is committed.
-
-The **Review Loop** card, also app only, sits beside the Implementation Loop's: it reviews and fixes a
+The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
+press **Set up Review Loop**. It reviews and fixes a
 finished change in rounds while you are away (round 1 the whole change, each later round only the last
 round's fixes, a fresh reviewer every time), stops on a clean round, the round cap, your stop or a failure,
 and ends on its own screen with the report, **Continue**, the Suggestions pick, an optional squash, **PR

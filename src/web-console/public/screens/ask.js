@@ -6,7 +6,7 @@ import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newes
 import { finish, activity, agentAdrift, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving } from "../selectors.js";
 import { el, icon, md, isMac, lightDismiss, shortTime } from "../render.js";
 import { startersFor } from "../starters.js";
-import { looks } from "../looks.js";
+import { looks, saveLooks, paintAsideHeight, ASIDE_MIN_HEIGHT } from "../looks.js";
 import { thumbs, uploadUrl, docChip, attachTray, CHAT_IMAGES, attachFiles, incomingFiles, deleteUrl, sentAttachments, noteImages, attachRow, openPicview, refocusThumb } from "../uploads.js";
 import { attachMentions } from "../mention-box.js";
 import { destroyFields, makeMdField } from "../md-field.js";
@@ -703,6 +703,68 @@ const askOffered = () => {
 };
 const ASK_HINT = "Press Ask a question to wake an agent, then ask in the Ask tab.";
 
+// The handle on the top edge of the Notes panel while it is stacked under the
+// question (responsive.css draws it only then). Dragging it up makes the panel
+// taller; the height is kept in the looks, double-click gives the automatic
+// height back, and the arrow keys move it a step. The drag listens on the
+// window, so a redraw that replaces the handle mid-drag does not end it.
+const GRIP_STEP = 24;
+
+function asideGrip(aside) {
+  const grip = el("div", "aside-grip");
+  grip.setAttribute("role", "separator");
+  grip.setAttribute("aria-orientation", "horizontal");
+  grip.setAttribute("aria-label", "Resize the notes panel");
+  grip.title = "Drag to resize, double-click to reset";
+  grip.tabIndex = 0;
+  // Never past what leaves the question its room (the stylesheet caps it the same way).
+  const clamp = (h) => (h > 0 ? Math.min(Math.max(ASIDE_MIN_HEIGHT, window.innerHeight - 260), Math.max(ASIDE_MIN_HEIGHT, Math.round(h))) : 0);
+  const keep = (h) => {
+    looks.asideHeight = h;
+    saveLooks();
+    announce();
+  };
+  // A focusable separator tells a screen reader its value: the panel's height in pixels.
+  // Measured after the next frame, once the panel has the height just set (or, drawn fresh, has its content).
+  const announce = () =>
+    requestAnimationFrame(() => {
+      grip.setAttribute("aria-valuemin", String(ASIDE_MIN_HEIGHT));
+      grip.setAttribute("aria-valuemax", String(Math.max(ASIDE_MIN_HEIGHT, window.innerHeight - 260)));
+      grip.setAttribute("aria-valuenow", String(Math.round(aside.getBoundingClientRect().height)));
+    });
+  announce();
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = Math.round(aside.getBoundingClientRect().height);
+    let h = startH;
+    const move = (m) => {
+      h = clamp(startH + startY - m.clientY);
+      paintAsideHeight(h);
+      announce();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      // A plain click (the first half of a double-click) saves nothing.
+      if (h !== startH) keep(h);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("dblclick", () => keep(0));
+  grip.addEventListener("keydown", (e) => {
+    const dir = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    keep(clamp(Math.round(aside.getBoundingClientRect().height) + dir * GRIP_STEP));
+  });
+  return grip;
+}
+
 export function renderAside() {
   const aside = $("aside");
   // Redrawing empties the panel, which drops its scroll to the top. An image
@@ -723,6 +785,7 @@ export function renderAside() {
   // Off the question's own page (a doc tab, Ask) "this" points at nothing on
   // screen, so the pane names the question a note here will go to.
   const onQuestion = page.view === "questions" || page.view === "end";
+  aside.appendChild(asideGrip(aside));
   aside.appendChild(el("h2", null, onQuestion ? "Notes on this" : `Notes on “${item.title || "this question"}”`));
 
   const thread = item.thread || [];

@@ -51,3 +51,44 @@ test("the one-column layout (900px and narrower) keeps its page scroll", async (
   const narrow = await s.page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
   assert.equal(narrow, "visible", "its content sits under the first screen, so the lock must not apply");
 });
+
+test("a stacked Notes panel has a handle that drags its height, keeps it and resets on double-click", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.setViewportSize({ width: 1000, height: 700 });
+  await s.page.locator("#main [data-item=\"q1\"]").first().waitFor();
+  const grip = s.page.locator("#aside .aside-grip");
+  await grip.waitFor();
+  const asideHeight = async () => Math.round((await s.page.locator("#aside").boundingBox()).height);
+  const auto = await asideHeight();
+
+  const drag = async (dy) => {
+    const box = await grip.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await s.page.mouse.move(x, y);
+    await s.page.mouse.down();
+    await s.page.mouse.move(x, y + dy / 2, { steps: 4 });
+    await s.page.mouse.move(x, y + dy, { steps: 4 });
+    await s.page.mouse.up();
+  };
+
+  await drag(-120);
+  const taller = await asideHeight();
+  assert.ok(taller >= auto + 100, `dragging the handle up makes the panel taller (${auto} -> ${taller})`);
+  await s.page.waitForFunction((h) => Number(document.querySelector("#aside .aside-grip").getAttribute("aria-valuenow")) === h, taller);
+  await drag(60);
+  const shorter = await asideHeight();
+  assert.ok(shorter <= taller - 40 && shorter >= 96, `dragging it down makes the panel shorter (${taller} -> ${shorter})`);
+
+  // Kept with the saved looks, so the next session opens at this height.
+  const saved = async () => s.page.evaluate(async () => (await (await fetch("/looks")).json()).looks?.asideHeight);
+  await s.page.waitForFunction(async (h) => (await (await fetch("/looks")).json()).looks?.asideHeight === h, shorter);
+  assert.equal(await saved(), shorter, "the height is kept in the saved looks");
+
+  await grip.dblclick();
+  assert.equal(await asideHeight(), auto, "a double-click goes back to the automatic height");
+  assert.equal(await s.page.evaluate(() => document.documentElement.hasAttribute("data-aside-h")), false);
+
+  await s.page.setViewportSize({ width: 1400, height: 700 });
+  assert.equal(await grip.isVisible(), false, "side by side, the panel has no handle");
+});
