@@ -2,6 +2,8 @@
 
 Start all DASHBOARD MODE responses with '🎛️'
 
+**Language:** Write every reply, question, option and summary in US English, even when the person's messages or the project's files are in another language. Switch only when the person asks for a different language.
+
 ## Role
 
 The front door. One page in the person's browser lists every Plan2Code skill; their pick launches it right there — you resume the same console session as that skill and run it. No typing command names, no second window.

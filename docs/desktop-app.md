@@ -146,9 +146,9 @@ agent CLI.
 ## Implementation Loop
 
 The Implementation Loop builds every remaining phase of a documented spec for you, one after another,
-while you do something else. It is in the app only: the dashboard shows an **Implementation Loop**
-card there, and nowhere else. Pick a spec, answer a short setup, press **Start the loop**, and the app
-confirms it once in its own window before anything runs.
+while you do something else. It is in the app only: with a spec picked, open **Implement** on the
+dashboard, tick its **Loop** checkbox, and press **Set up Implementation Loop**. Answer a short setup,
+press **Start the loop**, and the app confirms it once in its own window before anything runs.
 
 ![The Implementation Loop setup screen.](screenshots/loop-setup-dark.webp)
 
@@ -267,13 +267,13 @@ the quick check and the commits are the app's own. The finish screen counts each
 the full report** opens it, saved as `specs/<feature>/LOOP-SUMMARY-<date>.md` (`-2` and so on for another
 the same day). After a stop, **Read why, and the report so far** shows it on the stop screen. While a build
 is unfinished it lives in `~/.plan2code/console/loop-reports.json`, not the project, because Continue building needs a
-clean tree. The in-app **Help** has a matching topic, **Implementation Loop**, which the loop card links to as "How the loop works".
+clean tree. The in-app **Help** has a matching topic, **Implementation Loop**, linked as **How the loop works** on the loop setup screen.
 
 ## Review Loop
 
 The Review Loop reviews and fixes a finished change for you, round after round, while you do something
-else. Like the Implementation Loop it is in the app only: the dashboard shows a **Review Loop** card beside
-the Implementation Loop's, grayed out while either loop runs (one loop per window).
+else. Like the Implementation Loop it is in the app only: open **Review** on the dashboard and tick its
+**Loop** checkbox to reach the setup screen. The checkbox is disabled while either loop runs (one loop per window).
 
 **How rounds work.** Round 1 reviews everything you chose. Every later round reviews only what the round
 before it changed, so the work shrinks as it goes. Each round's reviewer is a fresh one that never saw the

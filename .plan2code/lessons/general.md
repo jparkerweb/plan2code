@@ -67,6 +67,11 @@
 - About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
 - Noted: 2026-11-19, quick-task
 
+### From a desktop app terminal, run console tests with its PLAN2CODE_* vars unset (env -u PLAN2CODE_IN_APP ...): test-web-console-server.mjs and the loop tests read process.env directly.
+- Kind: command
+- About: scripts/web-console-test-helpers.mjs
+- Noted: 2026-12-04, implement-review
+
 ### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js

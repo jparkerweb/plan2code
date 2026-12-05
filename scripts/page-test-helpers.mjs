@@ -124,6 +124,25 @@ export async function openSession(browser, { t, workflow, payload: first, projec
   return s;
 }
 
+// Stands a real window in for the desktop app that frames the page, listening
+// to what the page tells it (kept in window.__told); the returned function
+// replies the way the app's window does.
+export async function frameInFakeApp(s) {
+  await s.page.evaluate(() => {
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    document.body.appendChild(frame);
+    const app = frame.contentWindow;
+    window.__told = [];
+    app.postMessage = (message) => window.__told.push(message);
+    Object.defineProperty(window, "parent", { value: app, configurable: true });
+  });
+  return (data) =>
+    s.page.evaluate((message) => {
+      window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: message }));
+    }, data);
+}
+
 // Waits until the document has not changed for `quietMs`, or `maxMs` at most (a page that never
 // goes quiet must not block a test). Counts mutations in the page and polls the count from
 // here, so it needs no timer in the page.

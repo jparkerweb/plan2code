@@ -1,6 +1,6 @@
 # Quick Questions (the Ask tab)
 
-The console points here the first time a Quick question reaches you. The person can ask anything on the Ask tab at any time, about this project's files or in general, without waiting for a card. A message never blocks a card send and a card send never blocks a message.
+The console points here the first time a Quick question reaches you. The person can ask anything on the Ask tab at any time, about this project's files or in general, without waiting for a card. A message never blocks a card send and a card send never blocks a message. Answer in US English, even when the question or the project is in another language, unless the person asks for one.
 
 ## How they arrive
 

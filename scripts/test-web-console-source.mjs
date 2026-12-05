@@ -411,10 +411,6 @@ test("help: each loop's link opens its own Help topic", () => {
   const ids = HELP_TABS.map((t) => t.id);
   assert.ok(ids.includes("review-loop"), "Help has a Review Loop topic");
   assert.equal(HELP_TABS[ids.indexOf("review-loop")].label, "Review Loop");
-  const dash = publicSource("screens/dashboard.js");
-  const link = dash.match(/function loopHelpLink\(entry\) \{([\s\S]*?)\n\}/);
-  assert.ok(link, "dashboard.js has loopHelpLink");
-  assert.match(link[1], /openHelpOn\(review \? "review-loop" : "loop"\)/, "the dashboard's Review Loop link opens Review Loop, the other opens Implementation Loop");
   const setup = publicSource("screens/review-loop-setup.js");
   assert.match(setup, /"How the Review Loop works"/, "the Review Loop setup screen names its own loop");
   assert.match(setup, /openHelpOn\("review-loop"\)/, "the Review Loop setup screen opens Review Loop");

@@ -75,6 +75,12 @@ const AMBIENT_ENV_KEYS = [
   "SSH_CONNECTION",
   "PLAN2CODE_PICKER_ECHO",
   "PLAN2CODE_NOW",
+  // Set by the desktop app for its own terminal: a run from inside the app
+  // would otherwise frame every plain-browser test as in the app.
+  "PLAN2CODE_IN_APP",
+  "PLAN2CODE_CONSOLE_SID",
+  "PLAN2CODE_APP_ANNOUNCE",
+  "PLAN2CODE_APP_TOKEN",
 ];
 const scrubbed = { ...process.env };
 for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];

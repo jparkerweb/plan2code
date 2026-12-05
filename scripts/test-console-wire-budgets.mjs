@@ -25,7 +25,7 @@ const OUTSIDE_APP = Object.fromEntries(
 
 export const BUDGETS = {
   // The card an agent reads once per session.
-  card: { "console.md": 9700 },
+  card: { "console.md": 9800 },
   // Each topic file under notes/, read when its workflow starts.
   notes: {
     "changelog.md": 1400,

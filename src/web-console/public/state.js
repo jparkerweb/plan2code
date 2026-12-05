@@ -127,7 +127,7 @@ export const page = {
   // same for the stop screen's Resume, Fix and Finalize; `loopNotifyTest` is
   // Send a test's `{ waiting }`, then `{ ok, sent, error }` once the app answered.
   loop: null,
-  // The setup screen the dashboard's Implementation Loop card opened, or null
+  // The setup screen the Loop box on Implement's confirm pane opened, or null
   // (screens/loop-setup.js owns the shape).
   loopSetup: null,
   // The Review Loop's setup screen (screens/review-loop-setup.js owns the shape), what
@@ -166,6 +166,8 @@ export const page = {
   // The dashboard pick being looked at on the confirm pane, before START is
   // pressed. Page-local like `view`: a reload simply shows the menu again.
   dashPick: null,
+  // The confirm pane's Loop tick, reset whenever `dashPick` changes.
+  dashLoop: false,
   // The `@name` suggestions popover, owned by whichever box last asked for it.
   mentionPop: null,
   // The pose pane on screen when a render began, held back from the clear so

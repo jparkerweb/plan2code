@@ -1,10 +1,10 @@
 // Plan2Code Web Console - the Implementation Loop's setup screen, drawn by the page from the console's saved setup and the app's facts; defines only.
 //
-// The dashboard's loop card opens this in place of the cards. Nothing here
-// runs an agent: Start saves the setup through POST /loop-setup, then asks the
-// desktop app (`loop-start { spec }`), which reads the setup itself and
-// confirms in its own window. The quick check is typed text the page never
-// runs or sends to the app.
+// The Loop box on Implement's confirm pane opens this in place of an ordinary
+// Implement launch. Nothing here runs an agent: Start saves the setup through
+// POST /loop-setup, then asks the desktop app (`loop-start { spec }`), which
+// reads the setup itself and confirms in its own window. The quick check is
+// typed text the page never runs or sends to the app.
 
 import { el } from "../render.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
