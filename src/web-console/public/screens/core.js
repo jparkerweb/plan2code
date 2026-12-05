@@ -84,7 +84,7 @@ import { openPrefs as openPrefsDialog } from "./prefs-dialog.js";
 import { continueButton } from "../continue-button.js";
 import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
 import { forgetReviewEnd } from "../review-loop-end.js";
-import { renderHandoff, renderLoopEnd, renderHomeButton, renderStopButton, renderStopControls, renderStopping, renderFooterDashboard, stopInProgress, stopWarning } from "./ending.js";
+import { forgetLoopEnd, renderHandoff, renderLoopEnd, renderHomeButton, renderStopButton, renderStopControls, renderStopping, renderFooterDashboard, stopInProgress, stopWarning } from "./ending.js";
 import { renderNotepadButton } from "./notepad.js";
 import { renderActivities } from "./activities.js";
 import { renderSetup, setupMoved } from "./setup.js";
@@ -452,6 +452,7 @@ export function adopt(body) {
   // or the session ended; either way the menu is not mid-handoff any more.
   if (!isDashboard() || finish()) {
     page.dashPick = null;
+    page.dashLoop = false;
     page.loopSetup = null;
     page.reviewLoopSetup = null;
   }
@@ -1685,6 +1686,7 @@ export function renderSidebar() {
         // straight to a launch. From the Overview tab too, so the pane shows.
         b.addEventListener("click", () => {
           page.dashPick = e;
+          page.dashLoop = false;
           page.view = "questions";
           render();
         });
@@ -1820,6 +1822,7 @@ function paintMain(main) {
       if (cardAvailability(page.dashPick, scan(), selSpec()).on) renderConfirm(main, page.dashPick);
       else {
         page.dashPick = null;
+        page.dashLoop = false;
         renderDashboard(main);
       }
     } else renderDashboard(main);
@@ -1857,7 +1860,10 @@ function paintMain(main) {
 
   // How the Implementation Loop ended, from the app's `loopEnd`: its own
   // screen, ahead of any card the last phase left behind.
-  if (!page.S.loopEnd) forgetReviewEnd();
+  if (!page.S.loopEnd) {
+    forgetReviewEnd();
+    forgetLoopEnd();
+  }
   if (page.S.loopEnd && !finish()) {
     const card = renderLoopEnd(page.S.loopEnd);
     card.classList.add("is-primary");
@@ -2612,6 +2618,7 @@ export function wireChrome() {
     // same time would be two undos for one press.
     if (e.key === "Escape" && (page.dashPick || page.loopSetup || page.reviewLoopSetup) && isDashboard() && !finish() && !document.querySelector("dialog[open]")) {
       page.dashPick = null;
+      page.dashLoop = false;
       page.loopSetup = null;
       page.reviewLoopSetup = null;
       redraw();

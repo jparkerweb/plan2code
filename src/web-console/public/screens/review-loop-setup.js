@@ -1,7 +1,7 @@
 // Plan2Code Web Console - the Review Loop's setup screen, drawn by the page from the console's saved setup and the app's facts; defines only.
 //
-// The dashboard's Review Loop card opens this in place of the cards. Nothing
-// here runs an agent: Start saves the picks through POST /review-loop-setup,
+// The Loop box on Review's confirm pane opens this in place of an ordinary
+// Review launch. Nothing here runs an agent: Start saves the picks through POST /review-loop-setup,
 // then sends them to the desktop app (`review-loop-start { setup }`), which
 // confirms in its own window. Its field builders come from ../loop-parts.js, shared with
 // the Implementation Loop's screen. The notification address belongs to the

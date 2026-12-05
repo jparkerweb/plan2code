@@ -34,6 +34,9 @@ export const DEFAULT_LOOKS = {
   width: DEFAULT_CARD_WIDTH,
   // The top bar's text size, in percent (palette.js TEXT_SIZES).
   textSize: DEFAULT_TEXT_SIZE,
+  // The Notes panel's height in pixels when it is stacked under the question
+  // (its drag handle sets it); 0 is the automatic height.
+  asideHeight: 0,
   hideUnavailable: true,
   // Skip the wake-up intro: never play the dashboard's first-open wake-up (Planny asleep), off by default.
   skipIntro: false,
@@ -64,6 +67,13 @@ export const DEFAULT_LOOKS = {
   activityOrder: "recent",
 };
 
+// The stacked Notes panel's smallest height; a saved number is a whole count of pixels, or 0 for automatic.
+export const ASIDE_MIN_HEIGHT = 96;
+export const asideHeightOf = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.max(ASIDE_MIN_HEIGHT, Math.round(n)) : 0;
+};
+
 export let looks = { ...DEFAULT_LOOKS };
 
 let syncedLooks = null;
@@ -80,6 +90,7 @@ export function adoptLooks(saved) {
   if (typeof looks.hideUnavailable !== "boolean") looks.hideUnavailable = DEFAULT_LOOKS.hideUnavailable;
   looks.width = cardWidth(looks.width);
   looks.textSize = textSize(looks.textSize);
+  looks.asideHeight = asideHeightOf(looks.asideHeight);
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
@@ -205,6 +216,19 @@ function paintTextSize() {
   $("btn-text-larger").setAttribute("aria-disabled", String(at >= TEXT_SIZES.length - 1));
 }
 
+// The stacked Notes panel's height, as a variable the stylesheet reads
+// (responsive.css); with none set the panel keeps its automatic height.
+export function paintAsideHeight(height = looks.asideHeight) {
+  const root = document.documentElement;
+  if (height > 0) {
+    root.style.setProperty("--aside-h", height + "px");
+    root.setAttribute("data-aside-h", "");
+  } else {
+    root.style.removeProperty("--aside-h");
+    root.removeAttribute("data-aside-h");
+  }
+}
+
 export function applyLooks() {
   const root = document.documentElement;
   // The desktop app's shell wears this page's theme and highlight: the resolved
@@ -226,6 +250,7 @@ export function applyLooks() {
   if (looks.textSize === DEFAULT_TEXT_SIZE) root.removeAttribute("data-text-size");
   else root.dataset.textSize = String(looks.textSize);
   paintTextSize();
+  paintAsideHeight();
 
   // The default lives in the stylesheet, where it is written once per theme.
   // Clearing the override is how it gets its own values back.

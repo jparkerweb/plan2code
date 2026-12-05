@@ -194,7 +194,7 @@
         "model": "swe-2-flash-high"
       },
       "balanced": {
-        "model": "swe-2-1-high"
+        "model": "claude-sonnet-5-5-medium"
       },
       "best": {
         "model": "claude-opus-5-5-medium"
