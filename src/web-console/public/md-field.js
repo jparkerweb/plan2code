@@ -61,7 +61,7 @@ export function makeMdField({ id, className, value = "", placeholder: hint, labe
   host.className = "md-host" + (className ? " " + className : "");
   if (id) host.id = id;
   const root = host.attachShadow({ mode: "open" });
-  const sheets = ["/notepad-editor.css", "/md-field.css"].map((href) => {
+  const sheets = ["notepad-editor.css", "md-field.css"].map((href) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = href;

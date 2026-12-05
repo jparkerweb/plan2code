@@ -579,7 +579,7 @@ test("each tab keeps its own text and pictures, and switching never saves into t
   await tabNamed(s, "Ideas").click();
   await s.page.waitForFunction(() => document.querySelectorAll("#notepad-strip > li.is-ready").length === 1);
   const src = await s.page.locator("#notepad-strip img").getAttribute("src");
-  assert.match(src, new RegExp(`^/notepad/images/${ideas}/`), "the picture's address names its tab");
+  assert.match(src, new RegExp(`^notepad/images/${ideas}/`), "the picture's address names its tab");
 
   // A save that cannot reach the server keeps you on the tab, with why.
   await s.page.route("**/notepad/text*", (route) => route.abort());
@@ -1009,7 +1009,8 @@ test("the preview opens at the clicked picture, steps and wraps, and Esc closes 
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openNotepad(s);
   for (const color of ["#c33", "#3c3", "#33c"]) await addViaButton(s, color);
-  const urls = stored(s).map((img) => img.url);
+  // Page-relative: the page at / shows each one here.
+  const urls = stored(s).map((img) => `/${img.url}`);
   const shown = () =>
     s.page.evaluate(() => ({
       src: new URL(document.getElementById("picview-img").src).pathname,

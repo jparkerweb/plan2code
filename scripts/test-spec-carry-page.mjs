@@ -52,6 +52,6 @@ test("it asks once per page", async () => {
   await load();
   await load();
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], ["/spec-carry", "POST"]);
+  assert.deepEqual(calls[0], ["spec-carry", "POST"]);
   assert.equal(typeof loadSpecCarry, "function");
 });

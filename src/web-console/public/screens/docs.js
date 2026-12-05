@@ -82,7 +82,7 @@ export async function sendBrief() {
   go.disabled = true;
   go.textContent = "Asking…";
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -322,7 +322,7 @@ export function renderAgentsDoc(main) {
 // default browser (the app's webview opens no windows, and a page served over
 // http cannot open a file:// link). A failure says so on the banner.
 async function openPrototypePage(spec, name) {
-  const ok = await fetch("/open-prototype", {
+  const ok = await fetch("open-prototype", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ spec, name }),

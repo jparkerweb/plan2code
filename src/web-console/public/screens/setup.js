@@ -54,7 +54,7 @@ async function onStart(entry) {
   page.local.setupStart = { id: entry.id, label, at: Date.now() };
   saveNow();
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [{ i: "__start", type: "start", agent: entry.id }], reply: "Start with " + label }),

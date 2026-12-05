@@ -61,7 +61,7 @@ export async function openLoopSetup(spec) {
   const mine = page.loopSetup;
   let res;
   try {
-    res = await fetch("/loop-setup?spec=" + encodeURIComponent(dir), { cache: "no-store" });
+    res = await fetch("loop-setup?spec=" + encodeURIComponent(dir), { cache: "no-store" });
   } catch {
     res = null;
   }
@@ -129,7 +129,7 @@ function ensureResolved(s) {
     s.facts.resolved = null;
     return;
   }
-  fetch("/loop-setup?spec=" + encodeURIComponent(s.spec) + "&agent=" + encodeURIComponent(agent), { cache: "no-store" })
+  fetch("loop-setup?spec=" + encodeURIComponent(s.spec) + "&agent=" + encodeURIComponent(agent), { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null)
     .then((answer) => {
@@ -371,7 +371,7 @@ async function askForSuggestion(s, words) {
     strengths: words,
   };
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [action], reply: `Suggest a strength for each phase left in ${s.spec}.` }),
@@ -741,7 +741,7 @@ async function sendTest(s) {
   s.problems = [];
   page.loopNotifyTest = { waiting: true };
   redraw();
-  const { status, body: answer } = await postJson("/loop-setup", setupBody(f, s));
+  const { status, body: answer } = await postJson("loop-setup", setupBody(f, s));
   if (page.loopSetup !== s) return;
   if (status !== 200 || !answer || answer.ok !== true) {
     page.loopNotifyTest = null;
@@ -759,7 +759,7 @@ async function startLoop(s) {
   page.loopStart = null;
   s.starting = true;
   redraw();
-  const { status, body: answer } = await postJson("/loop-setup", setupBody(f, s));
+  const { status, body: answer } = await postJson("loop-setup", setupBody(f, s));
   if (page.loopSetup !== s) return;
   if (status !== 200 || !answer || answer.ok !== true) {
     s.starting = false;

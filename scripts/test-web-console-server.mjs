@@ -83,7 +83,7 @@ test("the page carries its first state, title and badge, so the first paint need
   assert.ok(html.includes(`<h1 id="title">Lunch &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; app</h1>`));
   assert.ok(html.includes('<span class="pill is-accent is-caps badge" id="badge">Building</span>'));
   assert.ok(html.includes("Starting Implement"), "the static starting screen names the skill");
-  assert.ok(html.includes('rel="modulepreload" href="/app.js"'));
+  assert.ok(html.includes('rel="modulepreload" href="app.js"'));
   cli(["stop", "--session", res.json.sid, "--force"]);
 });
 
@@ -946,6 +946,19 @@ test("notes/quick-task.md has the finished quick task offer Back to the dashboar
   const bullet = md.slice(md.indexOf("**Finish after the build:**"), md.indexOf("**Escalated / aborted:**"));
   assert.ok(bullet.includes('"dashboard":true'));
   assert.ok(bullet.includes("Review it now"));
+});
+
+// A review card says "Nothing has been changed yet" unless it sends nothingYet:false
+// (screens/cards.js), and both of these come after the build is on disk.
+test("notes/quick-task.md has its post-build review cards drop the nothing-changed-yet line", () => {
+  const md = fs.readFileSync(path.join(ROOT, "src", "web-console", "notes", "quick-task.md"), "utf8");
+  const bullet = md.slice(md.indexOf("**See it running, before the finish:**"), md.indexOf("**Archive a finished folder:**"));
+  for (const title of ["See it running", "Does it look right?"]) {
+    const at = bullet.indexOf(`\`review\` "${title}" (`);
+    assert.ok(at >= 0, `the ${title} card is specified`);
+    const spec = bullet.slice(at, bullet.indexOf("with `--wait`", at));
+    assert.ok(spec.includes('"nothingYet":false'), `the ${title} card sends nothingYet:false`);
+  }
 });
 
 // Show me it working: a screenshot saved under <session>/shots/ posts as an

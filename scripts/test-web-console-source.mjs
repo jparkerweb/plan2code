@@ -516,7 +516,7 @@ test("prefs: the new modules are served and preloaded, and Preferences' styles l
     "screens/agents/agents-form.js",
   ]) {
     assert.ok(SERVABLE.has(m), `${m} is servable`);
-    assert.ok(html.includes(`rel="modulepreload" href="/${m}"`), `the page preloads ${m}`);
+    assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
   }
   for (const sheet of ["styles/prefs.css", "styles/agents.css"]) {
     const css = publicSource(sheet);

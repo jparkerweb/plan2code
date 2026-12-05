@@ -306,7 +306,7 @@ export function mountAgentsView(container, opts = {}) {
     let state = ctx.templateState.get(command) || "unknown";
     if (state === "unknown") {
       try {
-        const res = await fetch("/agents/test", {
+        const res = await fetch("agents/test", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ command }),
@@ -337,7 +337,7 @@ export function mountAgentsView(container, opts = {}) {
       rows.map(async (row) => {
         let state = "unknown";
         try {
-          const res = await fetch("/agents/test", {
+          const res = await fetch("agents/test", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ command: row.command }),
@@ -355,7 +355,7 @@ export function mountAgentsView(container, opts = {}) {
   // The command's Test: where it would run from. Never saves.
   async function testCommand(command) {
     try {
-      const res = await fetch("/agents/test", {
+      const res = await fetch("agents/test", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ command }),
@@ -373,7 +373,7 @@ export function mountAgentsView(container, opts = {}) {
   // press is the one failure the status line gets.
   async function useFromHere(entry) {
     try {
-      const res = await fetch("/agents/use-path", {
+      const res = await fetch("agents/use-path", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: entry.id }),
@@ -436,7 +436,7 @@ export function mountAgentsView(container, opts = {}) {
       const modelIds = [...ctx.saved.shipped[cli], ...sent].map((m) => m.id);
       const payload = { models: { ...ctx.saved.user, [cli]: sent } };
       if (ctx.modelsLoaded) payload.strengths = strengthsToSend(cli, key, modelIds);
-      const { res, body } = await postJson("/models", payload);
+      const { res, body } = await postJson("models", payload);
       if (!res.ok) {
         formMark({ ok: false, error: body.error || "Could not save." });
         return false;
@@ -465,7 +465,7 @@ export function mountAgentsView(container, opts = {}) {
     const agents = ctx.saved.agents.map((a) => cleanAgent(a));
     agents.splice(at, isNew ? 0 : 1, cleanAgent(draft));
     try {
-      const { res, body } = await postJson("/agents", replace ? { agents, replace: true } : { agents });
+      const { res, body } = await postJson("agents", replace ? { agents, replace: true } : { agents });
       if (res.status === 409) {
         ctx.formError = { field: null, error: body.error || "Not saved." };
         ctx.formReplace = Array.isArray(body.warnings) ? body.warnings : [];
@@ -504,7 +504,7 @@ export function mountAgentsView(container, opts = {}) {
         return false;
       };
       try {
-        const { res, body } = await postJson("/models", { models: ctx.saved.user, strengths: strengthsToSend(id, key, modelIds) });
+        const { res, body } = await postJson("models", { models: ctx.saved.user, strengths: strengthsToSend(id, key, modelIds) });
         if (!res.ok) return strengthsFailed(body.error || "Saved, but the strengths could not be.");
         ctx.saved.strengths.user = body.strengths || {};
       } catch {
@@ -526,7 +526,7 @@ export function mountAgentsView(container, opts = {}) {
     const agents = ctx.saved.agents.filter((a) => a.id !== agentId(key)).map(cleanAgent);
     ctx.confirming = false;
     try {
-      const { res, body } = await postJson("/agents", { agents });
+      const { res, body } = await postJson("agents", { agents });
       if (!res.ok) {
         ctx.formError = { field: null, error: body.error || "Could not delete." };
         drawForm(ctx);
@@ -592,8 +592,8 @@ export function mountAgentsView(container, opts = {}) {
     ctx.formReplace = null;
     ctx.confirming = false;
     const [agents, models] = await Promise.all([
-      fetch("/agents").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      mode === "setup" ? Promise.resolve(null) : fetch("/models").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("agents").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      mode === "setup" ? Promise.resolve(null) : fetch("models").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     if (seq !== loadSeq) return;
     const problems = [];

@@ -280,7 +280,7 @@ test("the list names Snake, Mini golf, Light Trails, Bug Hunt, Sunset Drive, Sta
   assert.equal(ACTIVITIES[12].title, "Flock Dash");
   for (const a of ACTIVITIES) {
     assert.ok(Object.isFrozen(a), `${a.id} is frozen`);
-    assert.equal(a.module, a.id === "ghoul" ? "/activities/ghoul-rush/ghoul.js" : `/activities/${a.id}.js`);
+    assert.equal(a.module, a.id === "ghoul" ? "activities/ghoul-rush/ghoul.js" : `activities/${a.id}.js`);
     assert.equal(typeof a.title, "string");
     assert.ok(typeof a.blurb === "string" && a.blurb.length > 10, `${a.id} has a line for its picker card`);
   }
