@@ -854,18 +854,35 @@ fn agent_is_active(app: &tauri::AppHandle) -> bool {
 // Stops everything this app's work left running, then exits.
 fn quit_app(app: &tauri::AppHandle) {
     let restart = RESTART_ON_QUIT.lock().ok().and_then(|mut plan| plan.take());
-    shutdown(app);
-    if let Some(plan) = restart {
-        if let Err(error) = spawn_restart(&plan) {
-            log::line(&format!("plan2code: restart failed: {error}"));
+    one_cleanup_at_a_time(|| {
+        shutdown_now(app);
+        if let Some(plan) = restart {
+            if let Err(error) = spawn_restart(&plan) {
+                log::line(&format!("plan2code: restart failed: {error}"));
+            }
         }
-    }
+    });
     app.exit(0);
 }
 
 // The cleanup every quit runs: from `quit_app`, and on macOS and Linux also
-// from `RunEvent::Exit` for routes that skip `quit_app`. Safe to call twice.
+// from a signal and from `RunEvent::Exit` for routes that skip `quit_app`.
+// Safe to call twice, and at once from two routes.
 fn shutdown(app: &tauri::AppHandle) {
+    one_cleanup_at_a_time(|| shutdown_now(app));
+}
+
+// Each cleanup step takes its work out of shared state first, so a second
+// route that ran meanwhile (Ctrl+C during the bar's Quit, Dock Quit during a
+// signal's cleanup) would find nothing left, exit, and cut the first one
+// short. It waits for the first to finish instead.
+fn one_cleanup_at_a_time<T>(cleanup: impl FnOnce() -> T) -> T {
+    static CLEANUP: Mutex<()> = Mutex::new(());
+    let _running = CLEANUP.lock().unwrap_or_else(|e| e.into_inner());
+    cleanup()
+}
+
+fn shutdown_now(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     shutdown_with(&state);
     #[cfg(unix)]
@@ -2915,7 +2932,27 @@ mod tests {
     }
 
     #[test]
-    fn the_availability_command_is_awaited_not_run_on_the_ui_thread() {
+    fn a_second_cleanup_waits_for_the_first_to_finish() {
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = {
+            let order = Arc::clone(&order);
+            std::thread::spawn(move || {
+                one_cleanup_at_a_time(|| {
+                    started_tx.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    order.lock().unwrap().push("first done");
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        one_cleanup_at_a_time(|| order.lock().unwrap().push("second ran"));
+        first.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), ["first done", "second ran"]);
+    }
+
+    #[test]
+    fn the_availability_command_gives_the_agent_list() {
         // A refresh can spend seconds in the person's shell, so the command is a
         // future that hands the work to a blocking thread; awaited, it gives the same list.
         let json = tauri::async_runtime::block_on(agent_availability(None))
