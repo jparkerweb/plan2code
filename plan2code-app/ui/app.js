@@ -8,11 +8,19 @@ import { TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesU
 const { invoke, Channel } = window.__TAURI__.core;
 
 // The window opens hidden (tauri.conf.json) and is shown once the first frame
-// has painted, so there is no blank or wrongly colored flash. theme-early.js
-// shows it anyway after a few seconds, should this module never get here.
+// has painted, so there is no blank or wrongly colored flash. WebKit (macOS,
+// Linux) runs no animation frames in a hidden window, so a short timer shows
+// it there. theme-early.js shows it anyway after a few seconds, should this
+// module never get here.
 function showWindowWhenPainted() {
-  const show = () => window.__TAURI__.window.getCurrentWindow().show().catch(() => {});
+  let shown = false;
+  const show = () => {
+    if (shown) return;
+    shown = true;
+    window.__TAURI__.window.getCurrentWindow().show().catch(() => {});
+  };
   requestAnimationFrame(() => requestAnimationFrame(show));
+  setTimeout(show, 100);
 }
 showWindowWhenPainted();
 
