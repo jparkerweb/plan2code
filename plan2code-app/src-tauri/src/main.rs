@@ -96,14 +96,14 @@ struct NodeReport {
 /// Run the Node check off the main thread and publish its result: store it,
 /// tell the page, and on a failure show the dialog and end the app, as
 /// `main()` did before the window existed (FR-13). When the person's shell
-/// timed out while asked for its PATH, Node may well be installed, so that
-/// dialog offers Check again, which asks the shell once more.
+/// timed out while asked for its PATH, a newer Node may well be installed, so
+/// that dialog offers Check again, which asks the shell once more.
 fn spawn_node_check(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         let status = node_check::check_node();
         let problem = node_check::problem_message(&status);
-        let shell_timed_out =
-            status == node_check::NodeStatus::Missing && node_check::shell_timed_out().is_some();
+        let shell_timed_out = !matches!(status, node_check::NodeStatus::Ok(_))
+            && node_check::shell_timed_out().is_some();
         let version = match &status {
             node_check::NodeStatus::Ok(version) => Some(version.clone()),
             _ => None,
@@ -129,7 +129,7 @@ fn spawn_node_check(app: tauri::AppHandle) {
             let again = app
                 .dialog()
                 .message(&message)
-                .title("Plan2Code could not look for Node.js")
+                .title("Plan2Code could not finish looking for Node.js")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
                     "Check again".to_string(),

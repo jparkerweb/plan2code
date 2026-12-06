@@ -645,20 +645,34 @@ pub fn problem_message_from(status: &NodeStatus, source: &str) -> Option<String>
 }
 
 /// `problem_message_from`, told whether the shell timed out. A Node that was
-/// not found while the shell never answered may well be installed, so that
-/// message names the slow shell instead of sending the person to install Node.
+/// not found, or found too old, while the shell never answered may well be
+/// installed in the part of its config that was never read, so that message
+/// names the slow shell instead of sending the person to install Node.
 pub fn problem_message_with(
     status: &NodeStatus,
     source: &str,
     shell_timed_out: Option<std::time::Duration>,
 ) -> Option<String> {
-    if let (NodeStatus::Missing, Some(limit)) = (status, shell_timed_out) {
-        return Some(format!(
-            "Plan2Code needs Node.js {MIN_NODE_MAJOR} or newer, and could not look for it: {source} took over {} s to report its PATH.
+    if let Some(limit) = shell_timed_out {
+        let fix = "make your shell's startup files quicker (a line can check PLAN2CODE_RESOLVING_ENVIRONMENT to skip itself here), then choose Check again.";
+        let secs = limit.as_secs();
+        match status {
+            NodeStatus::Missing => {
+                return Some(format!(
+                    "Plan2Code needs Node.js {MIN_NODE_MAJOR} or newer, and could not look for it: {source} took over {secs} s to report its PATH.
 
-If Node.js is installed, make your shell's startup files quicker (a line can check PLAN2CODE_RESOLVING_ENVIRONMENT to skip itself here), then choose Check again.",
-            limit.as_secs()
-        ));
+If Node.js is installed, {fix}"
+                ))
+            }
+            NodeStatus::TooOld(v) => {
+                return Some(format!(
+                    "Plan2Code needs Node.js {MIN_NODE_MAJOR} or newer, and found only {v}: {source} took over {secs} s to report its PATH, so a newer one may not have been found.
+
+If a newer Node.js is installed, {fix}"
+                ))
+            }
+            NodeStatus::Ok(_) => {}
+        }
     }
     let advice = format!(
         "Install the current LTS release from https://nodejs.org and start Plan2Code again.
@@ -811,12 +825,13 @@ mod tests {
             "names the variable a startup file can check: {text}"
         );
         assert!(!text.contains("it was not found"), "{text}");
-        // A Node that was found, too old or fine, says what it always said.
+        // An old Node may have a newer one behind the config that was never read.
         let old = NodeStatus::TooOld("v16.0.0".into());
-        assert_eq!(
-            problem_message_with(&old, "zsh", limit),
-            problem_message_from(&old, "zsh")
-        );
+        let text = problem_message_with(&old, "zsh", limit).unwrap();
+        assert!(text.contains("found only v16.0.0"), "{text}");
+        assert!(text.contains("zsh took over 10 s"), "{text}");
+        assert!(text.contains("Check again"), "{text}");
+        assert!(!text.contains("nodejs.org"), "{text}");
         assert!(problem_message_with(&NodeStatus::Ok("v20.0.0".into()), "zsh", limit).is_none());
     }
 
