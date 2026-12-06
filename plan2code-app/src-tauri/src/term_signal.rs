@@ -4,7 +4,7 @@
 //! A second SIGTERM or SIGINT ends the process at once, so a stalled cleanup never blocks `kill`.
 //! A repeated SIGHUP does not: closing a terminal can send it twice, from the shell and the
 //! terminal itself.
-//! Unix only: Windows has none of these to catch.
+//! Unix only: on Windows the agent's Job Object ends what the agent started.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -93,7 +93,7 @@ pub fn on_terminate(cleanup: impl FnOnce() + Send + 'static) -> io::Result<()> {
                 if read < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
                 }
-                // The pipe failed: no cleanup can be signalled any more, so none runs.
+                // The pipe failed: no cleanup can be signaled anymore, so none runs.
                 return;
             }
             // The commands the cleanup runs inherit ignored signals, so a repeated SIGHUP
@@ -106,7 +106,8 @@ pub fn on_terminate(cleanup: impl FnOnce() + Send + 'static) -> io::Result<()> {
         // SAFETY: a zeroed sigaction is a valid one to read the current action into, and, with the
         // handler set and an empty mask, to install. SA_RESTART resumes the calls the signal
         // interrupts elsewhere in the app, and SA_RESETHAND puts the default action back as the
-        // handler is entered, so a second one ends the app; SIGHUP goes without it.
+        // handler is entered, so a second one ends the app. SIGHUP is installed without
+        // SA_RESETHAND.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             if libc::sigaction(signal, std::ptr::null(), &mut action) != 0 {

@@ -323,9 +323,9 @@ test("the frame prefix is off everywhere but the macOS app, where `/f/` is just 
 });
 
 test("the page-closed signal is a keepalive fetch, which carries the page's origin, not a beacon", () => {
-  // A body-less sendBeacon is a no-cors POST: under the console's
-  // `referrer-policy: no-referrer` it goes out with `Origin: null`, which /bye's
-  // origin check refuses. A keepalive fetch is a cors request and sends the real origin.
+  // Under the console's `referrer-policy: no-referrer`, WebKit (Safari, the macOS
+  // app) sends a beacon with `Origin: null`, which /bye's origin check refuses. A
+  // keepalive fetch is a cors request and sends the real origin in every browser.
   const core = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "screens", "core.js"), "utf8");
   const wire = core.slice(core.indexOf("export function wireChrome()"));
   const pagehide = wire.slice(0, wire.indexOf("});"));

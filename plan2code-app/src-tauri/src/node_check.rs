@@ -460,9 +460,9 @@ fn resolved() -> Resolved {
 }
 
 /// The PATH every process this app spawns should run with: an explicit
-/// `--node`'s directory first, then (macOS and Linux) the login shell's own
-/// PATH, then this process's own PATH, each included only once. Worked out
-/// once per launch, and again only on `refresh_path`.
+/// `--node`'s directory first, then (macOS and Linux) the PATH the person's
+/// shell reports (`login_shell_path`), then this process's own PATH. Worked
+/// out once per launch, and again only on `refresh_path`.
 pub fn resolved_path() -> String {
     resolved().path
 }
@@ -474,10 +474,10 @@ pub fn shell_timed_out() -> Option<std::time::Duration> {
 }
 
 /// Work the PATH out again, for "Check again" after an agent CLI was
-/// installed: an installer may have added a folder (the shell's startup
-/// files on macOS and Linux, read with the interactive config every time
-/// here, or the saved user or system PATH on Windows) that this process's own
-/// PATH has never had.
+/// installed: an installer may have added a folder (to the shell's startup
+/// files on macOS and Linux, which a refresh always reads with the
+/// interactive config, or to the saved user or system PATH on Windows) that
+/// this process's own PATH has never had.
 pub fn refresh_path() {
     let fresh = build_path(true);
     *RESOLVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(fresh);

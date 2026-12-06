@@ -109,7 +109,7 @@ The same areas as one-command rows live in the [Test map](./AGENTS-test-map.md),
 | Page styles (`public/styles/*.css`) or `public/index.html` | `npm run test:page -- scripts/test-web-console-page-layout.mjs`, plus the page file of a screen whose own look changed (`test:page` unsets the app variables, takes `--test-name-pattern`, and is the way to run any page file) |
 | A music prototype (`prototypes/music/<game>/`) | `node prototypes/music/check.cjs <game>` (nothing in `npm test` reads `prototypes/`) |
 | One web console area (server routes, chat, git board, workspace, notepad, Implementation Loop...) | that area's `scripts/test-web-console-<area>.mjs` (the loop's is `test-web-console-loop.mjs`, the Review Loop's `test-web-console-review-loop.mjs` with `test-web-console-page-review-loop.mjs`), and its `test-web-console-page-<area>.mjs` when the page changed; `node scripts/parse-check.mjs` after editing any browser module under `public/` |
-| A URL the page uses, or a link the server builds for it | `node --test scripts/test-web-console-relative-urls.mjs scripts/test-web-console-page-frame.mjs` |
+| A URL the page uses, or a link the server builds for it | `node --test scripts/test-web-console-relative-urls.mjs` and `npm run test:page -- scripts/test-web-console-page-frame.mjs` |
 | The launcher (`src/launcher/`) | `node --test scripts/test-launcher.mjs` |
 | A skill's script | `npm run build:skills`, then `node --test scripts/test-script-<skill>.mjs` (and `test-skill-scripts.mjs` for the shared plumbing) |
 | Dead Code (`src/plan2code-dead-code-scripts/`, `scripts/fixtures/dead-code/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-dead-code.mjs` |

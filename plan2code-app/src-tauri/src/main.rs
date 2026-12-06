@@ -396,8 +396,8 @@ fn project_folder(state: &AppState) -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
-// Stops one console an agent announced, from that agent's project folder; a
-// failure is only logged, since nothing is left to tell.
+// Stops one console an agent announced, from that agent's project folder. A
+// failure is only logged, since no page is left to show it.
 #[cfg(unix)]
 fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
     let stopped = find_console_dir()
@@ -791,9 +791,9 @@ fn confirm_quit(app: &tauri::AppHandle) {
         QuitCase::Waiting => MessageDialogKind::Info,
         QuitCase::Working => MessageDialogKind::Warning,
     };
-    // A window closed from the background leaves the app inactive, and its web view ignores the
-    // first click on an inactive window; a minimized one would show the question to nobody. So
-    // the window comes forward, as the key window, before it asks.
+    // Closing the window while another app is in front leaves this app inactive, and its web
+    // view ignores the first click on an inactive window; a minimized window would show the
+    // question to nobody. So the window is unminimized and focused before it asks.
     #[cfg(target_os = "macos")]
     if let Some(window) = app.get_webview_window("main") {
         if window.is_minimized().unwrap_or(false) {
@@ -915,10 +915,10 @@ fn shutdown_with(state: &AppState) {
     }
 }
 
-// After `shutdown_with`, stops every announced console still recorded, each
-// before returning. On Windows the agent's Job Object ends those consoles.
-/// The stops run side by side, each on its own thread and each bounded by the
-/// console stop's deadline, so a quit waits for the slowest one, not their sum.
+// After `shutdown_with`, stops every announced console still recorded, side by
+// side on threads of their own, each bounded by the console stop's deadline, so
+// a quit waits for the slowest one, not their sum. On Windows the agent's Job
+// Object ends those consoles.
 #[cfg(unix)]
 fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str) + Sync) {
     let sids = state.announced.take_all();

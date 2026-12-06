@@ -2140,10 +2140,11 @@ function frameKey(ctx) {
 }
 
 // True, with the prefix taken off req.url, for a request under the frame's
-// prefix. It comes off the raw request line, not the parsed path, so routes
-// that refuse a path URL parsing had to fold (`..`) still see it. Only the
-// first prefix comes off; a second is just a path. The page uses only
-// page-relative URLs, so it works at / in a browser tab and under the prefix.
+// prefix. It comes off the raw `req.url`, before URL parsing, so the routes
+// that compare `req.url` with the parsed path (to refuse a `..` the parser
+// folded) still match. Only the first prefix comes off; a second is just a
+// path. The page uses only page-relative URLs, so it works at / in a browser
+// tab and under the prefix.
 const FRAME_PREFIX = /^\/f\/([^/]*)\//;
 
 function takeFramePrefix(req, ctx) {

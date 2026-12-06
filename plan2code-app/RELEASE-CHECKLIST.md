@@ -44,20 +44,19 @@ file directly after checking it against the release's checksum list.
 - [ ] macOS and Linux: start the app from the Dock, Finder or a `.desktop` file (not a terminal) on
       a machine where Node is only on PATH through nvm, Homebrew or Volta: the first-run checklist
       still finds Node and the installed CLIs, and the console and an agent still start
-- [ ] macOS: the same from Finder with Node set up by nvm in `~/.zshrc` only (not `~/.zprofile`):
-      Node and the agent are still found. With Node and an agent on the login PATH instead
-      (Homebrew, or nvm in `~/.zprofile`), `~/.zshrc` is read only on Check again, not at start;
-      with Homebrew's Node but the agent installed by npm under nvm in `~/.zshrc`, the agent is
-      still found at start. The window opens at once either way; a hung `~/.zprofile` is given
-      up on after 5 s and a hung `~/.zshrc` after 10 s, and with Node found nowhere the Node
-      check names the shell that timed out and offers Check again, not the install message
+- [ ] macOS: from Finder, with Node set up by nvm in `~/.zshrc` only (not `~/.zprofile`), Node and
+      the agent are found at start
+- [ ] macOS: with Node and an agent on the login PATH (Homebrew, or nvm in `~/.zprofile`),
+      `~/.zshrc` is read only on Check again, not at start
+- [ ] macOS: with Homebrew's Node and the agent installed by npm under nvm in `~/.zshrc`, the agent
+      is found at start
+- [ ] macOS: the window opens within about a second, also with a `~/.zprofile` that hangs (given up
+      on after 5 s) or a `~/.zshrc` that hangs (10 s); with Node found nowhere, the Node check then
+      names the shell that timed out and offers Check again, not the install message
 - [ ] macOS and Linux: `PLAN2CODE_RESOLVING_ENVIRONMENT` is `1` inside the shells that lookup
       starts (a `~/.zshrc` line that writes it to a file shows it), and unset in the agent's terminal
 - [ ] macOS and Linux: after the app is force quit (Activity Monitor, or `kill -9`) with a dashboard
       showing, `ps -Ao pid,command | grep server.mjs` lists no console two minutes later
-- [ ] macOS and Linux: when the installer puts the `plan2code` command in a folder that is not on
-      PATH, its closing steps say so and name the line to add and the startup file to add it to;
-      done as written, `plan2code` runs in a new terminal
 - [ ] macOS: canceling the folder picker (the `plan2code` launcher's, or Workspace's add folder)
       reads as a cancel; a picker that fails instead (an `osascript` error other than -128) shows
       an error in the console, and makes the launcher ask for the folder path to be typed

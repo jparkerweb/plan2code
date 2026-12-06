@@ -550,18 +550,21 @@ impl AnnouncedConsoles {
     }
 }
 
-/// The hook an agent manager runs when an agent ends (`AgentManager::set_ended`),
-/// the macOS and Linux stand-in for Windows' Job Object. It takes every console
-/// `announced` holds at once, inside the hook, so one the next agent announces
-/// is never taken, then stops each with `stop` on a thread of its own: a stop
-/// runs `node`, and the hook must return quickly. The console the window follows
-/// (`followed`) is recorded again as left instead since, stopped under the
-/// window, the bar's health poll would start it again as a server no one tracks;
-/// it is stopped when the window moves on (`stop_left`) or at the quit.
-/// `followed` is asked on that thread: it takes the console lock, held across
-/// `node` runs, while the hook runs with the agent manager locked. A caller
-/// about to stop the followed console calls `finish_stops` first, so it is not
-/// recorded again after that stop.
+/// The hook an agent manager runs when an agent ends (`AgentManager::set_ended`):
+/// on macOS and Linux it does what Windows' Job Object does.
+///
+/// It takes every console `announced` holds inside the hook, so one the next
+/// agent announces is never taken, then stops them with `stop` on a thread of
+/// its own, since a stop runs `node` and the hook must return quickly.
+///
+/// The console the window follows (`followed`) is kept, marked left: stopped
+/// under the window, the bar's health poll would start it again as a server no
+/// one tracks. It is stopped when the window moves on (`stop_left`) or at the
+/// quit. `followed` is asked on that thread, because it takes the console lock
+/// while the hook holds the agent manager's lock.
+///
+/// A caller about to stop the followed console calls `finish_stops` first, so
+/// it is not recorded again after that stop.
 pub fn stop_announced_on_end<K, F>(
     announced: Arc<AnnouncedConsoles>,
     followed: K,
@@ -620,9 +623,10 @@ impl StopError {
     }
 }
 
-/// How long one `console.mjs stop` may run. Its own checks give a busy server
-/// a 1.5 s and then a 5 s look (`cmd-small.mjs`), so this sits above both; past
-/// it the stop is ended and reported, so a quit never hangs on one console.
+/// How long one `console.mjs stop` may run. Its health checks give a busy
+/// server a 1.5 s and then a 5 s look (`healthOk`, from the stop in
+/// `cmd-small.mjs`), so this sits above both; past it the stop is ended and
+/// reported, so a quit never hangs on one console.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn run_stop(console_dir: &Path, project_dir: &Path, sid: &str) -> Result<(), StopError> {
