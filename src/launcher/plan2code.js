@@ -1592,6 +1592,7 @@ async function pickFolder() {
     // typed prompt rather than giving up.
     if (!result.error && folder && result.status === 0) return path.resolve(folder);
     if (!result.error && pickerCancelled(result.status, result.stdout, result.stderr)) return null;
+    console.log(c.dim('The folder picker did not work. Type the folder instead.'));
   }
 
   const answer = (await ask(`Project folder ${c.green(`[${start}]`)}: `)).trim().replace(/^["']|["']$/g, '');

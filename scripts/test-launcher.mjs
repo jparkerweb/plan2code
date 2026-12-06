@@ -974,6 +974,8 @@ test("launcher picker: pickFolder decides a cancel through pickerCancelled", () 
   const body = source.slice(source.indexOf("async function pickFolder"), source.indexOf("async function projectCwd"));
   assert.match(body, /pickerCancelled\(result\.status, result\.stdout, result\.stderr\)/);
   assert.doesNotMatch(body, /result\.status === 1/, "no cancel rule left beside it");
+  const failed = body.indexOf("The folder picker did not work");
+  assert.ok(failed > body.indexOf("pickerCancelled(") && failed < body.indexOf("await ask("), "a failed picker says so before the typed prompt");
 });
 
 test("launcher app: an app that starts and then exits with a failure falls back to the terminal flow", (t) => {
