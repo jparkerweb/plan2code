@@ -1,11 +1,5 @@
 # General
 
-### A console command that writes a state patch outside an agent turn (theme default) checks only its own key, such as themeProblems(), never validate() on the whole state.
-- Kind: convention
-- About: src/web-console/cmd-theme.mjs
-- Why: validate() refuses any state with an unanswered note on a card, so the way back to Default silently failed to reach the page.
-- Noted: 2026-12-06, implement-review
-
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
@@ -17,29 +11,23 @@
 - Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
 - Noted: 2026-11-15, quick-task
 
-### A new file under src/web-console/ needs a row in the AGENTS-architecture console files tables; run scripts/test-web-console-shape.mjs after adding one, since it fails until the row exists.
-- Kind: convention
-- About: scripts/test-web-console-shape.mjs, .agents-docs/AGENTS-architecture-console-page.md
-- Why: test-web-console-shape.mjs fails on any file under src/web-console/ the console files tables do not list
-- Noted: 2026-11-14, implement-review, checked 2026-11-28
-
 ### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
 - Kind: convention
 - About: src/web-console/public/help.js
 - Why: openHelpOn() stays on the default topic for an id Help lacks, so the Review Loop link shipped opening Implementation Loop.
 - Noted: 2026-11-28, quick-task
 
-### A new page module under src/web-console/public/ must be added to the file list in src/web-console/static.mjs, or the server answers 404 for it and the whole page never draws.
-- Kind: correction
-- About: src/web-console/static.mjs
-- Why: The Review Loop screen was missing from the list and every page test timed out waiting for the page to draw, with no page error to point at it.
-- Noted: 2026-11-28, implement-review
-
 ### A new scripts/test-*.mjs file must be named in the test script of the root package.json as well as in scripts/test-lanes.json, or test-skill-scripts.mjs fails.
 - Kind: correction
 - About: package.json
 - Why: Two new test files were listed in test-lanes.json only and the full npm test failed on it.
 - Noted: 2026-11-28, implement-review
+
+### A new src/web-console/ file needs a row in the AGENTS-architecture console files tables (the shape test checks); a new public/ page module also joins static.mjs's file list or the page never draws.
+- Kind: convention
+- About: src/web-console/static.mjs, scripts/test-web-console-shape.mjs, .agents-docs/AGENTS-architecture-console-page.md
+- Why: A page module missing from static.mjs is answered 404, so every page test timed out with no page error; the shape test fails on any unlisted console file.
+- Noted: 2026-11-14, implement-review
 
 ### A no-hop dashboard request goes as a __<name> send; the agent answers with a top-level patch key checked in validate() (patches.mjs), and pointersForSend() maps it to console-launches.md.
 - Kind: convention
@@ -52,10 +40,11 @@
 - About: src/web-console/public/loop-parts.js
 - Noted: 2026-11-28, implement-review
 
-### An extra review round in a loop phase reaches the driver through loop_driver::note_page: a Review page goes to rec.round_wait, because rec.sid still holds the phase's own session.
-- Kind: how-it-works
-- About: plan2code-app/src-tauri/src/loop_driver.rs
-- Noted: 2026-11-28, implement-review
+### A test that sets a PLAN2CODE_*_DIR variable read by files.mjs must import web-console-test-helpers.mjs dynamically after setting it: the helpers load files.mjs, which reads each variable once at load.
+- Kind: correction
+- About: scripts/web-console-test-helpers.mjs, src/web-console/files.mjs
+- Why: A static helpers import pointed the new overviews test at the real ~/.plan2code/overviews/ and it wrote there.
+- Noted: 2026-12-07, implement-review
 
 ### Before adding a class to the git board, grep styles/git.css for it: short names like git-tools and git-path are already taken (the Branches search row, the file path cell).
 - Kind: correction
@@ -63,15 +52,21 @@
 - Why: The new tools fold-out reused git-tools and the Branches row's flex rule laid it out side by side.
 - Noted: 2026-11-17, quick-task
 
-### Before test-app-meter.mjs on a fresh checkout, run npm ci and node scripts/vendor.mjs in plan2code-app/: without ui/vendor/, app.js stops at its top-level await.
-- Kind: command
-- About: scripts/test-app-meter.mjs, plan2code-app/scripts/vendor.mjs
-- Noted: 2026-12-03, implement-review
-
 ### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
 - Kind: how-it-works
 - About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
 - Noted: 2026-11-19, quick-task
+
+### Every question card already has an attach row in its notes area, so a page test for the row under a text box must select .attach-row.is-under, not .attach-row.
+- Kind: how-it-works
+- About: src/web-console/public/screens/cards.js
+- Noted: 2026-12-06, quick-task
+
+### Fixtures cannot hold a specs/ folder (.gitignore drops it): name it in case.json's spec field and seed its files from a spec/ folder beside project/, as scripts/fixtures/overview/ does.
+- Kind: how-it-works
+- About: scripts/fixtures
+- Why: A project/specs/ folder in a fixture is ignored by git, so the test passes locally and fails on CI.
+- Noted: 2026-12-06, implement-review
 
 ### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
 - Kind: how-it-works
@@ -84,6 +79,12 @@
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
 
+### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
+- Kind: convention
+- About: src/web-console/public/screens/cards.js
+- Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
+- Noted: 2026-12-07, quick-task
+
 ### Playwright counts aria-disabled as disabled: a page test pressing an aria-disabled button (Stop session, Back) uses click({ force: true }) and reads .disabled via evaluate().
 - Kind: command
 - About: scripts/test-web-console-page-session.mjs
@@ -94,22 +95,11 @@
 - About: src/web-console/public/screens/agents
 - Noted: 2026-11-17, implement-review
 
-### The desktop app's CSP allows no inline script, so anything that must run before the first paint (the saved theme and accent) goes in the classic head script ui/theme-early.js, not in app.js.
-- Kind: convention
-- About: plan2code-app/ui/theme-early.js
-- Noted: 2026-11-17, implement-review
-
 ### To drive several launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): each prompt opens a new readline on stdin, so piping all answers at once loses every one after the first.
 - Kind: how-it-works
 - About: src/launcher/plan2code.js, scripts/test-launcher.mjs
 - Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
 - Noted: 2026-11-15, implement-review
-
-### To run plan2code-app/ui/app.js in a page test, serve the ui folder over HTTP and stub window.__TAURI__, with platform_info answering { os }; from file:// the module never loads.
-- Kind: how-it-works
-- About: scripts/test-app-meter.mjs, plan2code-app/ui/app.js
-- Why: A test that loaded index.html from file:// never ran fitBar(), and a catch-all stub made mountTerminal's top-level await throw.
-- Noted: 2026-11-29, quick-task
 
 ### When a card in src/plan2code-deps.md changes (what it lists or asks), change the same card in src/web-console/notes/deps.md in the same edit: the console builds the card from the notes.
 - Kind: correction

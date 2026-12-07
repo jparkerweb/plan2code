@@ -12,13 +12,8 @@ Paths: scripts/capture-screenshots.mjs, scripts/css-snapshot.mjs
 - About: scripts/css-snapshot.mjs
 - Noted: 2026-12-06, implement-review
 
-### In css-snapshot.mjs --compare, ignore differences from a new <head> element, nudge animation offsets and Notebook tab ids; judge a run by the body's styles.
-- Kind: how-it-works
-- About: scripts/css-snapshot.mjs
-- Why: Those three vary between runs with no style changed, so they read as false differences.
-- Noted: 2026-12-06, implement-review
-
-### In css-snapshot.mjs compares, the 390px grow box behind an open dialog can differ by about 1,000px from the baseline; the old style files reproduce it, so it is not a style slip.
+### In css-snapshot.mjs --compare, ignore a new <head> element, nudge animation offsets, Notebook tab ids and the 390px grow box behind an open dialog; judge a run by the body's styles.
 - Kind: how-it-works
 - About: scripts/css-snapshot.mjs, src/web-console/public/screens/cards.js
+- Why: Those vary between runs, and the grow box sits about 1,000px off the baseline with the old style files too, so none is a style slip.
 - Noted: 2026-12-06, implement-review
