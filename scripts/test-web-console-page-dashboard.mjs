@@ -692,6 +692,9 @@ const NOTE_PROJECT = {
   "specs/paused/overview.md": "# Overview\n\n## Phase Checklist\n\n- [/] Phase 1: One\n",
   "specs/paused/phase-1.md":
     "# Phase 1\n\n- [x] **Task 1.1:** One\n- [ ] **Task 1.2:** Two\n\n## Notes\n\n### Paused 2026-10-27\n**Plan change:** add a phase first\n",
+  // A folder of only saved prototypes: Quick Task opens it on a recap, not an idea box.
+  "specs/protos/prototypes/board.html": "<!doctype html><title>Board</title>\n",
+  "specs/protos/prototypes/board.md": "# Board\n\nThe chosen variant.\n",
 };
 
 const noteSwitch = (main) => main.getByRole("checkbox", { name: "Start with a note from your Notebook" });
@@ -711,7 +714,7 @@ async function offersNote(main, chip, command) {
   return shows;
 }
 
-test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Task, and on Revise plan only with no brief waiting", async (t) => {
+test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Task, on Quick Task with a spec picked, and on Revise plan only with no brief waiting", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(NOTE_PROJECT) });
   const main = await toTheMenu(s);
   await hideUnavailable(main, false);
@@ -719,6 +722,8 @@ test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Ta
     assert.equal(await offersNote(main, "Start from scratch", command), true, `${command} on Start fresh`);
   }
   assert.equal(await offersNote(main, "demo", "/plan2code-1-plan"), false, "Plan on a picked spec");
+  assert.equal(await offersNote(main, "ready", "/plan2code-quick-task"), true, "Quick Task on a picked spec it launches untargeted");
+  assert.equal(await offersNote(main, "protos", "/plan2code-quick-task"), false, "Quick Task on a folder of saved prototypes opens on a recap");
   assert.equal(await offersNote(main, "ready", "/plan2code-1b-revise-plan"), true, "Revise plan with no brief waiting");
   assert.equal(await offersNote(main, "paused", "/plan2code-1b-revise-plan"), false, "Revise plan with a brief waiting");
   assert.equal(await offersNote(main, "ready", "/plan2code-3-implement"), false, "Implement never");

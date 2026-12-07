@@ -334,9 +334,11 @@ working in.
   bullet). It stays on this machine. A box filled from a tab is an ordinary
   draft from then on: like anything you type, its text is kept with the
   session's draft and its pictures with its uploads, unread until you send it.
-- **Sent from the dashboard.** On a lit Pathfinder, Plan, Quick task or UI
-  Prototype card with *Start fresh*, on a lit Diagnose card whatever is
-  picked, and on a lit Revise plan card with a spec picked that has
+- **Sent from the dashboard.** On a lit Pathfinder, Plan or UI Prototype card
+  with *Start fresh*, on a lit Diagnose card whatever is picked, on a lit
+  Quick task card whatever is picked except a folder of saved prototypes
+  (that launch opens on a recap of the prototype, not an idea box), and on a
+  lit Revise plan card with a spec picked that has
   no plan change waiting, the confirm pane offers **Start with a note from your
   Notebook**. Turn it on and pick a tab: empty tabs are grayed, a tab you have
   sent shows a small **sent** badge, and a preview shows the whole tab, its text

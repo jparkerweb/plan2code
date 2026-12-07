@@ -24,6 +24,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Web console**: the light and dark choice in Appearance is now called Mode.
 - **For contributors**: `scripts/css-snapshot.mjs` records every element's computed style on every console screen, for a before-and-after check of a stylesheet change; the theme core is covered by `test-web-console-themes.mjs`, `test-web-console-page-themes.mjs` and `test-script-themes.mjs`.
+- **Web console**: the Quick task card now offers Start with a note from your Notebook with a spec picked too, not only on Start fresh; only a folder of saved prototypes, which opens on a recap instead of an idea box, leaves it out.
 
 ## v3.2.6 (2026-12-04)
 

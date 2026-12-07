@@ -901,21 +901,28 @@ export function cardAvailability(entry, scan, sel, lookup = stateFor) {
 }
 
 // The cards whose confirm pane offers "Start with a note from your Notebook"
-// on Start fresh: the three that open on an idea box, and UI Prototype, whose
+// on Start fresh only: Pathfinder and Plan, which open on an idea box there
+// (on a picked spec they resume its map or draft), and UI Prototype, whose
 // request box it fills.
-const NOTE_FRESH_CARDS = new Set(["plan2code-0-pathfinder", "plan2code-1-plan", "plan2code-quick-task", "plan2code-ui-prototype"]);
+const NOTE_FRESH_CARDS = new Set(["plan2code-0-pathfinder", "plan2code-1-plan", "plan2code-ui-prototype"]);
 
 /**
  * Whether a lit card's confirm pane offers the Notebook switch: Pathfinder,
- * Plan, Quick Task and UI Prototype on Start fresh (no spec picked), Diagnose
- * whenever it is lit (it launches untargeted, so a picked spec does not
- * matter), and Revise plan on a picked spec with no plan change brief waiting
- * (a waiting brief is what that revision is about). Never on a grayed card,
+ * Plan and UI Prototype on Start fresh (no spec picked), Diagnose whenever it
+ * is lit (it launches untargeted, so a picked spec does not matter), Quick
+ * Task whenever it is lit except on a folder of saved prototypes (every other
+ * launch opens on its idea box; that one opens on a recap of the prototype),
+ * and Revise plan on a picked spec with no plan change brief waiting (a
+ * waiting brief is what that revision is about). Never on a grayed card,
  * never on any other card.
  */
 export function noteSwitchShows(entry, scan, sel) {
   if (!entry || !cardAvailability(entry, scan, sel).on) return false;
   if (entry.skill === "plan2code-diagnose") return true;
+  if (entry.skill === "plan2code-quick-task") {
+    const target = launchTarget(entry, sel);
+    return !(target && target.state === "unrecognized");
+  }
   if (NOTE_FRESH_CARDS.has(entry.skill)) return !sel;
   if (entry.skill === "plan2code-1b-revise-plan") return Boolean(sel) && sel.planChange !== true;
   return false;
