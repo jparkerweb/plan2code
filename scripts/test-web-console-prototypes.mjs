@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { listPrototypes, readPrototype, prototypeHtmlPath } from "../src/web-console/sessions.mjs";
+import { cliIn, sessionUrl } from "./web-console-test-helpers.mjs";
 
 const SPEC = "specs/picker";
 
@@ -107,6 +108,32 @@ test("prototype files do not follow a link out of the project", async (t) => {
       ["picker.md"]
     );
   } finally {
+    clean(base);
+  }
+});
+
+// The helpers set PLAN2CODE_NO_BROWSER for every server they start, so the
+// route opens nothing and says so: a 200 with the reason and the full path,
+// for the page to show, never a false ok.
+test("/open-prototype under NO_BROWSER answers not opened, with the reason and the full path", async () => {
+  const { base, root } = project({ [`${SPEC}/prototypes/picker.html`]: "<p>picker</p>\n", [`${SPEC}/overview.md`]: "# O\n" });
+  let sid;
+  try {
+    const open = cliIn(root, ["open", "--workflow", "plan", "--spec", SPEC, "--no-open"]);
+    sid = open.json.sid;
+    const s = sessionUrl(open.json.url);
+    const res = await fetch(`${s.base}/open-prototype`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: s.cookie, origin: s.base, connection: "close" },
+      body: JSON.stringify({ name: "picker.html" }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, false);
+    assert.match(body.reason, /NO_BROWSER/);
+    assert.equal(body.path, fs.realpathSync.native(path.join(root, SPEC, "prototypes", "picker.html")));
+  } finally {
+    if (sid) cliIn(root, ["stop", "--session", sid, "--force"]);
     clean(base);
   }
 });

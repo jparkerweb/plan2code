@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 
 import { countPending, git } from "./git-repo.mjs";
 import { DOC_TYPES } from "./public/answers.js";
-import { appendJsonLine, HOME_DIR, newestMtime, nowIso, PLAN2CODE_DIR, readJson, readJsonLines, readText, RUNTIME_DIR, SESSIONS_DIR } from "./files.mjs";
+import { appendJsonLine, HOME_DIR, newestMtime, nowIso, OVERVIEWS_DIR, PLAN2CODE_DIR, projectKey, readJson, readJsonLines, readText, RUNTIME_DIR, SESSIONS_DIR } from "./files.mjs";
 
 /* -------------------------------------------------------------- sessions */
 
@@ -376,7 +376,7 @@ const KEPT_CONSOLE_ENTRIES = new Set([...PROTECTED_CONSOLE_FILES, "sessions", "r
 // (~/.plan2code/console/<version>/) and removes the old ones, so Cleanup never
 // offers it.
 export const CONSOLE_VERSION_DIR = /^\d+\.\d+\.\d+$/;
-export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes"]);
+export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews"]);
 // A stray must sit untouched this long before Cleanup lists it. The same
 // folders hold files that live for milliseconds -- a held
 // `workspaces.json.lock`, a `<file>.<pid>.tmp` between its write and its
@@ -695,6 +695,101 @@ export async function readPrototype(root, specDir, name) {
 /** The real path of one .html (or .htm) in the spec's prototypes/ folder, or null. */
 export async function prototypeHtmlPath(root, specDir, name) {
   return prototypeFile(root, specDir, name, "html");
+}
+
+// Visual Overview pictures: the ones a spec keeps in specs/<spec>/overviews/,
+// and the ones kept on this machine for this project (a plan drawn before its
+// spec exists, an X-ray answer) in <OVERVIEWS_DIR>/<projectKey(root)>/. The
+// same checks as prototypes: a bare name of one of the shapes below, a real
+// path directly in the folder, a regular file, and the folder itself really
+// inside the root (or inside OVERVIEWS_DIR).
+export const OVERVIEW_NAME_RE = /^(map|plan|diagnosis|xray-[a-z0-9][a-z0-9-]{0,40})\.html$/;
+// A file on this machine is only ever a plan or an X-ray answer.
+const MACHINE_OVERVIEW_RE = /^(plan|xray-[a-z0-9][a-z0-9-]{0,40})\.html$/;
+const overviewPicture = (name) => (name.startsWith("xray-") ? "xray" : name.slice(0, -".html".length));
+
+/** The real path of a spec's overviews/ folder, inside the real root, or null. */
+export async function specOverviewsDir(root, specDir) {
+  if (!root || !specDir || typeof specDir !== "string" || path.isAbsolute(specDir)) return null;
+  try {
+    const [realDir, realRoot] = await Promise.all([
+      fs.promises.realpath(path.resolve(root, specDir, "overviews")),
+      fs.promises.realpath(root),
+    ]);
+    return insideOf(realRoot, realDir) ? realDir : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The real path of this project's overviews folder on this machine, inside the real OVERVIEWS_DIR, or null. */
+export async function machineOverviewsDir(root) {
+  if (!root || typeof root !== "string") return null;
+  try {
+    const [realDir, realHome] = await Promise.all([
+      fs.promises.realpath(path.join(OVERVIEWS_DIR, projectKey(root))),
+      fs.promises.realpath(OVERVIEWS_DIR),
+    ]);
+    return insideOf(realHome, realDir) ? realDir : null;
+  } catch {
+    return null;
+  }
+}
+
+// The real path of `name` (a bare overview name) directly in the resolved
+// folder `dir`, as a regular file, or null.
+async function overviewIn(dir, name, re) {
+  if (!dir || typeof name !== "string" || !re.test(name)) return null;
+  try {
+    const real = await fs.promises.realpath(path.join(dir, name));
+    if (path.dirname(real) !== dir || !(await fs.promises.stat(real)).isFile()) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
+/** The real path of one overview, `where` "spec" (the spec's overviews/) or "machine" (this project's folder on this machine), or null. */
+export async function overviewPath(root, specDir, where, name) {
+  if (where === "spec") return overviewIn(await specOverviewsDir(root, specDir), name, OVERVIEW_NAME_RE);
+  if (where === "machine") return overviewIn(await machineOverviewsDir(root), name, MACHINE_OVERVIEW_RE);
+  return null;
+}
+
+// The overview files in one resolved folder, as [{ name, where, picture, saved }], by name.
+async function overviewsIn(dir, where, re) {
+  if (!dir) return [];
+  let names;
+  try {
+    names = await fs.promises.readdir(dir);
+  } catch {
+    return [];
+  }
+  const found = await Promise.all(
+    names
+      .filter((n) => re.test(n))
+      .map(async (name) => {
+        const real = await overviewIn(dir, name, re);
+        if (!real) return null;
+        try {
+          const saved = (await fs.promises.stat(real)).mtime.toISOString();
+          return { name, where, picture: overviewPicture(name), saved };
+        } catch {
+          return null;
+        }
+      })
+  );
+  return found.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+/** A spec's overviews, then this project's overviews on this machine, each by name; [] when there are none. */
+export async function listOverviews(root, specDir) {
+  const [specDirReal, machineDirReal] = await Promise.all([specOverviewsDir(root, specDir), machineOverviewsDir(root)]);
+  const [inSpec, onMachine] = await Promise.all([
+    overviewsIn(specDirReal, "spec", OVERVIEW_NAME_RE),
+    overviewsIn(machineDirReal, "machine", MACHINE_OVERVIEW_RE),
+  ]);
+  return [...inSpec, ...onMachine];
 }
 
 // The project's agent guide as the Dashboard's AGENTS.md tab shows it: only

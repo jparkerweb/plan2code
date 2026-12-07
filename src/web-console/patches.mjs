@@ -6,6 +6,7 @@ import path from "node:path";
 import { checkHelpers } from "./public/subagents.js";
 import { nowIso, SCHEMA } from "./files.mjs";
 import { TASK_LINE_RE } from "./spec-files.mjs";
+import { OVERVIEW_NAME_RE } from "./sessions.mjs";
 
 /* ----------------------------------------------------------- patch merge */
 
@@ -1241,6 +1242,13 @@ export function validate(state) {
     if (item.fill != null && (item.kind !== "text" || item.fill !== "note")) {
       problems.push(rule(at, "fill", 'only a text item can carry it, and its only value is "note"', { kind: "text", fill: "note" }));
     }
+    // A box that takes files beside its text (Themes' picture card), like the idea box.
+    if (item.attach != null && (item.kind !== "text" || item.attach !== true)) {
+      problems.push(rule(at, "attach", "only a text item can carry it, and its only value is true", { kind: "text", attach: true }));
+    } else if (item.attach === true && item.pattern != null) {
+      // A pattern makes the box one line, and a one-line box takes no files.
+      problems.push(rule(at, "attach", "cannot be combined with pattern: a pattern makes the box a single line, which takes no files", { kind: "text", attach: true }));
+    }
     // The page compiles it as the person types, and a pattern that does not
     // compile throws there, on every keystroke, with nothing on screen to say why.
     if (item.pattern != null) {
@@ -1275,6 +1283,8 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
+  // The Visual Overview's state, answering the page's `__overview` send.
+  if (state.overview !== undefined) problems.push(...overviewProblems(state.overview));
   // The `theme` console command's reset signal (state.theme = { reset }).
   if (state.theme !== undefined) problems.push(...themeProblems(state.theme));
 
@@ -1732,6 +1742,52 @@ export function loopSuggestProblems(v) {
       else p.push(...proseProblems(pick.why, `loopSuggest.picks[${i}].why`));
     }
   });
+  return p;
+}
+
+/**
+ * Problems with an `overview`: the Visual Overview's state, answering the
+ * page's `__overview` send (console-overview.md). `drawing` at once, then
+ * `done` with the saved `file`, `where` (spec or machine), `drawn` (an ISO
+ * time) and `gaps` (the check's count), or `failed` with a one-line `reason`.
+ * `null` deletes it, through applyPatch()'s default case.
+ */
+export const OVERVIEW_STATES = ["drawing", "done", "failed"];
+export const OVERVIEW_PICTURES = ["map", "plan", "xray-explain", "xray-spots", "diagnose"];
+const OVERVIEW_KEYS = {
+  drawing: ["state", "picture"],
+  done: ["state", "picture", "file", "where", "drawn", "gaps"],
+  failed: ["state", "picture", "reason"],
+};
+const ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export function overviewProblems(v) {
+  const p = [];
+  const like = {
+    drawing: ' Like this: {"overview":{"state":"drawing","picture":"plan"}}',
+    done: ' Like this: {"overview":{"state":"done","picture":"plan","file":"plan.html","where":"spec","drawn":"2026-12-07T10:00:00.000Z","gaps":0}}',
+    failed: ' Like this: {"overview":{"state":"failed","picture":"plan","reason":"The plan has no phases yet."}}',
+  };
+  const right = like[isPlainObject(v) && OVERVIEW_STATES.includes(v.state) ? v.state : "done"];
+  const bad = (field, rule) => p.push(`overview.${field} ${rule}.${right}`);
+  if (!isPlainObject(v)) return ["overview must be an object." + right];
+  if (!OVERVIEW_STATES.includes(v.state)) {
+    bad("state", 'must be "drawing", "done" or "failed"');
+    return p;
+  }
+  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "xray-explain", "xray-spots" or "diagnose"');
+  for (const k of Object.keys(v)) {
+    if (!OVERVIEW_KEYS[v.state].includes(k)) bad(k, `is not a field of a ${v.state} overview; leave it out`);
+  }
+  if (v.state === "done") {
+    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, diagnosis.html or xray-<name>.html");
+    if (v.where !== "spec" && v.where !== "machine") bad("where", `must be "spec" (the spec's overviews/ folder) or "machine" (this project's folder on this machine)`);
+    if (typeof v.drawn !== "string" || !ISO_TIME_RE.test(v.drawn) || !Number.isFinite(Date.parse(v.drawn))) bad("drawn", "must be an ISO time, the moment the picture was saved");
+    if (!Number.isInteger(v.gaps) || v.gaps < 0) bad("gaps", "must be an integer of 0 or more, the check's count");
+  }
+  if (v.state === "failed") {
+    if (!oneLine(v.reason, 200)) bad("reason", "must be one line of 1 to 200 characters");
+    else p.push(...proseProblems(v.reason, "overview.reason"));
+  }
   return p;
 }
 

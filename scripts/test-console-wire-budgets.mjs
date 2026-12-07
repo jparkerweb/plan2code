@@ -25,7 +25,7 @@ const OUTSIDE_APP = Object.fromEntries(
 
 export const BUDGETS = {
   // The card an agent reads once per session.
-  card: { "console.md": 9800 },
+  card: { "console.md": 9850 },
   // Each topic file under notes/, read when its workflow starts.
   notes: {
     "changelog.md": 1400,
@@ -50,6 +50,10 @@ export const BUDGETS = {
     "themes.md": 1500, // its written size (1,304 bytes) plus 10 percent, rounded up to the next 100
     "ui-prototype.md": 4600,
     "xray.md": 2500,
+  },
+  // Topic files beside console.mjs, each read once when the console names it.
+  topics: {
+    "console-overview.md": 1200, // its written size (1,017 bytes) plus 10 percent, rounded up to the next 100
   },
   // One printed line each, for a session with one choice card.
   outputs: {
@@ -88,6 +92,14 @@ test("a budgeted notes file still exists", () => {
   const dir = path.join(WEB_CONSOLE_DIR, "notes");
   for (const file of Object.keys(BUDGETS.notes)) {
     assert.ok(fs.existsSync(path.join(dir, file)), `BUDGETS.notes lists notes/${file}, which no longer exists: remove its line`);
+  }
+});
+
+test("every budgeted topic file exists and stays within its budget", () => {
+  for (const [file, budget] of Object.entries(BUDGETS.topics)) {
+    const full = path.join(WEB_CONSOLE_DIR, file);
+    assert.ok(fs.existsSync(full), `BUDGETS.topics lists ${file}, which no longer exists: remove its line`);
+    within(`src/web-console/${file}`, fs.statSync(full).size, budget);
   }
 });
 

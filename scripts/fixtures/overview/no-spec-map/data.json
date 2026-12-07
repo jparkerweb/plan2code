@@ -1,0 +1,13 @@
+{
+  "picture": "map",
+  "title": "A map with no spec",
+  "banner": { "kind": "destination", "text": "Where the demo is headed." },
+  "gauges": [
+    { "label": "Requirements", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Feasibility", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Integration", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Risk", "score": 20, "of": 25, "bar": 18 }
+  ],
+  "rail": [],
+  "cards": [{ "id": "a", "src": "q:01", "state": "open", "title": "A", "lane": "open" }]
+}

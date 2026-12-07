@@ -1653,6 +1653,20 @@ test("validate: fill only as \"note\", only on a text item", () => {
   assert.ok(validate(item({ fill: true })).some((p) => p.startsWith(message)));
 });
 
+test("validate: attach only as true, only on a text item", () => {
+  const item = (extra) => ({ items: [{ id: "pic", kind: "text", title: "Your picture", ...extra }] });
+  const message = 'item "pic" attach: only a text item can carry it, and its only value is true.';
+  assert.deepEqual(validate(item({ attach: true })), []);
+  assert.deepEqual(validate(item({ attach: true, fill: "note" })), []);
+  assert.ok(validate(item({ kind: "confirm", attach: true })).some((p) => p.startsWith(message)));
+  assert.ok(validate(item({ attach: "yes" })).some((p) => p.startsWith(message)));
+  assert.ok(validate(item({ attach: false })).some((p) => p.startsWith(message)));
+  assert.ok(
+    validate(item({ attach: true, pattern: "^[a-z]+$" })).some((p) => p.startsWith('item "pic" attach: cannot be combined with pattern')),
+    "a pattern's one-line box takes no files, so the pair is refused"
+  );
+});
+
 test("validate: a lessons item takes rows each with a type and its own choices, and nothing chosen", () => {
   const row = (extra = {}) => ({ id: "w1", type: "lesson", text: "Run a page test alone first.", choices: ["Keep", "Reword", "Drop"], ...extra });
   const item = (extra) => ({ id: "lessons", kind: "lessons", title: "Lessons to keep", status: "open", ...extra });
@@ -2687,12 +2701,15 @@ test("subagents: helperRows gives each reported strength and effort a badge rank
   ]);
 });
 
-test("page: the Subagents button sits right after Write a brief, and its dialog is in the page with no inline styles or scripts", () => {
+test("page: the Subagents button sits right after Write a brief and Visual Overview, and its dialog is in the page with no inline styles or scripts", () => {
   const html = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "index.html"), "utf8");
   const row = html.match(/<div class="row-left">([\s\S]*?)<\/div>\s*<div class="views-group">/);
   assert.ok(row, "index.html has the second row's left cluster");
   const ids = [...row[1].matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(ids[ids.indexOf("btn-brief") + 1], "btn-subagents", "the Subagents button follows Write a brief");
+  assert.equal(ids[ids.indexOf("btn-brief") + 1], "btn-overview", "Visual Overview follows Write a brief");
+  // The Visual Overview popover's own buttons sit inside its wrapper, between the two.
+  const bar = ids.filter((id) => id.startsWith("btn-"));
+  assert.equal(bar[bar.indexOf("btn-overview") + 1], "btn-subagents", "the Subagents button follows Visual Overview");
   assert.match(row[1], /<button[^>]*id="btn-subagents"[^>]*\bhidden\b/, "the button starts hidden");
   for (const part of ["sa-hub", "sa-node", "sa-link"]) assert.ok(row[1].includes(`class="${part}"`), `the icon has ${part}`);
   const dialog = html.match(/<dialog class="modal looks subagents" id="subagents-modal" aria-labelledby="subagents-title">([\s\S]*?)<\/dialog>/);
@@ -2819,16 +2836,25 @@ test("meter: the weights and labels built from the skill list are the ones writt
   for (const t of [WEIGHTS, LAUNCH_LABELS, RUN_LABELS]) assert.ok(Object.isFrozen(t));
 });
 
-test("noteSwitchShows: Pathfinder, Plan and Quick Task on Start fresh, Revise plan on a picked spec with no brief waiting", () => {
+test("noteSwitchShows: Pathfinder and Plan on Start fresh, Quick Task unless on a prototype folder, Revise plan on a picked spec with no brief waiting", () => {
   const entry = (skill) => SKILL_CATALOG.find((e) => e.skill === skill);
   const scan = { hasAgents: true, isGit: true, pending: 0, specs: [] };
   const sel = (state, extra = {}) => ({ dir: "specs/x", name: "x", state, ...extra });
-  const fresh = ["plan2code-0-pathfinder", "plan2code-1-plan", "plan2code-quick-task"];
+  const fresh = ["plan2code-0-pathfinder", "plan2code-1-plan"];
   for (const skill of fresh) {
     assert.equal(noteSwitchShows(entry(skill), scan, null), true, `${skill} on Start fresh`);
     assert.equal(noteSwitchShows(entry(skill), scan, sel("exploring")), false, `${skill} on a picked spec`);
     assert.equal(noteSwitchShows(entry(skill), scan, sel("exploring", { planChange: true })), false, `${skill} on a picked spec with a brief`);
   }
+  // Quick Task opens on its idea box on every launch but a folder of saved
+  // prototypes (a recap there), whether it ignores the picked spec or reads it.
+  const quick = entry("plan2code-quick-task");
+  assert.equal(noteSwitchShows(quick, scan, null), true, "Quick Task on Start fresh");
+  for (const state of ["exploring", "documented", "building", "built", "diagnosed", "upgrade", "fixed"]) {
+    assert.equal(noteSwitchShows(quick, scan, sel(state)), true, `Quick Task on a ${state} spec`);
+  }
+  assert.equal(noteSwitchShows(quick, scan, sel("unrecognized")), true, "Quick Task on files on disk with no prototypes (launches untargeted)");
+  assert.equal(noteSwitchShows(quick, scan, sel("unrecognized", { prototypes: 2 })), false, "Quick Task on a folder of saved prototypes opens on a recap");
   const diagnose = entry("plan2code-diagnose");
   assert.equal(noteSwitchShows(diagnose, scan, null), true, "Diagnose on Start fresh");
   assert.equal(noteSwitchShows(diagnose, scan, sel("documented")), true, "Diagnose launches untargeted, so a picked spec does not hide it");

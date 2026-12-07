@@ -1,0 +1,5 @@
+{
+  "picture": "plan",
+  "args": ["draw", "--picture", "plan", "--data", "{fixture}/data.json", "--spec", "specs/not-yet"],
+  "expect": { "exit": 0, "where": "machine", "gaps": 0, "tags": { "card": 1 } }
+}

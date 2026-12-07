@@ -1,0 +1,30 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/lunch-vote",
+    "--source",
+    "specs/lunch-vote/PLAN-DRAFT-20261206.md"
+  ],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 2,
+    "tags": {
+      "card": 18,
+      "coverage": 5,
+      "gap-banner": 1
+    },
+    "contains": [
+      "This picture has 2 gaps",
+      "FR-4 has no card or coverage row",
+      "Step step-3&#39;s badge &quot;Database&quot; names no row of the components table"
+    ]
+  }
+}

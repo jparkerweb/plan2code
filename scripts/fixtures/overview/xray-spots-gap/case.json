@@ -1,0 +1,11 @@
+{
+  "picture": "xray-spots",
+  "args": ["draw", "--picture", "xray-spots", "--data", "{fixture}/data.json", "--source", "{machine}/xray-rough-spots.answer.md"],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 1,
+    "tags": { "card": 7, "gap-banner": 1 },
+    "contains": ["Spot 2 (Report store reached from the page) has no card"]
+  }
+}

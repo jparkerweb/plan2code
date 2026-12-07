@@ -403,19 +403,25 @@ export function renderCard(item) {
     // rather than an underlined link that reads as fine print.
     const skip = el("button", "btn xs soft", skipped ? "Do not skip" : "Skip this one");
     skip.type = "button";
-    skip.style.marginTop = "16px";
     skip.addEventListener("click", () => {
       if (!skipped) return skipAndMoveOn(item.id);
       // Keep a note typed with the skip: the box still shows it, so the send must carry it.
       const kept = page.local.staged[item.id];
       stage(item.id, kept && kept.text ? { type: "answer", kind: item.kind, text: kept.text } : null);
     });
-    card.appendChild(skip);
+    // A one-answer card ends on its sticky Clear answer row, whose negative
+    // bottom margin and panel background would cover a chip placed under it:
+    // Skip goes in that row instead, beside Clear, and stays in reach with it.
+    const clearRow = card.querySelector(":scope > .options-clear");
+    const host = clearRow || card;
+    if (!clearRow) skip.style.marginTop = "16px";
+    host.appendChild(skip);
     if (page.local.skipFlash === item.id) {
       card.classList.add("is-skip-flash");
       const flash = el("span", "skip-flash", "Skipped");
       flash.setAttribute("role", "status");
-      card.appendChild(flash);
+      if (clearRow) flash.style.margin = "0";
+      host.appendChild(flash);
     }
   }
 
@@ -1228,8 +1234,9 @@ function buildText(card, item, staged) {
   if (!single) label.addEventListener("click", () => input.focus());
   // Fresh-idea boxes take files as context, the same ones the note pane holds,
   // and so does any box the page fills from a Notebook tab (Revise plan's
-  // "What should change"), whose ticked pictures land here.
-  if (!single && (TEMPLATE_WORKFLOWS.includes(page.S.workflow) || item.fill === "note")) {
+  // "What should change"), whose ticked pictures land here, and any box the
+  // agent marks `attach: true` (Themes' "Your picture").
+  if (!single && (TEMPLATE_WORKFLOWS.includes(page.S.workflow) || item.fill === "note" || item.attach === true)) {
     input.addEventListener("paste", (e) => {
       const files = incomingFiles(e.clipboardData && e.clipboardData.files);
       if (!files.length) return;

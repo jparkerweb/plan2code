@@ -9,6 +9,7 @@ import { defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimit
 import { isAgentless } from "./skills.js";
 import { activityLabel, workingLine } from "./labels.js";
 import { ASK_BUSY_MS, chatAnswering } from "./chat.js";
+import { fetchOverviewList } from "./overviews.js";
 
 export const WORKING_GRACE_MS = 5 * 60 * 1000;
 
@@ -376,9 +377,12 @@ export async function loadOverview() {
 }
 
 // The Prototypes tab: present while the spec in view has .md or .html files
-// in its prototypes/ folder, on the dashboard and in a session alike.
+// in its prototypes/ folder, or there are Visual Overview pictures to list
+// (the spec's, or this project's on this machine before a spec folder
+// exists), on the dashboard and in a session alike.
 export const PROTOTYPES_VIEW = "prototypes";
-export const prototypesTabShown = () => page.prototypes.key === overviewSpec() && page.prototypes.files.length > 0;
+export const prototypesTabShown = () =>
+  page.prototypes.key === overviewSpec() && (page.prototypes.files.length > 0 || (page.prototypes.overviews || []).length > 0);
 
 async function fetchPrototypeList(spec) {
   try {
@@ -406,11 +410,11 @@ async function fetchPrototypeDoc(spec, name) {
 export async function loadPrototypes() {
   const spec = overviewSpec();
   const open = page.prototypes.key === spec ? page.prototypes.open : null;
-  const files = spec ? await fetchPrototypeList(spec) : [];
+  const [files, overviews] = await Promise.all([spec ? fetchPrototypeList(spec) : [], fetchOverviewList(spec)]);
   const text = spec && open && files.some((f) => f.name === open) ? await fetchPrototypeDoc(spec, open) : null;
   // The selection or the open file moved on while this was in flight.
   if (spec !== overviewSpec() || (page.prototypes.key === spec && page.prototypes.open !== open)) return;
-  const next = { key: spec, files, open: typeof text === "string" ? open : null, texts: typeof text === "string" ? { [open]: text } : {} };
+  const next = { key: spec, files, overviews, open: typeof text === "string" ? open : null, texts: typeof text === "string" ? { [open]: text } : {} };
   const changed = JSON.stringify(next) !== JSON.stringify(page.prototypes);
   page.prototypes = next;
   if (changed) redraw();

@@ -76,6 +76,7 @@ import { destroyFields } from "../md-field.js";
 import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
 import { sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
+import { renderOverviewButton } from "./overview.js";
 import { board, renderGitBoard, resetBoard } from "./git-host.js";
 import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
@@ -100,6 +101,7 @@ import { renderLessonsDialog } from "./learning-row.js";
 export { fillSky } from "./starting.js";
 export { fitGrowBox, wireCards, renderCard } from "./cards.js";
 export { wireDocs } from "./docs.js";
+export { wireOverview } from "./overview.js";
 export { wireAsk } from "./ask.js";
 export { syncWorkspaceScope, wireWorkspace } from "./workspace.js";
 export { maybeWelcome, openHelpOn, wireHelp } from "./help-dialog.js";
@@ -897,6 +899,7 @@ export function render() {
     renderChrome();
     renderStatus();
     renderBriefButton();
+    renderOverviewButton();
     renderSubagentsButton();
     renderStopButton();
     renderNotepadButton();
@@ -927,7 +930,7 @@ export function render() {
 // An agent-less session's top bar is down to Help: every button listed here
 // either sends to the agent or reports on it, and there is no agent to reach.
 // Runs after the other renders, which may re-show their button each pass.
-const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "btn-brief"];
+const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "btn-brief", "btn-overview"];
 
 function agentlessChrome() {
   if (!isAgentless(page.S && page.S.workflow)) return;
@@ -2498,17 +2501,20 @@ let whereResizeTimer = null;
 // pop-over, the footer's label on a resize, Send, Clear, and the page-wide keys.
 // A link the console could not hand to a browser is shown, with a Copy
 // button, for the person to paste into one.
+// The server's honest answer names why nothing opened (no browser here, an
+// opener that failed); a route that refused keeps the plain sentence.
 async function openOutside(href) {
-  const ok = await fetch("/open-link", {
+  const answer = await fetch("/open-link", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: href }),
   })
-    .then((res) => res.ok)
-    .catch(() => false);
-  if (ok) return;
+    .then((res) => (res.ok ? res.json().catch(() => ({ ok: true })) : null))
+    .catch(() => null);
+  if (answer && answer.ok !== false) return;
   const link = el("code", "banner-link", href);
-  banner("That link could not open from here. Copy it and paste it into your browser: ", "warn", [link, document.createTextNode(" "), copyButton(href, "btn sm", link)]);
+  const text = answer && answer.reason ? `${answer.reason} Copy the link and paste it into your browser: ` : "That link could not open from here. Copy it and paste it into your browser: ";
+  banner(text, "warn", [link, document.createTextNode(" "), copyButton(href, "btn sm", link)]);
 }
 
 export function wireChrome() {

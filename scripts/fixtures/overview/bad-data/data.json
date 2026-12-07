@@ -1,0 +1,22 @@
+{
+  "picture": "map",
+  "title": "Bad data",
+  "banner": { "kind": "destination", "text": "Where the demo is headed." },
+  "gauges": [
+    { "label": "Requirements", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Feasibility", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Integration", "score": 20, "of": 25, "bar": 18 },
+    { "label": "Risk", "score": 20, "of": 25, "bar": 18 }
+  ],
+  "rail": [],
+  "cards": [
+    { "id": "a", "src": "q:01", "state": "decided", "title": "A" },
+    { "id": "a", "src": "q:02", "state": "open", "title": "A again" },
+    { "id": "c", "src": "q:03", "state": "open", "title": "C", "colour": "red" }
+  ],
+  "links": [
+    { "from": "a", "to": "c" },
+    { "from": "a", "to": "zzz" },
+    { "from": "c", "to": "a" }
+  ]
+}

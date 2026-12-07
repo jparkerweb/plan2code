@@ -510,6 +510,10 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "themes", "mine.json"), "{}"));
     backdate(path.join(plan2code, "themes", ".previous"));
     backdate(path.join(plan2code, "themes"));
+    // Visual Overview pictures kept on this machine, however old: never offered here.
+    backdate(put(path.join(plan2code, "overviews", "my-app-0123456789ab", "plan.html"), "x"));
+    backdate(path.join(plan2code, "overviews", "my-app-0123456789ab"));
+    backdate(path.join(plan2code, "overviews"));
     // In use right now: a held lock and a temp between its write and rename.
     const live = [put(path.join(consoleDir, "workspaces.json.lock"), ""), put(path.join(plan2code, "models.json.123.tmp"))];
     kept.push(...live);
@@ -526,7 +530,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.
@@ -850,9 +854,14 @@ test("the Prototypes routes list, read and open only a scanned spec's prototypes
       assert.equal((await get("/prototype?spec=specs/p&name=" + encodeURIComponent(name))).status, 204, name);
     }
 
+    // PLAN2CODE_NO_BROWSER is set for the suite, so nothing opens and the
+    // answer says why, with the full path for the page to show.
     const ok = await open({ spec: "specs/p", name: "pick.html" });
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.json(), { ok: true });
+    const okBody = await ok.json();
+    assert.equal(okBody.ok, false);
+    assert.match(okBody.reason, /NO_BROWSER/);
+    assert.equal(okBody.path, fs.realpathSync.native(path.join(protos, "pick.html")));
     for (const body of [
       { spec: "specs/p", name: "pick.md" },
       { spec: "specs/p", name: "../pick.html" },
@@ -1639,9 +1648,15 @@ test("/open-link takes an http or https link and refuses every other kind", asyn
       body: JSON.stringify({ url }),
     });
   try {
-    const ok = await open("https://github.com/jparkerweb/plan2code/compare/main...feature?expand=1");
+    // PLAN2CODE_NO_BROWSER is set for the suite: nothing opens, and the
+    // answer is an honest not-opened with the reason and the link.
+    const href = "https://github.com/jparkerweb/plan2code/compare/main...feature?expand=1";
+    const ok = await open(href);
     assert.equal(ok.status, 200);
-    assert.deepEqual(await ok.json(), { ok: true, url: "https://github.com/jparkerweb/plan2code/compare/main...feature?expand=1" });
+    const okBody = await ok.json();
+    assert.equal(okBody.ok, false);
+    assert.match(okBody.reason, /NO_BROWSER/);
+    assert.equal(okBody.path, href);
     for (const bad of ["javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", "ms-settings:", "not a link", "", 42]) {
       const no = await open(bad);
       assert.equal(no.status, 400, `${JSON.stringify(bad)} was not refused`);

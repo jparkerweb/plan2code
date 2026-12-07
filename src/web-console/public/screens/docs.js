@@ -3,7 +3,8 @@
 import {
   docs, agentWorking, workingMs, patience, WORKING_GRACE_MS, finish, SPEC_FILES, loadAgentsDoc, openPrototypeDoc, closePrototypeDoc,
 } from "../selectors.js";
-import { el, icon, md } from "../render.js";
+import { copyButton, el, icon, md } from "../render.js";
+import { localTime, openAndTell, overviewLabel } from "../overviews.js";
 import { downloadDocHtml, docSavedNote, downloadDoc, blockBody } from "../doc-files.js";
 import { hooks, page, redraw } from "../state.js";
 
@@ -320,16 +321,55 @@ export function renderAgentsDoc(main) {
 
 // A saved prototype page, handed to the server to open in the person's
 // default browser (the app's webview opens no windows, and a page served over
-// http cannot open a file:// link). A failure says so on the banner.
+// http cannot open a file:// link). The server's honest answer says why
+// nothing opened, with the full path and Copy; a route that refused keeps the
+// plain sentence.
 async function openPrototypePage(spec, name) {
-  const ok = await fetch("/open-prototype", {
+  const answer = await fetch("/open-prototype", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ spec, name }),
   })
-    .then((res) => res.ok)
-    .catch(() => false);
-  if (!ok) hooks.banner(`${name} could not open in your browser. Open it from ${spec}/prototypes/ yourself.`, "warn");
+    .then((res) => (res.ok ? res.json().catch(() => ({ ok: true })) : null))
+    .catch(() => null);
+  if (answer && answer.ok !== false) return;
+  if (!answer || !answer.reason) {
+    hooks.banner(`${name} could not open in your browser. Open it from ${spec}/prototypes/ yourself.`, "warn");
+    return;
+  }
+  const extras = [];
+  if (answer.path) {
+    const shown = el("code", "banner-link", answer.path);
+    extras.push(shown, document.createTextNode(" "), copyButton(answer.path, "btn sm", shown));
+  }
+  hooks.banner(`${name} could not open in your browser: ${answer.reason} `, "warn", extras);
+}
+
+// The Overviews group at the top of the Prototypes tab: one row per Visual
+// Overview picture, the spec's and this project's on this machine, each
+// opened in the default browser with the same notices as the button's.
+function overviewsGroup(key, overviews) {
+  const group = el("section", "overviews-group");
+  group.setAttribute("aria-label", "Overviews");
+  group.appendChild(el("h3", "overviews-head", "Overviews"));
+  const list = el("ul", "proto-list overviews-list");
+  for (const f of overviews) {
+    const row = el("li", "proto-row overview-row");
+    const b = el("button", "proto-open overview-open-row", null);
+    b.type = "button";
+    b.appendChild(el("span", "code-tag is-accent proto-kind overview-kind", "PICTURE"));
+    b.appendChild(el("span", "proto-name", overviewLabel(f.name)));
+    const when = localTime(f.saved);
+    const facts = [when ? "saved " + when : "", f.where === "machine" ? "on this machine" : ""].filter(Boolean).join(" · ");
+    if (facts) b.appendChild(el("span", "overview-saved", facts));
+    b.appendChild(el("span", "proto-how", "Opens in your browser ↗"));
+    b.title = `Open ${f.name} in your default browser`;
+    b.addEventListener("click", () => openAndTell({ spec: key, where: f.where, name: f.name }));
+    row.appendChild(b);
+    list.appendChild(row);
+  }
+  group.appendChild(list);
+  return group;
 }
 
 // The Prototypes tab: the .md and .html files in the spec's prototypes/
@@ -337,6 +377,7 @@ async function openPrototypePage(spec, name) {
 // AGENTS.md); an .html opens in the default browser.
 export function renderPrototypes(main) {
   const { key, files, open, texts } = page.prototypes;
+  const overviews = page.prototypes.overviews || [];
   const reading = open && typeof texts[open] === "string";
   const head = el("div", "doc-head");
   head.appendChild(el("h2", null, reading ? open : "Prototypes"));
@@ -354,6 +395,8 @@ export function renderPrototypes(main) {
   if (reading) tools.appendChild(printButton());
   head.appendChild(tools);
   main.appendChild(head);
+  if (!reading && overviews.length) main.appendChild(overviewsGroup(key, overviews));
+  if (!reading && !files.length) return;
   main.appendChild(el("p", "help", `${key}/prototypes/${reading ? open : ""} · read-only, straight from disk`));
   if (reading) {
     const box = el("div", "block settled");

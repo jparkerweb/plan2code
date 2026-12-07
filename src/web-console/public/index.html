@@ -255,6 +255,25 @@
           <button type="button" class="btn ghost sm brief-btn" id="btn-brief" hidden>
             Write a brief
           </button>
+          <!-- Visual Overview: shown in every workflow but the agent-less setup
+               page, lit only where a picture can be drawn (screens/overview.js).
+               The slot holds the popover under the button, like the meter's. -->
+          <span class="overview-slot">
+            <button type="button" class="btn ghost sm overview-btn" id="btn-overview" aria-haspopup="dialog" aria-expanded="false" hidden>Visual Overview</button>
+            <div class="overview-pop" id="overview-pop" role="dialog" aria-label="Visual Overview" hidden>
+              <label class="overview-label" for="overview-note">A note for the picture</label>
+              <textarea id="overview-note" maxlength="400" rows="3" placeholder="What should it stress? (optional)"></textarea>
+              <p class="overview-drawing" id="overview-drawing" hidden></p>
+              <p class="overview-existing" id="overview-existing" hidden>
+                <span id="overview-existing-text"></span>
+                <button type="button" class="btn sm" id="overview-open">Open</button>
+              </p>
+              <div class="overview-actions">
+                <button type="button" class="btn sm" id="overview-cancel">Cancel</button>
+                <button type="button" class="btn primary sm" id="overview-draw">Draw</button>
+              </div>
+            </div>
+          </span>
           <!-- Subagents: opted-in skills only. Lit while helpers are on; a click
                opens the Subagents dialog and never toggles them itself. -->
           <button type="button" class="btn ghost sm subagents-btn" id="btn-subagents" aria-haspopup="dialog" hidden>
@@ -1668,9 +1687,10 @@
           </li>
           <li>
             A lit card's confirm pane can offer <strong>Start with a note from
-            your Notebook</strong>. On the dashboard, Pathfinder, Plan, Quick
-            Task and UI Prototype offer it on Start fresh, Diagnose whenever
-            it is lit, and Revise plan on a picked spec with no plan change
+            your Notebook</strong>. On the dashboard, Pathfinder, Plan and
+            UI Prototype offer it on Start fresh, Diagnose whenever it is lit,
+            Quick Task whenever it is lit except on a folder of saved
+            prototypes, and Revise plan on a picked spec with no plan change
             waiting. A tab you started a skill with wears a
             small <strong>sent</strong> badge.
           </li>
@@ -2125,6 +2145,22 @@
           not been in the room. <strong>Save as HTML</strong>, beside
           <strong>Print</strong>, downloads it as a single web page that opens in
           any browser, formatting and images included.
+        </p>
+        <h4>Visual overviews</h4>
+        <p>
+          <strong>Visual Overview</strong>, beside <strong>Write a brief</strong>,
+          draws one picture of the work in front of you: the Pathfinder map, the
+          plan, an X-ray answer or a diagnosis. It is lit in Pathfinder, Plan and
+          Revise plan, in X-ray once an answer is up and in Diagnose once the
+          diagnosis is saved; anywhere else it is grayed, and hovering it says
+          why. Add an optional note on what to stress and press
+          <strong>Draw</strong>, or press <strong>Open</strong> for a picture
+          already drawn. The picture opens in your default browser and is saved
+          with the work, in <code>specs/&lt;spec&gt;/overviews/</code>, or in
+          <code>~/.plan2code/overviews/</code> until there is a spec folder; the
+          <strong>Prototypes</strong> tab lists it under
+          <strong>Overviews</strong>. On a machine with no browser, a notice says
+          why it could not open, with the full path and <strong>Copy</strong>.
         </p>
       </section>
 
@@ -4176,7 +4212,12 @@
             handoffs you save when you stop or with the Handoff skill, in
             <code>~/.plan2code/handoffs/</code>, one <code>.md</code> and one
             <code>.json</code> each, removed after the same
-            <span data-fact="cleanupDays">30</span> days.
+            <span data-fact="cleanupDays">30</span> days;
+          </li>
+          <li>
+            Visual Overview pictures drawn before there is a spec folder, in
+            <code>~/.plan2code/overviews/</code>, one folder per project, until
+            they move into the spec's <code>overviews/</code> folder.
           </li>
         </ul>
         <p>

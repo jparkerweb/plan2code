@@ -1,0 +1,19 @@
+{
+  "picture": "diagnose",
+  "title": "Why one customer's export drops rows",
+  "banner": { "kind": "not-proven", "text": "Expected 12 rows in the file; it holds 9. The cause is not proven: two guesses, ranked." },
+  "cards": [
+    { "id": "route", "src": "step-1", "state": "info", "title": "Takes the export request", "badge": "src/export/route.mjs handleExport()" },
+    { "id": "build", "src": "step-2", "state": "info", "title": "Builds the rows", "badge": "src/export/build.mjs buildRows()" },
+    { "id": "parse", "src": "step-3", "state": "info", "title": "Parses one row", "badge": "src/parse.mjs readRow()" },
+    { "id": "guess-1", "src": "guess-1", "state": "guess", "rank": 1, "title": "A quoted comma splits the row", "gist": "Confirm: export one row with a quoted comma and count its columns." },
+    { "id": "guess-2", "src": "guess-2", "state": "guess", "rank": 2, "title": "Rows over 4 KB are dropped", "gist": "Confirm: export a 5 KB row and see whether it arrives." },
+    { "id": "fix", "src": "fix:1", "state": "info", "title": "Find which guess holds first", "gist": "Find which guess holds before changing any code, then decide the fix.", "badge": "Big" }
+  ],
+  "links": [
+    { "from": "route", "to": "build", "kind": "calls" },
+    { "from": "build", "to": "parse", "kind": "calls" },
+    { "from": "guess-1", "to": "parse", "kind": "blocked-by" },
+    { "from": "guess-2", "to": "build", "kind": "blocked-by" }
+  ]
+}

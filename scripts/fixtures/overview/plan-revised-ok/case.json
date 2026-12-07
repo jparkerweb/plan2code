@@ -1,0 +1,42 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/lunch-vote",
+    "--source",
+    "specs/lunch-vote/overview.md"
+  ],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "tags": {
+      "card": 7,
+      "link": 1,
+      "banner": 1,
+      "coverage": 2,
+      "placeholder": 0,
+      "gap-banner": 0
+    },
+    "contains": [
+      "What changed",
+      "Skip people who have voted when reminding, and settle how a tie is broken.",
+      "Re-opened",
+      "2 of 3 tasks done",
+      "class=\"ov-card ov-dash\"",
+      "2 done tasks in this phase may need rework after this revision",
+      "1 done task in this phase may need rework after this revision",
+      "specs/lunch-vote/overview.md, last saved"
+    ],
+    "absent": [
+      "No requirements list in this spec",
+      "Summary</p>"
+    ]
+  }
+}

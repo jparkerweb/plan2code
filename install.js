@@ -229,10 +229,11 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
+      { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
       { source: 'plan2code-ui-prototype-references' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -274,10 +275,11 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
+      { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
       { source: 'plan2code-ui-prototype-references' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -292,10 +294,11 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
+      { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
       { source: 'plan2code-ui-prototype-references' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -413,10 +416,11 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when you want to understand how and why an area of the code works, or find its rough spots worth fixing. Run it as /plan2code-xray.",
     isUtility: true,
-    scripts: ['lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['lessons.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
+      { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
       { source: 'shared-references/lesson-check.md', target: 'lesson-check.md' }
     ]
@@ -430,11 +434,12 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a bug's cause is unknown and you want it found and written up without a fix. Run it as /plan2code-diagnose.",
     isUtility: true,
-    scripts: ['specs.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
+      { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
       { source: 'shared-references/lesson-check.md', target: 'lesson-check.md' }
     ]

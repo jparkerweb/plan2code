@@ -107,7 +107,8 @@ the top of `~/.plan2code/console/` other than `sessions/`, `runtime/`,
 anything at the top of `~/.plan2code/` other than `console/`, `bin/`,
 `launcher.json`, `install.json` (what you installed, which `plan2code update`
 reads), `models.json`, `handoffs/` (old handoffs go by age, above),
-`notepads/`, `app/` and `app.json` (the desktop app and its settings) and
+`notepads/`, `app/` and `app.json` (the desktop app and its settings),
+`overviews/` (Visual Overview pictures not yet saved with a spec) and
 `agents.json` (your custom agents). Each notebook whose newest file is 30 days old or
 more is listed as one item, *Notebook for* its folder, and goes whole; no
 automatic sweep ever removes one. It also lists each

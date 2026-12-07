@@ -30,7 +30,7 @@ import {
 } from "./files.mjs";
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
-import { checkDocument, cleanupFindings, listPrototypes, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
+import { checkDocument, cleanupFindings, listOverviews, listPrototypes, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
 import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
@@ -94,6 +94,7 @@ const ROUTES = [
   { path: "/overview", method: "GET", run: overview },
   { path: "/agents-doc", method: "GET", run: agentsDoc },
   { path: "/prototypes", method: "GET", run: prototypesList },
+  { path: "/overviews", method: "GET", run: overviewsList },
   { path: "/prototype", method: "GET", run: prototypeDoc },
   { path: "/handoff", method: "GET", run: handoffDoc },
   { path: "/version", method: "GET", run: version },
@@ -138,6 +139,7 @@ const ROUTES = [
   { path: "/submit", method: "POST", origin: true, run: submit },
   { path: "/open-link", method: "POST", origin: true, run: openLinkRoute },
   { path: "/open-prototype", method: "POST", origin: true, run: openPrototypeRoute },
+  { path: "/open-overview", method: "POST", origin: true, run: openOverviewRoute },
   { path: "/chat", method: "POST", origin: true, run: chat },
   { path: "/chat/decision", method: "POST", origin: true, run: chatDecision },
   { path: "/workspace", method: "GET", run: workspaceGet },
@@ -602,9 +604,97 @@ function openPrototypeRoute(req, res, ctx) {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     const state = ctx.readState() || {};
     prototypeHtmlPath(state.worktree || state.project, specInView(state, body && body.spec), body && body.name)
-      .then((file) => {
+      .then(async (file) => {
         if (!file) return json(res, 404, { error: "no such prototype page" });
-        if (!openFile(file)) return json(res, 500, { error: "no browser could be started" });
+        const opened = await openFile(file);
+        // Nothing opened (no browser here, an opener that failed): a 200 with
+        // the reason and the full path, so the page can say why and offer it.
+        if (!opened.ok) return json(res, 200, { ok: false, reason: opened.reason, path: file });
+        return json(res, 200, { ok: true });
+      })
+      .catch(() => json(res, 500, { error: "no browser could be started" }));
+  });
+}
+
+// The Visual Overview pictures: the spec's overviews/ files, then this
+// project's files on this machine (listOverviews() keeps each inside its
+// folder), as { files: [{ name, where, picture, saved }] }, or a 204 when there
+// are none. A missing or foreign spec lists the machine files only.
+function overviewsList(req, res, ctx, url) {
+  const state = ctx.readState() || {};
+  listOverviews(state.worktree || state.project, specInView(state, url.searchParams.get("spec")))
+    .then((files) => (files.length ? json(res, 200, { files }, { "cache-control": "no-store" }) : noContent(res)))
+    .catch(() => noContent(res));
+}
+
+// Which drawn picture this session already opened, by `<where>/<name>`: a
+// reload or a second tab must not open the same drawing again. Kept in the
+// session folder, the only place the server writes for this.
+const OVERVIEWS_OPENED_FILE = "overviews-opened.json";
+
+// The record as it is on disk now, `<where>/<name>` to a drawn time (claimed or
+// opened) or to { drawn, reason, path } (a failed try).
+function readOverviewsOpened(file) {
+  const saved = readJson(file, {});
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+}
+
+/**
+ * Claims one drawn picture for opening, or answers for a try already made: a
+ * claim or a success is { ok: true, already: true }, a failed try replays its
+ * answer with `replayed: true`. Null means claimed: the caller opens it. The
+ * read and the write run in one synchronous turn, so a second tab's request
+ * arriving while the opener starts finds the claim. Exported for tests.
+ */
+export function claimOverviewOpen(file, key, drawn) {
+  const seen = readOverviewsOpened(file);
+  const was = seen[key];
+  if (was === drawn) return { ok: true, already: true };
+  if (was && typeof was === "object" && was.drawn === drawn) return { ok: false, reason: was.reason, path: was.path, replayed: true };
+  try {
+    writeJsonAtomic(file, { ...seen, [key]: drawn });
+  } catch {}
+  return null;
+}
+
+/**
+ * Keeps a failed try with its answer, so a reload still shows the reason. The
+ * record is read again at write time, so entries other requests wrote while
+ * the opener ran stay, and a newer claim on the same picture is left alone.
+ * Exported for tests.
+ */
+export function recordOverviewFailure(file, key, drawn, { reason, path: where }) {
+  const now = readOverviewsOpened(file);
+  if (now[key] !== drawn) return;
+  try {
+    writeJsonAtomic(file, { ...now, [key]: { drawn, reason, path: where } });
+  } catch {}
+}
+
+// One overview opened in the person's default browser. The page names only
+// the spec, where (spec or machine) and a bare name; overviewPath() turns that
+// into a real path inside one of the two folders or refuses it. With `drawn`
+// (the time the agent's done patch carried), the same drawing opens once.
+function openOverviewRoute(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const state = ctx.readState() || {};
+    const b = body && typeof body === "object" ? body : {};
+    overviewPath(state.worktree || state.project, specInView(state, b.spec), b.where, b.name)
+      .then(async (file) => {
+        if (!file) return json(res, 404, { error: "no such overview" });
+        const key = `${b.where}/${b.name}`;
+        const drawn = typeof b.drawn === "string" && b.drawn ? b.drawn : null;
+        const openedFile = path.join(ctx.dir, OVERVIEWS_OPENED_FILE);
+        if (drawn) {
+          const answer = claimOverviewOpen(openedFile, key, drawn);
+          if (answer) return json(res, 200, answer);
+        }
+        const result = await openFile(file);
+        if (!result.ok) {
+          if (drawn) recordOverviewFailure(openedFile, key, drawn, { reason: result.reason, path: file });
+          return json(res, 200, { ok: false, reason: result.reason, path: file });
+        }
         return json(res, 200, { ok: true });
       })
       .catch(() => json(res, 500, { error: "no browser could be started" }));
@@ -1807,14 +1897,16 @@ function recordSubmitted(state, actions) {
 }
 
 // A link the page inside the desktop app cannot open itself (open-link.mjs).
-// http and https only; the page shows the link to paste when this says no.
+// http and https only; when nothing opened, a 200 { ok: false, reason, path }
+// (path: the link) so the page can show why and the link to paste.
 function openLinkRoute(req, res) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     const href = linkToOpen(body && body.url);
     if (!href) return json(res, 400, { error: "only http and https links open" });
-    if (!openLink(href)) return json(res, 500, { error: "no browser could be started" });
-    return json(res, 200, { ok: true, url: href });
+    openLink(href)
+      .then((opened) => (opened.ok ? json(res, 200, { ok: true, url: href }) : json(res, 200, { ok: false, reason: opened.reason, path: href })))
+      .catch(() => json(res, 500, { error: "no browser could be started" }));
   });
 }
 

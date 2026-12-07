@@ -14,7 +14,7 @@ import { ACCENTS, DEFAULT_ACCENT } from "../src/web-console/public/palette.js";
 import { readSvg, writeSvg } from "../src/web-console/themes/svg-read.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
 import { ratio, mix, checkHalf, clashingHighlights, gradientColors } from "../src/web-console/themes/contrast.mjs";
-import { resolveHalf, buildTheme, svgWithColors, stillCopy, svgDataUrl } from "../src/web-console/themes/build.mjs";
+import { resolveHalf, buildTheme, svgWithColors, stillCopy, svgDataUrl, LOOSE_TEXT } from "../src/web-console/themes/build.mjs";
 import { SKIES, resolveSky } from "../src/web-console/themes/skies.mjs";
 import { OVERRIDE_NAMES, SVG_COLOR_NAMES, FORMAT, DEFAULTS, BUNDLED_FONTS, FONT_FILES, SKY_RECIPES, CALM_MIN_SECONDS } from "../src/web-console/themes/names.mjs";
 import { SERVABLE } from "../src/web-console/static.mjs";
@@ -324,11 +324,14 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   assert.match(page, /background-size:auto,cover;background-repeat:repeat,no-repeat/);
   assert.match(ruleFor(css, ".pager .pager-count"), /margin-inline:auto;.*background:var\(--panel\)/, "the question counter gets a solid pill over page art");
   assert.match(ruleFor(css, ".rail::before"), /position:absolute;inset:0/);
-  assert.match(ruleFor(css, ".launching.starting::before"), /min\(320px,100%\)/);
+  assert.match(ruleFor(css, ".launching.starting .launch-stage"), /height:min\(320px,40vh\);.*mask-image:none;background:var\(--art-waiting\) center\/contain no-repeat/, "the waiting picture fills Planny's stage on the starting screen");
+  assert.equal(ruleFor(css, ".launching.starting .launch-stage > *"), ".launching.starting .launch-stage > *{display:none}", "Planny and his sky step aside for it");
+  assert.match(ruleFor(css, LOOSE_TEXT.join(",")), /width:fit-content;background:var\(--panel\);.*box-shadow:0 0 0 calc\(6px \* var\(--density\)\) var\(--panel\)/, "loose text gets a solid plate over page art");
+  assert.equal(ruleFor(css, ".learn-line"), ".learn-line{background:var(--panel)}", "the Learning row gets a solid fill over page art");
   assert.match(ruleFor(css, ".wake::before"), /background-image:var\(--art-waiting\)/);
   assert.match(ruleFor(css, "body::after"), /position:fixed;right:0;bottom:0;width:240px;height:160px/);
   assert.ok(css.includes("@media (max-width: 999px){body::after{display:none}}"), "the corner figure hides on a narrow window");
-  for (const sel of ["body::before", ".rail::before", ".launching.starting::before", "body::after"]) {
+  for (const sel of ["body::before", ".rail::before", "body::after"]) {
     assert.match(ruleFor(css, sel), /content:"";pointer-events:none;z-index:var\(--z-art\)/, `${sel} carries no text and takes no clicks`);
   }
   assert.doesNotMatch(css, /\.topbar|\.aside::/, "no art behind the top bar or in the side panel");
@@ -344,12 +347,27 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   assert.doesNotMatch(css, /--art-(pattern|waiting)-on/, "a still piece has no motion rule");
 });
 
-test("themes: the question counter gets its pill only when art covers the page", () => {
+test("themes: the question counter and loose text get their backing only when art covers the page", () => {
   const columnOnly = buildTheme(checkTheme(theme({ art: { column: { svg: STILL("ok") } } })).theme).css;
   assert.equal(ruleFor(columnOnly, ".pager .pager-count"), "", "art only in Planny's column leaves the counter as it is");
+  assert.equal(ruleFor(columnOnly, LOOSE_TEXT.join(",")), "", "and writes no plates");
+  assert.equal(ruleFor(columnOnly, ".learn-line"), "", "or the Learning row's fill");
+  const waitingOnly = buildTheme(checkTheme(theme({ art: { waiting: { svg: STILL("ok") } } })).theme).css;
+  assert.equal(ruleFor(waitingOnly, LOOSE_TEXT.join(",")), "", "a waiting picture alone writes no plates: it no longer sits behind the words");
+  assert.ok(ruleFor(waitingOnly, ".launching.starting .launch-stage"), "but still takes Planny's place");
   for (const art of [{ background: { svg: STILL("ok") } }, { pattern: { svg: TILE("line") } }]) {
+    const slot = Object.keys(art)[0];
     const css = buildTheme(checkTheme(theme({ art })).theme).css;
-    assert.match(ruleFor(css, ".pager .pager-count"), /border-radius:999px;background:var\(--panel\)/, `${Object.keys(art)[0]} art gives the counter its pill`);
+    assert.match(ruleFor(css, ".pager .pager-count"), /border-radius:999px;background:var\(--panel\)/, `${slot} art gives the counter its pill`);
+    assert.ok(ruleFor(css, LOOSE_TEXT.join(",")), `${slot} art gives loose text its plates`);
+    assert.equal(ruleFor(css, ".main > .dash,.main > .dash-confirm"), ".main > .dash,.main > .dash-confirm{padding-inline:calc(6px * var(--density))}", `${slot} art makes room for the plates' halo in the scrolling panes`);
+    assert.equal(ruleFor(css, ".dash-group-title"), ".dash-group-title{background:var(--panel);box-shadow:0 0 0 calc(6px * var(--density)) var(--panel)}", `${slot} art fills the section titles`);
+    assert.equal(ruleFor(css, ".sidebar"), ".sidebar{background:var(--bg)}", `${slot} art with no column art makes the session outline solid`);
+    const withColumn = buildTheme(checkTheme(theme({ art: { ...art, column: { svg: STILL("ok") } } })).theme).css;
+    assert.equal(ruleFor(withColumn, ".sidebar"), "", `${slot} art with column art leaves the outline to the column picture`);
+  }
+  for (const sel of [".dash-confirm > .card-kicker", ".confirm-about", ".confirm-spec", ".confirm-review"]) {
+    assert.ok(LOOSE_TEXT.includes(sel), `${sel} (the launch confirm and loop setup panes) gets a plate`);
   }
 });
 

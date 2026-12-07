@@ -1,0 +1,13 @@
+{
+  "picture": "diagnose",
+  "args": ["draw", "--picture", "diagnose", "--data", "{fixture}/data.json", "--spec", "specs/csv-drops-rows", "--source", "specs/csv-drops-rows/DIAGNOSIS-20261206.md"],
+  "spec": "specs/csv-drops-rows",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "tags": { "card": 6, "link": 4, "banner": 1, "gap-banner": 0 },
+    "contains": ["ov-banner-not-proven", "Not proven", "ov-card ov-dash", "Check:</b> passed"],
+    "absent": ["Faulty step", "<script"]
+  }
+}

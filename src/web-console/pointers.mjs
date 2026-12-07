@@ -24,6 +24,7 @@ export const POINTER_FILES = {
   review: "building-review.md",
   interface: "console-interface.md",
   learning: "console-launches.md",
+  overview: "console-overview.md",
 };
 
 function printedTopics(dir) {
@@ -93,6 +94,8 @@ export function pointersForSend(result, state, changes, chat = []) {
     else if (a.i === "__review") topics.push("review");
     // Both no-hop dashboard actions are explained in console-launches.md.
     else if (a.i === "__learning" || a.i === "__loopSuggest") topics.push("learning");
+    // The Visual Overview's Draw: what to post while drawing and after.
+    else if (a.i === "__overview") topics.push("overview");
     else if (a.type === "answer" && typeof a.i === "string" && !a.i.startsWith("__")) {
       const item = items.find((x) => x && x.id === a.i);
       if (item && item.kind === "review" && verdictOf(a)) topics.push("review");

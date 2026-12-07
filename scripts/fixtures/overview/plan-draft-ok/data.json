@@ -1,0 +1,231 @@
+{
+  "picture": "plan",
+  "title": "Lunch Vote: the plan",
+  "banner": {
+    "kind": "summary",
+    "text": "A small lunch vote: people pick a place each morning and the page shows the winner at noon."
+  },
+  "gauges": [
+    {
+      "label": "Confidence",
+      "score": 91,
+      "of": 100,
+      "bar": 90
+    },
+    {
+      "label": "Requirements",
+      "score": 23,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Feasibility",
+      "score": 22,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Integration",
+      "score": 23,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Risk",
+      "score": 23,
+      "of": 25,
+      "bar": 22.5
+    }
+  ],
+  "cards": [
+    {
+      "id": "s1",
+      "src": "step-1",
+      "state": "info",
+      "title": "A person opens the page",
+      "badge": "Page",
+      "gist": "It lists the places to vote for (FR-2) and loads in under a second (NFR-1)."
+    },
+    {
+      "id": "s2",
+      "src": "step-2",
+      "state": "info",
+      "title": "The vote is taken",
+      "badge": "`vote.js` (route)",
+      "gist": "One vote per person per day (FR-1), written through a temp file (NFR-2)."
+    },
+    {
+      "id": "s3",
+      "src": "step-3",
+      "state": "info",
+      "title": "The tally counts the votes",
+      "badge": "Tally",
+      "gist": "A tie goes to the earliest first vote (FR-4)."
+    },
+    {
+      "id": "s4",
+      "src": "step-4",
+      "state": "info",
+      "title": "The winner shows at noon",
+      "badge": "Page",
+      "gist": "FR-3"
+    },
+    {
+      "id": "s5",
+      "src": "step-5",
+      "state": "warn",
+      "title": "The vote file cannot be read",
+      "badge": "Tally",
+      "gist": "The page says the vote is unavailable today."
+    },
+    {
+      "id": "fr1",
+      "src": "FR-1",
+      "state": "open",
+      "title": "One vote per day",
+      "gist": "A person casts one vote per day"
+    },
+    {
+      "id": "fr2",
+      "src": "FR-2",
+      "state": "open",
+      "title": "The places",
+      "gist": "The page lists the places to vote for"
+    },
+    {
+      "id": "fr3",
+      "src": "FR-3",
+      "state": "open",
+      "title": "The winner at noon",
+      "gist": "The winner shows at noon"
+    },
+    {
+      "id": "fr4",
+      "src": "FR-4",
+      "state": "open",
+      "title": "Ties",
+      "gist": "A tie goes to the place that got its first vote earliest"
+    },
+    {
+      "id": "nfr1",
+      "src": "NFR-1",
+      "state": "open",
+      "title": "Fast",
+      "gist": "The page loads in under a second"
+    },
+    {
+      "id": "nfr2",
+      "src": "NFR-2",
+      "state": "open",
+      "title": "Durable",
+      "gist": "Votes survive a server restart"
+    },
+    {
+      "id": "r1",
+      "src": "risk-1",
+      "state": "warn",
+      "title": "Two votes from one person",
+      "badge": "Low · Medium",
+      "gist": "One vote per browser cookie per day"
+    },
+    {
+      "id": "r2",
+      "src": "risk-2",
+      "state": "warn",
+      "title": "The vote file is corrupted by a crash",
+      "badge": "Medium · High",
+      "gist": "Write through a temp file and a rename"
+    },
+    {
+      "id": "r3",
+      "src": "risk-3",
+      "state": "warn",
+      "title": "Noon passes with no votes",
+      "badge": "Medium · Low"
+    },
+    {
+      "id": "c1",
+      "src": "sc-1",
+      "state": "open",
+      "title": "Ten people vote in one morning and no vote is lost"
+    },
+    {
+      "id": "c2",
+      "src": "sc-2",
+      "state": "open",
+      "title": "The winner shows within a minute of noon"
+    },
+    {
+      "id": "q1",
+      "src": "oq-1",
+      "state": "warn",
+      "title": "Should the winner show before noon to a person who has voted?"
+    },
+    {
+      "id": "p1",
+      "src": "phase-1",
+      "state": "info",
+      "title": "Phase 1: Votes",
+      "gist": "3 tasks",
+      "fold": {
+        "title": "Tasks",
+        "items": [
+          "Add the vote route",
+          "Keep votes in a file",
+          "One vote per person per day"
+        ]
+      }
+    },
+    {
+      "id": "p2",
+      "src": "phase-2",
+      "state": "info",
+      "title": "Phase 2: The winner",
+      "gist": "2 tasks",
+      "fold": {
+        "title": "Tasks",
+        "items": [
+          "Count the votes",
+          "Show the winner at noon"
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": "s1",
+      "to": "s2",
+      "kind": "unblocks"
+    },
+    {
+      "from": "s2",
+      "to": "s3",
+      "kind": "unblocks"
+    },
+    {
+      "from": "s3",
+      "to": "s4",
+      "kind": "unblocks"
+    },
+    {
+      "from": "s3",
+      "to": "s5",
+      "kind": "fails-to",
+      "label": "when the file is corrupt"
+    }
+  ],
+  "warnings": [
+    {
+      "text": "Noon passes with no votes has no mitigation.",
+      "on": "r3"
+    },
+    {
+      "text": "Open question: should the winner show before noon to a person who has voted?",
+      "on": "q1"
+    }
+  ],
+  "rail": [
+    "Accounts: anyone on the office network can vote.",
+    "A mobile app: the page works in a phone browser."
+  ]
+}

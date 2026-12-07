@@ -275,17 +275,57 @@ const shown = (p) => (p.animated ? `var(--art-${p.slot}-on,var(--art-${p.slot}))
 // Every art layer: no text (so screen readers skip it) and no clicks.
 const ART_LAYER = 'content:"";pointer-events:none;z-index:var(--z-art)';
 
+// The text that sits straight on the page rather than in a card: the
+// dashboard's kicker, title, note, toggle, extras line and approval tip, the
+// launch confirm and loop setup panes' words, and the starting and waiting
+// screens' words. Over page art each gets a solid plate the size of its text;
+// the halo is a box-shadow, so the plate grows past the text without moving
+// it, and the two scrolling panes whose text starts at their edge get a
+// halo-wide inline padding (PLATE_ROOM) so the scroller does not clip it.
+// Full-width lines (the Learning row and the dashboard's section titles) get
+// a solid fill instead (the Learning row's paused tint, a more specific rule,
+// still wins), and so does the session outline under Planny, unless the
+// theme's column art is meant to fill it.
+export const LOOSE_TEXT = Object.freeze([
+  ".dash > .card-kicker",
+  ".dash-title",
+  ".dash-note",
+  ".dash-extras",
+  ".dash-toggle",
+  ".approval-tip",
+  ".dash-confirm > .card-kicker",
+  ".confirm-about",
+  ".confirm-detail",
+  ".confirm-spec",
+  ".confirm-review",
+  ".confirm-loop-off",
+  ".launching .card-kicker",
+  ".launching .launch-title",
+  ".launching .launch-quip",
+  ".launching .launch-hint",
+  ".waiting-pane > h2",
+  ".waiting-pane > p",
+]);
+const PLATE_HALO = "calc(6px * var(--density))";
+const LOOSE_PLATE = "width:fit-content;background:var(--panel);border-radius:var(--radius-sm);" +
+  `box-shadow:0 0 0 ${PLATE_HALO} var(--panel)`;
+// A scroller clips box-shadows at its padding box, and .dash starts its text
+// at its left edge (loop setup's lines too), so both make room for the halo.
+const PLATE_ROOM = `padding-inline:${PLATE_HALO}`;
+
 // The art places (FR-13): per half the colored images as custom properties
 // (--art-<slot>, and --art-<slot>-still for a piece with an animation element),
 // then each present place's rule once. Background and pattern share a
 // body::before fixed to the window (the pattern on top); the column fills
 // Planny's rail under the sky and Planny, whose dock lets it show through; the
-// waiting picture sits centered behind the wake-up and the skill starting
-// screen; the corner figure is a body::after fixed bottom-right, hidden on a
-// narrow window. Nothing goes behind the top bar or in the side panel. With
-// art on the page, the question counter under the card, the one line of
-// loose text that sits on it, gets a solid pill so it stays readable. Then
-// the motion rules. A theme with no art writes nothing.
+// waiting picture sits centered behind the wake-up, and on a skill's starting
+// screen it takes Planny's place (his stage shows the picture and hides his
+// drawing and sky, so the words sit under it, not over it); the corner figure
+// is a body::after fixed bottom-right, hidden on a narrow window. Nothing goes
+// behind the top bar or in the side panel. With art on the page, the loose
+// text that sits on it (the question counter's pill, LOOSE_TEXT's plates and
+// the Learning row's fill) gets a solid backing so it stays readable. Then the
+// motion rules. A theme with no art writes nothing.
 export function artRules(theme, resolvedByHalf) {
   const pieces = artPieces(theme);
   if (!pieces.length) return "";
@@ -310,6 +350,11 @@ export function artRules(theme, resolvedByHalf) {
       `background-position:${both ? "0 0,center" : at.pattern ? "0 0" : "center"}`);
     css += rule(".pager .pager-count", "", "flex:0 1 auto;margin-inline:auto;padding:calc(2px * var(--density)) calc(10px * var(--density));" +
       "border:1px solid var(--rule);border-radius:999px;background:var(--panel);color:var(--ink-2)");
+    css += rule(LOOSE_TEXT.join(","), "", LOOSE_PLATE);
+    css += rule(".main > .dash,.main > .dash-confirm", "", PLATE_ROOM);
+    css += rule(".learn-line", "", "background:var(--panel)");
+    css += rule(".dash-group-title", "", `background:var(--panel);box-shadow:0 0 0 ${PLATE_HALO} var(--panel)`);
+    if (!at.column) css += rule(".sidebar", "", "background:var(--bg)");
   }
   if (at.column) {
     css += rule(".rail", "", "position:relative;isolation:isolate");
@@ -318,8 +363,8 @@ export function artRules(theme, resolvedByHalf) {
   }
   if (at.waiting) {
     css += rule(".wake::before", "", `background-image:${shown(at.waiting)};background-position:center;background-size:auto min(320px,60vh);background-repeat:no-repeat`);
-    css += rule(".launching.starting", "", "position:relative;isolation:isolate");
-    css += rule(".launching.starting::before", "", `${ART_LAYER};position:absolute;inset:0;background:${shown(at.waiting)} center/auto min(320px,100%) no-repeat`);
+    css += rule(".launching.starting .launch-stage", "", `height:min(320px,40vh);-webkit-mask-image:none;mask-image:none;background:${shown(at.waiting)} center/contain no-repeat`);
+    css += rule(".launching.starting .launch-stage > *", "", "display:none");
   }
   if (at.corner) {
     css += rule("body::after", "", `${ART_LAYER};position:fixed;right:0;bottom:0;width:240px;height:160px;background:${shown(at.corner)} right bottom/contain no-repeat`);

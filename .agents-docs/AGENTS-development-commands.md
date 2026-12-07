@@ -114,6 +114,8 @@ The same areas as one-command rows live in the [Test map](./AGENTS-test-map.md),
 | Dead Code (`src/plan2code-dead-code-scripts/`, `scripts/fixtures/dead-code/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-dead-code.mjs` |
 | Update Dependencies (`src/plan2code-deps-scripts/`, `scripts/fixtures/deps/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-deps.mjs` |
 | UI Prototype (`src/skill-scripts/ui-prototype*.mjs`, `src/plan2code-ui-prototype-references/`, `scripts/fixtures/ui-prototype/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-ui-prototype.mjs scripts/test-ui-prototype-page.mjs` |
+| Visual Overview script (`src/skill-scripts/overview*.mjs`, `src/skill-scripts/map-read.mjs`, `scripts/fixtures/overview/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-overview.mjs scripts/test-overview-page.mjs` (add `scripts/test-script-pathfinder.mjs` when `map-read.mjs` changed, since `pathfinder.mjs` imports it) |
+| Visual Overview on the console (`open-link.mjs`, `console-overview.md`, the `/overviews` and `/open-overview` routes, `public/overviews.js`, `public/screens/overview.js`) | `node scripts/node-test.mjs scripts/test-web-console-overviews.mjs scripts/test-web-console-prototypes.mjs`, then `npm run test:page -- scripts/test-web-console-page-overview.mjs` |
 | A workflow prompt (`src/plan2code-*.md`) | `node scripts/validate-char-count.js` and `node scripts/check-skill-table.mjs` |
 | A new skill or console workflow | First update the hand-written tables that list every workflow: the `SUBAGENT_WORKFLOWS` count and the meter's `WEIGHTS`, `LAUNCH_LABELS` and `RUN_LABELS` in `test-web-console-logic.mjs`, `notesFor` in `test-web-console-speed.mjs`, the event list in `src/web-console/console-meter.md` (checked by `test-web-console-chat-stress.mjs`) plus a `BUDGETS.notes` entry in `test-console-wire-budgets.mjs`, a card row in `CARDS` in `test-web-console-spec-states.mjs`, and the skill counts in `scripts/check-console-openings.mjs` (and its test) and in the interface test of `test-web-console-server.mjs`. Then run those four suites plus `test-web-console-skills.mjs` and `test-web-console-spec-states.mjs`; the PR Prep and Test build missed all five tables and only the full suite caught them |
 | Docs or comments only | `node --test scripts/test-us-english.mjs scripts/test-line-endings.mjs` |
@@ -129,7 +131,8 @@ The root `npm test` does not run the metrics or bot vitest suites; run them in t
 | Variable | Effect |
 |----------|--------|
 | `PLAN2CODE_CONSOLE_HOME` | Replaces `~/.plan2code/console`: sessions, `looks.json` and the runtime handle dir all move under it (`src/web-console/files.mjs`). Always set it for scratch runs so `stop --all` cannot reach real sessions. |
-| `PLAN2CODE_NO_BROWSER` | `open` does not launch a browser (`NO_BROWSER` also works). |
+| `PLAN2CODE_NO_BROWSER` | `open` does not launch a browser, and the server's openers (`/open-link`, `/open-prototype`, `/open-overview`) answer not opened with the reason (`NO_BROWSER` also works). |
+| `PLAN2CODE_OVERVIEWS_DIR` | Replaces `~/.plan2code/overviews`, the Visual Overview folder on this machine, for both `overview.mjs` (`overview-place.mjs`) and the console server (`files.mjs`, read once at load). |
 | `PLAN2CODE_BROWSER` | Browser command line to run with the link appended, instead of the system default. |
 | `PLAN2CODE_MODELS_DIR` | Moves the launcher model menus (`bin/models.json`, `models.json`) away from `~/.plan2code`, for tests. |
 | `PLAN2CODE_PICKER_ECHO` | Tests only: `/workspace/browse` returns this as the picked folder instead of opening a picker (`-` means canceled). |

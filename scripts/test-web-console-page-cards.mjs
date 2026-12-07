@@ -509,6 +509,30 @@ test("Skip this one and a comment box's quick answer are the same small accent b
   assert.equal(color, await accentOf(s.page), "in the accent");
 });
 
+// What a person sees break: on an optional choice card the sticky Clear answer
+// row paints over the top of Skip this one, so the chip looks cut off.
+test("Skip this one on an optional choice card is not covered by the Clear answer row", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan" });
+  const options = [{ k: "A", text: "Review now" }, { k: "B", text: "Later" }];
+  const card = await ask(s, { id: "c7", kind: "choice", title: "Waiting lesson", body: "Review now or Later.", required: false, allowOther: false, options });
+  await card.getByRole("button", { name: "Skip this one" }).waitFor();
+  // The "Plan2Code is back" notice lies over the whole page at first: let it go.
+  await s.page.locator(".arrival").waitFor({ state: "detached" });
+  await settled(s.page, "#main");
+  // Hit-test just inside each edge of the chip: whatever is on top there is
+  // what the person sees.
+  const covered = await s.page.evaluate(() => {
+    const skip = [...document.querySelectorAll('[data-item="c7"] button')].find((b) => b.textContent === "Skip this one");
+    const r = skip.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return [r.top + 2, r.bottom - 2]
+      .map((y) => document.elementFromPoint(x, y))
+      .filter((hit) => !(hit && hit.closest("button") === skip))
+      .map((hit) => (hit ? hit.className || hit.tagName : "nothing"));
+  });
+  assert.deepEqual(covered, [], "nothing sits on top of Skip this one");
+});
+
 // What a person sees break: Combine phases is missing from a plan's breakdown,
 // fills nothing, or shows on a list that is not phases.
 test("a plan's breakdown offers Combine phases beside No changes, and other workflows do not", async (t) => {

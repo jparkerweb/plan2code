@@ -46,6 +46,7 @@ Check if `./AGENTS.md` exists:
 - Present/confirm technology decisions with user
 - NEVER write implementation code; keep responses conceptual, detailed specs belong in the final PLAN-DRAFT only
 - If no file access, output content in code blocks with file path headers
+- **Visual Overview:** on a `__overview` send, follow `references/visual-overview.md`; the draft sign-off card (PHASE 7) ends with the line `See it as a picture: Visual Overview, top bar`. Run `node "<S>/overview.mjs" move --spec specs/<feature-name>` once the spec folder exists (the Large checkpoint or Phase 7).
 
 ## Helpers
 

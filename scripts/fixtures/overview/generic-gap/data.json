@@ -1,0 +1,15 @@
+{
+  "picture": "plan",
+  "title": "A picture with one gap",
+  "banner": { "kind": "summary", "text": "A plan still being talked through." },
+  "cards": [
+    { "id": "first", "src": "step-1", "state": "info", "title": "The first step", "badge": "Exporter" },
+    { "id": "done", "src": "sc-1", "state": "info", "title": "Exports keep every row" }
+  ],
+  "freehand": {
+    "svg": "<svg viewBox=\"0 0 120 40\"><rect data-ov=\"step\" data-ov-src=\"step-1\" width=\"40\" height=\"30\"/></svg>",
+    "title": "Two steps meant",
+    "desc": "Only one of the two listed steps is drawn.",
+    "tags": [{ "kind": "step", "src": "step-1" }, { "kind": "step", "src": "step-2" }]
+  }
+}

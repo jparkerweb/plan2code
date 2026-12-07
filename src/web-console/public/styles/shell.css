@@ -56,6 +56,16 @@
 }
 .row-left { display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .brief-btn { border-color: var(--rule-2); color: var(--ink-2); }
+/* Visual Overview: quiet like Write a brief; grayed (aria-disabled, with its
+   reason as the title) where no picture can be drawn, so the reason still
+   shows on hover. */
+.overview-slot { position: relative; display: inline-flex; align-self: center; }
+.overview-slot:has(> .overview-btn[hidden]) { display: none; }
+.overview-btn { border-color: var(--rule-2); color: var(--ink-2); white-space: nowrap; }
+.overview-btn[hidden] { display: none; }
+.overview-btn:hover:not([aria-disabled="true"]) { color: var(--accent); border-color: var(--accent-line); }
+.overview-btn[aria-disabled="true"] { color: var(--ink-3); cursor: default; }
+.overview-btn[aria-busy="true"] { color: var(--accent); border-color: var(--accent-line); }
 
 /* Back to the dashboard: a triangle in the highlight color. */
 .home-btn { border-color: var(--rule-2); display: inline-flex; align-items: center; justify-content: center; }
@@ -126,6 +136,25 @@
   box-shadow: var(--shadow-2);
 }
 .meter-pop[hidden] { display: none; }
+/* The Visual Overview popover: the meter popover's box, with a note, an Open
+   line for a picture already drawn, and Draw. */
+.overview-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-pop);
+  width: min(320px, calc(100vw - 32px));
+  display: flex; flex-direction: column; gap: calc(8px * var(--density));
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+}
+.overview-pop[hidden] { display: none; }
+.overview-label { font-size: var(--fs-sm); color: var(--ink-2); }
+.overview-pop textarea { width: 100%; resize: vertical; font: inherit; font-size: var(--fs-sm); }
+.overview-drawing, .overview-existing { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.overview-drawing { padding-left: calc(8px * var(--density)); border-left: 3px solid var(--stage); }
+.overview-drawing[hidden], .overview-existing[hidden] { display: none; }
+.overview-existing { display: flex; align-items: center; justify-content: space-between; gap: calc(8px * var(--density)); }
+.overview-actions { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
 .meter-tip { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
 .meter-once { margin: 0 0 calc(8px * var(--density)); padding: calc(6px * var(--density)) calc(8px * var(--density)); border-left: 3px solid var(--stage); font-size: var(--fs-sm); color: var(--ink); }
 .meter-list {

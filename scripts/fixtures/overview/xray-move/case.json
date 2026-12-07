@@ -1,0 +1,9 @@
+{
+  "picture": "xray-explain",
+  "args": ["move", "--spec", "specs/x", "--area", "exporter"],
+  "spec": "specs/x",
+  "expect": {
+    "exit": 0,
+    "moved": ["specs/x/overviews/xray-exporter.html", "specs/x/overviews/xray-exporter.answer.md"]
+  }
+}

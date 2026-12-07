@@ -189,6 +189,7 @@ export const HELP_TOPICS = {
   meter: "console-meter.md",
   trouble: "console-trouble.md",
   interface: "console-interface.md",
+  overview: "console-overview.md",
 };
 for (const f of fs.existsSync(path.join(HERE, "notes")) ? fs.readdirSync(path.join(HERE, "notes")) : []) {
   if (f.endsWith(".md")) HELP_TOPICS[f.slice(0, -3)] ??= `notes/${f}`;

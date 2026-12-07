@@ -1,0 +1,13 @@
+{
+  "picture": "xray-explain",
+  "args": ["draw", "--picture", "xray-explain", "--data", "{fixture}/data.json", "--area", "exporter", "--source", "{machine}/xray-exporter.answer.md"],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 0,
+    "columns": 4,
+    "tags": { "card": 4, "link": 3, "warning": 2, "banner": 1, "gap-banner": 0, "stamp": 1 },
+    "contains": ["Module map", "Inside the area", "a1b2c3d", "9f8e7d6c", "xray-exporter.answer.md, last saved", "Check:</b> passed"],
+    "absent": ["<script", "How it connects"]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "picture": "xray-explain",
+  "args": ["draw", "--picture", "xray-explain", "--data", "{fixture}/data.json", "--area", "exporter", "--source", "{machine}/xray-exporter.answer.md"],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 2,
+    "tags": { "card": 4, "link": 3, "warning": 1, "gap-banner": 1 },
+    "contains": ["The traced steps are numbered 1, 2, 4; How it works has 3 steps (1 to 3)", "The page has 1 trap callout, Worth knowing has 2 lines"]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "picture": "map",
+  "args": ["draw", "--picture", "map", "--data", "{fixture}/data.json", "--spec", "specs/visual-overview", "--source", "specs/visual-overview/pathfinder/map.md"],
+  "spec": "specs/visual-overview",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 3,
+    "tags": { "card": 16, "link": 4, "gap-banner": 1 },
+    "contains": [
+      "This picture has 3 gaps",
+      "Question 09 (First-build screens) has no card",
+      "The arrow from Map overview content to Sample overview is missing",
+      "Card q:05&#39;s gist differs from the question&#39;s gist"
+    ]
+  }
+}

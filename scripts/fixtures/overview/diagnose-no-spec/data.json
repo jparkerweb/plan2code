@@ -1,0 +1,16 @@
+{
+  "picture": "diagnose",
+  "title": "Why the CSV export drops rows",
+  "banner": { "kind": "report", "text": "Expected 12 rows in the file; it holds 9. Rows with a quoted comma are missing.", "detail": "node scripts/repro-export.mjs fixtures/quoted.csv" },
+  "cards": [
+    { "id": "route", "src": "step-1", "state": "info", "title": "Takes the export request", "badge": "src/export/route.mjs handleExport()" },
+    { "id": "build", "src": "step-2", "state": "info", "title": "Builds the rows", "gist": "Skips any row whose column count is wrong.", "badge": "src/export/build.mjs buildRows()" },
+    { "id": "parse", "src": "step-3", "state": "faulty", "outlined": true, "title": "Parses one row", "gist": "Splits on every comma before it looks for quotes.", "badge": "src/parse.mjs readRow()", "fold": { "title": "Evidence", "items": ["The reproduction passes once readRow() honors quotes.", "src/parse.mjs:41 splits on every comma before it looks for quotes.", "src/export/build.mjs:18 skips any row whose column count is wrong."] } },
+    { "id": "fix", "src": "fix:1", "state": "info", "title": "Skip commas inside quotes", "gist": "Make readRow() in src/parse.mjs skip commas inside quotes.", "badge": "Small" }
+  ],
+  "links": [
+    { "from": "route", "to": "build", "kind": "calls" },
+    { "from": "build", "to": "parse", "kind": "calls" },
+    { "from": "parse", "to": "fix" }
+  ]
+}

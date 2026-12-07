@@ -309,3 +309,20 @@ test("the picker's Export starts Themes in the session, asking first while a ski
   assert.match(sent.reply, /\/plan2code-themes/);
   assert.equal(await s.page.locator("#looks-modal[open]").count(), 0, "Preferences closes for the hop");
 });
+
+test("the Themes picture card shows the Attach file row only when marked attach", async (t) => {
+  stageThemes(t, {});
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "themes",
+    payload: { items: [{ id: "pic", kind: "text", title: "Your picture", body: "Add the picture with Attach file.", attach: true }], agent: { status: "waiting" } },
+  });
+  await drawn(s.page);
+  const row = s.page.locator('[data-item="pic"] .attach-row.is-under');
+  await row.first().waitFor({ timeout: 5000 });
+  assert.equal(await row.count(), 1, "the marked box has the Attach file row under it");
+  // The same card without the mark: Themes is no idea-box workflow, so no row.
+  s.post({ items: [{ id: "pic", _delete: true }, { id: "pic2", kind: "text", title: "Your picture", body: "Describe it." }] });
+  await s.page.locator('[data-item="pic2"] .field').first().waitFor({ timeout: 5000 });
+  assert.equal(await s.page.locator('[data-item="pic2"] .attach-row.is-under').count(), 0, "an unmarked box on Themes has none");
+});

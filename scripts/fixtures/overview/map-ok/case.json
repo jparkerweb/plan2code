@@ -1,0 +1,21 @@
+{
+  "picture": "map",
+  "args": ["draw", "--picture", "map", "--data", "{fixture}/data.json", "--spec", "specs/visual-overview", "--source", "specs/visual-overview/pathfinder/map.md"],
+  "spec": "specs/visual-overview",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "columns": 3,
+    "tags": { "card": 17, "link": 5, "gauge": 4, "rail": 7, "warning": 2, "banner": 1, "gap-banner": 0, "stamp": 1 },
+    "contains": [
+      "17 decided · 0 still open · 0 blocked · 7 out of scope",
+      ">Decided</div>",
+      ">Waited on</div>",
+      ">Waits on another decision</div>",
+      "specs/visual-overview/pathfinder/map.md, last saved",
+      "Check:</b> passed"
+    ],
+    "absent": ["href=\"questions/", "<script", ">Still open</div>"]
+  }
+}
