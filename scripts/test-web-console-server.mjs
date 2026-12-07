@@ -86,7 +86,7 @@ test("the page carries its first state, title and badge, so the first paint need
   assert.ok(html.includes(`<h1 id="title">Lunch &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt; $&amp; $&#39; app</h1>`));
   assert.ok(html.includes('<span class="pill is-accent is-caps badge" id="badge">Building</span>'));
   assert.ok(html.includes("Starting Implement"), "the static starting screen names the skill");
-  assert.ok(html.includes('rel="modulepreload" href="/app.js"'));
+  assert.ok(html.includes('rel="modulepreload" href="app.js"'));
   cli(["stop", "--session", res.json.sid, "--force"]);
 });
 
@@ -986,6 +986,19 @@ test("notes/quick-task.md has the finished quick task offer Back to the dashboar
   const bullet = md.slice(md.indexOf("**Finish after the build:**"), md.indexOf("**Escalated / aborted:**"));
   assert.ok(bullet.includes('"dashboard":true'));
   assert.ok(bullet.includes("Review it now"));
+});
+
+// A review card says "Nothing has been changed yet" unless it sends nothingYet:false
+// (screens/cards.js), and both of these come after the build is on disk.
+test("notes/quick-task.md has its post-build review cards drop the nothing-changed-yet line", () => {
+  const md = fs.readFileSync(path.join(ROOT, "src", "web-console", "notes", "quick-task.md"), "utf8");
+  const bullet = md.slice(md.indexOf("**See it running, before the finish:**"), md.indexOf("**Archive a finished folder:**"));
+  for (const title of ["See it running", "Does it look right?"]) {
+    const at = bullet.indexOf(`\`review\` "${title}" (`);
+    assert.ok(at >= 0, `the ${title} card is specified`);
+    const spec = bullet.slice(at, bullet.indexOf("with `--wait`", at));
+    assert.ok(spec.includes('"nothingYet":false'), `the ${title} card sends nothingYet:false`);
+  }
 });
 
 // Show me it working: a screenshot saved under <session>/shots/ posts as an
@@ -2144,4 +2157,43 @@ test("every skill but the dashboard picks its interface through the interface co
     assert.ok(iface < text.search(/console\.mjs" open(?! --resume)/), `${f} runs it before open`);
     assert.doesNotMatch(text, /ask \*\*web console\*\*/, `${f} no longer asks up front`);
   }
+});
+
+// A page that goes away without its `/bye` (the app crashed or was force quit)
+// still shortens the server's deadline, once no page is left: the closed stream
+// alone counts as a closed tab. Driven through the router with a stand-in
+// request, since the deadline it moves is two minutes long.
+test("the last event stream closing counts as a closed tab, even with no /bye", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { handle } = await import("../src/web-console/routes.mjs");
+  const clients = new Set();
+  let closedTabs = 0;
+  const ctx = {
+    port: () => 4321,
+    token: "",
+    touch() {},
+    clients,
+    browsers: 0,
+    readState: () => null,
+    haveKey: () => "",
+    stateFrame: (s) => s,
+    // As server.mjs's closedTab(): it acts only once no page is left.
+    closedTab: () => {
+      if (clients.size === 0) closedTabs++;
+    },
+  };
+  const page = () => {
+    const req = Object.assign(new EventEmitter(), { method: "GET", url: "/events", headers: { host: "127.0.0.1:4321" } });
+    const res = { writeHead() {}, flushHeaders() {}, setTimeout() {}, write() {} };
+    handle(req, res, ctx);
+    return req;
+  };
+  const first = page();
+  const second = page();
+  assert.equal(ctx.browsers, 2);
+  first.emit("close");
+  assert.equal(closedTabs, 0, "another page is still there");
+  second.emit("close");
+  assert.equal(ctx.browsers, 0);
+  assert.equal(closedTabs, 1, "the last page gone: the deadline moves as for a /bye");
 });

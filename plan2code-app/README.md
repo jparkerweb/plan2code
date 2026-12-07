@@ -16,6 +16,8 @@ The app is optional. The Node web console and the skills never depend on it, so 
 
 **No agent installed.** The first-run checklist and the launch card show what an agent CLI is, each built-in's install command and an **Install page** link, and a note that other agents are added under Agents. Install one, press **Check again** (the app looks at `PATH` and `agents.json` again), and Start works without restarting the app.
 
+**Started from the Dock, Finder or a desktop entry (macOS, Linux).** The app asks your login shell for its `PATH` (up to 5 s), and reads your interactive config too (`~/.zshrc`, up to 10 s) only when Node or every agent is still missing, and on **Check again**. So an agent installed by npm under nvm in `~/.zshrc` shows up at start only when no other agent was already found; press **Check again** to see it. Every shell the app starts this way has `PLAN2CODE_RESOLVING_ENVIRONMENT=1` set, so a slow or terminal-only line in a startup file can skip itself: `[ -n "$PLAN2CODE_RESOLVING_ENVIRONMENT" ] || eval "$(ssh-agent)"`. When a shell runs past its limit and Node is missing or too old, the Node check names that shell and offers **Check again** instead of sending you to install Node.
+
 **Taskbar signal.** The console page tells the app when it is busy, your move, or needs attention (the same states as its tab icon), and the app shows it:
 
 | System | Your move | Needs attention |
@@ -33,6 +35,7 @@ There is no dot while busy or once a finished step has nothing left to press; a 
 | `src-tauri/` | The Rust app |
 | `ui/` | The app page (plain HTML, CSS and JavaScript, no framework) |
 | `fake-agent/` | A stand-in agent program the tests run in a real pseudo-terminal |
+| `scripts/` | `vendor.mjs` (copies the xterm files and the console's `tokens.css` into `ui/vendor/`), and CI's macOS frame check: `smoke-agent.mjs`, a stand-in agent that opens a real console, and `smoke-frame.mjs`, which waits for the console's `/health` to count the app's frame |
 | `package.json` | The app's own npm packages (xterm, the Tauri CLI). Separate from the repo root so the root and the console stay dependency-free |
 
 ## Build and run

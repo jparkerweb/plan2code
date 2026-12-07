@@ -45,7 +45,7 @@ export function cardModel(entry, mode) {
     headingFont: headingStack(card.headingFont),
     // The bundled font to load for "Aa": { family, file, weight }, or null.
     headingFace:
-      card.headingFace && typeof card.headingFace.file === "string" && card.headingFace.file.startsWith("/fonts/")
+      card.headingFace && typeof card.headingFace.file === "string" && card.headingFace.file.startsWith("fonts/")
         ? { family: card.headingFont, file: card.headingFace.file, weight: String(card.headingFace.weight || "400") }
         : null,
   };

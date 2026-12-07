@@ -166,21 +166,23 @@ function noteEvent(dir, event) {
 
 export function handle(req, res, ctx) {
   const port = ctx.port();
+  if (!hostOk(req, ctx)) return send(res, 403, "", "text/plain");
+
+  // Before anything reads the path: strip the macOS app's frame prefix.
+  const framed = takeFramePrefix(req, ctx);
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
   const pathname = url.pathname;
-
-  if (!hostOk(req, port)) return send(res, 403, "", "text/plain");
 
   let gated = false;
   for (const route of ROUTES) {
     if (!route.open && !gated) {
-      if (!authed(req, ctx)) return send(res, 403, "Open the link the terminal printed.", "text/plain");
+      if (!framed && !authed(req, ctx)) return send(res, 403, "Open the link the terminal printed.", "text/plain");
       ctx.touch();
       gated = true;
     }
     if (route.path !== undefined ? pathname !== route.path : !route.match(pathname, req)) continue;
     if (route.method && req.method !== route.method) continue;
-    if (route.origin && !originOk(req, port)) return json(res, 403, { error: "bad origin" });
+    if (route.origin && !originOk(req, ctx)) return json(res, 403, { error: "bad origin" });
     try {
       return route.run(req, res, ctx, url);
     } catch (e) {
@@ -213,6 +215,15 @@ function signIn(req, res, ctx, url) {
   const given = url.pathname.slice(3).replace(/\/$/, "");
   if (!ctx.token || !timingSafeEq(given, ctx.token)) return send(res, 403, "Not found", "text/plain");
   ctx.touch();
+  // macOS WebKit gives the app's cross-site frame no cookie, Lax included, so
+  // the frame goes to its prefix instead (takeFramePrefix). A browser tab sends
+  // `Sec-Fetch-Dest: document` and keeps the cookie, so the prefix stays out of
+  // its address bar; a client that sends no such header gets the prefix.
+  const key = frameKey(ctx);
+  if (key && req.headers["sec-fetch-dest"] !== "document") {
+    res.writeHead(302, baseHeaders({ location: `/f/${key}/` }));
+    return res.end();
+  }
   res.writeHead(
     302,
     baseHeaders({
@@ -233,7 +244,9 @@ function signIn(req, res, ctx, url) {
 //   arrives over plain http, so None; Secure never comes back and every
 //   request after the sign-in is a 403: the app shows "its page did not show
 //   in this window". Lax, without Secure, is kept and sent there (measured in
-//   WebKitGTK 2.52 under both its cookie policies).
+//   WebKitGTK 2.52 under both its cookie policies). macOS WebKit drops even
+//   Lax in a cross-site frame, so signIn() sends the macOS app's frame to its
+//   path prefix instead (takeFramePrefix).
 function cookieSameSite(ancestor) {
   if (ancestor === "'none'") return "SameSite=Strict";
   if (ancestor === "tauri://localhost") return "SameSite=Lax";
@@ -423,9 +436,9 @@ function servedThemeCss(ctx, looks) {
 // /theme.css addressed by the ETag of what it serves for these looks.
 function themeHrefFor(looks, ctx) {
   try {
-    return `/theme.css?v=${servedThemeCss(ctx, looks).etag.replace(/"/g, "")}`;
+    return `theme.css?v=${servedThemeCss(ctx, looks).etag.replace(/"/g, "")}`;
   } catch {
-    return "/theme.css";
+    return "theme.css";
   }
 }
 
@@ -515,7 +528,7 @@ function renderIndex(ctx) {
   // `$'` in the inserted text as patterns, and titles and state are free text.
   return indexTemplate
     .replace('<html lang="en">', () => `<html lang="en"${htmlAttrs}>`)
-    .replace('<link rel="stylesheet" id="theme-css" href="/theme.css" />', () => `<link rel="stylesheet" id="theme-css" href="${themeHref}" />`)
+    .replace('<link rel="stylesheet" id="theme-css" href="theme.css" />', () => `<link rel="stylesheet" id="theme-css" href="${themeHref}" />`)
     .replace(
       "<title>Plan2Code Console</title>",
       () => `<title>${escHtml(title)} · #${escHtml(String(ctx.sid).slice(-6))} · Plan2Code</title>`
@@ -778,6 +791,12 @@ function events(req, res, ctx, url) {
   req.on("close", () => {
     ctx.clients.delete(res);
     ctx.browsers = ctx.clients.size;
+    // The last page gone without its `/bye` (an app that crashed or was force
+    // quit, a killed browser) counts as a closed tab, so the server still stops
+    // two minutes later rather than at the end of the idle window. closedTab()
+    // acts only once no page is left; a reload reconnects at once, and its
+    // first request moves the deadline back.
+    ctx.closedTab();
   });
 }
 
@@ -1725,7 +1744,8 @@ function upload(req, res, ctx) {
         id,
         kind: "image",
         path: file,
-        url: "/uploads/" + id + ".jpg",
+        // Page-relative, for the macOS app's frame prefix (takeFramePrefix).
+        url: "uploads/" + id + ".jpg",
         name: uploadLabel(req, "image.jpg"),
         size: buf.length,
       });
@@ -1827,7 +1847,7 @@ function uploads(req, res, ctx, url) {
     });
   }
   if (req.method === "DELETE") {
-    if (!originOk(req, ctx.port())) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req, ctx)) return json(res, 403, { error: "bad origin" });
     const m = UPLOAD_ANY_ROUTE.exec(req.url);
     const file = m && m[0] === pathname ? uploadPath(ctx, m[1], m[2]) : null;
     if (!file || !fs.existsSync(file)) return json(res, 404, { error: "not found" });
@@ -2402,6 +2422,37 @@ function authed(req, ctx) {
   return c ? timingSafeEq(c, ctx.token) : false;
 }
 
+// The macOS app's frame signs in by the path prefix /f/<key>/, not a cookie:
+// its page, tauri://localhost, is cross-site to this server, and macOS WebKit
+// gives a cross-site frame no cookie at all (its third-party cookie blocking
+// has no switch). The key is a 128-bit hash of the token, so the token never
+// sits in the frame's address. Unlike the HttpOnly cookie, the page's own
+// script can read the key (location.pathname), so this relies on the page's
+// strict CSP keeping any other script out. Null outside the macOS app. Not a
+// host name such as <key>.localhost: macOS tries it on [::1] first, where
+// another process can listen on the same port and be handed the key.
+function frameKey(ctx) {
+  if (process.platform !== "darwin" || embedAncestor() !== "tauri://localhost" || !ctx.token) return null;
+  return crypto.createHash("sha256").update(ctx.token).digest("hex").slice(0, 32);
+}
+
+// True, with the prefix taken off req.url, for a request under the frame's
+// prefix. It comes off the raw `req.url`, before URL parsing, so the routes
+// that compare `req.url` with the parsed path (to refuse a `..` the parser
+// folded) still match. Only the first prefix comes off; a second is just a
+// path. The page uses only page-relative URLs, so it works at / in a browser
+// tab and under the prefix.
+const FRAME_PREFIX = /^\/f\/([^/]*)\//;
+
+function takeFramePrefix(req, ctx) {
+  const key = frameKey(ctx);
+  if (!key) return false;
+  const m = FRAME_PREFIX.exec(req.url);
+  if (!m || !timingSafeEq(m[1], key)) return false;
+  req.url = req.url.slice(m[0].length - 1);
+  return true;
+}
+
 /**
  * The DNS-rebinding defense, and the highest-value check in this file.
  *
@@ -2409,15 +2460,17 @@ function authed(req, ctx) {
  * 127.0.0.1 and then talk to this server as same-origin. That is not
  * theoretical: it is the exact shape of Vite's GHSA-vg6x-rcgg-rjx6.
  */
-function hostOk(req, port) {
+function hostOk(req, ctx) {
   const host = req.headers.host;
   if (!host) return false;
+  const port = ctx.port();
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
-function originOk(req, port) {
+function originOk(req, ctx) {
   const origin = req.headers.origin;
   if (!origin) return true; // same-origin fetches and plain navigations send none
+  const port = ctx.port();
   return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 

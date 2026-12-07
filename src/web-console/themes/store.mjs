@@ -246,7 +246,7 @@ export function themeCard(theme, accent) {
   // A bundled heading font's file and weights, so the card can load it
   // (font-src 'self'); null for a system stack.
   const face = FONT_FILES[theme.fonts.headings];
-  card.headingFace = face ? { file: `/${face.file}`, weight: face.weight } : null;
+  card.headingFace = face ? { file: face.file, weight: face.weight } : null;
   return card;
 }
 

@@ -7,6 +7,7 @@ pub mod attention;
 pub mod brief;
 pub mod console_supervisor;
 pub mod handoff;
+pub mod log;
 pub mod loop_commit;
 pub mod loop_driver;
 pub mod loop_notify;
@@ -28,5 +29,7 @@ pub mod session_reader;
 pub mod settings;
 #[cfg(windows)]
 pub mod task_dialog;
+#[cfg(unix)]
+pub mod term_signal;
 pub mod ui_confirm;
 pub mod versions;

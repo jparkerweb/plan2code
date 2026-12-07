@@ -13,7 +13,7 @@ import { hooks } from "./state.js";
  */
 export async function fetchOverviewList(spec) {
   try {
-    const res = await fetch("/overviews?spec=" + encodeURIComponent(spec || ""), { cache: "no-store" });
+    const res = await fetch("overviews?spec=" + encodeURIComponent(spec || ""), { cache: "no-store" });
     if (res.status !== 200) return [];
     const body = await res.json();
     return Array.isArray(body.files) ? body.files : [];
@@ -62,7 +62,7 @@ export async function openOverview({ spec, where, name, drawn }) {
   const body = { spec: spec || "", where, name };
   if (drawn) body.drawn = drawn;
   try {
-    const res = await fetch("/open-overview", {
+    const res = await fetch("open-overview", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

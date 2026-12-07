@@ -19,7 +19,7 @@ pub const BATCH_INTERVAL: Duration = Duration::from_millis(16);
 /// On macOS and Linux the kill is a hang-up signal, which a program can ignore.
 /// This long after it, a command that is still running is killed outright.
 #[cfg(unix)]
-const HANGUP_GRACE: Duration = Duration::from_secs(2);
+pub const HANGUP_GRACE: Duration = Duration::from_secs(2);
 
 /// What to run, where, and how big the terminal starts.
 pub struct StartOptions {
@@ -43,6 +43,10 @@ pub struct PtyHost {
     /// a process id that may have been given to something else.
     #[cfg(unix)]
     exited: Arc<AtomicBool>,
+    /// Set once `end_group` has seen the process group empty or killed it, so
+    /// `kill`'s late group kill never signals a group id that may be reused.
+    #[cfg(unix)]
+    group_done: Arc<AtomicBool>,
     /// A Windows Job Object the spawned process was assigned to, so ending
     /// it (`kill`, or this host simply being dropped) ends every process
     /// still in it, not just the one directly spawned: a `cmd /c` npm shim's
@@ -150,6 +154,8 @@ impl PtyHost {
             pid,
             #[cfg(unix)]
             exited: Arc::new(AtomicBool::new(false)),
+            #[cfg(unix)]
+            group_done: Arc::new(AtomicBool::new(false)),
             #[cfg(windows)]
             job,
         })
@@ -171,7 +177,9 @@ impl PtyHost {
             .map_err(err)
     }
 
-    /// End the command. Safe to call while `wait` is blocked in another thread.
+    /// End the command and everything it started that is still in its process
+    /// group (on Windows, its Job Object). Safe to call while `wait` is
+    /// blocked in another thread.
     pub fn kill(&self) -> Result<(), String> {
         let result = self.killer.lock().map_err(err)?.kill().map_err(err);
         // The job object, when there is one, ends the whole process tree:
@@ -187,20 +195,55 @@ impl PtyHost {
         if cfg!(windows) {
             return Ok(());
         }
-        // portable-pty only sends SIGHUP on macOS and Linux; follow it with
-        // SIGKILL if the command is still there after the grace period.
+        // portable-pty sends SIGHUP only to the command, on macOS and Linux. It
+        // starts the command under `setsid`, so its pid is also its process
+        // group's id: hang up the group too, and kill what is left of it after
+        // the grace period. A process that left the group is out of reach.
         #[cfg(unix)]
         if let Some(pid) = self.pid {
+            // SAFETY: plain signal to the command's own process group.
+            unsafe { libc::kill(-(pid as i32), libc::SIGHUP) };
             let exited = Arc::clone(&self.exited);
+            let group_done = Arc::clone(&self.group_done);
             thread::spawn(move || {
                 thread::sleep(HANGUP_GRACE);
                 if !exited.load(Ordering::SeqCst) {
                     // SAFETY: plain signal to a process id the command still holds.
                     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
                 }
+                // Signal 0 asks whether any member of the group is left. Once
+                // `end_group` saw it gone, its id may have been reused.
+                // SAFETY: plain signals to the command's own process group.
+                if !group_done.load(Ordering::SeqCst)
+                    && unsafe { libc::kill(-(pid as i32), 0) } == 0
+                {
+                    unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+                }
             });
         }
         result
+    }
+
+    /// Blocks until the command's process group is empty, killing what is left
+    /// after `HANGUP_GRACE`. For after `kill` and `wait` when the app is about to
+    /// exit, since `kill`'s grace thread dies with the app. A no-op on Windows,
+    /// where `kill` ends the Job Object.
+    pub fn end_group(&self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.pid {
+            let group = -(pid as i32);
+            let deadline = Instant::now() + HANGUP_GRACE;
+            // SAFETY: signal 0 only asks whether the group still has members.
+            while unsafe { libc::kill(group, 0) } == 0 {
+                if Instant::now() >= deadline {
+                    // SAFETY: plain signal to the command's own process group.
+                    unsafe { libc::kill(group, libc::SIGKILL) };
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            self.group_done.store(true, Ordering::SeqCst);
+        }
     }
 
     /// Block until the command ends and return its exit code. A command ended by

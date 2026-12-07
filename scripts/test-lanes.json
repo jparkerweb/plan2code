@@ -3,6 +3,7 @@
     "test-agent-lookup.mjs",
     "test-agents-file.mjs",
     "test-app-meter.mjs",
+    "test-app-smoke-frame.mjs",
     "test-browser-helper.mjs",
     "test-check-console-openings.mjs",
     "test-check-doc-size.mjs",
@@ -44,6 +45,7 @@
     "test-web-console-card-rows.mjs",
     "test-web-console-diff-parse.mjs",
     "test-web-console-git-board.mjs",
+    "test-web-console-relative-urls.mjs",
     "test-web-console-send-state.mjs",
     "test-web-console-shape.mjs",
     "test-web-console-skills.mjs",
@@ -54,6 +56,7 @@
     "test-web-console-tones.mjs"
   ],
   "skipFast": [
+    "test-app-smoke-agent.mjs",
     "test-console-stub.mjs",
     "test-console-wire-budgets.mjs",
     "test-fast.mjs",
@@ -122,6 +125,7 @@
     "test-web-console-page-cards.mjs",
     "test-web-console-page-changes.mjs",
     "test-web-console-page-dashboard.mjs",
+    "test-web-console-page-frame.mjs",
     "test-web-console-page-layout.mjs",
     "test-web-console-page-git.mjs",
     "test-web-console-page-help.mjs",

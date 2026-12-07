@@ -73,7 +73,7 @@ function safeHref(href) {
   if (!href) return null;
   const trimmed = String(href).trim();
   const kept = KEPT_ATTACHMENT.exec(trimmed);
-  if (kept) return "/attachments/" + kept[1].toLowerCase();
+  if (kept) return "attachments/" + kept[1].toLowerCase();
   // Blocks javascript: and data: hrefs before they can reach the DOM, and a
   // protocol-relative `//host` (or `/\host`), which leaves the page for another site.
   return SAFE_PROTOCOL.test(trimmed) ? trimmed : null;

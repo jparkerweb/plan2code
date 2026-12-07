@@ -590,7 +590,7 @@ test("git board: the page draws it from git-board.js, with no inline styles", ()
   const dir = path.join(path.dirname(CONSOLE_CLI), "public");
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   const view = fs.readFileSync(path.join(dir, "git-board-view.js"), "utf8");
-  for (const m of ["git-board.js", "git-board-view.js", "pr-url.js"]) assert.ok(html.includes(`rel="modulepreload" href="/${m}"`), `the page preloads ${m}`);
+  for (const m of ["git-board.js", "git-board-view.js", "pr-url.js"]) assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
   const selectors = fs.readFileSync(path.join(dir, "selectors.js"), "utf8");
   assert.match(selectors, /const isGitBoard = \(\) => page\.S && page\.S\.workflow === "git" && page\.S\.git;/);
   assert.match(view, /a\.rel = "noopener"/, "the PR link opens with rel=noopener");

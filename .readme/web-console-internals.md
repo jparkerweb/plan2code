@@ -134,6 +134,11 @@ this:
   visiting from talking to it through a DNS rebinding trick.
 - A 128-bit token in the link, swapped for an `HttpOnly; SameSite=Strict` cookie
   on first load so it leaves your address bar, your history and any screenshot.
+  In the macOS desktop app the page's frame gets no cookie (WebKit blocks
+  cookies for a frame from another site), so the link sends that frame to
+  `/f/<key>/` on the same `127.0.0.1` address instead, where the key is a hash
+  of the token, and a request under that exact prefix is signed in. The frame
+  has no address bar, and a browser tab still gets the cookie.
 - A strict Content Security Policy with no inline script allowed.
 - Markdown written by the agent is turned into page elements directly and never
   into an HTML string, so a document that quotes a hostile README cannot run

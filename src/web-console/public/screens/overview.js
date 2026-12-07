@@ -189,7 +189,7 @@ async function sendOverview() {
   const go = $("overview-draw");
   go.disabled = true;
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

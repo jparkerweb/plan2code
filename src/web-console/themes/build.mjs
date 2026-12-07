@@ -247,7 +247,7 @@ export const FONT_TOKENS = Object.freeze({ text: "sans", headings: "serif", code
 export function fontRules(theme) {
   let css = "";
   for (const { family, file, weight } of fontFaces(theme)) {
-    css += `@font-face{font-family:"${family}";src:url("/${file}") format("woff2");font-weight:${weight};font-style:normal;font-display:swap}\n`;
+    css += `@font-face{font-family:"${family}";src:url("${file}") format("woff2");font-weight:${weight};font-style:normal;font-display:swap}\n`;
   }
   const stacks = fontStacks(theme);
   const decls = FONT_SLOTS.filter((slot) => stacks[slot] !== DEFAULTS.fonts[slot]).map((slot) => `--${FONT_TOKENS[slot]}:${stacks[slot]}`);

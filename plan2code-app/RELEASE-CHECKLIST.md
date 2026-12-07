@@ -37,11 +37,29 @@ file directly after checking it against the release's checksum list.
 - [ ] `plan2code --classic` runs the agent in the terminal with the app installed
 - [ ] Linux only: with `DISPLAY` and `WAYLAND_DISPLAY` unset, `plan2code` runs the terminal flow
 - [ ] The desktop shortcut opens the folder menu (Choose a folder first, recent folders under it) and then the app
+- [ ] macOS: started from the desktop shortcut or `plan2code` in Terminal, the app's window opens in
+      front of Terminal, as the active app
 - [ ] macOS: the first start is stopped by Gatekeeper, **Open Anyway** in System Settings (Privacy &
       Security) lets it through, and `docs/desktop-app.md` describes what you saw
 - [ ] macOS and Linux: start the app from the Dock, Finder or a `.desktop` file (not a terminal) on
       a machine where Node is only on PATH through nvm, Homebrew or Volta: the first-run checklist
       still finds Node and the installed CLIs, and the console and an agent still start
+- [ ] macOS: from Finder, with Node set up by nvm in `~/.zshrc` only (not `~/.zprofile`), Node and
+      the agent are found at start
+- [ ] macOS: with Node and an agent on the login PATH (Homebrew, or nvm in `~/.zprofile`),
+      `~/.zshrc` is read only on Check again, not at start
+- [ ] macOS: with Homebrew's Node and the agent installed by npm under nvm in `~/.zshrc`, the agent
+      is found at start
+- [ ] macOS: the window opens within about a second, also with a `~/.zprofile` that hangs (given up
+      on after 5 s) or a `~/.zshrc` that hangs (10 s); with Node found nowhere, the Node check then
+      names the shell that timed out and offers Check again, not the install message
+- [ ] macOS and Linux: `PLAN2CODE_RESOLVING_ENVIRONMENT` is `1` inside the shells that lookup
+      starts (a `~/.zshrc` line that writes it to a file shows it), and unset in the agent's terminal
+- [ ] macOS and Linux: after the app is force quit (Activity Monitor, or `kill -9`) with a dashboard
+      showing, `ps -Ao pid,command | grep server.mjs` lists no console two minutes later
+- [ ] macOS: canceling the folder picker (the `plan2code` launcher's, or Workspace's add folder)
+      reads as a cancel; a picker that fails instead (an `osascript` error other than -128) shows
+      an error in the console, and makes the launcher ask for the folder path to be typed
 - [ ] Windows: SmartScreen's **More info**, then **Run anyway**, lets it through, and
       `docs/desktop-app.md` describes what you saw
 - [ ] `plan2code update` updates the skills, the command and the app, including while the app is
@@ -55,6 +73,8 @@ file directly after checking it against the release's checksum list.
 ## The window (each system)
 
 - [ ] The dashboard shows in the frame and the terminal panel is visible beneath it
+- [ ] macOS: the frame signs in by itself (WebKit gives it no cookie, so the console moves it under
+      its own `/f/<key>/` path on `127.0.0.1`); a blank frame or a sign-in page in it is a failure
 - [ ] Resizing the window keeps both usable; dragging the handle resizes the panel
 - [ ] The bar shows the project folder; the permission note appears only while an agent started
       with checks off is running, never otherwise
@@ -112,7 +132,9 @@ Do each of Claude Code, Devin and Codex for a few minutes:
 - [ ] Pasting several lines
 - [ ] A line with Unicode and emoji
 - [ ] Select text in the terminal: it copies on its own; Ctrl+Shift+C (Windows, Linux) or Cmd+C
-      (macOS) copies the selection too; Ctrl+V / Cmd+V pastes
+      (macOS) copies the selection too; Ctrl+V (Windows, Linux) or Cmd+V (macOS) pastes
+- [ ] macOS: Cmd+V pastes the text once, at once, with no **Paste** menu popping up first
+- [ ] macOS: Ctrl+V reaches the agent instead of pasting (Claude Code pastes a copied image with it)
 - [ ] Exiting the agent: the agent menu reads "ended" with the reason beside it, and New Session stays
       just left of it
 
@@ -121,10 +143,22 @@ Do each of Claude Code, Devin and Codex for a few minutes:
 - [ ] Start, then **New Session**: it confirms once, with Planny on a coffee break and no claim about unsaved
       work, then a fresh agent starts on the same agent, model, effort and permission mode, and the
       dashboard shows the pick-up chip with a brief that matches the session
+- [ ] macOS and Linux: once New Session's dashboard shows, `ps -Ao pid,command | grep server.mjs` lists
+      the new console only; the old one has stopped
 - [ ] An agent that ends by itself leaves the app asking nothing until New Session or **Change agent**
       (in the agent menu) is pressed; Change agent reopens the launch card with a real choice to make again
 - [ ] Closing the window while an agent runs asks first, and "no" keeps the window open
-- [ ] Cmd+Q on macOS asks the same
+- [ ] macOS: Cmd+Q and the app menu's Quit ask the same while an agent works, in the window; Quit
+      from the Dock's menu quits at once with no question, and its cleanup still runs
+- [ ] macOS: with another app in front, the window's close button asks in front of it, and one
+      click on Quit quits; Cmd+Q with the window minimized brings the window back with the question
+- [ ] macOS and Linux: after each way of quitting (Cmd+Q, the app menu's Quit, closing the window,
+      a plain `kill` of the app, Ctrl+C or closing the terminal when the app's program was run from
+      one, and on macOS Quit from the Dock), with an agent running, nothing is left:
+      `ps -Ao pid,pgid,command | grep -E 'plan2code-app|server.mjs'` shows no app, no agent or
+      process of its group, and no console the agent opened. After an agent that ended by itself,
+      the same shows no app and no console it opened, while a process it left running in its
+      group on purpose (a backgrounded dev server) is still there
 - [ ] Windows only: start a CLI installed through npm (a `.cmd` shim), then New Session; check Task
       Manager and confirm no leftover `node.exe` (or the CLI's own process) is left running
 

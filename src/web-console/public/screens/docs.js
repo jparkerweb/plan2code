@@ -83,7 +83,7 @@ export async function sendBrief() {
   go.disabled = true;
   go.textContent = "Asking…";
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -325,7 +325,7 @@ export function renderAgentsDoc(main) {
 // nothing opened, with the full path and Copy; a route that refused keeps the
 // plain sentence.
 async function openPrototypePage(spec, name) {
-  const answer = await fetch("/open-prototype", {
+  const answer = await fetch("open-prototype", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ spec, name }),

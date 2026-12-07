@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 // The page's pure answer-shaping logic. app.js itself cannot be imported here
@@ -167,6 +168,7 @@ import { applyMention, matchNames, mentionAt } from "../src/web-console/public/m
 import { cardModel, groupThemes, isDefaultThemeKey } from "../src/web-console/public/themes.js";
 import {
   pickerCommand,
+  pickerOutcome,
   pickFolder,
   WINDOWS_PICKER_SOURCE,
   WORKSPACE_PICKER_PROMPT,
@@ -188,6 +190,7 @@ import { chatReplyLines } from "../src/web-console/inbox.mjs";
 import {
   initialWorkspace,
   pendingWorkspaceChanges,
+  pickerStart,
   readWorkspaceCursor,
   WORKSPACE_FILE,
   writeWorkspaceCursor,
@@ -2390,7 +2393,7 @@ test("page: the Workspace dialog, meter pill and new modules are in the page, wi
   assert.ok(pill, "the pill sits in .ident");
   assert.ok(pill[0].includes('class="meter-track"') && pill[0].includes('class="meter-fill"'));
   for (const m of ["workspace.js", "meter.js", "mentions.js", "favicon.js"]) {
-    assert.ok(html.includes(`rel="modulepreload" href="/${m}"`), `the page preloads ${m}`);
+    assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
   }
   // The CSP refuses style attributes and inline script: the new markup has neither.
   const added = [
@@ -2444,19 +2447,60 @@ test("picker: the workspace picker cannot drift from the launcher's", () => {
   assert.equal(WORKSPACE_PICKER_PROMPT, "Choose a folder to add to the workspace");
 });
 
-function fakeSpawn(code, output) {
+test("picker: the launcher and the workspace read a picker's exit the same way", () => {
+  // One rule in two places (macOS: only osascript's (-128) is a cancel); this
+  // keeps an edit to one from leaving the other behind.
+  const { pickerCancelled } = createRequire(import.meta.url)(path.join(ROOT, "src", "launcher", "plan2code.js"));
+  const errors = ["", "0:17: execution error: User canceled. (-128)", "execution error: Not authorized to send Apple events. (-1743)", "(-1280)", "Gtk-WARNING\n"];
+  for (const platform of ["darwin", "linux", "win32"]) {
+    for (const code of [0, 1, 2]) {
+      for (const stdout of ["", "/some/folder\n"]) {
+        for (const stderr of errors) {
+          const workspace = "cancelled" in pickerOutcome(code, stdout, stderr, platform);
+          assert.equal(pickerCancelled(code, stdout, stderr, platform), workspace, JSON.stringify({ platform, code, stdout, stderr }));
+        }
+      }
+    }
+  }
+});
+
+test("picker: stderr is read only on macOS, where it tells a cancel from a failure", { skip: process.platform === "win32" ? "pickerCommand needs a POSIX picker here" : false }, async () => {
+  for (const [platform, expected] of [["darwin", "pipe"], ["linux", "ignore"], ["win32", "ignore"]]) {
+    // Linux's picker is zenity or kdialog, found on PATH: none on this machine, nothing to start.
+    if (!pickerCommand(os.tmpdir(), "p", { platform })) continue;
+    let stdio = null;
+    const spy = (command, args, options) => {
+      stdio = options.stdio;
+      return fakeSpawn(0, "", "", platform)(command, args, options);
+    };
+    await pickFolder(os.tmpdir(), "p", { platform, spawnImpl: spy });
+    assert.ok(stdio, `${platform}: the picker was started`);
+    assert.equal(stdio[2], expected, platform);
+  }
+});
+
+function fakeSpawn(code, output, errorText = "", platform = process.platform) {
   return (command, args, options) => {
     assert.equal(options.windowsHide, true);
+    assert.equal(options.stdio[2], platform === "darwin" ? "pipe" : "ignore", "stderr is piped on macOS only, where a cancel is told from a failure");
     const child = new EventEmitter();
     child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
     setImmediate(() => {
       if (output) child.stdout.write(output);
+      if (errorText) child.stderr.write(errorText);
       child.stdout.end();
+      child.stderr.end();
       setImmediate(() => child.emit("close", code));
     });
     return child;
   };
 }
+
+// What osascript prints on a cancel, and on a failure (a bad script here; a
+// missing default folder or a refused permission also exit 1).
+const MAC_CANCEL = "0:17: execution error: User canceled. (-128)\n";
+const MAC_FAILURE = "0:4: execution error: The variable this is not defined. (-2753)\n";
 
 test(
   "picker: pickFolder reads a pick, a cancel and a failure off the picker's exit",
@@ -2464,10 +2508,44 @@ test(
   async () => {
     const picked = path.join(os.tmpdir(), "picked");
     assert.deepEqual(await pickFolder(os.tmpdir(), "p", { spawnImpl: fakeSpawn(0, picked + "\n") }), { path: path.resolve(picked) });
-    assert.deepEqual(await pickFolder(os.tmpdir(), "p", { spawnImpl: fakeSpawn(1, "") }), { cancelled: true });
+    assert.deepEqual(await pickFolder(os.tmpdir(), "p", { spawnImpl: fakeSpawn(1, "", MAC_CANCEL) }), { cancelled: true });
     assert.deepEqual(await pickFolder(os.tmpdir(), "p", { spawnImpl: fakeSpawn(2, "") }), { error: "picker-failed" });
   }
 );
+
+test("picker: on macOS only osascript's (-128) makes an exit 1 a cancel; any other exit 1 with no folder is a failure", async () => {
+  const pick = (code, output, errorText) => pickFolder(os.tmpdir(), "p", { platform: "darwin", spawnImpl: fakeSpawn(code, output, errorText, "darwin") });
+  assert.equal(pickerCommand(os.tmpdir(), "p", { platform: "darwin" }).command, "osascript");
+  assert.deepEqual(await pick(1, "", MAC_CANCEL), { cancelled: true });
+  assert.deepEqual(await pick(1, "", MAC_FAILURE), { error: "picker-failed" });
+  assert.deepEqual(await pick(1, "", ""), { error: "picker-failed" }, "no stderr at all is no proof of a cancel");
+  const picked = path.join(os.tmpdir(), "picked");
+  assert.deepEqual(await pick(0, picked + "\n", ""), { path: path.resolve(picked) });
+});
+
+test("picker: on Windows and Linux an exit 1 with no folder stays a cancel, whatever stderr says", async () => {
+  assert.equal(pickerCommand(os.tmpdir(), "p", { platform: "win32" }).command, "powershell.exe");
+  for (const errorText of ["", "Gtk-WARNING: some noise\n"]) {
+    assert.deepEqual(await pickFolder(os.tmpdir(), "p", { platform: "win32", spawnImpl: fakeSpawn(1, "", errorText, "win32") }), { cancelled: true });
+  }
+  // Linux's picker needs a display and zenity or kdialog on this host, so its
+  // rule is checked on the outcome itself.
+  for (const platform of ["linux", "win32"]) {
+    assert.deepEqual(pickerOutcome(1, "", "", platform), { cancelled: true }, platform);
+    assert.deepEqual(pickerOutcome(1, "", "(-2753)", platform), { cancelled: true }, platform);
+    assert.deepEqual(pickerOutcome(0, "", "", platform), { cancelled: true }, platform);
+    assert.deepEqual(pickerOutcome(3, "", "", platform), { error: "picker-failed" }, platform);
+  }
+  assert.deepEqual(pickerOutcome(1, "", MAC_CANCEL, "darwin"), { cancelled: true });
+  assert.deepEqual(pickerOutcome(1, "", MAC_FAILURE, "darwin"), { error: "picker-failed" });
+});
+
+test("picker: a picker that writes a lot to stderr still finishes, and its last words decide", async () => {
+  // A real child writing far past a pipe's buffer: unread, it would block before exiting.
+  const chatty = (command, args, options) =>
+    spawn(process.execPath, ["-e", "process.stderr.write('Gtk-WARNING\\n'.repeat(100000)); process.stderr.write('User canceled. (-128)'); process.exitCode = 1"], options);
+  assert.deepEqual(await pickFolder(os.tmpdir(), "p", { platform: "darwin", spawnImpl: chatty }), { cancelled: true });
+});
 
 test("ledger: a torn trailing line is skipped, then read once completed; an append after a fragment starts a new line", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-ledger-"));
@@ -2802,6 +2880,25 @@ test("initialWorkspace names the original folder after itself and marks it origi
   assert.equal(ws.folders.length, 1);
   assert.deepEqual(ws.folders[0], { id: "f0", path: path.join("C:", "git", "My Repo"), name: "my-repo", description: "", original: true });
   assert.deepEqual([ws.missing, ws.changes, ws.remote], [[], [], ""]);
+});
+
+// A start deleted on disk must not read as "Browse is not available here".
+test("pickerStart opens beside the last folder added, or at its nearest folder still on disk", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-picker-start-"));
+  try {
+    const project = path.join(root, "project");
+    const kept = path.join(root, "kept");
+    fs.mkdirSync(project);
+    fs.mkdirSync(path.join(kept, "inner"), { recursive: true });
+    assert.equal(pickerStart(initialWorkspace(project), project), project, "the original folder when nothing was added");
+    const ws = initialWorkspace(project);
+    ws.folders.push({ id: "f1", path: path.join(kept, "inner"), name: "inner", description: "" });
+    assert.equal(pickerStart(ws, project), kept, "beside the last folder added");
+    fs.rmSync(kept, { recursive: true, force: true });
+    assert.equal(pickerStart(ws, project), root, "the nearest folder still on disk");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // The meter's tables are built from skills.js plus the events that are not a

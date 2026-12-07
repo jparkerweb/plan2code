@@ -46,7 +46,7 @@ export async function loadThemePicker() {
   launchAsk = null;
   launchError = "";
   try {
-    const res = await fetch("/themes");
+    const res = await fetch("themes");
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
     if (seq !== loadSeq) return;
@@ -281,7 +281,7 @@ export function noticeThemeDraft(theme, firstLoad) {
 // nothing to say: a fresh address makes the browser ask for it.
 function relinkTheme(draft) {
   reloadLooks().then((read) => {
-    if (!read) setThemeLink(`/theme.css?draft=${encodeURIComponent(draft || "none")}`);
+    if (!read) setThemeLink(`theme.css?draft=${encodeURIComponent(draft || "none")}`);
   });
 }
 
@@ -289,7 +289,7 @@ function relinkTheme(draft) {
 // once a themeId is saved through POST /looks, even the one already saved.
 function endDraft(id) {
   draftShowing = false;
-  fetch("/looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ set: { themeId: id } }) })
+  fetch("looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ set: { themeId: id } }) })
     .catch(() => {})
     .finally(() => relinkTheme(null));
 }
@@ -369,7 +369,7 @@ async function themeWrite(path, id) {
 
 // Make a copy: a new theme in Yours, selected (not applied).
 async function copySelected(entry) {
-  const reply = await themeWrite("/themes/copy", entry.id);
+  const reply = await themeWrite("themes/copy", entry.id);
   if (reply.error) {
     detailError = `${entry.name} could not be copied.`;
     drawDetail();
@@ -385,7 +385,7 @@ async function copySelected(entry) {
 // to Default first when it was the theme in use; the page follows.
 async function deleteSelected(entry) {
   const wasActive = entry.id === activeId() || entry.id === looks.themeId;
-  const reply = await themeWrite("/themes/delete", entry.id);
+  const reply = await themeWrite("themes/delete", entry.id);
   confirmingDelete = null;
   if (reply.error) {
     detailError = `${entry.name} could not be deleted.`;
@@ -564,7 +564,7 @@ async function sendThemesLaunch(task, theme) {
   if (theme) action.theme = theme;
   const what = theme ? `${task} ${theme}` : task;
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [action], reply: `${launchReply({ title, command: entry.command }, null)} Task: ${what}.` }),

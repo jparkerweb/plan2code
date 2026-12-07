@@ -2651,6 +2651,9 @@ version = "3.3.0"
 dependencies = [
  "chrono",
  "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "portable-pty",
  "reqwest",
  "serde",

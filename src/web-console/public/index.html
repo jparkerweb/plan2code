@@ -5,77 +5,77 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Plan2Code Console</title>
-    <link rel="stylesheet" href="/app.css" />
-    <link rel="stylesheet" id="theme-css" href="/theme.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" id="theme-css" href="theme.css" />
     <!-- Every module up front. Without these the browser finds render.js and
          answers.js only once app.js has arrived and been parsed, and marked
          only once render.js has: three round trips in a row before the page
          can draw anything real. -->
-    <link rel="modulepreload" href="/app.js" />
-    <link rel="modulepreload" href="/answers.js" />
-    <link rel="modulepreload" href="/skills.js" />
-    <link rel="modulepreload" href="/spec-states.js" />
-    <link rel="modulepreload" href="/state.js" />
-    <link rel="modulepreload" href="/doc-files.js" />
-    <link rel="modulepreload" href="/diff-view.js" />
-    <link rel="modulepreload" href="/diff-parse.js" />
-    <link rel="modulepreload" href="/send-state.js" />
-    <link rel="modulepreload" href="/mention-box.js" />
-    <link rel="modulepreload" href="/uploads.js" />
-    <link rel="modulepreload" href="/sound.js" />
-    <link rel="modulepreload" href="/looks.js" />
-    <link rel="modulepreload" href="/themes.js" />
-    <link rel="modulepreload" href="/selectors.js" />
-    <link rel="modulepreload" href="/screens/core.js" />
-    <link rel="modulepreload" href="/screens/ending.js" />
-    <link rel="modulepreload" href="/screens/docs.js" />
-    <link rel="modulepreload" href="/screens/cards.js" />
-    <link rel="modulepreload" href="/screens/starting.js" />
-    <link rel="modulepreload" href="/screens/dashboard.js" />
-    <link rel="modulepreload" href="/screens/git-host.js" />
-    <link rel="modulepreload" href="/screens/looks.js" />
-    <link rel="modulepreload" href="/screens/prefs-dialog.js" />
-    <link rel="modulepreload" href="/screens/theme-picker.js" />
-    <link rel="modulepreload" href="/screens/agents-view.js" />
-    <link rel="modulepreload" href="/screens/agents/agents-data.js" />
-    <link rel="modulepreload" href="/screens/agents/agents-list-editor.js" />
-    <link rel="modulepreload" href="/screens/agents/agents-summary.js" />
-    <link rel="modulepreload" href="/screens/agents/agents-form.js" />
-    <link rel="modulepreload" href="/screens/agents/agents-strengths.js" />
-    <link rel="modulepreload" href="/strengths.js" />
-    <link rel="modulepreload" href="/screens/cleanup.js" />
-    <link rel="modulepreload" href="/screens/help-dialog.js" />
-    <link rel="modulepreload" href="/screens/workspace.js" />
-    <link rel="modulepreload" href="/screens/ask.js" />
-    <link rel="modulepreload" href="/screens/notepad.js" />
-    <link rel="modulepreload" href="/screens/activities.js" />
-    <link rel="modulepreload" href="/screens/setup.js" />
-    <link rel="modulepreload" href="/activities.js" />
-    <link rel="modulepreload" href="/tones.js" />
-    <link rel="modulepreload" href="/net.js" />
-    <link rel="modulepreload" href="/render.js" />
-    <link rel="modulepreload" href="/palette.js" />
-    <link rel="modulepreload" href="/labels.js" />
-    <link rel="modulepreload" href="/boot.js" />
-    <link rel="modulepreload" href="/chat.js" />
-    <link rel="modulepreload" href="/help.js" />
-    <link rel="modulepreload" href="/tabs.js" />
-    <link rel="modulepreload" href="/prefs.js" />
-    <link rel="modulepreload" href="/starters.js" />
-    <link rel="modulepreload" href="/workspace.js" />
-    <link rel="modulepreload" href="/meter.js" />
-    <link rel="modulepreload" href="/subagents.js" />
-    <link rel="modulepreload" href="/mentions.js" />
-    <link rel="modulepreload" href="/favicon.js" />
-    <link rel="modulepreload" href="/app-bridge.js" />
-    <link rel="modulepreload" href="/git-board.js" />
-    <link rel="modulepreload" href="/git-board-view.js" />
-    <link rel="modulepreload" href="/pr-url.js" />
-    <link rel="modulepreload" href="/vendor/marked.esm.js" />
-    <link rel="modulepreload" href="/notepad.js" />
-    <link rel="modulepreload" href="/notepad-tabs.js" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
+    <link rel="modulepreload" href="app.js" />
+    <link rel="modulepreload" href="answers.js" />
+    <link rel="modulepreload" href="skills.js" />
+    <link rel="modulepreload" href="spec-states.js" />
+    <link rel="modulepreload" href="state.js" />
+    <link rel="modulepreload" href="doc-files.js" />
+    <link rel="modulepreload" href="diff-view.js" />
+    <link rel="modulepreload" href="diff-parse.js" />
+    <link rel="modulepreload" href="send-state.js" />
+    <link rel="modulepreload" href="mention-box.js" />
+    <link rel="modulepreload" href="uploads.js" />
+    <link rel="modulepreload" href="sound.js" />
+    <link rel="modulepreload" href="looks.js" />
+    <link rel="modulepreload" href="themes.js" />
+    <link rel="modulepreload" href="selectors.js" />
+    <link rel="modulepreload" href="screens/core.js" />
+    <link rel="modulepreload" href="screens/ending.js" />
+    <link rel="modulepreload" href="screens/docs.js" />
+    <link rel="modulepreload" href="screens/cards.js" />
+    <link rel="modulepreload" href="screens/starting.js" />
+    <link rel="modulepreload" href="screens/dashboard.js" />
+    <link rel="modulepreload" href="screens/git-host.js" />
+    <link rel="modulepreload" href="screens/looks.js" />
+    <link rel="modulepreload" href="screens/prefs-dialog.js" />
+    <link rel="modulepreload" href="screens/theme-picker.js" />
+    <link rel="modulepreload" href="screens/agents-view.js" />
+    <link rel="modulepreload" href="screens/agents/agents-data.js" />
+    <link rel="modulepreload" href="screens/agents/agents-list-editor.js" />
+    <link rel="modulepreload" href="screens/agents/agents-summary.js" />
+    <link rel="modulepreload" href="screens/agents/agents-form.js" />
+    <link rel="modulepreload" href="screens/agents/agents-strengths.js" />
+    <link rel="modulepreload" href="strengths.js" />
+    <link rel="modulepreload" href="screens/cleanup.js" />
+    <link rel="modulepreload" href="screens/help-dialog.js" />
+    <link rel="modulepreload" href="screens/workspace.js" />
+    <link rel="modulepreload" href="screens/ask.js" />
+    <link rel="modulepreload" href="screens/notepad.js" />
+    <link rel="modulepreload" href="screens/activities.js" />
+    <link rel="modulepreload" href="screens/setup.js" />
+    <link rel="modulepreload" href="activities.js" />
+    <link rel="modulepreload" href="tones.js" />
+    <link rel="modulepreload" href="net.js" />
+    <link rel="modulepreload" href="render.js" />
+    <link rel="modulepreload" href="palette.js" />
+    <link rel="modulepreload" href="labels.js" />
+    <link rel="modulepreload" href="boot.js" />
+    <link rel="modulepreload" href="chat.js" />
+    <link rel="modulepreload" href="help.js" />
+    <link rel="modulepreload" href="tabs.js" />
+    <link rel="modulepreload" href="prefs.js" />
+    <link rel="modulepreload" href="starters.js" />
+    <link rel="modulepreload" href="workspace.js" />
+    <link rel="modulepreload" href="meter.js" />
+    <link rel="modulepreload" href="subagents.js" />
+    <link rel="modulepreload" href="mentions.js" />
+    <link rel="modulepreload" href="favicon.js" />
+    <link rel="modulepreload" href="app-bridge.js" />
+    <link rel="modulepreload" href="git-board.js" />
+    <link rel="modulepreload" href="git-board-view.js" />
+    <link rel="modulepreload" href="pr-url.js" />
+    <link rel="modulepreload" href="vendor/marked.esm.js" />
+    <link rel="modulepreload" href="notepad.js" />
+    <link rel="modulepreload" href="notepad-tabs.js" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="favicon.png" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to the questions</a>
@@ -4858,6 +4858,6 @@
     </footer>
 
     <!-- p2c:boot -->
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="app.js"></script>
   </body>
 </html>

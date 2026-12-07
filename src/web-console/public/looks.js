@@ -107,7 +107,7 @@ let pendingLink = null;
 // moment of no theme in between. A newer call drops the link an older call left
 // loading, so two quick picks (or a pick and its Undo) always end on the last.
 export function setThemeLink(href) {
-  if (typeof href !== "string" || !href.startsWith("/theme.css")) return;
+  if (typeof href !== "string" || !href.startsWith("theme.css")) return;
   const old = document.getElementById("theme-css");
   if (!old) return;
   const dropped = Boolean(pendingLink);
@@ -215,7 +215,7 @@ export async function syncLooks() {
     adoptThemeInfo(boot.theme);
   } else {
     try {
-      const res = await fetch("/looks");
+      const res = await fetch("looks");
       if (res.ok) saved = await res.json();
     } catch {}
   }
@@ -249,7 +249,7 @@ export async function syncLooks() {
 export async function reloadLooks() {
   let saved = null;
   try {
-    const res = await fetch("/looks");
+    const res = await fetch("looks");
     if (res.ok) saved = await res.json();
   } catch {}
   if (!saved || !saved.looks || typeof saved.looks !== "object") return false;
@@ -282,7 +282,7 @@ function pushLooks() {
       undo();
       return { ok: false, error: error || "Could not save." };
     };
-    return fetch("/looks", {
+    return fetch("looks", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

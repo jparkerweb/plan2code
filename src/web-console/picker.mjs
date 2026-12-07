@@ -17,8 +17,9 @@ import { spawn } from "node:child_process";
 
 import { findAgent } from "./agent-lookup.mjs";
 
-const IS_WINDOWS = process.platform === "win32";
-const IS_MAC = process.platform === "darwin";
+// How much of the picker's stderr is kept: the end is where osascript names
+// its error.
+const STDERR_TAIL_BYTES = 2048;
 
 export const WORKSPACE_PICKER_PROMPT = "Choose a folder to add to the workspace";
 
@@ -160,8 +161,8 @@ public static class Plan2CodeFolderPicker {
  * chosen folder, or nothing when the person cancels. Null when this OS has no
  * picker we can drive.
  */
-export function pickerCommand(start, prompt) {
-  if (IS_WINDOWS) {
+export function pickerCommand(start, prompt, { platform = process.platform } = {}) {
+  if (platform === "win32") {
     const script = [
       "$ErrorActionPreference = 'Stop'",
       "try {",
@@ -203,7 +204,7 @@ export function pickerCommand(start, prompt) {
     };
   }
 
-  if (IS_MAC) {
+  if (platform === "darwin") {
     return {
       command: "osascript",
       args: [
@@ -233,13 +234,26 @@ export function pickerCommand(start, prompt) {
 }
 
 /**
- * Show the picker and settle on what the person did: `{ path }` for a pick,
- * `{ cancelled: true }` when they closed it, `{ error }` when the picker
- * itself failed or this OS has none. Pickers exit 0 or 1 with nothing printed
- * when canceled.
+ * What a finished picker means: `{ path }` for a pick, `{ cancelled: true }`
+ * when the person closed it, `{ error }` when the picker itself failed.
+ * Pickers exit 0 or 1 with nothing printed when canceled, but osascript also
+ * exits 1 when it fails, so on macOS an exit 1 is a cancel only when stderr
+ * carries its "User canceled" number, -128.
  */
-export function pickFolder(start, prompt, { spawnImpl = spawn } = {}) {
-  const picker = pickerCommand(start, prompt);
+export function pickerOutcome(code, stdout, stderr, platform = process.platform) {
+  const folder = String(stdout || "").trim();
+  if (code === 0 && folder) return { path: path.resolve(folder) };
+  if (!folder && code === 0) return { cancelled: true };
+  if (!folder && code === 1 && (platform !== "darwin" || String(stderr || "").includes("(-128)"))) return { cancelled: true };
+  return { error: "picker-failed" };
+}
+
+/**
+ * Show the picker and settle on what the person did (see pickerOutcome), or
+ * `{ error }` when this OS has no picker or it could not start.
+ */
+export function pickFolder(start, prompt, { spawnImpl = spawn, platform = process.platform } = {}) {
+  const picker = pickerCommand(start, prompt, { platform });
   if (!picker) return Promise.resolve({ error: "picker-failed" });
   return new Promise((resolve) => {
     let settled = false;
@@ -252,9 +266,11 @@ export function pickFolder(start, prompt, { spawnImpl = spawn } = {}) {
     try {
       child = spawnImpl(picker.command, picker.args, {
         env: { ...process.env, ...(picker.env || {}) },
-        // stderr is ignored, not piped: a pipe nobody reads fills up and
-        // blocks a chatty picker (GTK warnings) before it can exit.
-        stdio: ["ignore", "pipe", "ignore"],
+        // stderr is piped only on macOS, where osascript's (-128) tells a
+        // cancel from a failure. It is always read, keeping only its end: a
+        // pipe nobody reads fills up and blocks a chatty picker before it can
+        // exit.
+        stdio: ["ignore", "pipe", platform === "darwin" ? "pipe" : "ignore"],
         windowsHide: true,
       });
     } catch {
@@ -265,12 +281,12 @@ export function pickFolder(start, prompt, { spawnImpl = spawn } = {}) {
       child.stdout.setEncoding?.("utf8");
       child.stdout.on("data", (chunk) => (stdout += chunk));
     }
+    let stderr = "";
+    if (child.stderr) {
+      child.stderr.setEncoding?.("utf8");
+      child.stderr.on("data", (chunk) => (stderr = (stderr + chunk).slice(-STDERR_TAIL_BYTES)));
+    }
     child.on("error", () => settle({ error: "picker-failed" }));
-    child.on("close", (code) => {
-      const folder = stdout.trim();
-      if (code === 0 && folder) return settle({ path: path.resolve(folder) });
-      if (!folder && (code === 0 || code === 1)) return settle({ cancelled: true });
-      settle({ error: "picker-failed" });
-    });
+    child.on("close", (code) => settle(pickerOutcome(code, stdout, stderr, platform)));
   });
 }
