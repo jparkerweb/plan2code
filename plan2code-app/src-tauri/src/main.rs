@@ -865,9 +865,9 @@ fn quit_app(app: &tauri::AppHandle) {
     app.exit(0);
 }
 
-// The cleanup every quit runs: from `quit_app`, and on macOS and Linux also
-// from a signal and from `RunEvent::Exit` for routes that skip `quit_app`.
-// Safe to call twice, and at once from two routes.
+// The quit cleanup for the routes that skip `quit_app` (macOS and Linux): a
+// signal, and `RunEvent::Exit`. Safe to call twice, and at once from two routes.
+#[cfg(unix)]
 fn shutdown(app: &tauri::AppHandle) {
     one_cleanup_at_a_time(|| shutdown_now(app));
 }
