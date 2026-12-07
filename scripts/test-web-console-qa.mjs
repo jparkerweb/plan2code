@@ -432,7 +432,7 @@ test("kept attachments are served read-only from the session's spec, by their ex
   assert.match(kept, /realpathSync/);
   assert.match(kept, /path\.dirname\(real\)\.toLowerCase\(\) !== realDir\.toLowerCase\(\)/, "only files directly in attachments/");
   const render = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "render.js"), "utf8");
-  assert.match(render, /return "\/attachments\/" \+ kept\[1\]\.toLowerCase\(\)/);
+  assert.match(render, /return "attachments\/" \+ kept\[1\]\.toLowerCase\(\)/);
   assert.match(render, /function isComment\(t\)/, "HTML comments are not shown");
   assert.match(render, /"!": \{ mark: "!", label: "blocked"/, "a blocked task gets its marker");
 });

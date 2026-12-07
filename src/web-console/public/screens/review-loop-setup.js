@@ -42,7 +42,7 @@ export async function openReviewLoopSetup(spec) {
   const mine = page.reviewLoopSetup;
   let res;
   try {
-    res = await fetch("/review-loop-setup?facts=1" + (dir ? "&spec=" + encodeURIComponent(dir) : ""), { cache: "no-store" });
+    res = await fetch("review-loop-setup?facts=1" + (dir ? "&spec=" + encodeURIComponent(dir) : ""), { cache: "no-store" });
   } catch {
     res = null;
   }
@@ -97,7 +97,7 @@ function ensureResolved(s) {
     s.facts.resolved = null;
     return;
   }
-  fetch("/review-loop-setup?agent=" + encodeURIComponent(agent), { cache: "no-store" })
+  fetch("review-loop-setup?agent=" + encodeURIComponent(agent), { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null)
     .then((answer) => {
@@ -371,7 +371,7 @@ async function saveNotify(s) {
   if (url === (facts.notifyUrl || "") && f.notifyKind === (facts.notifyKind || "query") && param === (facts.notifyParam || "message")) return "";
   let current = null;
   try {
-    const res = await fetch("/loop-setup", { cache: "no-store" });
+    const res = await fetch("loop-setup", { cache: "no-store" });
     current = res.ok ? await res.json() : null;
   } catch {
     current = null;
@@ -379,7 +379,7 @@ async function saveNotify(s) {
   if (!current) return "The notification address could not be saved. Try again.";
   // The loop's own screen drops these two before it saves; the store rejects them as unknown fields.
   const { remembered, saved, ...entry } = current;
-  const { status, body } = await postJson("/loop-setup", { ...entry, notifyKind: f.notifyKind, notifyUrl: url, notifyParam: param });
+  const { status, body } = await postJson("loop-setup", { ...entry, notifyKind: f.notifyKind, notifyUrl: url, notifyParam: param });
   if (status !== 200 || !body || body.ok !== true) {
     return Array.isArray(body && body.problems) && body.problems.length ? body.problems.join(" ") : "The notification address could not be saved. Try again.";
   }
@@ -420,7 +420,7 @@ async function startReviewLoop(s) {
     redraw();
     return;
   }
-  const { status, body } = await postJson("/review-loop-setup", reviewSetupBody(f));
+  const { status, body } = await postJson("review-loop-setup", reviewSetupBody(f));
   if (page.reviewLoopSetup !== s) return;
   if (status !== 200 || !body || body.ok !== true) {
     s.starting = false;

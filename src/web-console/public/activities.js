@@ -29,7 +29,7 @@
 // per game. Adding a game is one file and one line here. No DOM access and no imports: the page and `node --test` both
 // import this file.
 
-const entry = (id, title, blurb, more = {}) => Object.freeze({ id, title, blurb, module: `/activities/${id}.js`, ...more });
+const entry = (id, title, blurb, more = {}) => Object.freeze({ id, title, blurb, module: `activities/${id}.js`, ...more });
 
 export const ACTIVITIES = Object.freeze([
   entry("snake", "Snake", "Eat, grow and dodge. Every level brings something new.", { music: 70 }),
@@ -43,7 +43,7 @@ export const ACTIVITIES = Object.freeze([
   entry("fuse", "Hot Potato", "Pass the bomb before it blows. Last one standing wins."),
   entry("hop", "Crossing Rush", "Hop through traffic and rivers. Race your rivals to the top."),
   entry("bounce", "Bounce Road", "Toy-car mayhem: jump, stomp, fire rockets and beat five bosses. No two runs alike.", { music: 70 }),
-  entry("ghoul", "Ghoul Rush", "Run and gun through a pitch-dark haunted house. Keep moving.", { music: 65, module: "/activities/ghoul-rush/ghoul.js" }),
+  entry("ghoul", "Ghoul Rush", "Run and gun through a pitch-dark haunted house. Keep moving.", { music: 65, module: "activities/ghoul-rush/ghoul.js" }),
   entry("flock", "Flock Dash", "Lead your flock through the sunset sky. Dodge everything, keep the line.", { music: 70 }),
 ]);
 

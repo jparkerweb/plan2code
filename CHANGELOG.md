@@ -4,6 +4,28 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.2.7 (2026-12-05)
+
+### 🔧 Changed
+
+- **For contributors**: console page URLs must be page-relative (`fetch("state")`, not `fetch("/state")`). `scripts/test-web-console-relative-urls.mjs` enforces it.
+- **For contributors**: on macOS, the `app` workflow fails when the dashboard never connects inside the app (manual runs and pull requests labeled `full-matrix`).
+
+### 🐛 Fixed
+
+- **Desktop app**: on macOS the dashboard shows in the app's window. WebKit gives that frame no cookie, so it signs in by a path prefix.
+- **Desktop app**: on macOS the window appears about a second after start instead of after about seven.
+- **Desktop app**: on macOS and Linux, every quit (close button, menu, Dock, Ctrl+C, a closed terminal, `kill`) stops the agent, what it started and the dashboards it opened. An agent that ends by itself still leaves running what it was asked to keep running.
+- **Desktop app**: on macOS, Cmd+Q and the menu's Quit ask first while an agent is running.
+- **Desktop app**: on macOS and Linux, a start from the Dock, Finder or a desktop entry finds Node and agents set up in your shell's interactive config, such as nvm in `~/.zshrc`. When the shell's login config takes over 5 seconds, or its interactive config over 10, and Node is missing or too old, the Node check names the slow shell and offers Check again instead of asking you to install Node.
+- **Desktop app**: on macOS, Ctrl+V in the terminal goes to the agent, so Claude Code can take a pasted picture, and Cmd+V pastes without a Paste menu.
+- **Desktop app**: on macOS, the Dock shows Planny's icon and the window opens in front of the terminal that started it.
+- **Desktop app**: after Change project, "The console stopped" no longer covers the new project, and Stop now in either loop no longer holds up the window.
+- **Web console and launcher**: on macOS, a failed folder picker says so instead of acting like Cancel. On every system, Browse opens at the nearest folder that still exists.
+- **Web console**: a dashboard whose page goes away without saying so (an app that crashed or was force quit, a killed browser) stops two minutes later instead of after its 30-minute idle limit.
+- **Web console**: User Preferences' Card width choices no longer overlap at the Narrow width, and the page-closed signal is no longer refused in Safari and the macOS app.
+- **Quick Task**: the See it running and Does it look right? cards no longer say nothing has been changed yet.
+
 ## v3.2.6 (2026-12-04)
 
 ### ✨ Added

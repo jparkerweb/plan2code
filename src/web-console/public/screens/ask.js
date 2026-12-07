@@ -592,7 +592,7 @@ async function postChat(pend) {
   let res = null;
   let body = {};
   try {
-    res = await fetch("/chat", {
+    res = await fetch("chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -641,7 +641,7 @@ async function newConversation() {
   let res = null;
   let body = {};
   try {
-    res = await fetch("/chat", {
+    res = await fetch("chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ reset: true, conversation: askConversation() }),
@@ -674,7 +674,7 @@ async function decideChat(re, decision, text) {
   let ok = false;
   let body = {};
   try {
-    const res = await fetch("/chat/decision", {
+    const res = await fetch("chat/decision", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ re, decision, text: text.trim() || undefined, conversation: askConversation() }),
@@ -1176,7 +1176,7 @@ export async function saveSubagents() {
   };
   save.disabled = true;
   status.textContent = "";
-  const res = await postJson("/subagents", body);
+  const res = await postJson("subagents", body);
   save.disabled = false;
   // The next state frame redraws the button.
   if (res.status === 200) {

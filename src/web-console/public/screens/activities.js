@@ -654,7 +654,10 @@ async function loadGame(entry) {
   if (games.has(entry.id)) return games.get(entry.id);
   if (!loading.has(entry.id)) {
     const made = (async () => {
-      const def = entry.game || (await import(entry.module)).default;
+      // `module` is page-relative: import() refuses a bare specifier and
+      // resolves a relative one against this module, so it is resolved
+      // against the page first.
+      const def = entry.game || (await import(new URL(entry.module, document.baseURI).href)).default;
       defs.set(entry.id, def);
       if (def.lowerIsBetter) lowerIsBetter.add(entry.id);
       else lowerIsBetter.delete(entry.id);

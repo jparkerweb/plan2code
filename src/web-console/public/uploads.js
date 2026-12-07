@@ -26,8 +26,8 @@ import { step } from "./notepad.js";
 export const CHAT_IMAGES = "__chat";
 
 // An upload's server path is `<session>/uploads/<uuid>.<ext>`; the page serves
-// it at /uploads/<uuid>.<ext>.
-export const uploadUrl = (img) => img.url || "/uploads/" + String(img.path || "").split(/[\\/]/).pop();
+// it at uploads/<uuid>.<ext>, relative to itself.
+export const uploadUrl = (img) => img.url || "uploads/" + String(img.path || "").split(/[\\/]/).pop();
 
 // A page with its corner folded, drawn inline: the CSP allows no icon font.
 function pageIcon() {
@@ -236,7 +236,7 @@ function setNoteImages(itemId, list) {
 
 // Where an attachment is deleted from. Documents have no `url`, so their
 // route is built from the path, as uploadUrl does.
-export const deleteUrl = (entry) => entry.url || "/uploads/" + String(entry.path || "").split(/[\\/]/).pop();
+export const deleteUrl = (entry) => entry.url || "uploads/" + String(entry.path || "").split(/[\\/]/).pop();
 
 // The files in a paste worth attaching: images and allowed documents. A paste
 // with none of them is left to paste as text.
@@ -258,7 +258,7 @@ async function uploadBlob(itemId, key, blob) {
   let body = null;
   let status = 0;
   try {
-    const res = await fetch("/upload", {
+    const res = await fetch("upload", {
       method: "POST",
       headers: {
         "content-type": isFile ? "application/octet-stream" : "image/jpeg",

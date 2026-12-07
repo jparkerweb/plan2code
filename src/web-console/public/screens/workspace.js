@@ -54,7 +54,7 @@ export async function syncWorkspaceScope(spec) {
   page.scopeMine = want;
   if ((page.wsFrame.scope || "") === want || scopeAsked === want) return;
   scopeAsked = want;
-  const { status, body } = await postJson("/workspace/scope", { spec: want });
+  const { status, body } = await postJson("workspace/scope", { spec: want });
   if (status === 200 && body && Array.isArray(body.folders)) page.wsFrame = { ...page.wsFrame, ...body };
   scopeAsked = null;
   if ($("workspace-modal").open) renderWorkspace();
@@ -83,7 +83,7 @@ let wsBusy = false;
 export async function openWorkspace() {
   const dlg = $("workspace-modal");
   try {
-    const res = await fetch("/workspace?check=1", { cache: "no-store" });
+    const res = await fetch("workspace?check=1", { cache: "no-store" });
     if (res.ok) page.wsFrame = await res.json();
   } catch {}
   wsConfirm = null;
@@ -203,7 +203,7 @@ function workspaceField(f, field, labelText) {
       input.value = saved();
       return showError("");
     }
-    const { status, body } = await postJson("/workspace/edit", { id: f.id, [field]: value });
+    const { status, body } = await postJson("workspace/edit", { id: f.id, [field]: value });
     // An earlier "Added as @x" is out of date once the list moves on.
     if (status === 200) {
       setAddMsg("");
@@ -271,7 +271,7 @@ function paintWorkspaceRow(li, f) {
     go.type = "button";
     go.addEventListener("click", async () => {
       go.disabled = true;
-      const { status } = await postJson("/workspace/remove", { id: f.id });
+      const { status } = await postJson("workspace/remove", { id: f.id });
       wsConfirm = null;
       if (status === 200) setAddMsg("");
       if (status !== 200) setAddMsg(`@${f.name} could not be removed. Try again.`, "error");
@@ -290,7 +290,7 @@ async function addWorkspaceFolder(path, name) {
   if (!trimmed || wsBusy || loopDriving()) return;
   wsBusy = true;
   $("workspace-add").disabled = true;
-  const { status, body } = await postJson("/workspace/add", name ? { path: trimmed, name } : { path: trimmed });
+  const { status, body } = await postJson("workspace/add", name ? { path: trimmed, name } : { path: trimmed });
   wsBusy = false;
   $("workspace-add").disabled = false;
   if (status === 200) {
@@ -327,7 +327,7 @@ async function browseWorkspace() {
   if (b.disabled || loopDriving()) return;
   b.disabled = true;
   setAddMsg("Waiting for the folder picker…");
-  const { status, body } = await postJson("/workspace/browse", {});
+  const { status, body } = await postJson("workspace/browse", {});
   b.disabled = false;
   if (status === 200 && body.path) {
     setAddMsg("");

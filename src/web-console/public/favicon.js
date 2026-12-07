@@ -69,8 +69,8 @@ export function setFavicon(state) {
   const svgLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
   const pngLink = document.querySelector('link[rel="icon"][type="image/png"]');
   if (state === "plain") {
-    if (svgLink) svgLink.href = "/favicon.svg";
-    if (pngLink) pngLink.href = "/favicon.png";
+    if (svgLink) svgLink.href = "favicon.svg";
+    if (pngLink) pngLink.href = "favicon.png";
     return;
   }
   const url = "data:image/svg+xml," + encodeURIComponent(faviconSvg(state));

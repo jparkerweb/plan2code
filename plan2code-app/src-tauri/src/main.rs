@@ -10,8 +10,13 @@ use plan2code_app_lib::agents::{self, Agent, PermissionMode};
 use plan2code_app_lib::announce::{AnnounceServer, PageNotice};
 use plan2code_app_lib::attention::{self, Badge, Signal};
 use plan2code_app_lib::console_supervisor::{
-    app_origin, origin_of, session_on_disk, ConsoleSupervisor,
+    app_origin, origin_of, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
 };
+#[cfg(unix)]
+use plan2code_app_lib::console_supervisor::{
+    find_console_dir, stop_announced_on_end, stop_console_session,
+};
+use plan2code_app_lib::log;
 use plan2code_app_lib::loop_driver::{self, Hooks, LastLoop, LoopFacts, LoopSlot};
 use plan2code_app_lib::models;
 use plan2code_app_lib::node_check;
@@ -44,6 +49,11 @@ struct AppState {
     page: PageChannel,
     // This window's endpoint for pages the agent's `console.mjs open` wants shown here.
     announce: Arc<Mutex<Option<AnnounceServer>>>,
+    // Every console session an agent announced and the window took, to stop
+    // when that agent ends or the app quits (macOS and Linux). On Windows the
+    // agent's Job Object ends them, so nothing there records or reads this.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    announced: Arc<AnnouncedConsoles>,
     // The Node check's result: it runs on a background thread after the
     // window opens (Task 9.10), so this is unchecked until it reports.
     node: Mutex<NodeReport>,
@@ -85,11 +95,15 @@ struct NodeReport {
 
 /// Run the Node check off the main thread and publish its result: store it,
 /// tell the page, and on a failure show the dialog and end the app, as
-/// `main()` did before the window existed (FR-13).
+/// `main()` did before the window existed (FR-13). When the person's shell
+/// timed out while asked for its PATH, a newer Node may well be installed, so
+/// that dialog offers Check again, which asks the shell once more.
 fn spawn_node_check(app: tauri::AppHandle) {
-    std::thread::spawn(move || {
+    std::thread::spawn(move || loop {
         let status = node_check::check_node();
         let problem = node_check::problem_message(&status);
+        let shell_timed_out = !matches!(status, node_check::NodeStatus::Ok(_))
+            && node_check::shell_timed_out().is_some();
         let version = match &status {
             node_check::NodeStatus::Ok(version) => Some(version.clone()),
             _ => None,
@@ -107,23 +121,42 @@ fn spawn_node_check(app: tauri::AppHandle) {
             *slot = report.clone();
         }
         let _ = app.emit("node-status", &report);
-        if let Some(message) = problem {
-            // The first button is the default: Open nodejs.org, then the app ends either way.
-            let open_site = app
+        let Some(message) = problem else {
+            return;
+        };
+        if shell_timed_out {
+            // Check again is the default; Quit ends the app.
+            let again = app
                 .dialog()
                 .message(&message)
-                .title("Plan2Code needs Node.js")
-                .kind(MessageDialogKind::Error)
+                .title("Plan2Code could not finish looking for Node.js")
+                .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Open nodejs.org".to_string(),
+                    "Check again".to_string(),
                     "Quit".to_string(),
                 ))
                 .blocking_show();
-            if open_site {
-                let _ = open_url("https://nodejs.org");
+            if again {
+                node_check::refresh_path();
+                continue;
             }
             std::process::exit(1);
         }
+        // The first button is the default: Open nodejs.org, then the app ends either way.
+        let open_site = app
+            .dialog()
+            .message(&message)
+            .title("Plan2Code needs Node.js")
+            .kind(MessageDialogKind::Error)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Open nodejs.org".to_string(),
+                "Quit".to_string(),
+            ))
+            .blocking_show();
+        if open_site {
+            let _ = open_url("https://nodejs.org");
+        }
+        std::process::exit(1);
     });
 }
 
@@ -152,13 +185,22 @@ fn platform_info() -> serde_json::Value {
 
 // What the launch card offers per agent: whether its CLI is on PATH (else how
 // to install it), and whether it takes its own reasoning effort; plus the
-// warnings about agents.json.
+// warnings about agents.json. Async, so a refresh, which can spend seconds in
+// the person's shell, runs on a blocking thread instead of freezing the window.
 #[tauri::command]
-fn agent_availability(refresh: Option<bool>) -> serde_json::Value {
+async fn agent_availability(refresh: Option<bool>) -> Result<serde_json::Value, String> {
+    let refresh = refresh == Some(true);
+    tauri::async_runtime::spawn_blocking(move || agent_list(refresh))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// The agent list `agent_availability` answers with.
+fn agent_list(refresh: bool) -> serde_json::Value {
     // "Check again" also works the PATH out again and re-reads the shipped
     // agent list, so a CLI whose installer added a new folder to PATH, or a
     // list an update rewrote, is seen without restarting the app.
-    if refresh == Some(true) {
+    if refresh {
         node_check::refresh_path();
         agents::refresh_agent_list();
     }
@@ -318,16 +360,62 @@ fn agent_for_project(state: &AppState) -> Result<Arc<AgentManager>, String> {
     let agent = Arc::new(AgentManager::new(dir, sink));
     agent.set_before_fresh(before_fresh_hook(state));
     agent.set_forget_session(forget_session_hook(state));
+    // On Windows the agent's Job Object already ends every console it opened.
+    #[cfg(unix)]
+    {
+        let project_dir = agent.folder().clone();
+        let console = Arc::clone(&state.console);
+        agent.set_ended(stop_announced_on_end(
+            Arc::clone(&state.announced),
+            move || followed_sid(&console),
+            move |sid| stop_announced_console(&project_dir, sid),
+        ));
+    }
     *guard = Some(Arc::clone(&agent));
     Ok(agent)
+}
+
+// The session the window's console supervisor follows, if any.
+#[cfg(unix)]
+fn followed_sid(console: &Mutex<Option<ConsoleSupervisor>>) -> Option<String> {
+    console
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(|sup| sup.session().sid.clone())
+}
+
+// The project's folder, or the current one with none chosen.
+#[cfg(unix)]
+fn project_folder(state: &AppState) -> std::path::PathBuf {
+    state
+        .project
+        .lock()
+        .ok()
+        .and_then(|p| p.as_ref().map(|p| p.dir.clone()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+// Stops one console an agent announced, from that agent's project folder. A
+// failure is only logged, since no page is left to show it.
+#[cfg(unix)]
+fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
+    let stopped = find_console_dir()
+        .and_then(|console_dir| stop_console_session(&console_dir, project_dir, sid));
+    if let Err(error) = stopped {
+        log::line(&format!(
+            "plan2code: could not stop the console {sid}: {error}"
+        ));
+    }
 }
 
 // What New Session does before the fresh agent starts. It leaves the brief for
 // the dashboard, from the console session running now, then forgets that
 // session, so the fresh agent's `open` starts one of its own: a session that
 // joined the old one would carry its meter along, still red after the very
-// press the red meter asks for. The old console is left to shut itself down
-// once the frame moves on to the new page.
+// press the red meter asks for. The old console is left running under the
+// window until the new page takes over: on macOS and Linux the app stops it
+// then (`take_announced`); elsewhere it shuts itself down once its page is gone.
 fn before_fresh_hook(state: &AppState) -> BeforeFresh {
     let console = Arc::clone(&state.console);
     let announce = Arc::clone(&state.announce);
@@ -376,6 +464,8 @@ fn current_agent(state: &AppState) -> Option<Arc<AgentManager>> {
 /// once announced a test's throwaway console, the window followed it, and
 /// when the test shut it down the reconnect opened an empty dashboard, so the
 /// build's own page was never seen again.
+/// On macOS and Linux, a console an ended agent left under the window stops
+/// here, since the window has moved on from it.
 fn take_announced(
     state: &AppState,
     notice: &PageNotice,
@@ -392,6 +482,10 @@ fn take_announced(
     if notice.workflow == "setup" {
         return false;
     }
+    // The agent opened it: it ends with that agent, or with the app (on
+    // Windows the agent's Job Object ends it).
+    #[cfg(unix)]
+    state.announced.record(&notice.sid);
     if let Ok(mut guard) = state.console.lock() {
         match guard.as_mut() {
             Some(sup) => sup.follow(&notice.url, &notice.sid),
@@ -409,6 +503,13 @@ fn take_announced(
                 }
             }
         }
+    }
+    #[cfg(unix)]
+    {
+        let project_dir = project_folder(state);
+        state.announced.stop_left(&notice.sid, move |sid| {
+            stop_announced_console(&project_dir, sid)
+        });
     }
     true
 }
@@ -462,7 +563,10 @@ fn refuse_while_looping(state: &AppState, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+// Async, like the other commands that may wait on the PATH lookup: the first start
+// can wait for the person's shell (node_check::resolved_path), and must not freeze
+// the window meanwhile.
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // one argument per key the frontend passes to invoke
 fn agent_start(
     app: tauri::AppHandle,
@@ -505,7 +609,7 @@ fn agent_resize(state: State<'_, AppState>, cols: u16, rows: u16) -> Result<(), 
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn agent_restart(state: State<'_, AppState>) -> Result<(), String> {
     refuse_while_looping(&state, "agent")?;
     current_agent(&state)
@@ -687,6 +791,16 @@ fn confirm_quit(app: &tauri::AppHandle) {
         QuitCase::Waiting => MessageDialogKind::Info,
         QuitCase::Working => MessageDialogKind::Warning,
     };
+    // Closing the window while another app is in front leaves this app inactive, and its web
+    // view ignores the first click on an inactive window; a minimized window would show the
+    // question to nobody. So the window is unminimized and focused before it asks.
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        let _ = window.set_focus();
+    }
     // Off Windows the shell's own modal asks, with Stay first and focused, so Stay is the default
     // answer everywhere (the plugin's box makes Quit the default). The OS box is the fallback for a
     // page that cannot show it. Both wait off the event loop.
@@ -737,28 +851,106 @@ fn agent_is_active(app: &tauri::AppHandle) -> bool {
         || current_agent(&state).is_some_and(|agent| agent.is_active())
 }
 
-// Stops the loop, the agent, then the console, then exits. The loop goes first:
-// its record is dropped without a word to the page, so its watch thread never
-// takes the ended agent for a crash.
+// Stops everything this app's work left running, then exits.
 fn quit_app(app: &tauri::AppHandle) {
     let restart = RESTART_ON_QUIT.lock().ok().and_then(|mut plan| plan.take());
+    one_cleanup_at_a_time(|| {
+        shutdown_now(app);
+        if let Some(plan) = restart {
+            if let Err(error) = spawn_restart(&plan) {
+                log::line(&format!("plan2code: restart failed: {error}"));
+            }
+        }
+    });
+    app.exit(0);
+}
+
+// The quit cleanup for the routes that skip `quit_app` (macOS and Linux): a
+// signal, and `RunEvent::Exit`. Safe to call twice, and at once from two routes.
+#[cfg(unix)]
+fn shutdown(app: &tauri::AppHandle) {
+    one_cleanup_at_a_time(|| shutdown_now(app));
+}
+
+// Each cleanup step takes its work out of shared state first, so a second
+// route that ran meanwhile (Ctrl+C during the bar's Quit, Dock Quit during a
+// signal's cleanup) would find nothing left, exit, and cut the first one
+// short. It waits for the first to finish instead.
+fn one_cleanup_at_a_time<T>(cleanup: impl FnOnce() -> T) -> T {
+    static CLEANUP: Mutex<()> = Mutex::new(());
+    let _running = CLEANUP.lock().unwrap_or_else(|e| e.into_inner());
+    cleanup()
+}
+
+fn shutdown_now(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
+    shutdown_with(&state);
+    #[cfg(unix)]
+    {
+        let project_dir = project_folder(&state);
+        stop_other_announced(&state, |sid| stop_announced_console(&project_dir, sid));
+    }
+}
+
+// Stops the loops, the agent, then the console, each before returning: the app
+// may exit straight after, and a stop left to a thread would lose that race.
+// The loops go first: their records are dropped without a word to the page, so
+// their watch threads never take the ended agent for a crash.
+fn shutdown_with(state: &AppState) {
     loop_driver::abandon(&state.loop_run);
     review_loop::abandon(&state.review_run);
-    if let Some(agent) = current_agent(&state) {
+    if let Some(agent) = current_agent(state) {
         agent.stop();
     }
+    settle_agent_ends(state);
     if let Ok(mut guard) = state.console.lock() {
         if let Some(mut console) = guard.take() {
-            let _ = console.stop();
+            if let Err(error) = stop_supervised(state, &mut console) {
+                let sid = &console.session().sid;
+                log::line(&format!(
+                    "plan2code: could not stop the console {sid}: {error}"
+                ));
+            }
         }
     }
-    if let Some(plan) = restart {
-        if let Err(error) = spawn_restart(&plan) {
-            eprintln!("plan2code: restart failed: {error}");
+}
+
+// After `shutdown_with`, stops every announced console still recorded, side by
+// side on threads of their own, each bounded by the console stop's deadline, so
+// a quit waits for the slowest one, not their sum. On Windows the agent's Job
+// Object ends those consoles.
+#[cfg(unix)]
+fn stop_other_announced(state: &AppState, stop_sid: impl Fn(&str) + Sync) {
+    let sids = state.announced.take_all();
+    let stop_sid = &stop_sid;
+    std::thread::scope(|scope| {
+        for sid in &sids {
+            scope.spawn(move || stop_sid(sid));
         }
-    }
-    app.exit(0);
+    });
+}
+
+// Waits for the threads an agent's end or a new page started (macOS and Linux)
+// to finish stopping consoles and deciding whether the followed one stays
+// recorded. Call it before taking the console lock: an end's thread takes that
+// lock too, and a decision made after the stop would record the console again.
+fn settle_agent_ends(state: &AppState) {
+    #[cfg(unix)]
+    state.announced.finish_stops();
+    #[cfg(not(unix))]
+    let _ = state;
+}
+
+// Stops the console the window follows and, on macOS and Linux, forgets it as
+// an announced one, so no later agent's end or quit stops it again. Call
+// `settle_agent_ends` before taking the console lock.
+fn stop_supervised(state: &AppState, sup: &mut ConsoleSupervisor) -> Result<(), String> {
+    let stopped = sup.stop();
+    #[cfg(unix)]
+    state.announced.forget(&sup.session().sid);
+    #[cfg(not(unix))]
+    let _ = state;
+    stopped
 }
 
 // The console page's state, told on every change (`attention` from the page):
@@ -1140,9 +1332,10 @@ fn teardown_project(state: &AppState) -> Result<(), String> {
         agent.stop();
     }
     *state.agent.lock().map_err(|e| e.to_string())? = None;
+    settle_agent_ends(state);
     if let Ok(mut guard) = state.console.lock() {
         if let Some(mut sup) = guard.take() {
-            let _ = sup.stop();
+            let _ = stop_supervised(state, &mut sup);
         }
     }
     // The new project's agent asks the window which session is current and
@@ -1311,7 +1504,10 @@ fn console_stop(state: State<'_, AppState>) -> Result<(), String> {
 
 /// Stop the console but keep its supervisor, so a start after a stop opens
 /// the same session again instead of finding nothing to start.
+/// Unlike the other stops, it leaves an announced console recorded, since the
+/// supervisor may start it again; it then stops as any announced console does.
 fn console_stop_impl(state: &AppState) -> Result<(), String> {
+    settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(sup) = guard.as_mut() {
         sup.stop()?;
@@ -1348,9 +1544,10 @@ fn console_setup_start_impl(state: &AppState, origin: &str) -> Result<serde_json
     // The setup console starts before the old one is stopped: a failed open
     // (a missing console.mjs, a dead session store) leaves what was showing.
     let sup = ConsoleSupervisor::start_with_workflow(dir, origin.to_string(), "setup")?;
+    settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(mut old) = guard.take() {
-        let _ = old.stop();
+        let _ = stop_supervised(state, &mut old);
     }
     let session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
     *guard = Some(sup);
@@ -1591,7 +1788,7 @@ fn loop_stop_after_phase(
 // once. The page asked the person first ("End the agent now? This phase's
 // changes stay uncommitted."); the strip says Stopping, and the driver tells
 // the stop screen on its next look.
-#[tauri::command]
+#[tauri::command(async)]
 fn loop_stop_now(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let agent = current_agent(&state);
     // The event goes out before the agent is ended (which can take a while), so
@@ -1696,7 +1893,7 @@ fn review_loop_stop_after(
 
 // Stop now: the flag first, then the agent ends at once. Nothing more is
 // committed; the stop screen offers Keep or Discard for the partial changes.
-#[tauri::command]
+#[tauri::command(async)]
 fn review_loop_stop_now(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let agent = current_agent(&state);
     review_loop::request_stop_now(&state.review_run, agent.as_deref(), |event| {
@@ -1882,9 +2079,10 @@ fn loop_dashboard(state: State<'_, AppState>) -> Result<serde_json::Value, Strin
     if let Some(agent) = current_agent(&state) {
         agent.stop();
     }
+    settle_agent_ends(&state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(mut sup) = guard.take() {
-        let _ = sup.stop();
+        let _ = stop_supervised(&state, &mut sup);
     }
     let sup = ConsoleSupervisor::start(dir, origin)?;
     let session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
@@ -1903,21 +2101,25 @@ fn first_launch(app: &tauri::AppHandle) -> bool {
 
 // macOS gets a real menu bar: Plan2Code (About, Check for Updates, Help, Quit) and the standard Edit
 // menu, so Copy, Paste and Select All work in the page's fields. The three custom items tell the
-// page (the same actions as the bar's "..." menu); Quit is the predefined one, and the exit it asks
-// for goes through the quit check in the run loop below.
+// page (the same actions as the bar's "..." menu). Quit is the app's own item, id `quit` on Cmd+Q,
+// not the predefined one: that sends `terminate:`, which never raises `ExitRequested`, so it would
+// quit with no prompt while an agent works.
 #[cfg(target_os = "macos")]
 fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let about = MenuItemBuilder::with_id("about", "About Plan2Code").build(app)?;
     let check = MenuItemBuilder::with_id("check-updates", "Check for Updates...").build(app)?;
     let help = MenuItemBuilder::with_id("help", "Plan2Code Help").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Quit Plan2Code")
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
     let app_menu = SubmenuBuilder::new(app, "Plan2Code")
         .item(&about)
         .item(&check)
         .separator()
         .item(&help)
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo()
@@ -1934,9 +2136,52 @@ fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
         let id = event.id().as_ref();
         if matches!(id, "about" | "check-updates" | "help") {
             let _ = app.emit("app-menu", id);
+        } else if id == "quit" {
+            request_quit(app.clone());
         }
     });
     Ok(())
+}
+
+// macOS takes the Dock and Cmd+Tab icon from an `.app` bundle, and the app ships as a bare program
+// (`tauri build --no-bundle`), so it sets the icon itself, as Tauri does in dev builds only.
+#[cfg(target_os = "macos")]
+const APP_ICON_ICNS: &[u8] = include_bytes!("../icons/icon.icns");
+
+#[cfg(target_os = "macos")]
+fn app_icon_image() -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+    use objc2::AllocAnyThread;
+    let data = objc2_foundation::NSData::with_bytes(APP_ICON_ICNS);
+    objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &data)
+}
+
+// Runs from `setup`, on the main thread AppKit requires; anywhere else it only logs.
+#[cfg(target_os = "macos")]
+fn set_app_icon() {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        eprintln!("plan2code: the Dock icon can only be set on the main thread");
+        return;
+    };
+    let Some(icon) = app_icon_image() else {
+        eprintln!("plan2code: the app icon could not be read, so the Dock keeps the default one");
+        return;
+    };
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    // SAFETY: called on the main thread (checked above) with a valid image, as AppKit requires.
+    unsafe { app.setApplicationIconImage(Some(&icon)) };
+}
+
+// A bare program started from a terminal is not made the active app, so its window would open
+// behind that terminal. Called once, at start; later shows leave the active app alone.
+#[cfg(target_os = "macos")]
+fn activate_app() {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        eprintln!("plan2code: the app can only be activated on the main thread");
+        return;
+    };
+    // `activate` needs macOS 14; this one works on every macOS the app runs on.
+    #[allow(deprecated)]
+    objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
 }
 
 fn main() {
@@ -2083,14 +2328,38 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             build_mac_menu(app)?;
+            #[cfg(target_os = "macos")]
+            set_app_icon();
+            #[cfg(target_os = "macos")]
+            activate_app();
+            // A plain `kill`, Ctrl+C or a closed terminal still runs the quit cleanup. `shutdown`,
+            // not `quit_app`: a signal never starts a pending update's restart.
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                if let Err(error) = plan2code_app_lib::term_signal::on_terminate(move || {
+                    shutdown(&handle);
+                    handle.exit(0);
+                }) {
+                    eprintln!("plan2code: a signal may skip the quit cleanup: {error}");
+                }
+            }
             spawn_node_check(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building the Plan2Code app")
         .run(|app, event| {
-            // Cmd+Q and the app menu's Quit on macOS end the app without closing the
-            // window first. An exit asked for in code (`code` is set) is `quit_app`'s own.
+            // Every exit cleans up here, including a quit with no agent active and, on
+            // macOS, Dock Quit, whose `terminate:` raises only this event and never asks.
+            // After `quit_app` it finds nothing left.
+            #[cfg(unix)]
+            if let tauri::RunEvent::Exit = event {
+                shutdown(app);
+            }
+            // An exit not asked for in code (`code: None`) asks first while an agent
+            // works; one with `code` set is `quit_app`'s own. On macOS, Cmd+Q goes through
+            // the app's own Quit item (`build_mac_menu`) and Dock Quit never reaches here.
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..
             } = event
@@ -2184,6 +2453,220 @@ mod tests {
         ));
         assert_eq!(sid_followed(&state), "build");
         let_go(&state);
+    }
+
+    // Windows' Job Object ends an agent's consoles with it: nothing is recorded there.
+    #[cfg(unix)]
+    #[test]
+    fn only_an_accepted_announce_is_recorded_for_the_agents_end() {
+        let state = state_for("project-a");
+        // Refused: outside the console store.
+        assert!(!take_announced(
+            &state,
+            &notice("outside"),
+            app_origin().to_string(),
+            |_| false
+        ));
+        // Refused: an announced setup page.
+        let mut setup = notice("setup-console");
+        setup.workflow = "setup".into();
+        assert!(!take_announced(
+            &state,
+            &setup,
+            app_origin().to_string(),
+            |_| true
+        ));
+        assert!(
+            state.announced.take_all().is_empty(),
+            "nothing refused is recorded"
+        );
+
+        // Accepted while following a console, then while following none.
+        *state.console.lock().unwrap() = Some(following_the_build());
+        assert!(take_announced(
+            &state,
+            &notice("followed"),
+            app_origin().to_string(),
+            |_| true
+        ));
+        let_go(&state);
+        assert!(take_announced(
+            &state,
+            &notice("adopted"),
+            app_origin().to_string(),
+            |_| true
+        ));
+        let_go(&state);
+        assert_eq!(state.announced.take_all(), vec!["followed", "adopted"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_stops_every_announced_console_once_and_is_safe_twice() {
+        let state = state_for("project-a");
+        state.announced.record("s1");
+        state.announced.record("s2");
+        let stopped = Mutex::new(Vec::<String>::new());
+        let stop = |sid: &str| stopped.lock().unwrap().push(sid.to_string());
+
+        shutdown_with(&state);
+        stop_other_announced(&state, stop);
+        // Side by side, so in no set order.
+        let mut both = stopped.lock().unwrap().clone();
+        both.sort();
+        assert_eq!(both, vec!["s1", "s2"], "both, before returning");
+
+        shutdown_with(&state);
+        stop_other_announced(&state, stop);
+        assert_eq!(
+            stopped.lock().unwrap().len(),
+            2,
+            "a second shutdown stops nothing"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_quit_stops_announced_consoles_side_by_side() {
+        // Each stop runs `node`: one after another, three slow ones would cost
+        // the quit three times as long.
+        let state = state_for("project-a");
+        for sid in ["s1", "s2", "s3"] {
+            state.announced.record(sid);
+        }
+        let started = std::time::Instant::now();
+        stop_other_announced(&state, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(600))
+        });
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_millis(1500),
+            "took {took:?}, not side by side"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_never_stops_the_followed_console_a_second_time() {
+        // The window follows the build's console, which the agent announced:
+        // the supervisor stops it, so the announced list must skip it.
+        let state = state_for("project-a");
+        *state.console.lock().unwrap() = Some(following_the_build());
+        state.announced.record("build");
+        state.announced.record("other");
+        let stopped = Mutex::new(Vec::<String>::new());
+
+        shutdown_with(&state);
+        stop_other_announced(&state, |sid| stopped.lock().unwrap().push(sid.to_string()));
+
+        assert_eq!(*stopped.lock().unwrap(), vec!["other"]);
+        assert!(
+            state.console.lock().unwrap().is_none(),
+            "the supervisor was taken"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_waits_for_the_stops_an_agents_end_left_running() {
+        // The agent ended a moment before the quit: its hook is still
+        // stopping that agent's consoles on a thread the exit would cut short.
+        let state = state_for("project-a");
+        let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&stopped);
+        let ended = stop_announced_on_end(
+            Arc::clone(&state.announced),
+            || None,
+            move |sid| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                log.lock().unwrap().push(sid.to_string());
+            },
+        );
+        state.announced.record("s1");
+        ended();
+
+        shutdown_with(&state);
+
+        assert_eq!(
+            *stopped.lock().unwrap(),
+            vec!["s1"],
+            "done before returning"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_page_stops_the_console_an_ended_agent_left_under_the_window() {
+        // New Session: the console the ended agent left under the window stops
+        // once the next agent's page is taken.
+        let state = state_for("project-a");
+        *state.console.lock().unwrap() = Some(following_the_build());
+        state.announced.record("build");
+        let console = Arc::clone(&state.console);
+        let ended = stop_announced_on_end(
+            Arc::clone(&state.announced),
+            move || followed_sid(&console),
+            |_| {},
+        );
+        ended();
+        state.announced.finish_stops();
+
+        assert!(take_announced(
+            &state,
+            &notice("next"),
+            app_origin().to_string(),
+            |_| true
+        ));
+        state.announced.finish_stops();
+
+        assert_eq!(state.announced.take_all(), vec!["next"]);
+        let_go(&state);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_console_the_app_stopped_is_forgotten_so_no_later_end_stops_it_again() {
+        // A project switch stops the followed console its agent announced and
+        // forgets it, so neither the next agent's end nor the quit stops it again.
+        let state = state_for("project-a");
+        *state.console.lock().unwrap() = Some(following_the_build());
+        state.announced.record("build");
+        state.announced.record("other");
+
+        teardown_project(&state).unwrap();
+
+        assert_eq!(state.announced.take_all(), vec!["other"]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_dock_icon_is_the_apps_own_icon_set_and_macos_can_read_it() {
+        let icon = app_icon_image().expect("NSImage reads the bundled icon.icns");
+        let size = icon.size();
+        assert!(
+            size.width > 0.0 && size.height > 0.0,
+            "a drawable image, not an empty one: {size:?}"
+        );
+        // The same artwork the bundle lists for macOS (`bundle.icon` in
+        // tauri.conf.json), not a copy: a renamed bundle icon fails here
+        // instead of leaving the Dock and the bundle apart.
+        let config: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            config["bundle"]["icon"]
+                .as_array()
+                .is_some_and(|icons| icons
+                    .iter()
+                    .any(|icon| icon.as_str() == Some("icons/icon.icns"))),
+            "the bundle lists icons/icon.icns: {}",
+            config["bundle"]["icon"]
+        );
+        assert_eq!(
+            APP_ICON_ICNS,
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.icns")).unwrap()
+        );
     }
 
     #[test]
@@ -2429,7 +2912,7 @@ mod tests {
         // Every entry carries the shared lookup's state: found (on PATH),
         // outside (needing setup, not missing) or missing, with `folder` for
         // where an outside hit lives.
-        let json = agent_availability(None);
+        let json = agent_list(false);
         let entries = json["agents"].as_array().unwrap();
         assert!(!entries.is_empty());
         let mut builtins = 0;
@@ -2446,6 +2929,35 @@ mod tests {
             }
         }
         assert!(builtins >= 3, "claude, devin and codex are listed");
+    }
+
+    #[test]
+    fn a_second_cleanup_waits_for_the_first_to_finish() {
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = {
+            let order = Arc::clone(&order);
+            std::thread::spawn(move || {
+                one_cleanup_at_a_time(|| {
+                    started_tx.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    order.lock().unwrap().push("first done");
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        one_cleanup_at_a_time(|| order.lock().unwrap().push("second ran"));
+        first.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), ["first done", "second ran"]);
+    }
+
+    #[test]
+    fn the_availability_command_gives_the_agent_list() {
+        // A refresh can spend seconds in the person's shell, so the command is a
+        // future that hands the work to a blocking thread; awaited, it gives the same list.
+        let json = tauri::async_runtime::block_on(agent_availability(None))
+            .expect("the blocking task finished");
+        assert_eq!(json, agent_list(false));
     }
 
     /// A real console, the same way `tests/console_supervisor.rs` sets one
@@ -2532,6 +3044,49 @@ mod tests {
         );
         assert_eq!(console_status_impl(&state)["state"], "running");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_console_the_bar_stopped_and_started_again_still_stops_at_the_quit() {
+        // The bar's Reconnect (or a skills update) stops the console its agent
+        // announced and starts it again on the same session; once the window
+        // follows the next agent's page, the quit must still stop that console.
+        let Some((_env, sup)) = real_console() else {
+            return;
+        };
+        let state = state_for("project-a");
+        let sid = sup.session().sid.clone();
+        *state.console.lock().unwrap() = Some(sup);
+        state.announced.record(&sid);
+
+        console_stop_impl(&state).unwrap();
+        console_start_impl(&state).expect("a start after a stop works");
+        assert!(take_announced(
+            &state,
+            &notice("next"),
+            app_origin().to_string(),
+            |_| true
+        ));
+        let stopped_at_quit = Mutex::new(Vec::new());
+        stop_other_announced(&state, |sid| {
+            stopped_at_quit.lock().unwrap().push(sid.to_string())
+        });
+
+        // Stop the real console before asserting, so a failure leaves nothing running.
+        let console_dir = PathBuf::from(std::env::var("PLAN2CODE_CONSOLE_DIR").unwrap());
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        let _ = plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &sid,
+        );
+        assert!(
+            stopped_at_quit.lock().unwrap().contains(&sid),
+            "the quit stops the console the bar started again: {:?}",
+            stopped_at_quit.lock().unwrap()
+        );
     }
 
     #[test]

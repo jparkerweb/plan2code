@@ -39,7 +39,7 @@ export const soundOn = (event) => looks.sound && looks[soundKey(event)];
 const soundPath = (event) =>
   PICKABLE_SOUNDS.includes(event) && looks[soundFileKey(event)] ? `sounds/${looks[soundFileKey(event)]}` : SOUND_EVENTS[event].file;
 
-const audioFor = (path) => (SOUNDS[path] ||= new Audio(`/${path}.mp3`));
+const audioFor = (path) => (SOUNDS[path] ||= new Audio(`${path}.mp3`));
 
 // The Audio a cue last played, so a pick changed mid-sound still stops the right one.
 const soundAudio = (event) => SOUNDS[playingPath[event] || soundPath(event)];

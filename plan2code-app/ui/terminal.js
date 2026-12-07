@@ -139,7 +139,8 @@ export async function mountTerminal(container, { onInput, onResize, onFontSize, 
     // Ctrl+C copies while text is selected and is the interrupt otherwise (the Windows Terminal
     // rule; on a Mac it is always the interrupt); Ctrl+Shift+C and Cmd+C always copy.
     // preventDefault on the paste keys: the browser's own paste event would otherwise reach the
-    // terminal a second time.
+    // terminal a second time. On a Mac no key is a paste key here: Cmd+V is left to that paste
+    // event.
     const action = clipboardAction(event, term.hasSelection(), { mac: IS_MAC });
     if (action === 'copy') {
       copySelection();

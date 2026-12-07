@@ -209,7 +209,7 @@ let helpTabs = null;
 async function renderHelpVersion() {
   const slot = $("help-version");
   try {
-    const res = await fetch("/version", { cache: "no-store" });
+    const res = await fetch("version", { cache: "no-store" });
     const { version } = res.ok ? await res.json() : {};
     slot.replaceChildren(...(version ? [releasesLink("Plan2Code v" + version)] : []));
     slot.hidden = !version;

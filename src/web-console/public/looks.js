@@ -139,7 +139,7 @@ export async function syncLooks() {
   if (boot && "looks" in boot) saved = boot.looks ? { looks: boot.looks } : null;
   else {
     try {
-      const res = await fetch("/looks");
+      const res = await fetch("looks");
       if (res.ok) saved = await res.json();
     } catch {}
   }
@@ -184,7 +184,7 @@ function pushLooks() {
       undo();
       return { ok: false, error: error || "Could not save." };
     };
-    return fetch("/looks", {
+    return fetch("looks", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

@@ -208,7 +208,7 @@ export function makeCodeMirrorEditor(parent, { onChange, label }) {
   const root = host.attachShadow({ mode: "open" });
   const sheet = document.createElement("link");
   sheet.rel = "stylesheet";
-  sheet.href = "/notepad-editor.css";
+  sheet.href = "notepad-editor.css";
   const mount = document.createElement("div");
   mount.className = "notepad-cm";
   root.append(sheet, mount);

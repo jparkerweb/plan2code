@@ -234,7 +234,7 @@ function fillNoteBox() {
 async function seedNoteBox(item, ns) {
   const tab = encodeURIComponent(ns.tab);
   try {
-    const res = await fetch("/notepad?tab=" + tab, { cache: "no-store" });
+    const res = await fetch("notepad?tab=" + tab, { cache: "no-store" });
     if (res.status === 404) {
       banner("That Notebook tab is gone; the box starts empty.", "warn");
       return;
@@ -251,7 +251,7 @@ async function seedNoteBox(item, ns) {
   const files = await Promise.all(
     (ns.pictures || []).map(async (id) => {
       try {
-        const r = await fetch("/notepad/images/" + tab + "/" + encodeURIComponent(id) + ".jpg", { cache: "no-store" });
+        const r = await fetch("notepad/images/" + tab + "/" + encodeURIComponent(id) + ".jpg", { cache: "no-store" });
         return r.ok ? new File([await r.blob()], id + ".jpg", { type: "image/jpeg" }) : null;
       } catch {
         return null;
@@ -264,7 +264,7 @@ async function seedNoteBox(item, ns) {
 
 async function pushDraft() {
   try {
-    await fetch("/draft", {
+    await fetch("draft", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded }),
@@ -284,7 +284,7 @@ function agentStale() {
 
 export async function loadState() {
   try {
-    const res = await fetch("/state", { cache: "no-store" });
+    const res = await fetch("state", { cache: "no-store" });
     if (!res.ok) throw new Error(String(res.status));
     const body = await res.json();
     // The same rev is the same state: adopting it again would redraw the page
@@ -759,7 +759,7 @@ function markGone() {
 export function connect() {
   esErrors = 0;
   try {
-    es = new EventSource(lastHave ? "/events?have=" + encodeURIComponent(lastHave) : "/events");
+    es = new EventSource(lastHave ? "events?have=" + encodeURIComponent(lastHave) : "events");
   } catch {
     es = null;
     return startPolling();
@@ -846,7 +846,7 @@ function retryStream() {
 // whether the agent is, whether a state frame went missing, and whether a
 // send is still waiting to be picked up.
 export function checkIn() {
-  fetch("/ping", { method: "POST" })
+  fetch("ping", { method: "POST" })
     .then((r) => (r.ok ? r.json() : null))
     .then((body) => {
       if (!body) return;
@@ -2194,7 +2194,7 @@ export function markSent({ sentIds, sentNotes = {}, summaries, values }) {
   const ns = page.local.noteSent;
   if (ns && sentIds.has(ns.item)) {
     page.local.noteSent = null;
-    fetch("/notepad/tab/sent", {
+    fetch("notepad/tab/sent", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: ns.tab, workflow: ns.workflow, ...(ns.spec ? { spec: ns.spec } : {}) }),
@@ -2223,7 +2223,7 @@ export async function askSuggestions(itemId) {
   const text = note ? note.text : "";
   const images = note ? note.images : [];
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -2275,7 +2275,7 @@ export async function send() {
   $("send-nudge").hidden = true;
   btn.textContent = "Sending…";
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions, reply: replyLines.join("\n") }),
@@ -2327,7 +2327,7 @@ export async function send() {
 // server is the lost-contact state now, with its reconnect help; a server
 // still there was a blip, and Send is the whole fix.
 async function sendLost() {
-  const up = await fetch("/state", { cache: "no-store" })
+  const up = await fetch("state", { cache: "no-store" })
     .then((res) => res.ok)
     .catch(() => false);
   if (up) {
@@ -2489,7 +2489,7 @@ let whereResizeTimer = null;
 // A link the console could not hand to a browser is shown, with a Copy
 // button, for the person to paste into one.
 async function openOutside(href) {
-  const ok = await fetch("/open-link", {
+  const ok = await fetch("open-link", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: href }),
@@ -2503,8 +2503,11 @@ async function openOutside(href) {
 
 export function wireChrome() {
   addEventListener("pagehide", () => {
+    // A keepalive fetch, not sendBeacon: WebKit sends a beacon from a page
+    // with `referrer-policy: no-referrer` with `Origin: null`, which /bye's
+    // origin check refuses.
     try {
-      navigator.sendBeacon("/bye");
+      fetch("bye", { method: "POST", keepalive: true }).catch(() => {});
     } catch {}
     // A page that goes away leaves no dot on the app's taskbar behind it.
     tellAttention("plain");

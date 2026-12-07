@@ -86,7 +86,7 @@ function pauseSwitch(paused) {
     if (pausing) return;
     pausing = true;
     redraw();
-    const { status } = await postJson("/learning/pause", { paused: !paused });
+    const { status } = await postJson("learning/pause", { paused: !paused });
     pausing = false;
     if (status !== 200) {
       hooks.banner(
@@ -567,7 +567,7 @@ async function openLessons() {
   body.replaceChildren(el("p", "md-p", "Reading…"));
   dlg.showModal();
   try {
-    const res = await fetch("/learning/lessons", { cache: "no-store" });
+    const res = await fetch("learning/lessons", { cache: "no-store" });
     if (res.status !== 200) throw new Error(String(res.status));
     const { files, follows } = await res.json();
     body.replaceChildren();
