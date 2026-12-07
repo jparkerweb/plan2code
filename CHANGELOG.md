@@ -11,6 +11,7 @@ All notable changes to Plan2Code will be documented in this file.
 - The web console and the desktop app's window can wear a theme: colors, fonts, corners, density, a background, SVG art and the sky behind Planny, picked from twenty-four built-ins or your own.
 - A new Themes skill makes a theme from words or a picture, previews it live on the page, and saves, exports, imports and fixes themes.
 - Every theme is checked before it is used (SVG allow list, size caps, readability); a broken one is never applied, and Use Default, Ctrl+Shift+D and `console.mjs theme default` always bring Default back.
+- A **Visual Overview** button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work in front of you as one self-contained HTML picture — the map, the plan, an X-ray answer or a diagnosis — saved with the work and opened in your browser.
 
 ### ✨ Added
 
@@ -19,12 +20,17 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: a Moving art switch in Appearance; a theme's moving art holds still on your turn and under reduce motion.
 - **Desktop app**: the window's bar, menus, terminal and title bar follow the theme, with the app's own way back to Default (Ctrl+Shift+D or Cmd+Shift+D, the ... menu, and Use Default Theme in the macOS menu).
 - **Skills**: the Themes skill (`/plan2code-themes`, the last card on the dashboard) makes, previews, saves, exports, imports and fixes themes.
+- **Web console**: a **Visual Overview** button beside Write a brief — lit in Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved — takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
+- **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
+- **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual Overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
 
 ### 🔧 Changed
 
 - **Web console**: the light and dark choice in Appearance is now called Mode.
 - **For contributors**: `scripts/css-snapshot.mjs` records every element's computed style on every console screen, for a before-and-after check of a stylesheet change; the theme core is covered by `test-web-console-themes.mjs`, `test-web-console-page-themes.mjs` and `test-script-themes.mjs`.
 - **Web console**: the Quick task card now offers Start with a note from your Notebook with a spec picked too, not only on Start fresh; only a folder of saved prototypes, which opens on a recap instead of an idea box, leaves it out.
+- **Web console**: a theme's loose page text sits on a solid plate over page art, so it stays readable.
+- **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
 
 ## v3.2.6 (2026-12-04)
 

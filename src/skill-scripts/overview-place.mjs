@@ -92,6 +92,9 @@ export function placeFor({ root, spec, picture, area }) {
     return { dir, file, path: path.join(dir, file), where: "spec" };
   }
   if (NEEDS_SPEC.has(picture)) {
+    if (spec) {
+      fail(EXIT.NOT_FOUND, "not-found", `The spec folder ${spec} does not exist yet.`, "Draw the picture once the spec folder has been created.");
+    }
     fail(EXIT.NOT_FOUND, "needs-spec", "This picture is saved with its spec; pass --spec specs/<name>", "Pass the spec folder the picture belongs to, as --spec specs/<name>.");
   }
   const dir = machineDir(root);

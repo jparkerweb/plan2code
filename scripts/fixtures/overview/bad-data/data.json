@@ -12,7 +12,7 @@
   "cards": [
     { "id": "a", "src": "q:01", "state": "decided", "title": "A" },
     { "id": "a", "src": "q:02", "state": "open", "title": "A again" },
-    { "id": "c", "src": "q:03", "state": "open", "title": "C", "colour": "red" }
+    { "id": "c", "src": "q:03", "state": "open", "title": "C", "shade": "red" }
   ],
   "links": [
     { "from": "a", "to": "c" },

@@ -191,6 +191,11 @@ test("draw: usage problems are exit 2, a missing data file 3, broken JSON 4 with
   fs.writeFileSync(path.join(root, "ok.json"), JSON.stringify({ picture: "plan", title: "Fine" }));
   assert.equal(overview(["draw", "--picture", "plan", "--data", "ok.json", "--spec", "../outside"], { cwd: root, env }).code, 5);
   assert.equal(overview(["draw", "--picture", "plan", "--data", "ok.json", "--spec", "specs/a/b"], { cwd: root, env }).code, 5);
+  fs.writeFileSync(path.join(root, "map.json"), JSON.stringify({ picture: "map", title: "A map", banner: { kind: "destination", text: "t" }, gauges: ["Requirements", "Feasibility", "Integration", "Risk"].map((label) => ({ label, score: 1, of: 25, bar: 18 })), rail: [] }));
+  const goneSpec = overview(["draw", "--picture", "map", "--data", "map.json", "--spec", "specs/gone"], { cwd: root, env });
+  assert.equal(goneSpec.code, 3);
+  assert.equal(goneSpec.json.error, "not-found");
+  assert.match(goneSpec.json.message, /specs\/gone does not exist yet/);
   const noSource = overview(["draw", "--picture", "plan", "--data", "ok.json", "--source", "gone.md"], { cwd: root, env });
   assert.equal(noSource.code, 3);
 });
