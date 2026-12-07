@@ -520,7 +520,10 @@ async function snapshotNow(page) {
         const parent = el.parentElement;
         const key = parent ? (seen.get(parent) || "") : "";
         const sib = parent ? [...parent.children].indexOf(el) : 0;
-        const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3).join(".") : "";
+        // art-turn and art-still are state the page sets on <html> (whose turn it
+        // is, the Moving art switch), not a look: left out of the key, or every
+        // element's path would change with them.
+        const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter((c) => c && !(el === document.documentElement && (c === "art-turn" || c === "art-still"))).slice(0, 3).join(".") : "";
         const path = (parent ? key + ">" : "") + el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (cls ? "." + cls : "") + "[" + sib + "]";
         seen.set(el, path);
         const cs = getComputedStyle(el);

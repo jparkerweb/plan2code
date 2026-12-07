@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "name": "Aurora",
+  "author": "Plan2Code",
+  "description": "Northern lights: ribbons of green, cyan and violet over a polar night (or a pale polar morning), a cabin with smoke from its chimney and glints in the air.",
+  "light": {
+    "colors": {
+      "page": "#f4faf8",
+      "panel": "#ffffff",
+      "ink": "#12343a",
+      "line": "#d0e5df",
+      "ok": "#0f7551",
+      "warn": "#b93838",
+      "working": "#805b08"
+    },
+    "overrides": {
+      "ink-2": "#35555b",
+      "ink-3": "#4f6d72",
+      "lvl-0": "#4f6d72",
+      "lvl-1": "#0c7489",
+      "lvl-1-soft": "#dceef1",
+      "lvl-3": "#6d4fc4",
+      "lvl-3-soft": "#eae6f8",
+      "focus": "#0c7489",
+      "bg-image": "linear-gradient(160deg, #f4faf8, #eaf3fb)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0a1418",
+      "panel": "#0f1c22",
+      "ink": "#e3f6f1",
+      "line": "#213d44",
+      "ok": "#6ee7a8",
+      "warn": "#ffa0a0",
+      "working": "#f2d27a"
+    },
+    "overrides": {
+      "ink-2": "#b0cfc9",
+      "ink-3": "#8cb0aa",
+      "lvl-0": "#8cb0aa",
+      "lvl-1": "#62d8e8",
+      "lvl-1-soft": "#11313a",
+      "lvl-3": "#c3a2ff",
+      "lvl-3-soft": "#25254a",
+      "focus": "#62d8e8",
+      "bg-image": "linear-gradient(160deg, #0a1418 0%, #0b2226 50%, #151634 100%)"
+    }
+  },
+  "highlight": "yours",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Archivo",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><defs><linearGradient id='a' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#3ddc97' stop-opacity='0'/><stop offset='0.3' stop-color='#3ddc97' stop-opacity='0.26'/><stop offset='0.7' stop-color='#3ddc97' stop-opacity='0.26'/><stop offset='1' stop-color='#3ddc97' stop-opacity='0'/></linearGradient><linearGradient id='b' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#4cc9f0' stop-opacity='0'/><stop offset='0.3' stop-color='#4cc9f0' stop-opacity='0.22'/><stop offset='0.7' stop-color='#4cc9f0' stop-opacity='0.22'/><stop offset='1' stop-color='#4cc9f0' stop-opacity='0'/></linearGradient><linearGradient id='c' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#b388ff' stop-opacity='0'/><stop offset='0.3' stop-color='#b388ff' stop-opacity='0.22'/><stop offset='0.7' stop-color='#b388ff' stop-opacity='0.22'/><stop offset='1' stop-color='#b388ff' stop-opacity='0'/></linearGradient></defs><path d='M-100 420C200 220 420 520 760 330C1040 180 1300 420 1700 250' fill='none' stroke='url(#a)' stroke-width='120' stroke-linecap='round'/><path d='M-100 520C260 380 520 600 860 430C1120 300 1360 480 1700 370' fill='none' stroke='url(#b)' stroke-width='80' stroke-linecap='round'/><path d='M-100 320C240 160 500 380 820 240C1080 130 1340 300 1700 170' fill='none' stroke='url(#c)' stroke-width='70' stroke-linecap='round'/><path d='M0 800L160 700L280 770L430 660L600 790L760 710L900 800L1080 690L1240 780L1400 700L1600 790L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.6'/><path d='M0 850C300 822 580 842 860 852C1140 862 1400 838 1600 830L1600 900L0 900Z' fill='{{panel}}' fill-opacity='0.92'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(40 -8) scale(0.8)'><circle cx='171' cy='44' r='5' fill='{{ink-3}}' fill-opacity='0.5'><animate attributeName='cy' values='44;12' dur='4.5s' begin='0s' repeatCount='indefinite'/><animate attributeName='cx' values='171;160' dur='4.5s' begin='0s' repeatCount='indefinite'/><animate attributeName='r' values='3;8' dur='4.5s' begin='0s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4.5s' begin='0s' repeatCount='indefinite'/></circle><circle cx='171' cy='44' r='5' fill='{{ink-3}}' fill-opacity='0.5'><animate attributeName='cy' values='44;12' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/><animate attributeName='cx' values='171;160' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/><animate attributeName='r' values='3;8' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/></circle><circle cx='171' cy='44' r='5' fill='{{ink-3}}' fill-opacity='0.5'><animate attributeName='cy' values='44;12' dur='4.5s' begin='-3s' repeatCount='indefinite'/><animate attributeName='cx' values='171;160' dur='4.5s' begin='-3s' repeatCount='indefinite'/><animate attributeName='r' values='3;8' dur='4.5s' begin='-3s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4.5s' begin='-3s' repeatCount='indefinite'/></circle><rect x='165' y='44' width='12' height='22' fill='{{ink-3}}'/><path d='M130 80L184 44L238 80Z' fill='{{ink-2}}'/><path d='M130 80L184 44L238 80' fill='none' stroke='{{panel}}' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/><rect x='142' y='80' width='84' height='80' fill='{{line}}'/><path d='M142 96H226M142 112H226M142 128H226' stroke='{{ink-3}}' stroke-width='1.2' stroke-opacity='0.5'/><rect x='154' y='90' width='24' height='22' rx='2' fill='{{working}}'/><path d='M166 90V112M154 101H178' stroke='{{ink-2}}' stroke-width='2'/><rect x='194' y='92' width='20' height='68' rx='2' fill='{{ink-2}}'/><circle cx='198.500' cy='126' r='1.800' fill='{{working}}'/><path d='M96 160L108 118L120 160Z' fill='{{ink-3}}' fill-opacity='0.7'/><rect x='142' y='159' width='84' height='60' fill='{{line}}'/><rect x='194' y='159' width='20' height='60' fill='{{ink-2}}'/></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.500' fill='{{ok}}' fill-opacity='0.22'/><circle cx='5' cy='5' r='1.600' fill='{{ok}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 1L6 4L9 5L6 6L5 9L4 6L1 5L4 4Z' fill='{{ok}}'/></svg>"
+    ],
+    "colors": [
+      "ok",
+      "highlight"
+    ],
+    "motion": "twinkle",
+    "idle": "moving",
+    "calm": true
+  }
+}

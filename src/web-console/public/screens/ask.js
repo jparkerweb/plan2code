@@ -726,11 +726,14 @@ function asideGrip(aside) {
   };
   // A focusable separator tells a screen reader its value: the panel's height in pixels.
   // Measured after the next frame, once the panel has the height just set (or, drawn fresh, has its content).
+  // Written to the handle on the page now: a redraw mid-drag replaces this one, and the
+  // new handle would otherwise keep the height it was drawn at.
   const announce = () =>
     requestAnimationFrame(() => {
-      grip.setAttribute("aria-valuemin", String(ASIDE_MIN_HEIGHT));
-      grip.setAttribute("aria-valuemax", String(Math.max(ASIDE_MIN_HEIGHT, window.innerHeight - 260)));
-      grip.setAttribute("aria-valuenow", String(Math.round(aside.getBoundingClientRect().height)));
+      const shown = aside.querySelector(".aside-grip") || grip;
+      shown.setAttribute("aria-valuemin", String(ASIDE_MIN_HEIGHT));
+      shown.setAttribute("aria-valuemax", String(Math.max(ASIDE_MIN_HEIGHT, window.innerHeight - 260)));
+      shown.setAttribute("aria-valuenow", String(Math.round(aside.getBoundingClientRect().height)));
     });
   announce();
   grip.addEventListener("pointerdown", (e) => {

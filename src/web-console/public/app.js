@@ -24,7 +24,7 @@ import {
   wakeHoldsChime, wireAsk, wireCards, wireChrome, wireCleanup, wireDashboard, wireDocs, wireEnding,
   wireActivities, wireLoopSetup, wireHelp, launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, wireLooks, wireNotepad, wirePrefs, wireWorkspace,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, wireThemePicker,
 } from "./screens/core.js";
 import { sound } from "./sound.js";
 
@@ -39,12 +39,12 @@ onSave(save);
 useHooks({
   launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, askSuggestions, banner, clearBanner, fitGrowBox, markSent, maybeWelcome, renderFooter, renderSidebar, renderWhere, stagedPayload, syncWorkspaceScope,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, fillSky,
 });
 
 const boot = bootData();
 startLooks(boot);
-fillSky();
+fillSky(boot && boot.theme ? boot.theme.sky : undefined);
 
 wireCards();
 wireWorkspace();
@@ -53,6 +53,7 @@ wireDashboard();
 wireEnding();
 wireLooks();
 wirePrefs();
+wireThemePicker();
 wireCleanup();
 wireDocs();
 wireAsk();

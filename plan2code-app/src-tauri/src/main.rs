@@ -1901,21 +1901,25 @@ fn first_launch(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-// macOS gets a real menu bar: Plan2Code (About, Check for Updates, Help, Quit) and the standard Edit
-// menu, so Copy, Paste and Select All work in the page's fields. The three custom items tell the
-// page (the same actions as the bar's "..." menu); Quit is the predefined one, and the exit it asks
-// for goes through the quit check in the run loop below.
+// macOS gets a real menu bar: Plan2Code (About, Check for Updates, Help, Use Default Theme, Quit)
+// and the standard Edit menu, so Copy, Paste and Select All work in the page's fields. The four
+// custom items tell the page (the same actions as the bar's "..." menu; Use Default Theme resets
+// the shell's own saved theme and then tells the console); Quit is the predefined one, and the exit
+// it asks for goes through the quit check in the run loop below.
 #[cfg(target_os = "macos")]
 fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let about = MenuItemBuilder::with_id("about", "About Plan2Code").build(app)?;
     let check = MenuItemBuilder::with_id("check-updates", "Check for Updates...").build(app)?;
     let help = MenuItemBuilder::with_id("help", "Plan2Code Help").build(app)?;
+    let default_theme =
+        MenuItemBuilder::with_id("use-default-theme", "Use Default Theme").build(app)?;
     let app_menu = SubmenuBuilder::new(app, "Plan2Code")
         .item(&about)
         .item(&check)
         .separator()
         .item(&help)
+        .item(&default_theme)
         .separator()
         .quit()
         .build()?;
@@ -1932,7 +1936,7 @@ fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
-        if matches!(id, "about" | "check-updates" | "help") {
+        if matches!(id, "about" | "check-updates" | "help" | "use-default-theme") {
             let _ = app.emit("app-menu", id);
         }
     });

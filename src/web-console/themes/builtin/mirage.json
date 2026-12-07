@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Mirage",
+  "author": "Plan2Code",
+  "description": "Desert dusk: soft slate blue with warm sand and orange accents, low dunes under a setting sun and a little sand on the wind.",
+  "light": {
+    "colors": {
+      "page": "#fbf9f5",
+      "panel": "#ffffff",
+      "ink": "#3a4149",
+      "line": "#e6e1d8",
+      "ok": "#4b7300",
+      "warn": "#bc3438",
+      "working": "#9a5600"
+    },
+    "overrides": {
+      "ink-2": "#565d66",
+      "ink-3": "#6a7079",
+      "lvl-0": "#646a71",
+      "lvl-1": "#1e7292",
+      "lvl-1-soft": "#e0eef3",
+      "lvl-3": "#7c4fc0",
+      "lvl-3-soft": "#eee8f6",
+      "focus": "#2f7fc4"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#181c26",
+      "panel": "#1d222d",
+      "ink": "#d9d7ce",
+      "line": "#323a4c",
+      "ok": "#d5ff80",
+      "warn": "#f28779",
+      "working": "#ffcd66"
+    },
+    "overrides": {
+      "ink-2": "#b0b3b5",
+      "ink-3": "#8f96a3",
+      "lvl-0": "#8f96a3",
+      "lvl-1": "#5ccfe6",
+      "lvl-1-soft": "#1a3140",
+      "lvl-3": "#dfbfff",
+      "lvl-3-soft": "#2d2946",
+      "focus": "#73d0ff"
+    }
+  },
+  "highlight": "yours",
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Archivo",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><circle cx='1240' cy='700' r='92' fill='{{working}}' fill-opacity='0.3'/><circle cx='1240' cy='700' r='132' fill='{{working}}' fill-opacity='0.1'/><path d='M0 720C200 660 380 650 560 700C760 756 900 640 1120 690C1300 730 1440 700 1600 650L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.55'/><path d='M0 790C240 730 430 760 640 800C860 842 1020 742 1260 780C1400 802 1500 790 1600 770L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.9'/><path d='M640 800C760 780 900 760 1040 752' fill='none' stroke='{{working}}' stroke-width='2' stroke-opacity='0.3' stroke-linecap='round'/><path d='M0 850C300 812 560 838 820 852C1100 868 1380 836 1600 824L1600 900L0 900Z' fill='{{panel}}' fill-opacity='0.9'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g fill='none' stroke='{{ok}}' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='0.75'><path d='M196 160V38' stroke-width='16'/><path d='M196 96H176V70' stroke-width='11'/><path d='M196 80H216V56' stroke-width='11'/><path d='M146 160V112' stroke-width='11'/><path d='M146 136H134V124' stroke-width='8'/></g><g stroke='{{page}}' stroke-width='1.2' stroke-linecap='round' stroke-opacity='0.5'><path d='M196 44V150M146 118V152'/></g><circle cx='196' cy='29' r='4' fill='{{warn}}'/><circle cx='190.500' cy='32' r='2.6' fill='{{warn}}' fill-opacity='0.8'/></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "dust",
+    "idle": "moving",
+    "calm": true
+  }
+}

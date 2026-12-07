@@ -303,18 +303,19 @@ test("a second ending with the same words after Continue starts with live button
   await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "review-loop-continue"));
   assert.equal(await s.page.locator("#review-end-continue").isDisabled(), true, "the press waits on the app");
   // The app starts another round (a blank session, no end card), then it ends the same way again.
-  await s.page.evaluate(async () => {
+  // Both steps in one turn of the page: a frame from the server landing between them
+  // would put the end card back before a wait for "gone" ever saw it leave.
+  const gone = await s.page.evaluate(async () => {
     const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
-    window.__keptEnd = page.S.loopEnd;
+    const kept = page.S.loopEnd;
     delete page.S.loopEnd;
     redraw();
-  });
-  await s.page.locator("#review-end-continue").waitFor({ state: "detached" });
-  await s.page.evaluate(async () => {
-    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
-    page.S.loopEnd = window.__keptEnd;
+    const left = !document.getElementById("review-end-continue");
+    page.S.loopEnd = kept;
     redraw();
+    return left;
   });
+  assert.equal(gone, true, "the round in between has no end card");
   await s.page.locator("#review-end-continue").waitFor();
   assert.equal(await s.page.locator("#review-end-continue").isEnabled(), true, "Continue is live again");
   assert.equal(await s.page.locator("#review-end-signoff").isEnabled(), true, "Sign off is live again");

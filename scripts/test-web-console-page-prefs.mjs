@@ -960,18 +960,18 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
   });
 });
 
-test("a theme change shows Saved level with the Theme legend, outside the fieldset's grid", async (t) => {
+test("a mode change shows Saved level with the Mode legend, outside the fieldset's grid", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
   await s.page.locator('input[name="looks-theme"][value="light"]').check();
-  const mark = s.page.locator('fieldset[data-section="theme"] .prefs-saved');
+  const mark = s.page.locator('fieldset[data-section="mode"] .prefs-saved');
   await mark.filter({ hasText: "Saved" }).waitFor();
   assert.equal(await mark.getAttribute("role"), "status");
   // Out of the fieldset's grid: the three choices still share one row.
   assert.equal(await styleOf(mark, "position"), "absolute");
-  const tops = await s.page.locator('fieldset[data-section="theme"] label').evaluateAll((ls) => ls.map((l) => l.offsetTop));
-  assert.equal(new Set(tops).size, 1, `the theme choices sit on one row: ${tops}`);
+  const tops = await s.page.locator('fieldset[data-section="mode"] label').evaluateAll((ls) => ls.map((l) => l.offsetTop));
+  assert.equal(new Set(tops).size, 1, `the mode choices sit on one row: ${tops}`);
 });
 
 test("a save the server refuses shows its error in the Saved mark's place, until a save lands", async (t) => {
@@ -985,7 +985,7 @@ test("a save the server refuses shows its error in the Saved mark's place, until
   );
   await s.page.click("#btn-looks");
   await s.page.locator('input[name="looks-theme"][value="dark"]').check();
-  const mark = s.page.locator('fieldset[data-section="theme"] .prefs-saved');
+  const mark = s.page.locator('fieldset[data-section="mode"] .prefs-saved');
   await mark.filter({ hasText: "Disk is full." }).waitFor();
   assert.equal(await mark.evaluate((m) => m.classList.contains("error")), true);
   refuse = false;

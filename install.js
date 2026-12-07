@@ -552,6 +552,19 @@ const SOURCE_PROMPTS = [
     isUtility: true,
     scripts: ['commit-msg.mjs'],
     additionalReferences: [{ source: 'web-console', target: 'web-console' }]
+  },
+  {
+    source: 'plan2code-themes.md',
+    stepNumber: 'themes',
+    name: 'themes',
+    displayName: 'Themes Mode',
+    description: 'Make, preview, save, export, import and fix themes for the web console and the desktop app',
+    // Shown to the agent in place of the generic header text: when the skill fits and its command.
+    skillDescription: "Use when you want to make, preview, export or import a theme for the console and the app. Run it as /plan2code-themes.",
+    isUtility: true,
+    // themes.mjs comes from src/plan2code-themes-scripts/; common.mjs is the shared plumbing it loads.
+    scripts: ['common.mjs'],
+    additionalReferences: [{ source: 'web-console', target: 'web-console' }]
   }
 ];
 
@@ -587,6 +600,7 @@ function generateStepLabel(prompt) {
   if (prompt.stepNumber === 'deps') return 'Update Dependencies';
   if (prompt.stepNumber === 'ui-prototype') return 'UI Prototype';
   if (prompt.stepNumber === 'changelog') return 'Changelog';
+  if (prompt.stepNumber === 'themes') return 'Themes';
   if (prompt.stepNumber === 'quick') return 'Quick Task';
   return `Step ${prompt.stepNumber}`;
 }

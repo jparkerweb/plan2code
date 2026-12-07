@@ -4,7 +4,7 @@
 
 import { looks, onSwatchSaved, renderSwatches, resetLooks, saveLooks } from "../looks.js";
 import { ROLE_NOT_SET } from "../starters.js";
-import { PREFS_TABS, prefsOpenTab, prefsResetScope } from "../prefs.js";
+import { PREFS_TABS, RESET_UNDO_MS, prefsOpenTab, prefsResetScope } from "../prefs.js";
 import { wireTabs } from "../tabs.js";
 import { el, lightDismiss } from "../render.js";
 import { hooks, redraw } from "../state.js";
@@ -57,8 +57,7 @@ export async function markSaved(fieldset, result) {
 }
 
 // "Reset. Undo" in the mark's place after Reset this tab: the same corner as
-// Saved, for a few seconds, with a button that puts the tab's values back.
-const RESET_UNDO_MS = 8000;
+// Saved, for a few seconds (RESET_UNDO_MS), with a button that puts the tab's values back.
 
 function markReset(fieldset, undo) {
   if (!fieldset) return;
@@ -92,6 +91,9 @@ export function openPrefs(tab) {
   renderSwatches();
   hooks.loadAgentsView();
   prefsTabs.select(prefsOpenTab(tab));
+  // The theme list is read each time Appearance opens, so a theme saved
+  // meanwhile (by the Themes skill, or by hand) shows.
+  if (prefsTabs.current() === "appearance") hooks.loadThemePicker();
   $("looks-modal").showModal();
   $("prefs-tab-" + prefsTabs.current()).focus();
 }
@@ -222,6 +224,7 @@ export function wirePrefs() {
     },
     onSelect: (id) => {
       showResetFor(id);
+      if (id === "appearance" && $("looks-modal").open) hooks.loadThemePicker();
       $("looks-modal").querySelector(".prefs-body").scrollTop = 0;
     },
   });

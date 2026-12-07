@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "name": "Groove",
+  "author": "Plan2Code",
+  "description": "Retro and warm: faded paper, earthy reds, greens and mustard, like a well-loved record sleeve. The record spins while the agent works.",
+  "light": {
+    "colors": {
+      "page": "#fdf6d8",
+      "panel": "#fffbe8",
+      "ink": "#3c3836",
+      "line": "#e3d6ab",
+      "ok": "#666a0c",
+      "warn": "#9d0006",
+      "working": "#8e5900"
+    },
+    "overrides": {
+      "ink-2": "#504945",
+      "ink-3": "#665c54",
+      "lvl-0": "#665c54",
+      "lvl-1": "#3b7253",
+      "lvl-1-soft": "#e3eed3",
+      "lvl-3": "#8f3f71",
+      "lvl-3-soft": "#f2e3d6",
+      "focus": "#076678"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#1d2021",
+      "panel": "#222324",
+      "ink": "#ebdbb2",
+      "line": "#3c3836",
+      "ok": "#b8bb26",
+      "warn": "#fb6a55",
+      "working": "#fabd2f"
+    },
+    "overrides": {
+      "ink-2": "#bdae93",
+      "ink-3": "#a89984",
+      "lvl-0": "#a89984",
+      "lvl-1": "#8ec07c",
+      "lvl-1-soft": "#263326",
+      "lvl-3": "#d3869b",
+      "lvl-3-soft": "#39282e",
+      "focus": "#83a598"
+    }
+  },
+  "highlight": "yours",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(34 -6) scale(0.84)'><g><circle cx='176' cy='60' r='46' fill='{{ink}}'/><circle cx='176' cy='60' r='40' fill='none' stroke='{{page}}' stroke-width='0.8' stroke-opacity='0.35'/><circle cx='176' cy='60' r='34' fill='none' stroke='{{page}}' stroke-width='0.8' stroke-opacity='0.35'/><circle cx='176' cy='60' r='28' fill='none' stroke='{{page}}' stroke-width='0.8' stroke-opacity='0.35'/><circle cx='176' cy='60' r='22' fill='none' stroke='{{page}}' stroke-width='0.8' stroke-opacity='0.35'/><path d='M176 60L150 22A46 46 0 0 1 168 14.700Z' fill='{{page}}' fill-opacity='0.16'/><path d='M176 60L202 98A46 46 0 0 1 184 105.300Z' fill='{{page}}' fill-opacity='0.16'/><circle cx='176' cy='60' r='15' fill='{{highlight}}'/><path d='M176 60L176 47' stroke='{{page}}' stroke-width='2' stroke-linecap='round' stroke-opacity='0.8'/><circle cx='176' cy='60' r='2.6' fill='{{page}}'/><animateTransform attributeName='transform' type='rotate' from='0 176 60' to='360 176 60' dur='5s' repeatCount='indefinite'/></g><circle cx='226' cy='16' r='6' fill='{{ink-3}}'/><path d='M226 16L204 66L196 72' fill='none' stroke='{{ink-3}}' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/><rect x='189' y='68' width='12' height='7' rx='2' fill='{{warn}}' transform='rotate(-36 195 71)'/></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M4 7.4V2L8.2 1V6.4' fill='none' stroke='{{ink-3}}' stroke-width='1' stroke-linejoin='round'/><circle cx='2.9' cy='7.5' r='1.5' fill='{{ink-3}}'/><circle cx='7.1' cy='6.5' r='1.5' fill='{{ink-3}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5.4 7.6V1.2C5.4 2.8 7.8 3 7.6 5.200' fill='none' stroke='{{ink-3}}' stroke-width='1' stroke-linecap='round'/><circle cx='4.2' cy='7.700' r='1.6' fill='{{ink-3}}'/></svg>"
+    ],
+    "colors": [
+      "ink-3",
+      "highlight"
+    ],
+    "motion": "rise",
+    "idle": "hidden"
+  }
+}

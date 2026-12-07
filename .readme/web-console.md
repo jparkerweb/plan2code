@@ -90,7 +90,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 - **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px, the default), Wide (1080px) or Ultra wide (1440px), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
 - **Files in your notes, and a notebook of your own.** Attach a screenshot or a document to any note or quick question (see *Attachments in notes and questions*), and keep a private notebook per folder (see *Your notebook*).
 - **Where you are, at the bottom.** The footer names the folder and its git branch; click it to open the Workspace dialog (see *Your workspace*).
-- **Help.** The **?** at the top right opens a Help dialog with 24 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
+- **Help.** The **?** at the top right opens a Help dialog with 25 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
 - Works offline, on your own machine only. No account, no install, no network.
 
 An Implement phase ends on a sign-off card: read the completion report, then review the code first, approve the phase, or ask for changes. Implement + Review has already reviewed the code, so its card has no review button. Finalize always offers one last review of the whole feature after its checks, before the summary is written and the spec is archived.
@@ -648,12 +648,12 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 
 | Tab | What it holds |
 | --- | --- |
-| **Appearance** | Theme, Card width, Highlight color and Role |
+| **Appearance** | Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Mode (Follow my system, Light or Dark), Card width, Highlight color and Role |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
 | **System** | Cleanup, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |
 
-On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: Appearance's four settings (Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System, which have nothing to reset.
+On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System, which have nothing to reset.
 
 ### Agents & models
 

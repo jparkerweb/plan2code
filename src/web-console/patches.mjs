@@ -1275,6 +1275,8 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
+  // The `theme` console command's reset signal (state.theme = { reset }).
+  if (state.theme !== undefined) problems.push(...themeProblems(state.theme));
 
   // A note on a card is unanswered the moment no agent words follow it in its
   // thread. Once that is true, no patch may move past it except one that
@@ -1730,6 +1732,39 @@ export function loopSuggestProblems(v) {
       else p.push(...proseProblems(pick.why, `loopSuggest.picks[${i}].why`));
     }
   });
+  return p;
+}
+
+/**
+ * A Themes skill draft's file name: a bare name in the session folder (no
+ * separator), "draft-" then letters, digits, ".", "_" or "-", ending .json.
+ * The prefix keeps a draft off the session's own files (draft.json holds the
+ * page's unsent text, state.json the session).
+ */
+export function isDraftName(v) {
+  return typeof v === "string" && v.length <= 100 && /^draft-[A-Za-z0-9._-]*\.json$/.test(v) && !v.includes("..");
+}
+
+/**
+ * Problems with a `theme`: the signal the `console.mjs theme` command writes.
+ * `reset` (an ISO time) is `theme default`: an open page switches to Default.
+ * `draft` is a preview: null, or the file name of a Themes skill draft in the
+ * session folder, which /theme.css serves until the person picks a theme. At
+ * least one of the two.
+ */
+export function themeProblems(v) {
+  const right = ' Like this: {"theme":{"reset":"2026-12-06T10:00:00.000Z"}} or {"theme":{"draft":"draft-1.json"}}';
+  if (!isPlainObject(v)) return ["theme must be an object." + right];
+  const p = [];
+  for (const key of Object.keys(v)) if (key !== "reset" && key !== "draft") p.push(`theme.${key} is not a known field; only "reset" and "draft" are taken.` + right);
+  if (!("reset" in v) && !("draft" in v)) p.push("theme needs a reset or a draft." + right);
+  const r = v.reset;
+  if ("reset" in v && (typeof r !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(r) || !Number.isFinite(Date.parse(r)))) {
+    p.push("theme.reset must be an ISO time string." + right);
+  }
+  if ("draft" in v && v.draft !== null && !isDraftName(v.draft)) {
+    p.push("theme.draft must be null or a bare file name in the session folder, draft-<name>.json." + right);
+  }
   return p;
 }
 

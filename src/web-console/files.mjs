@@ -46,6 +46,9 @@ export const USER_MODELS_FILE = path.join(PLAN2CODE_DIR, "models.json");
 // The person's custom agent CLIs (agents.mjs has the rules). The console is its only
 // writer, from User Preferences; the launcher and the desktop app read it.
 export const USER_AGENTS_FILE = path.join(PLAN2CODE_DIR, "agents.json");
+// The person's own themes (themes/store.mjs), one JSON file each, plus the
+// .previous/ folder Delete moves files into. PLAN2CODE_THEMES_DIR moves it, for tests.
+export const THEMES_DIR = process.env.PLAN2CODE_THEMES_DIR || path.join(PLAN2CODE_DIR, "themes");
 
 export const LOOKS_FILE = path.join(HOME_DIR, "looks.json");
 

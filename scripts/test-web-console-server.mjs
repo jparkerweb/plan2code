@@ -37,6 +37,8 @@ import {
   terminalLine,
 } from "../src/web-console/sessions.mjs";
 import { validate } from "../src/web-console/patches.mjs";
+import { checkTheme } from "../src/web-console/themes/check.mjs";
+import { sessionActions } from "../src/web-console/cmd-post-wait.mjs";
 // Scrubs this process's git config, so the Cleanup fixtures and git-repo.mjs agree.
 import { gitInit } from "./skill-script-helpers.mjs";
 import { joinedCss } from "./css-helpers.mjs";
@@ -46,6 +48,7 @@ import {
   HOME,
   ENV,
   MODELS_DIR,
+  THEMES_DIR,
   cookieFor,
   cli,
   payload,
@@ -109,6 +112,10 @@ test("saved looks are painted by the server before any script runs", async () =>
     const cookie = cookieFor(m[1], m[2]);
     const html = await (await fetch(m[1] + "/", { headers: { cookie } })).text();
     assert.match(html, /<html lang="en" data-theme="dark" data-looks-accent="violet" data-width="wide">/);
+    // The theme's stylesheet follows /app.css, addressed by the ETag /theme.css answers with.
+    const themeEtag = (await fetch(m[1] + "/theme.css", { headers: { cookie } })).headers.get("etag");
+    assert.ok(html.includes(`<link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" id="theme-css" href="/theme.css?v=${themeEtag.replace(/"/g, "")}" />`));
     const css = await (await fetch(m[1] + "/app.css", { headers: { cookie } })).text();
     assert.ok(css.includes(`:root[data-looks-accent="violet"][data-theme="dark"]{--accent:${ACCENTS.violet.dark[0]}`));
     assert.ok(!css.includes(`data-looks-accent="${DEFAULT_ACCENT}"`), "the default needs no rule");
@@ -134,6 +141,25 @@ test("static assets revalidate with an ETag instead of downloading again", async
   const again = await fetch(m[1] + "/app.js", { headers: { cookie, "if-none-match": etag } });
   assert.equal(again.status, 304);
   cli(["stop", "--session", res.json.sid, "--force"]);
+});
+
+test("a bundled font is served as font/woff2 with an ETag, and its license file is not served", async () => {
+  const res = cli(["open", "--workflow", "review", "--no-open"]);
+  const m = res.json.url.match(/^(http:\/\/127\.0\.0\.1:\d+)\/s\/([^/]+)\//);
+  const cookie = cookieFor(m[1], m[2]);
+  try {
+    const font = await fetch(m[1] + "/fonts/nunito.woff2", { headers: { cookie } });
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get("content-type"), "font/woff2");
+    assert.ok(font.headers.get("etag"), "the font revalidates with an ETag");
+    const body = Buffer.from(await font.arrayBuffer());
+    assert.equal(body.subarray(0, 4).toString("latin1"), "wOF2", "the bytes are the WOFF2 file");
+    const license = await fetch(m[1] + "/fonts/nunito-OFL.txt", { headers: { cookie } });
+    assert.equal(license.status, 404, "the license ships in the install but is not served");
+    await license.arrayBuffer();
+  } finally {
+    cli(["stop", "--session", res.json.sid, "--force"]);
+  }
 });
 
 // The page drew from the inline state; the stream's opening frame would only
@@ -479,6 +505,11 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "learning", "my-app-0123456789ab", "pause.json"), "{}"));
     backdate(path.join(plan2code, "learning", "my-app-0123456789ab"));
     backdate(path.join(plan2code, "learning"));
+    // The person's own themes and the .previous/ copies Delete keeps, however old: never offered here.
+    backdate(put(path.join(plan2code, "themes", ".previous", "mine-20250101-090000.json"), "{}"));
+    backdate(put(path.join(plan2code, "themes", "mine.json"), "{}"));
+    backdate(path.join(plan2code, "themes", ".previous"));
+    backdate(path.join(plan2code, "themes"));
     // In use right now: a held lock and a temp between its write and rename.
     const live = [put(path.join(consoleDir, "workspaces.json.lock"), ""), put(path.join(plan2code, "models.json.123.tmp"))];
     kept.push(...live);
@@ -495,7 +526,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.
@@ -1235,6 +1266,364 @@ test("the built shared console serves the same /app.css as the source console", 
   }
 });
 
+/* ----------------------------- themes: the stylesheet, the list, copy and delete ----------------------------- */
+
+// Yours lives in PLAN2CODE_THEMES_DIR (THEMES_DIR, set in ENV by the helpers),
+// never the real ~/.plan2code/themes/. Each test starts with an empty folder and no looks.
+const DEFAULT_THEME = JSON.parse(fs.readFileSync(path.join(ROOT, "src", "web-console", "themes", "builtin", "default.json"), "utf8"));
+
+async function withThemeServer(fn) {
+  const looksFile = path.join(HOME, "looks.json");
+  const before = fs.existsSync(looksFile) ? fs.readFileSync(looksFile) : null;
+  fs.rmSync(looksFile, { force: true });
+  fs.rmSync(THEMES_DIR, { recursive: true, force: true });
+  const res = cli(["open", "--workflow", "review", "--no-open"]);
+  const m = res.json.url.match(/^(http:\/\/127\.0\.0\.1:\d+)\/s\/([^/]+)\//);
+  const cookie = cookieFor(m[1], m[2]);
+  const saveLooks = (looks) => fs.writeFileSync(looksFile, JSON.stringify({ looks }));
+  const readLooks = () => JSON.parse(fs.readFileSync(looksFile, "utf8")).looks;
+  const putTheme = (file, theme) => {
+    fs.mkdirSync(path.dirname(path.join(THEMES_DIR, file)), { recursive: true });
+    fs.writeFileSync(path.join(THEMES_DIR, file), typeof theme === "string" ? theme : JSON.stringify(theme));
+  };
+  const post = (route, body, origin = m[1]) =>
+    fetch(m[1] + route, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, origin, connection: "close" },
+      body: JSON.stringify(body),
+    });
+  try {
+    await fn({ base: m[1], cookie, saveLooks, readLooks, putTheme, post, sid: res.json.sid, dir: res.json.session });
+  } finally {
+    cli(["stop", "--session", res.json.sid, "--force"]);
+    if (before) fs.writeFileSync(looksFile, before);
+    else fs.rmSync(looksFile, { force: true });
+    fs.rmSync(THEMES_DIR, { recursive: true, force: true });
+  }
+}
+
+test("/theme.css is empty for Default, holds :root rules for one of Yours, falls back when it is broken, and revalidates", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks, putTheme }) => {
+    const get = (headers = {}) => fetch(base + "/theme.css", { headers: { cookie, ...headers } });
+    const first = await get();
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("content-type"), /^text\/css; charset=utf-8/);
+    assert.equal(first.headers.get("cache-control"), "no-cache");
+    assert.equal(await first.text(), "", "Default adds no rules");
+    const etag = first.headers.get("etag");
+    assert.ok(etag);
+    const again = await get({ "if-none-match": etag });
+    assert.equal(again.status, 304);
+    await again.arrayBuffer();
+    const noCookie = await fetch(base + "/theme.css");
+    assert.equal(noCookie.status, 403);
+    await noCookie.arrayBuffer();
+
+    // The first paint links the same stylesheet, versioned by its ETag.
+    let html = await (await fetch(base + "/", { headers: { cookie } })).text();
+    assert.ok(html.includes(`<link rel="stylesheet" href="/app.css" />\n    <link rel="stylesheet" id="theme-css" href="/theme.css?v=${etag.replace(/"/g, "")}" />`));
+    assert.match(html, /<html lang="en">/, "Default writes no new attribute");
+
+    putTheme("mine.json", { ...DEFAULT_THEME, name: "Mine" });
+    saveLooks({ themeId: "yours/mine.json" });
+    const mine = await get();
+    const css = await mine.text();
+    assert.ok(css.includes(":root{--bg:#f6f3ee;"), "one of Yours writes its colors under :root");
+    assert.ok(css.includes(':root[data-theme="dark"]{--bg:#171513;'));
+    assert.notEqual(mine.headers.get("etag"), etag);
+    const mineAgain = await get({ "if-none-match": mine.headers.get("etag") });
+    assert.equal(mineAgain.status, 304, "one of Yours revalidates on its own ETag");
+    await mineAgain.arrayBuffer();
+    html = await (await fetch(base + "/", { headers: { cookie } })).text();
+    assert.ok(html.includes(`id="theme-css" href="/theme.css?v=${mine.headers.get("etag").replace(/"/g, "")}"`), "a changed theme gets a new address");
+    assert.match(html, /<html lang="en" data-theme-id="yours\/mine\.json">/);
+
+    putTheme("mine.json", { format: 1, name: "Mine, broken" });
+    const broken = await get();
+    assert.equal(await broken.text(), "", "a broken active theme is never applied");
+    assert.equal(broken.headers.get("etag"), etag);
+  });
+});
+
+test("/theme.css serves a Themes skill draft while the session names one, until a saved themeId dismisses it", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks, post, sid, dir }) => {
+    const get = async () => {
+      const r = await fetch(base + "/theme.css", { headers: { cookie } });
+      return { css: await r.text(), etag: r.headers.get("etag") };
+    };
+    const state = () => JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+    saveLooks({ themeId: "builtin/default" });
+    const saved = await get();
+    assert.equal(saved.css, "", "Default before any draft");
+
+    // The command checks the name and the draft before it changes anything.
+    fs.writeFileSync(path.join(dir, "draft-bad.json"), JSON.stringify({ format: 1, name: "Bad" }));
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-bad.json"], { expectFail: true }).status, 4, "a broken draft");
+    assert.equal(cli(["theme", "--session", sid, "--draft", "../draft.json"], { expectFail: true }).status, 2, "a path, not a bare name");
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-missing.json"], { expectFail: true }).status, 3, "no such draft");
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft.json"], { expectFail: true }).status, 2, "never the page's own draft.json");
+    assert.equal(cli(["theme", "--draft", "draft-1.json"], { expectFail: true }).status, 2, "a draft needs its session");
+    assert.equal(state().theme, undefined, "nothing written by a refusal");
+
+    fs.writeFileSync(path.join(dir, "draft-1.json"), JSON.stringify({ ...DEFAULT_THEME, name: "Draft one" }));
+    const up = cli(["theme", "--session", sid, "--draft", "draft-1.json"]);
+    assert.equal(up.status, 0, up.stderr);
+    assert.deepEqual(state().theme, { draft: "draft-1.json" });
+    const draft = await get();
+    assert.ok(draft.css.includes(":root{--bg:#f6f3ee;"), "the draft is served");
+    assert.notEqual(draft.etag, saved.etag);
+    const html = await (await fetch(base + "/", { headers: { cookie } })).text();
+    assert.ok(html.includes(`id="theme-css" href="/theme.css?v=${draft.etag.replace(/"/g, "")}"`), "the first paint links the draft");
+    const looks = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.equal(looks.themeCss, `/theme.css?v=${draft.etag.replace(/"/g, "")}`, "GET /looks points the page at the draft");
+
+    // A theme saved through POST /looks (here Default again) ends the preview.
+    const picked = await (await post("/looks", { set: { themeId: "builtin/default" } })).json();
+    assert.equal(picked.themeCss, `/theme.css?v=${saved.etag.replace(/"/g, "")}`);
+    assert.equal((await get()).css, "", "dismissed");
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-1.json"]).status, 0);
+    assert.equal((await get()).css, "", "the same draft name stays dismissed");
+    // A dark-only draft: while it is served, the boot info is the draft's, so
+    // the page forces its half; the saved theme's id stays.
+    fs.writeFileSync(path.join(dir, "draft-dark.json"), JSON.stringify({ format: 1, name: "Dark draft", dark: DEFAULT_THEME.dark }));
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-dark.json"]).status, 0);
+    const darkLooks = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.deepEqual(darkLooks.theme.halves, ["dark"], "the draft's halves");
+    assert.equal(darkLooks.theme.id, "builtin/default", "the saved theme's id");
+    assert.match(await (await fetch(base + "/", { headers: { cookie } })).text(), /<html lang="en" data-theme="dark"/, "the first paint forces the draft's half");
+    // An earlier draft shown again after another one is served again.
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-1.json"]).status, 0);
+    assert.ok((await get()).css.includes(":root{"), "a dismissed name comes back once another draft came between");
+    await (await post("/looks", { set: { themeId: "builtin/default" } })).arrayBuffer();
+    // Another setting saved leaves a draft alone.
+    fs.writeFileSync(path.join(dir, "draft-2.json"), JSON.stringify({ ...DEFAULT_THEME, name: "Draft two" }));
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-2.json"]).status, 0);
+    assert.ok((await get()).css.includes(":root{"), "a new draft name is served");
+    await (await post("/looks", { set: { width: "wide" } })).arrayBuffer();
+    assert.ok((await get()).css.includes(":root{"), "a saved width keeps the draft");
+
+    // --clear-draft takes it down; theme default replaces the whole signal.
+    assert.equal(cli(["theme", "--session", sid, "--clear-draft"]).status, 0);
+    assert.deepEqual(state().theme, { draft: null });
+    assert.equal((await get()).css, "");
+    assert.equal(cli(["theme", "--session", sid, "--draft", "draft-1.json"]).status, 0);
+    assert.equal(cli(["theme", "default", "--session", sid]).status, 0);
+    assert.deepEqual(Object.keys(state().theme), ["reset"], "the way back takes the draft down");
+  });
+});
+
+test("a Themes launch from the picker reaches the agent with its task and theme", () => {
+  const launch = { i: "__launch", type: "launch", skill: "plan2code-themes", workflow: "themes", title: "Themes", task: "export", theme: "builtin/campfire" };
+  const { type, ...kept } = launch;
+  assert.deepEqual(sessionActions({ actions: [launch] }), [kept], "type only repeats i, so it is left out");
+});
+
+test("/themes lists Default first, then Yours A to Z with broken reasons, never .previous/ or a sub-folder", async () => {
+  await withThemeServer(async ({ base, cookie, putTheme }) => {
+    putTheme("zeta.json", { ...DEFAULT_THEME, name: "Zeta" });
+    putTheme("alpha.json", { ...DEFAULT_THEME, name: "alpha", highlight: { light: ["#123456", "#eeeeee", "#ffffff", "#123456"], dark: ["#abcdef", "#222222", "#000000", "#abcdef"] } });
+    putTheme("broken.json", "{ not json");
+    putTheme(".previous/old-20260101-000000.json", { ...DEFAULT_THEME, name: "Old" });
+    putTheme("nested/inner.json", { ...DEFAULT_THEME, name: "Inner" });
+    const r = await fetch(base + "/themes", { headers: { cookie } });
+    assert.equal(r.status, 200);
+    const { active, themes } = await r.json();
+    assert.equal(active, "builtin/default");
+    assert.equal(themes[0].id, "builtin/default");
+    assert.equal(themes[0].group, "builtin");
+    assert.equal(themes[0].name, "Default");
+    assert.equal(themes[0].broken, null);
+    assert.deepEqual(themes[0].halves, ["light", "dark"]);
+    assert.equal(themes[0].fixedHighlight, false);
+    assert.deepEqual(themes[0].card.light, { bg: "#f6f3ee", panel: "#ffffff", ink: "#1d1a17", rule: "#e4ddd1", accent: ACCENTS[DEFAULT_ACCENT].light[0].toLowerCase() });
+    assert.equal(themes[0].card.corners, "soft");
+    assert.equal(themes[0].card.headingFont, DEFAULT_THEME.fonts.headings);
+    assert.deepEqual(themes.filter((t) => t.group === "builtin").map((t) => [t.id, t.name, t.broken]), [
+      ["builtin/default", "Default", null],
+      ["builtin/high-contrast", "High Contrast", null],
+      ["builtin/campfire", "Campfire", null],
+      ["builtin/arcade", "Arcade", null],
+      ["builtin/slate", "Slate", null],
+      ["builtin/graphite", "Graphite", null],
+      ["builtin/paper", "Paper", null],
+      ["builtin/solstice", "Solstice", null],
+      ["builtin/fjord", "Fjord", null],
+      ["builtin/evergreen", "Evergreen", null],
+      ["builtin/groove", "Groove", null],
+      ["builtin/mirage", "Mirage", null],
+      ["builtin/blueprint", "Blueprint", null],
+      ["builtin/skyline", "Skyline", null],
+      ["builtin/ink-wave", "Ink Wave", null],
+      ["builtin/rosewood", "Rosewood", null],
+      ["builtin/macaron", "Macaron", null],
+      ["builtin/sakura", "Sakura", null],
+      ["builtin/nightshade", "Nightshade", null],
+      ["builtin/deep-sea", "Deep Sea", null],
+      ["builtin/aurora", "Aurora", null],
+      ["builtin/orbit", "Orbit", null],
+      ["builtin/outrun", "Outrun", null],
+      ["builtin/phosphor", "Phosphor", null],
+    ], "every built-in, in order, none broken");
+    for (const t of themes) {
+      assert.equal("theme" in t, false, "the checked theme stays on the server");
+      assert.equal(JSON.stringify(t).includes("<svg"), false, "no art is sent");
+    }
+    const yours = themes.filter((t) => t.group === "yours");
+    assert.deepEqual(yours.map((t) => t.name), ["alpha", "broken", "Zeta"], "A to Z by name, any case");
+    assert.equal(yours[0].fixedHighlight, true);
+    assert.equal(yours[0].card.light.accent, "#123456");
+    assert.match(yours.find((t) => t.id === "yours/broken.json").broken, /^Not a theme file/);
+    assert.equal(themes.some((t) => /previous|inner/i.test(t.id + t.name)), false);
+  });
+});
+
+test("Make a copy of each starter writes <name> (copy) into Yours", async () => {
+  await withThemeServer(async ({ post }) => {
+    for (const [stem, name] of [["high-contrast", "High Contrast"], ["campfire", "Campfire"], ["arcade", "Arcade"]]) {
+      const r = await post("/themes/copy", { id: `builtin/${stem}` });
+      assert.equal(r.status, 200);
+      assert.deepEqual(await r.json(), { ok: true, id: `yours/${stem}-copy.json` });
+      const copy = JSON.parse(fs.readFileSync(path.join(THEMES_DIR, `${stem}-copy.json`), "utf8"));
+      assert.equal(copy.name, `${name} (copy)`);
+      assert.equal(checkTheme(copy).broken, null, `${name} (copy) still passes the checker`);
+    }
+  });
+});
+
+test("copy and delete take only a theme id, refuse built-ins, bad ids and other sites, and delete of the active theme goes back to Default", async () => {
+  await withThemeServer(async ({ base, saveLooks, readLooks, putTheme, post }) => {
+    const copied = await post("/themes/copy", { id: "builtin/default", path: "../../etc/passwd" });
+    assert.equal(copied.status, 200);
+    assert.deepEqual(await copied.json(), { ok: true, id: "yours/default-copy.json" });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(THEMES_DIR, "default-copy.json"), "utf8")).name, "Default (copy)");
+    const second = await post("/themes/copy", { id: "builtin/default" });
+    assert.deepEqual(await second.json(), { ok: true, id: "yours/default-copy-2.json" });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(THEMES_DIR, "default-copy-2.json"), "utf8")).name, "Default (copy 2)");
+    // One of Yours copies the same way; a broken one is refused.
+    putTheme("sunset.json", { ...DEFAULT_THEME, name: "Sunset" });
+    const yoursCopy = await post("/themes/copy", { id: "yours/sunset.json" });
+    assert.deepEqual(await yoursCopy.json(), { ok: true, id: "yours/sunset-copy.json" });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(THEMES_DIR, "sunset-copy.json"), "utf8")).name, "Sunset (copy)");
+    putTheme("broken.json", "{ not json");
+    const brokenCopy = await post("/themes/copy", { id: "yours/broken.json" });
+    assert.equal(brokenCopy.status, 409);
+    assert.deepEqual(await brokenCopy.json(), { error: "broken" });
+
+    // A refused delete of the saved theme leaves the saved look alone.
+    saveLooks({ themeId: "builtin/default", accent: "violet" });
+    const builtin = await post("/themes/delete", { id: "builtin/default" });
+    assert.equal(builtin.status, 403);
+    assert.deepEqual(await builtin.json(), { error: "builtin" });
+    assert.deepEqual(readLooks(), { themeId: "builtin/default", accent: "violet" }, "a refused built-in delete changes nothing");
+    saveLooks({ themeId: "yours/gone.json", accent: "violet" });
+    const gone = await post("/themes/delete", { id: "yours/gone.json" });
+    assert.equal(gone.status, 404);
+    assert.deepEqual(await gone.json(), { error: "not-found" });
+    assert.deepEqual(readLooks(), { themeId: "yours/gone.json", accent: "violet" }, "a refused missing-file delete changes nothing");
+    for (const bad of ["yours/../x.json", "yours/a\\b.json", "builtin/nope", "../looks.json", 7, null]) {
+      const no = await post("/themes/delete", { id: bad });
+      assert.equal(no.status, 400, `${JSON.stringify(bad)} was not refused`);
+      assert.deepEqual(await no.json(), { error: "bad-id" });
+    }
+    const missing = await post("/themes/copy", { id: "yours/nobody.json" });
+    assert.equal(missing.status, 404);
+    await missing.arrayBuffer();
+    const foreign = await post("/themes/delete", { id: "yours/default-copy-2.json" }, "https://evil.example");
+    assert.equal(foreign.status, 403);
+    await foreign.arrayBuffer();
+    assert.ok(fs.existsSync(path.join(THEMES_DIR, "default-copy-2.json")), "another site's page deletes nothing");
+
+    saveLooks({ themeId: "yours/default-copy.json", accent: "violet" });
+    const del = await post("/themes/delete", { id: "yours/default-copy.json" });
+    assert.equal(del.status, 200);
+    assert.deepEqual(await del.json(), { ok: true, active: "builtin/default" });
+    assert.deepEqual(readLooks(), { themeId: "builtin/default", accent: "violet" });
+    assert.equal(fs.existsSync(path.join(THEMES_DIR, "default-copy.json")), false);
+    const kept = fs.readdirSync(path.join(THEMES_DIR, ".previous"));
+    assert.equal(kept.length, 1);
+    assert.match(kept[0], /^default-copy-\d{8}-\d{6}\.json$/);
+    const noCookie = await fetch(base + "/themes");
+    assert.equal(noCookie.status, 403);
+    await noCookie.arrayBuffer();
+  });
+});
+
+test("Moving art off reaches the first paint as html.art-still; on or unsaved writes no class", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks }) => {
+    const first = async () => (await (await fetch(base + "/", { headers: { cookie } })).text()).match(/<html[^>]*>/)[0];
+    assert.equal(await first(), '<html lang="en">', "nothing saved: Default's first paint is unchanged");
+    saveLooks({ movingArt: true });
+    assert.equal(await first(), '<html lang="en">', "Moving art on writes no class");
+    saveLooks({ movingArt: false });
+    assert.equal(await first(), '<html lang="en" class="art-still">', "Moving art off holds the art still from the first paint");
+    saveLooks({ theme: "dark", movingArt: false });
+    assert.equal(await first(), '<html lang="en" data-theme="dark" class="art-still">', "beside the other first-paint attributes");
+  });
+});
+
+test("the theme in use reaches the first paint, the boot data and both /looks answers", async () => {
+  await withThemeServer(async ({ base, cookie, putTheme, post }) => {
+    const darkHalf = { colors: { page: "#101418", panel: "#182028", ink: "#e8eef4", line: "#2a3644", ok: "#7fc79a", warn: "#f08a7c", working: "#e3b85c" } };
+    // One half and its own highlight: Mode is forced, the person's accent kept but not painted.
+    putTheme("night.json", { format: 1, name: "Night", dark: darkHalf, highlight: { dark: ["#ffcc00", "#332a00", "#1a1400", "#ffcc00"] }, fonts: { headings: "Fraunces" } });
+    // Both halves and the person's highlight.
+    putTheme("duo.json", { ...DEFAULT_THEME, name: "Duo" });
+    const page = async () => {
+      const html = await (await fetch(base + "/", { headers: { cookie } })).text();
+      const boot = JSON.parse(html.match(/id="boot">([\s\S]*?)<\/script>/)[1]);
+      return { tag: html.match(/<html\b[^>]*>/)[0], link: html.match(/id="theme-css" href="([^"]+)"/)[1], boot };
+    };
+
+    const saved = await post("/looks", { set: { themeId: "yours/night.json", theme: "light", accent: "violet" } });
+    assert.equal(saved.status, 200);
+    const answer = await saved.json();
+    assert.equal(answer.ok, true);
+    assert.equal(answer.theme.id, "yours/night.json");
+    assert.equal(answer.theme.name, "Night");
+    assert.deepEqual(answer.theme.halves, ["dark"]);
+    assert.equal(answer.theme.fixedHighlight, true);
+    assert.equal(answer.theme.clashes, null, "a fixed highlight has no clashes to mark");
+    assert.equal(answer.theme.values.halves.dark.bg, "#101418", "the app's values come with it");
+    assert.match(answer.themeCss, /^\/theme\.css\?v=[\w-]+$/);
+
+    let first = await page();
+    assert.match(first.tag, /data-theme="dark"/, "a one-half theme forces its half over Mode's light");
+    assert.doesNotMatch(first.tag, /data-looks-accent/, "a theme with its own highlight leaves the accent out");
+    assert.equal(first.link, answer.themeCss, "the first paint links what the answer named");
+    assert.deepEqual(first.boot.theme, answer.theme, "the boot data carries the theme in use");
+
+    const got = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.deepEqual(got.theme, answer.theme);
+    assert.equal(got.themeCss, answer.themeCss);
+    assert.equal(got.looks.accent, "violet", "the person's pick stays saved");
+
+    const duo = await (await post("/looks", { set: { themeId: "yours/duo.json" } })).json();
+    assert.deepEqual(duo.theme.halves, ["light", "dark"]);
+    assert.equal(duo.theme.fixedHighlight, false);
+    assert.deepEqual(Object.keys(duo.theme.clashes), ["light", "dark"]);
+    first = await page();
+    assert.match(first.tag, /data-theme="light"/, "Mode decides again");
+    assert.match(first.tag, /data-looks-accent="violet"/);
+
+    // A card's bundled heading font comes with its file, a system stack without.
+    const { themes } = await (await fetch(base + "/themes", { headers: { cookie } })).json();
+    assert.deepEqual(themes.find((t) => t.id === "yours/night.json").card.headingFace, { file: "/fonts/fraunces.woff2", weight: "100 900" });
+    assert.equal(themes.find((t) => t.id === "builtin/default").card.headingFace, null);
+  });
+});
+
+test("saved looks keep a theme id only when it is one, and the Moving art switch only as true or false", async () => {
+  await withThemeServer(async ({ readLooks, post }) => {
+    const ok = await post("/looks", { looks: { theme: "dark", themeId: "yours/mine.json", movingArt: false } });
+    assert.equal(ok.status, 200);
+    await ok.arrayBuffer();
+    assert.deepEqual(readLooks(), { theme: "dark", themeId: "yours/mine.json", movingArt: false });
+    const bad = await post("/looks", { looks: { theme: "light", themeId: "yours/../x.json", movingArt: "yes" } });
+    await bad.arrayBuffer();
+    assert.deepEqual(readLooks(), { theme: "light" }, "a bad id and a non-boolean switch are dropped");
+  });
+});
+
 // The desktop app's webview opens no new windows, so a link the page shows
 // there goes through /open-link, which hands it to the default browser. Only
 // http and https: anything else would be the page asking the machine to run
@@ -1732,7 +2121,7 @@ test("interface refuses an unknown or missing value, and reads a damaged file as
 // up front or spell out its own version of the rule.
 test("every skill but the dashboard picks its interface through the interface command", () => {
   const skills = fs.readdirSync(path.join(ROOT, "src")).filter((f) => /^plan2code-.*\.md$/.test(f));
-  assert.equal(skills.length, 21);
+  assert.equal(skills.length, 22);
   for (const f of skills) {
     const text = fs.readFileSync(path.join(ROOT, "src", f), "utf8");
     const iface = text.indexOf('console.mjs" interface`');

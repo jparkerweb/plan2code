@@ -16,11 +16,13 @@ export const TYPES = {
   ".svg": "image/svg+xml",
   ".mp3": "audio/mpeg",
   ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 
 // A hardcoded allow-list, not a filesystem lookup. Nothing to traverse.
 export const SERVABLE = new Set([
   "app.js",
+  "art.js",
   "answers.js",
   "skills.js",
   "hops.js",
@@ -36,6 +38,7 @@ export const SERVABLE = new Set([
   "uploads.js",
   "sound.js",
   "looks.js",
+  "themes.js",
   "loop-parts.js",
   "review-loop-end.js",
   "selectors.js",
@@ -83,6 +86,12 @@ export const SERVABLE = new Set([
   "sounds/sound-19.mp3",
   "favicon.svg",
   "favicon.png",
+  "fonts/atkinson-hyperlegible-next.woff2",
+  "fonts/nunito.woff2",
+  "fonts/fraunces.woff2",
+  "fonts/jetbrains-mono.woff2",
+  "fonts/archivo.woff2",
+  "fonts/martian-mono.woff2",
   "screens/core.js",
   "screens/ending.js",
   "screens/loop-setup.js",
@@ -101,6 +110,7 @@ export const SERVABLE = new Set([
   "screens/agents/agents-form.js",
   "screens/agents/agents-strengths.js",
   "screens/prefs-dialog.js",
+  "screens/theme-picker.js",
   "screens/cleanup.js",
   "screens/help-dialog.js",
   "screens/workspace.js",

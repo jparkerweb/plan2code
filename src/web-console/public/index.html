@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>Plan2Code Console</title>
     <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" id="theme-css" href="/theme.css" />
     <!-- Every module up front. Without these the browser finds render.js and
          answers.js only once app.js has arrived and been parsed, and marked
          only once render.js has: three round trips in a row before the page
@@ -23,6 +24,7 @@
     <link rel="modulepreload" href="/uploads.js" />
     <link rel="modulepreload" href="/sound.js" />
     <link rel="modulepreload" href="/looks.js" />
+    <link rel="modulepreload" href="/themes.js" />
     <link rel="modulepreload" href="/selectors.js" />
     <link rel="modulepreload" href="/screens/core.js" />
     <link rel="modulepreload" href="/screens/ending.js" />
@@ -33,6 +35,7 @@
     <link rel="modulepreload" href="/screens/git-host.js" />
     <link rel="modulepreload" href="/screens/looks.js" />
     <link rel="modulepreload" href="/screens/prefs-dialog.js" />
+    <link rel="modulepreload" href="/screens/theme-picker.js" />
     <link rel="modulepreload" href="/screens/agents-view.js" />
     <link rel="modulepreload" href="/screens/agents/agents-data.js" />
     <link rel="modulepreload" href="/screens/agents/agents-list-editor.js" />
@@ -492,6 +495,11 @@
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
         <path d="m3.3 7 8.7 5 8.7-5" />
         <path d="M12 21.5V12" />
+      </symbol>
+      <!-- Themes: a painter's palette. -->
+      <symbol id="ci-themes" viewBox="0 0 24 24" fill="none">
+        <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-1-1.7-1-2.9 0-1 .8-1.8 1.9-1.8H17a4 4 0 0 0 4-4c0-4-4-7.5-9-7.5z" />
+        <path d="M7.5 11h.01M10 7.5h.01M14.5 7.5h.01" />
       </symbol>
       <!-- State marks and controls, drawn to the same standard (24 units, 1.8
            stroke, round caps) and used through <use> (render.js icon()): a
@@ -1175,6 +1183,10 @@
           <circle cx="9" cy="7" r="1.8" />
           <circle cx="15" cy="12" r="1.8" />
           <circle cx="7" cy="17" r="1.8" />
+        </symbol>
+        <symbol id="hi-themes" viewBox="0 0 24 24" fill="none">
+          <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-1-1.7-1-2.9 0-1 .8-1.8 1.9-1.8H17a4 4 0 0 0 4-4c0-4-4-7.5-9-7.5z" />
+          <path d="M7.5 11h.01M10 7.5h.01M14.5 7.5h.01" />
         </symbol>
         <symbol id="hi-setup" viewBox="0 0 24 24" fill="none">
           <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-8 8l-6.9 6.9a2.12 2.12 0 0 1-3-3l6.9-6.9a6 6 0 0 1 8-8l-3.8 3.8z" />
@@ -3743,8 +3755,8 @@
         </p>
         <ul>
           <li>
-            <strong>Appearance</strong>: Theme, Card width, Highlight color,
-            Role and Intro.
+            <strong>Appearance</strong>: Theme, Moving art, Mode, Card width,
+            Highlight color, Role and Intro.
           </li>
           <li>
             <strong>Agents &amp; models</strong>: the agents you can start and
@@ -3767,7 +3779,15 @@
         <h4>Appearance</h4>
         <ul>
           <li>
-            <strong>Theme</strong>: <strong>Follow my system</strong> (the
+            <strong>Theme</strong>: the look of the page and the desktop app.
+            The "Themes" topic covers it.
+          </li>
+          <li>
+            <strong>Moving art</strong>: holds a theme's art still. See
+            <strong>Less motion</strong> below.
+          </li>
+          <li>
+            <strong>Mode</strong>: <strong>Follow my system</strong> (the
             default), <strong>Light</strong> or <strong>Dark</strong>.
           </li>
           <li>
@@ -3893,7 +3913,7 @@
         <p>
           <strong>Reset this tab</strong> resets only the tab on screen, and offers
           Undo for a few seconds:
-          Appearance's four settings (Role goes back to Not set), or every sound
+          every Appearance setting (Theme goes back to Default, Role to Not set), or every sound
           and the two Activities switches. Agents &amp; models and System have
           nothing to reset, so it is not shown there. Your Activities best
           scores stay: only <strong>Reset best scores</strong>, in the
@@ -3912,8 +3932,10 @@
         </p>
         <h4>Less motion</h4>
         <p>
-          The page has no motion switch of its own. It follows your computer's
-          "reduce motion" setting, and with it on, the animations stay still.
+          The page follows your computer's "reduce motion" setting, and with it
+          on, the animations stay still. User Preferences, Appearance also has a
+          <strong>Moving art</strong> switch, but it covers theme art only: it
+          holds a theme's art still while the page's own animations carry on.
         </p>
         <ul>
           <li>
@@ -3927,7 +3949,118 @@
         </ul>
       </section>
 
-      <!-- Tab 21: Setting up an agent -->
+      <!-- Tab 21: Themes -->
+      <section class="help-panel" data-tab="themes">
+        <h3>Themes</h3>
+        <p class="help-lead">
+          A theme changes how this page, and the desktop app's own window,
+          looks: colors, fonts, corners, how roomy things are, a color or
+          gradient behind it all and, if the theme has it, some art. It never
+          moves anything on the page.
+        </p>
+        <h4>Picking a theme</h4>
+        <p>
+          Open User Preferences, Appearance. <strong>Theme</strong> is at the
+          top, a card for each theme drawn in that theme's own look, grouped
+          <strong>Built-in</strong> then <strong>Yours</strong>. A click applies
+          it and saves it at once, with <strong>Undo</strong> for a few seconds.
+          There are twenty-four built-in themes: <strong>Default</strong> (the
+          look you have had all along), <strong>High Contrast</strong>,
+          <strong>Campfire</strong>, <strong>Arcade</strong> and twenty more,
+          from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen,
+          Groove, Mirage, Blueprint and Skyline) to livelier ones
+          (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora,
+          Orbit, Outrun and Phosphor). Fjord, Blueprint, Nightshade, Outrun and
+          Phosphor bring a highlight color of their own; the rest use yours.
+          <strong>Mode</strong> (Follow my system, Light or Dark) is a separate
+          choice below it.
+        </p>
+        <h4>Make a copy and Delete</h4>
+        <ul>
+          <li>
+            <strong>Make a copy</strong> on a built-in theme puts an editable
+            copy in Yours.
+          </li>
+          <li>
+            <strong>Delete</strong> on one of Yours moves it to a hidden
+            previous-versions folder, <code>~/.plan2code/themes/.previous/</code>,
+            so the Themes skill can bring it back.
+          </li>
+        </ul>
+        <p>
+          Yours live in <code>~/.plan2code/themes/</code>, one JSON file each.
+        </p>
+        <h4>Broken and warned themes</h4>
+        <p>
+          A theme that cannot be used safely, for example body text under 3:1
+          contrast, or art the safety rules refuse, shows as
+          <strong>broken</strong> with its reason, and is never applied. A theme
+          whose contrast is weaker in places shows warnings, and still works.
+          <strong>Fix it</strong> starts the Themes skill on it.
+        </p>
+        <h4>Moving art</h4>
+        <p>
+          The <strong>Moving art</strong> switch under Theme holds a theme's art
+          still. It covers theme art only: the page's own animations follow your
+          computer's "reduce motion" setting, as before.
+        </p>
+        <h4>The Themes skill</h4>
+        <p>
+          <strong>Themes</strong> is the last card on the dashboard (or
+          <code>/plan2code-themes</code>): make, preview and share looks for the
+          console and the app. It can:
+        </p>
+        <ul>
+          <li>
+            Make a theme from plain words, from a copy of a built-in or one of
+            Yours, or from a picture you attach that it picks colors from.
+          </li>
+          <li>
+            Preview two or three drafts live on this page, with
+            <strong>Keep</strong>, <strong>Try another</strong> and
+            <strong>Back to my theme</strong>.
+          </li>
+          <li>
+            Check a theme and save it into Yours. <strong>Replace</strong>
+            keeps the old version in <code>.previous/</code>, or
+            <strong>Save as a new theme</strong>.
+          </li>
+        </ul>
+        <p>
+          The picker's <strong>Make a theme</strong>, <strong>Import</strong>,
+          <strong>Export</strong> and <strong>Fix it</strong> buttons start the
+          skill in this same session, asking first if another skill is running.
+        </p>
+        <h4>Export and import</h4>
+        <p>
+          Export writes <code>&lt;name&gt;.plan2code-theme.json</code> into your
+          Downloads folder, never the project, so you can share it. Import reads
+          one back. A hostile, oversized or newer-format file is refused with its
+          reason and nothing is written. If the name is already taken you choose
+          <strong>Replace</strong>, <strong>Keep both</strong> or
+          <strong>Cancel</strong>.
+        </p>
+        <h4>Ways back to Default</h4>
+        <p>
+          If a theme ever makes the page hard to read, any of these puts the
+          Default look back:
+        </p>
+        <ul>
+          <li>The <strong>Use Default</strong> button in the Theme section.</li>
+          <li>
+            <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>
+            (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> on a Mac).
+          </li>
+          <li>
+            The command <code>node "&lt;console&gt;" theme default</code>.
+          </li>
+          <li class="for-app">
+            The desktop app's <strong>Use Default theme</strong> menu item.
+          </li>
+        </ul>
+      </section>
+
+      <!-- Tab 22: Setting up an agent -->
       <section class="help-panel" data-tab="setup">
         <h3>Setting up an agent</h3>
         <p class="help-lead">
@@ -3979,7 +4112,7 @@
         </p>
       </section>
 
-      <!-- Tab 22: Privacy and where things are saved -->
+      <!-- Tab 23: Privacy and where things are saved -->
       <section class="help-panel" data-tab="privacy">
         <h3>Privacy and where things are saved</h3>
         <p class="help-lead">
@@ -4080,8 +4213,38 @@
                 starter templates most useful to you first; it never changes the questions
                 you're asked.
               </p>
-              <fieldset data-section="theme" class="modal-ranges looks-row">
+              <fieldset data-section="theme" class="modal-ranges theme-section" id="looks-theme-section">
                 <legend>Theme</legend>
+                <!-- Make a theme and Import start the Themes skill (screens/theme-picker.js). -->
+                <div class="theme-head">
+                  <button type="button" class="btn sm" id="theme-make">Make a theme</button>
+                  <button type="button" class="btn sm" id="theme-import">Import</button>
+                </div>
+                <div class="theme-cards" id="theme-cards" role="radiogroup" aria-label="Themes">
+                  <div class="theme-group" id="theme-group-builtin">
+                    <p class="theme-group-label" id="theme-label-builtin">Built-in</p>
+                    <div class="theme-list" id="theme-list-builtin" role="group" aria-labelledby="theme-label-builtin"></div>
+                  </div>
+                  <div class="theme-group" id="theme-group-yours" hidden>
+                    <p class="theme-group-label" id="theme-label-yours">Yours</p>
+                    <div class="theme-list" id="theme-list-yours" role="group" aria-labelledby="theme-label-yours"></div>
+                  </div>
+                </div>
+                <div class="theme-detail" id="theme-detail"></div>
+                <p class="help">Make your own with Make a theme, or ask the Themes skill on the dashboard.</p>
+                <!-- The way back: fixed colors no theme can restyle (styles/prefs.css .theme-fixed). -->
+                <div class="theme-way-back">
+                  <button type="button" class="theme-fixed theme-use-default" id="theme-use-default">Use Default</button>
+                  <span class="theme-fixed theme-fixed-note" id="theme-note" role="status" hidden></span>
+                </div>
+              </fieldset>
+              <fieldset class="modal-ranges" id="looks-moving-art-row">
+                <legend>Moving art</legend>
+                <label><input type="checkbox" id="looks-moving-art" checked /> <span>Let theme art move</span></label>
+                <p class="help">Theme art moves while the agent works.</p>
+              </fieldset>
+              <fieldset data-section="mode" class="modal-ranges looks-row" id="looks-mode">
+                <legend>Mode</legend>
                 <label><input type="radio" name="looks-theme" value="system" checked /> <span>Follow my system</span></label>
                 <label><input type="radio" name="looks-theme" value="light" /> <span>Light</span></label>
                 <label><input type="radio" name="looks-theme" value="dark" /> <span>Dark</span></label>
@@ -4097,6 +4260,7 @@
               <fieldset data-section="accent" class="modal-ranges">
                 <legend>Highlight color</legend>
                 <div class="swatches" id="looks-swatches"></div>
+                <p class="help looks-accent-note" id="looks-accent-note" role="status" hidden></p>
                 <p class="help">
                   Your highlight color marks what is yours to do, and Planny's
                   star uses it while he works. Green, amber and red also mean done,

@@ -693,9 +693,9 @@ test("the favicon is served as an SVG with a PNG fallback and the page points at
 /* ---------------------------------------------------------------- help */
 
 
-test("help: 24 tabs with unique ids", () => {
-  assert.equal(HELP_TABS.length, 24);
-  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 24);
+test("help: 25 tabs with unique ids", () => {
+  assert.equal(HELP_TABS.length, 25);
+  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 25);
   assert.ok(Object.isFrozen(HELP_TABS) && HELP_TABS.every((t) => Object.isFrozen(t)), "the tab list is frozen");
   const ids = HELP_TABS.map((t) => t.id);
   assert.equal(ids.indexOf("learning"), ids.indexOf("dashboard") + 1, "Learning comes right after The dashboard");
@@ -860,7 +860,7 @@ test("prefs: four tabs in order, each section in exactly one", () => {
   for (const t of PREFS_TABS) assert.ok(t.hint, `${t.id} has a hint`);
   const sections = PREFS_TABS.flatMap((t) => t.sections);
   assert.equal(new Set(sections).size, sections.length, "no section sits in two tabs");
-  assert.deepEqual(PREFS_TABS[0].sections, ["theme", "width", "accent", "role", "intro"], "Appearance in its order");
+  assert.deepEqual(PREFS_TABS[0].sections, ["theme", "mode", "width", "accent", "role", "intro"], "Appearance in its order");
 });
 
 test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
@@ -869,7 +869,7 @@ test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
 });
 
 test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other two", () => {
-  assert.deepEqual(prefsResetScope("appearance"), ["theme", "width", "textSize", "accent", "role", "skipIntro"]);
+  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "width", "textSize", "accent", "role", "skipIntro"]);
   const sounds = prefsResetScope("sounds");
   assert.deepEqual(sounds, ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"]);
   for (const key of [...prefsResetScope("appearance"), ...sounds]) {

@@ -63,6 +63,7 @@ import {
 import { stateFor } from "../spec-states.js";
 import { sound, soundOn, fadeSound, dropSounds } from "../sound.js";
 import { playWake } from "../boot.js";
+import { skyStars } from "../art.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -335,9 +336,8 @@ export function renderDashboard(main) {
 // Card width setting and the window both count; only a change is written.
 function fitCardRows(root) {
   for (const grid of root.querySelectorAll(".dash-grid")) {
-    const { cols, center } = steadyColumns(grid.children.length, grid.clientWidth);
+    const { cols } = steadyColumns(grid.children.length, grid.clientWidth);
     if (grid.style.getPropertyValue("--dash-cols") !== String(cols)) grid.style.setProperty("--dash-cols", String(cols));
-    grid.classList.toggle("is-centered", center);
   }
 }
 
@@ -1048,17 +1048,7 @@ export function renderConfirm(main, entry) {
 
   const stage = el("div", "launch-stage confirm-stage");
   const sky = el("div", "sky launch-sky");
-  const r = (a, b) => a + Math.random() * (b - a);
-  for (let i = 0; i < 16; i++) {
-    const star = el("i", "star" + (i % 5 === 0 ? " hot" : ""));
-    const dur = r(4, 10);
-    star.style.setProperty("--y", r(2, 98).toFixed(1) + "%");
-    star.style.setProperty("--p", r(0, 1).toFixed(3));
-    star.style.setProperty("--s", r(1.2, 2.4).toFixed(2) + "px");
-    star.style.setProperty("--dur", dur.toFixed(2) + "s");
-    star.style.setProperty("--delay", (-r(0, dur)).toFixed(2) + "s");
-    sky.appendChild(star);
-  }
+  sky.append(...skyStars({ count: 16, hotEvery: 5, dur: [4, 10], y: [2, 98], size: [1.2, 2.4] }));
   stage.appendChild(sky);
   const bot = $("planny").cloneNode(true);
   bot.removeAttribute("id");

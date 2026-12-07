@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -1021,7 +1021,10 @@ window.addEventListener('message', (event) => {
   } else if (kind === 'shortcut') {
     // A key the page swallowed (the console's frame has the keyboard): only an id from the table.
     const id = shortcutFromMessage(event.data);
-    if (id) runShortcut(id);
+    // Ctrl+Shift+D typed in the page: the page already switched itself, so
+    // the shell only paints Default and tells it nothing back.
+    if (id === 'use-default-theme') useDefaultTheme({ tellPage: false });
+    else if (id) runShortcut(id);
   } else if (kind === 'agent-continue') {
     typeContinue();
   } else if (kind === 'terminal-open') {
@@ -1215,16 +1218,66 @@ const THEME_KEY = 'p2c-app:theme';
 const ACCENT_KEY = 'p2c-app:accent';
 const ACCENT_VARS = ['--accent', '--accent-soft', '--accent-ink', '--accent-line'];
 
-function applyLooks({ theme, light, dark }, { save = false } = {}) {
+// The theme's own values (its colors per half, three fonts and corner step), as
+// the console last sent them, or null under Default. Saved for the next launch,
+// which theme-early.js paints before the first frame. The app never reads the
+// theme format: only these checked values (meter.js themeValuesFrom).
+const THEME_VALUES_KEY = 'p2c-app:theme-values';
+const FONT_VARS = { text: '--sans', headings: '--serif', code: '--mono' };
+const RADIUS_VARS = [...new Set(Object.values(CORNER_RADII).flatMap((step) => Object.keys(step)))].map((name) => `--${name}`);
+const VALUE_COLOR_VARS = THEME_VALUE_NAMES.filter((name) => !ACCENT_VARS.includes(`--${name}`)).map((name) => `--${name}`);
+
+// What theme-early.js painted, read back once so a message without values (an
+// older page) keeps it, as the saved key does.
+let themeValues = (() => {
+  try {
+    const saved = themeValuesFrom(JSON.parse(localStorage.getItem(THEME_VALUES_KEY)));
+    return saved === undefined ? null : saved;
+  } catch {
+    return null;
+  }
+})();
+
+// Paint the theme's values on <html>, or take every one of them away (null):
+// the colors of the half in use (the theme's only half when it has one), the
+// three font stacks, the corner step's radii and one @font-face per bundled
+// font, loaded from the app's own vendor/fonts/ copy.
+function paintThemeValues(values, theme) {
+  const root = document.documentElement;
+  for (const name of [...VALUE_COLOR_VARS, ...Object.values(FONT_VARS), ...RADIUS_VARS]) root.style.removeProperty(name);
+  document.getElementById('theme-fonts')?.remove();
+  if (!values) return;
+  const colors = values.halves[theme] || values.halves.light || values.halves.dark;
+  for (const name of THEME_VALUE_NAMES) root.style.setProperty(`--${name}`, colors[name]);
+  for (const [slot, name] of Object.entries(FONT_VARS)) root.style.setProperty(name, values.fonts[slot]);
+  for (const [name, value] of Object.entries(CORNER_RADII[values.corners])) root.style.setProperty(`--${name}`, value);
+  if (values.fontFaces.length) {
+    const style = document.createElement('style');
+    style.id = 'theme-fonts';
+    style.textContent = values.fontFaces
+      .map((f) => `@font-face{font-family:"${f.family}";src:url("vendor/${f.file}") format("woff2");font-weight:${f.weight};font-style:normal;font-display:swap}`)
+      .join('\n');
+    document.head.appendChild(style);
+  }
+}
+
+// `values` is present only when the console sent it: absent keeps the saved
+// ones, null clears them (Default), an object replaces them.
+function applyLooks({ theme, light, dark, values }, { save = false } = {}) {
   const root = document.documentElement;
   root.setAttribute('data-theme', theme);
   root.style.colorScheme = theme;
   const shades = theme === 'light' && light ? light : dark;
   ACCENT_VARS.forEach((name, i) => root.style.setProperty(name, shades[i]));
+  if (values !== undefined) themeValues = values;
+  // After the person's highlight, so a theme with its own highlight wins.
+  paintThemeValues(themeValues, theme);
   if (save) {
     try {
       localStorage.setItem(THEME_KEY, theme);
       localStorage.setItem(ACCENT_KEY, JSON.stringify({ light, dark }));
+      if (values === null) localStorage.removeItem(THEME_VALUES_KEY);
+      else if (values) localStorage.setItem(THEME_VALUES_KEY, JSON.stringify(values));
     } catch {
       // Not remembered is fine: the stylesheet's defaults show until a page loads.
     }
@@ -1232,6 +1285,38 @@ function applyLooks({ theme, light, dark }, { save = false } = {}) {
   // The terminal reads the tokens, so it goes last.
   terminal.applyTheme();
   setWindowTheme(theme);
+}
+
+// The app's own way back to Default (Ctrl+Shift+D, Cmd+Shift+D, and the "..."
+// menu's and the macOS menu's Use Default theme): clears the saved theme
+// values and paints Default at once, the person's highlight back, with no
+// console running. With a console page up, it is told to do what its Use
+// Default does, so looks.json and the page follow (and send the shell their
+// own looks message after).
+function useDefaultTheme({ tellPage = true } = {}) {
+  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(ACCENT_KEY));
+  } catch {
+    // Nothing saved: tokens.css's own highlight.
+  }
+  const looks = saved && typeof saved === 'object' ? looksFromMessage({ theme, light: saved.light, dark: saved.dark, values: null }) : null;
+  if (looks) {
+    applyLooks(looks, { save: true });
+  } else {
+    themeValues = null;
+    try {
+      localStorage.removeItem(THEME_VALUES_KEY);
+    } catch {
+      // Blocked storage: nothing was saved to clear.
+    }
+    paintThemeValues(null, theme);
+    for (const name of ACCENT_VARS) document.documentElement.style.removeProperty(name);
+    terminal.applyTheme();
+    setWindowTheme(theme);
+  }
+  if (tellPage && frameReady && frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'use-default-theme' }, '*');
 }
 
 // The OS title bar follows the shell's theme (Tauri's window theme). A platform
@@ -2330,6 +2415,11 @@ window.__TAURI__.event
 
 // --- Shortcuts and the bar's "..." menu (A11) -----------------------------------------------
 function runShortcut(id) {
+  // The way back to Default works whatever is open.
+  if (id === 'use-default-theme') {
+    useDefaultTheme();
+    return;
+  }
   if (!confirmModalEl.hidden) return;
   closeBarMenus();
   if (id === 'toggle-terminal') {
@@ -2378,11 +2468,16 @@ document.getElementById('app-help').onclick = () => {
   closeBarMenus();
   openHelp();
 };
+document.getElementById('app-default-theme').onclick = () => {
+  closeBarMenus();
+  useDefaultTheme();
+};
 // The macOS menu bar's own items (main.rs build_mac_menu) do the same as the "..." menu.
 window.__TAURI__.event.listen('app-menu', (event) => {
   if (event.payload === 'about') void showAbout();
   else if (event.payload === 'check-updates') void checkUpdatesNow();
   else if (event.payload === 'help') openHelp();
+  else if (event.payload === 'use-default-theme') useDefaultTheme();
 });
 document.getElementById('app-quit').onclick = () => {
   closeBarMenus();

@@ -81,6 +81,8 @@ import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
 import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, tellApp } from "../app-bridge.js";
 import { openPrefs as openPrefsDialog } from "./prefs-dialog.js";
+import { noticeThemeDraft, noticeThemeReset, useDefault } from "./theme-picker.js";
+import { isDefaultThemeKey } from "../themes.js";
 import { continueButton } from "../continue-button.js";
 import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
 import { forgetReviewEnd } from "../review-loop-end.js";
@@ -104,6 +106,7 @@ export { maybeWelcome, openHelpOn, wireHelp } from "./help-dialog.js";
 export { wireCleanup } from "./cleanup.js";
 export { startLooks, wireLooks } from "./looks.js";
 export { confirmUnsaved, markSaved, openPrefs, wirePrefs } from "./prefs-dialog.js";
+export { loadThemePicker, themeChanged, wireThemePicker } from "./theme-picker.js";
 export { discardOpen, focusOpen, hasUnsaved, loadAgentsView, saveOpen, unsavedName, wireAgentsView } from "./agents-view.js";
 export { wireEnding } from "./ending.js";
 export { wireNotepad } from "./notepad.js";
@@ -314,6 +317,10 @@ export function adopt(body) {
   rev = body.rev;
   lastHave = body.have || null;
   page.S = body.state;
+  // The console's `theme default`: a new reset switches the page to Default.
+  noticeThemeReset(body.state && body.state.theme, firstLoad);
+  // A Themes skill draft going up or coming down swaps the theme link.
+  noticeThemeDraft(body.state && body.state.theme, firstLoad);
   page.agentLastSeen = body.agentLastSeen || null;
   page.pendingResult = Boolean(body.pendingResult);
   // A "still being picked up" banner is over once the send is: it said a
@@ -1379,6 +1386,9 @@ export function renderStatus() {
     tick.textContent = count || "";
     $("agent-spin").hidden = !spin;
     $("dock").classList.toggle("is-flying", Boolean(spin));
+    // The person's turn whenever Planny is not flying: a theme's lively art and
+    // sky hold still under it (/theme.css), and calm pieces keep moving.
+    document.documentElement.classList.toggle("art-turn", !spin);
     // The tab icon's bar says the same thing from another tab (favicon.js),
     // and the app's taskbar entry from another window.
     const icon = faviconState({ mood, spin });
@@ -2517,9 +2527,22 @@ export function wireChrome() {
     renderStatus();
   });
 
-  // The app's shortcuts (Ctrl or Cmd with a backtick, 1, 2, Shift+N, O and a comma) are also typed
-  // here, inside its frame, where the shell never hears them: the page forwards the id and nothing
-  // else. And its Preferences shortcut asks this page to open User Preferences.
+  // The app's shortcuts (Ctrl or Cmd with a backtick, 1, 2, Shift+N, O, a comma and Shift+D) are
+  // also typed here, inside its frame, where the shell never hears them: the page forwards the id
+  // and nothing else. And its Preferences shortcut asks this page to open User Preferences.
+  //
+  // The way back to Default, Ctrl+Shift+D (Cmd+Shift+D on a Mac), works
+  // everywhere on the page, while typing too, and ahead of anything else.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!isDefaultThemeKey(e, isMac())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) useDefault();
+    },
+    true
+  );
   if (framed()) {
     document.addEventListener(
       "keydown",
@@ -2540,6 +2563,9 @@ export function wireChrome() {
     if (document.querySelector("dialog[open]")) return;
     openPrefsDialog();
   });
+  // The app's own way back (its Ctrl+Shift+D outside this frame, or its Use
+  // Default theme menu item): the same as the Use Default button, whatever is open.
+  onAppMessage("use-default-theme", () => useDefault());
 
   // Under the app, a link off the page goes to the default browser through
   // the console: the app's window opens no new ones, so the click alone would

@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "name": "Arcade",
+  "author": "Plan2Code",
+  "description": "Bold and playful: hot pink, cyan and lemon on white or midnight, with confetti and a little rocket.",
+  "light": {
+    "colors": {
+      "page": "#ffffff",
+      "panel": "#fcfaff",
+      "ink": "#1b1d4a",
+      "line": "#dcd6f2",
+      "ok": "#00727f",
+      "warn": "#c2185b",
+      "working": "#7d5f00"
+    },
+    "overrides": {
+      "ink-2": "#3d4070",
+      "ink-3": "#56597e",
+      "lvl-0": "#56597e"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#14112b",
+      "panel": "#1e1a3f",
+      "ink": "#ffffff",
+      "line": "#3a3370",
+      "ok": "#3fe3ef",
+      "warn": "#ff6eb0",
+      "working": "#ffe066"
+    }
+  },
+  "highlight": "yours",
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Archivo",
+    "code": "Martian Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "pattern": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120' width='120' height='120'><g fill-opacity='0.3' stroke-opacity='0.3'><circle cx='14' cy='18' r='2.5' fill='{{highlight}}'/><circle cx='71' cy='9' r='2' fill='{{ok}}'/><circle cx='104' cy='44' r='2.5' fill='{{warn}}'/><circle cx='38' cy='62' r='2' fill='{{ink-3}}'/><circle cx='86' cy='88' r='2.5' fill='{{highlight}}'/><circle cx='22' cy='104' r='2' fill='{{warn}}'/><circle cx='58' cy='112' r='1.5' fill='{{ok}}'/><line x1='42' y1='26' x2='52' y2='22' stroke='{{warn}}' stroke-width='3' stroke-linecap='round'/><line x1='92' y1='18' x2='98' y2='27' stroke='{{ink-3}}' stroke-width='3' stroke-linecap='round'/><line x1='8' y1='70' x2='16' y2='78' stroke='{{ok}}' stroke-width='3' stroke-linecap='round'/><line x1='62' y1='76' x2='72' y2='72' stroke='{{highlight}}' stroke-width='3' stroke-linecap='round'/><line x1='104' y1='104' x2='110' y2='95' stroke='{{ok}}' stroke-width='3' stroke-linecap='round'/></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 160' width='120' height='160'><g fill='{{ink-3}}' fill-opacity='0.45'><circle cx='34' cy='100' r='4'/><circle cx='25' cy='118' r='3.2'/><circle cx='17' cy='135' r='2.5'/><circle cx='10' cy='151' r='1.8'/></g><g transform='translate(82 6) rotate(28) scale(0.6) translate(-60 -8)'><path d='M50 118C46 130 52 142 60 152C68 142 74 130 70 118Z' fill='{{working}}'><animate attributeName='opacity' values='1;0.6;1' dur='0.5s' repeatCount='indefinite'/></path><path d='M42 92L24 118L44 112Z' fill='{{warn}}'/><path d='M78 92L96 118L76 112Z' fill='{{warn}}'/><path d='M60 8C80 26 86 58 82 92L80 116L40 116L38 92C34 58 40 26 60 8Z' fill='{{panel}}' stroke='{{ink}}' stroke-width='4' stroke-linejoin='round'/><circle cx='60' cy='58' r='12' fill='{{highlight}}' stroke='{{ink}}' stroke-width='4'/><path d='M56 116L56 104L64 104L64 116' fill='{{warn}}'/><path d='M48 28C52 20 56 15 60 12C64 15 68 20 72 28Z' fill='{{warn}}'/></g></svg>"
+    }
+  },
+  "sky": "bubbles"
+}

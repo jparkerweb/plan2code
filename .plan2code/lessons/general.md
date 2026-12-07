@@ -1,5 +1,11 @@
 # General
 
+### A console command that writes a state patch outside an agent turn (theme default) checks only its own key, such as themeProblems(), never validate() on the whole state.
+- Kind: convention
+- About: src/web-console/cmd-theme.mjs
+- Why: validate() refuses any state with an unanswered note on a card, so the way back to Default silently failed to reach the page.
+- Noted: 2026-12-06, implement-review
+
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
@@ -66,11 +72,6 @@
 - Kind: how-it-works
 - About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
 - Noted: 2026-11-19, quick-task
-
-### From a desktop app terminal, run console tests with its PLAN2CODE_* vars unset (env -u PLAN2CODE_IN_APP ...): test-web-console-server.mjs and the loop tests read process.env directly.
-- Kind: command
-- About: scripts/web-console-test-helpers.mjs
-- Noted: 2026-12-04, implement-review
 
 ### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
 - Kind: how-it-works

@@ -32,6 +32,7 @@ export const HELP_TABS = Object.freeze([
   tab("activities", "Activities", false),
   tab("finishing", "Stopping and finishing", false),
   tab("prefs", "Keyboard and preferences", false),
+  tab("themes", "Themes", false),
   tab("setup", "Setting up an agent", false),
   tab("privacy", "Privacy and where things are saved", false),
 ]);

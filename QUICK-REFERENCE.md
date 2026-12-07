@@ -59,6 +59,7 @@ Every command below is what a dashboard card runs. Typed on its own, each one st
 | deps       | /plan2code-deps               | Your manifests  | Each update labeled Safe, Check first or Warning, then only the ones you pick applied in batches with your checks after each; a ticked Warning writes `UPGRADE-<date>.md`; no commits |
 | changelog  | /plan2code-changelog          | Your branch     | `CHANGELOG.md` entries and the `package.json` version, from the default branch's latest version |
 | git        | /plan2code-git                | Your repo       | Commits (`<subject>` / `AI Assisted`), branches, pull with conflict help, push, publish                       |
+| themes     | /plan2code-themes             | Words or a picture, or a theme file | A theme saved in `~/.plan2code/themes/` (checked, previewed live first), or a `<name>.plan2code-theme.json` exported to Downloads or imported back |
 
 **Terminal or console, remembered:** until you save a default, each skill asks whether you want the web console or the terminal; say "make the terminal (or web console) my default" and every skill in every project starts there. Add `--web` or `--terminal` to override it for one session, or say "web console" or "terminal" to switch mid-session. Nothing is lost either way: same questions, same gates, same files under `specs/`.
 

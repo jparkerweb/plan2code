@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "name": "Skyline",
+  "author": "Plan2Code",
+  "description": "A big city after dark: deep indigo with neon blues and violets, a lit skyline along the bottom and rain past Planny while the agent works.",
+  "light": {
+    "colors": {
+      "page": "#f3f4f9",
+      "panel": "#fcfcfe",
+      "ink": "#2f3553",
+      "line": "#d5d8e6",
+      "ok": "#3f6418",
+      "warn": "#b22e52",
+      "working": "#855610"
+    },
+    "overrides": {
+      "ink-2": "#4d5475",
+      "ink-3": "#636a8a",
+      "lvl-0": "#5d6482",
+      "lvl-1": "#0f6d92",
+      "lvl-1-soft": "#deedf5",
+      "lvl-3": "#7847bd",
+      "lvl-3-soft": "#ece5f8",
+      "focus": "#3d59a1"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#16171f",
+      "panel": "#1b1c28",
+      "ink": "#c9d1f5",
+      "line": "#2e3250",
+      "ok": "#9ece6a",
+      "warn": "#f7768e",
+      "working": "#e0af68"
+    },
+    "overrides": {
+      "ink-2": "#a9b1d6",
+      "ink-3": "#8891b8",
+      "lvl-0": "#8891b8",
+      "lvl-1": "#7dcfff",
+      "lvl-1-soft": "#1a2c3d",
+      "lvl-3": "#bb9af7",
+      "lvl-3-soft": "#2a2444",
+      "focus": "#7aa2f7"
+    }
+  },
+  "highlight": "yours",
+  "fonts": {
+    "text": "Archivo",
+    "headings": "Archivo",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M-10 660.4H54.3V900H-10ZM60 764.1H165.6V900H60ZM172.8 763.6H244.4V900H172.8ZM246.8 653.3H355.9V900H246.8ZM361.1 704.3H438.2V900H361.1ZM443.8 676.4H540.4V900H443.8ZM544.9 667.7H623.4V900H544.9ZM627.6 759H706.5V900H627.6ZM713 727H813V900H713ZM816.1 755.4H925V900H816.1ZM929.7 757H1007.1V900H929.7ZM1009.8 677.3H1097.1V900H1009.8ZM1099.6 658.8H1185.9V900H1099.6ZM1189.5 727.7H1274.9V900H1189.5ZM1278.8 684.6H1359.6V900H1278.8ZM1363.4 665.1H1422.9V900H1363.4ZM1428.7 650.4H1501.4V900H1428.7ZM1506.3 739.6H1567V900H1506.3ZM1574.5 710.9H1659.8V900H1574.5Z' fill='{{line}}' fill-opacity='0.5'/><path d='M-10 805.7H56.6V900H-10ZM61 753.7H138.2V900H61ZM144.4 798.5H211.3V900H144.4ZM214.7 773.2H294.3V900H214.7ZM297.8 753.3H389.9V900H297.8ZM396.9 768.8H460.3V900H396.9ZM464.3 815.3H535.2V900H464.3ZM543.2 785.5H599.9V900H543.2ZM606 785.1H698.1V900H606ZM704.3 807.2H786.4V900H704.3ZM790.8 747.1H878.1V900H790.8ZM882.1 795.2H931.1V900H882.1ZM937.4 771.4H983.1V900H937.4ZM990.1 763.6H1050.4V900H990.1ZM1057 808.8H1151.2V900H1057ZM1154.2 800.7H1223.5V900H1154.2ZM1228.4 772.1H1292.5V900H1228.4ZM1296.3 799.1H1389.5V900H1296.3ZM1396.8 795.4H1465.6V900H1396.8ZM1471 740.3H1541.6V900H1471ZM1544.6 784.4H1638.4V900H1544.6Z' fill='{{line}}' fill-opacity='0.95'/><path d='M-2 817.7h5v7h-5ZM37 817.7h5v7h-5ZM82 797.7h5v7h-5ZM178.4 810.5h5v7h-5ZM222.7 785.2h5v7h-5ZM222.7 801.2h5v7h-5ZM235.7 833.2h5v7h-5ZM357.8 765.3h5v7h-5ZM370.8 765.3h5v7h-5ZM305.8 781.3h5v7h-5ZM331.8 781.3h5v7h-5ZM370.8 797.3h5v7h-5ZM318.8 829.3h5v7h-5ZM344.8 829.3h5v7h-5ZM370.8 829.3h5v7h-5ZM417.9 796.8h5v7h-5ZM443.9 828.8h5v7h-5ZM524.3 827.3h5v7h-5ZM577.2 797.5h5v7h-5ZM564.2 813.5h5v7h-5ZM551.2 829.5h5v7h-5ZM614 797.1h5v7h-5ZM653 797.1h5v7h-5ZM614 829.1h5v7h-5ZM627 829.1h5v7h-5ZM738.3 819.2h5v7h-5ZM764.3 835.2h5v7h-5ZM837.8 759.1h5v7h-5ZM824.8 807.1h5v7h-5ZM890.1 823.2h5v7h-5ZM971.4 799.4h5v7h-5ZM971.4 815.4h5v7h-5ZM998.1 775.6h5v7h-5ZM1175.2 812.7h5v7h-5ZM1175.2 828.7h5v7h-5ZM1249.4 800.1h5v7h-5ZM1262.4 800.1h5v7h-5ZM1249.4 816.1h5v7h-5ZM1262.4 832.1h5v7h-5ZM1330.3 811.1h5v7h-5ZM1356.3 827.1h5v7h-5ZM1404.8 807.4h5v7h-5ZM1505 768.3h5v7h-5ZM1505 784.3h5v7h-5ZM1479 800.3h5v7h-5ZM1492 832.3h5v7h-5ZM1552.6 796.4h5v7h-5ZM1604.6 812.4h5v7h-5ZM1552.6 828.4h5v7h-5ZM1565.6 828.4h5v7h-5ZM1591.6 828.4h5v7h-5ZM1604.6 828.4h5v7h-5ZM1617.6 828.4h5v7h-5Z' fill='{{working}}' fill-opacity='0.38'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M168 160V58H212V160Z' fill='{{line}}'/><path d='M130 160V84H168V160Z' fill='{{line}}' fill-opacity='0.8'/><path d='M212 160V96H240V160Z' fill='{{line}}' fill-opacity='0.8'/><path d='M190 58V14M183 58L190 26L197 58M186 44H194M184.500 52H195.500' fill='none' stroke='{{ink-3}}' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/><circle cx='190' cy='12' r='8' fill='{{warn}}' fill-opacity='0.25'><animate attributeName='fill-opacity' values='0.05;0.4;0.05' dur='2.4s' repeatCount='indefinite'/></circle><circle cx='190' cy='12' r='3.2' fill='{{warn}}'><animate attributeName='opacity' values='0.35;1;0.35' dur='2.4s' repeatCount='indefinite'/></circle><path d='M176 68h6v8h-6ZM198 68h6v8h-6ZM187 82h6v8h-6ZM176 96h6v8h-6ZM198 96h6v8h-6ZM138 94h6v8h-6ZM152 108h6v8h-6ZM220 106h6v8h-6Z' fill='{{working}}' fill-opacity='0.85'/><path d='M187 68h6v8h-6ZM176 82h6v8h-6ZM198 82h6v8h-6ZM187 96h6v8h-6ZM152 94h6v8h-6ZM138 108h6v8h-6Z' fill='{{highlight}}' fill-opacity='0.7'/></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M6.6 0.8L3.4 9.2' fill='none' stroke='{{ink-3}}' stroke-width='1.1' stroke-linecap='round'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M6 2L4 8' fill='none' stroke='{{ink-3}}' stroke-width='1.1' stroke-linecap='round'/></svg>"
+    ],
+    "colors": [
+      "ink-3",
+      "highlight"
+    ],
+    "motion": "fall",
+    "idle": "hidden"
+  }
+}

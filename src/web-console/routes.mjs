@@ -31,7 +31,7 @@ import {
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
 import { checkDocument, cleanupFindings, listPrototypes, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
-import { SHOTS_DIR_NAME, SHOT_NAME, shotType, isOpen } from "./patches.mjs";
+import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
 import { readLoopSetup, saveLoopSetup } from "./loop-setup.mjs";
@@ -50,11 +50,15 @@ import {
 import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, workflowLabel, workflowTitle } from "./public/answers.js";
 import { CHAT_LIMIT, CHAT_MAX_CHARS } from "./public/chat.js";
 import { cleanSetting, offered } from "./public/subagents.js";
-import { DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
+import { ACCENTS, DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
 import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
 import { followCounts, learningScan, learningState, writePause, writeTidyQuiet } from "./learning.mjs";
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
+import { buildTheme } from "./themes/build.mjs";
+import { checkTheme } from "./themes/check.mjs";
+import { THEME_MAX_BYTES } from "./themes/names.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -93,11 +97,15 @@ const ROUTES = [
   { path: "/prototype", method: "GET", run: prototypeDoc },
   { path: "/handoff", method: "GET", run: handoffDoc },
   { path: "/version", method: "GET", run: version },
+  { path: "/theme.css", method: "GET", run: themeCssGet },
   { path: "/state", method: "GET", run: stateGet },
   { path: "/events", method: "GET", run: events },
   { path: "/draft", method: "POST", origin: true, run: draft },
   { path: "/looks", method: "GET", run: looksGet },
   { path: "/looks", method: "POST", origin: true, run: looksPost },
+  { path: "/themes", method: "GET", run: themesGet },
+  { path: "/themes/copy", method: "POST", origin: true, run: themesCopy },
+  { path: "/themes/delete", method: "POST", origin: true, run: themesDelete },
   { path: "/subagents", method: "POST", origin: true, run: subagentsPost },
   { path: "/learning/pause", method: "POST", origin: true, run: learningPause },
   { path: "/learning/tidy-quiet", method: "POST", origin: true, run: learningTidyQuiet },
@@ -322,6 +330,20 @@ function publicFile(req, res, ctx, url) {
   return send(res, 200, a.body, a.type, headers);
 }
 
+// The saved theme as a stylesheet (themes/store.mjs): empty for Default, so
+// Default is today's look by construction. Revalidated by ETag like the page's
+// own files; renderIndex() links it as /theme.css?v=<etag>. While the Themes
+// skill has a draft up (state.theme.draft), the draft is served instead.
+function themeCssGet(req, res, ctx) {
+  const { css, etag } = servedThemeCss(ctx, savedLooks());
+  const headers = { "cache-control": "no-cache", etag };
+  if (req.headers["if-none-match"] === etag) {
+    res.writeHead(304, baseHeaders(headers));
+    return res.end();
+  }
+  return send(res, 200, css, TYPES[".css"], headers);
+}
+
 // looks.json, re-read only when it changes: it is read into every page load.
 let looksSeen = { stamp: null, looks: null };
 function savedLooks() {
@@ -337,6 +359,95 @@ const escHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 let indexTemplate = null;
+
+// The Themes skill's draft on preview (`console.mjs theme --draft`): served in
+// place of the saved theme while state.theme.draft names a readable, unbroken
+// file directly in this session's folder, built with the person's highlight.
+// A themeId saved through POST /looks (a picker click, Use Default, the key,
+// the app's reset) dismisses the draft on show, until a different draft name
+// arrives, so every way back works during a preview. A broken or missing
+// draft falls back to the saved theme. While a draft is served, the theme
+// boot info (its halves, own highlight, sky) is the draft's too.
+let dismissedDraft = null;
+let draftMemo = { key: null, value: null };
+
+function draftName(ctx) {
+  let state = null;
+  try {
+    state = ctx.readState();
+  } catch {}
+  const name = state && state.theme && typeof state.theme === "object" ? state.theme.draft : null;
+  return isDraftName(name) ? name : null;
+}
+
+// { css, etag, theme, clashes } for the draft on preview, or null.
+function draftCss(ctx, looks) {
+  const name = draftName(ctx);
+  if (!name || name === dismissedDraft) return null;
+  // A different draft name ends the dismissal: an earlier draft shown again
+  // later is served again.
+  dismissedDraft = null;
+  const file = path.join(ctx.dir, name);
+  let st;
+  try {
+    st = fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+  if (!st.isFile() || st.size > THEME_MAX_BYTES) return null;
+  const accent = accentId(looks && looks.accent);
+  const key = `${file}:${st.size}:${st.mtimeMs}:${accent}`;
+  if (draftMemo.key === key) return draftMemo.value;
+  let value = null;
+  try {
+    const buf = fs.readFileSync(file);
+    const result = checkTheme(buf.toString("utf8"), { bytes: buf.length });
+    if (!result.broken && result.theme) {
+      const css = buildTheme(result.theme, { accentQuads: ACCENTS[accent] ?? ACCENTS[DEFAULT_ACCENT] }).css;
+      const etag = `"${crypto.createHash("sha1").update(`draft:${name}:${css}`).digest("base64url").slice(0, 20)}"`;
+      value = { css, etag, theme: result.theme, clashes: result.clashes || null };
+    }
+  } catch {}
+  draftMemo = { key, value };
+  return value;
+}
+
+// What /theme.css serves for this session and these looks: the draft on
+// preview, else the saved theme.
+function servedThemeCss(ctx, looks) {
+  return (ctx && draftCss(ctx, looks)) || themeCss(looks);
+}
+
+// /theme.css addressed by the ETag of what it serves for these looks.
+function themeHrefFor(looks, ctx) {
+  try {
+    return `/theme.css?v=${servedThemeCss(ctx, looks).etag.replace(/"/g, "")}`;
+  } catch {
+    return "/theme.css";
+  }
+}
+
+// The theme in use and its stylesheet's address, for the answers to GET and
+// POST /looks: the page swaps its link and follows the theme from these.
+function themeAnswer(looks, ctx) {
+  return { theme: themeInfo(looks, ctx), themeCss: themeHrefFor(looks, ctx) };
+}
+
+// The theme boot info for these looks: the saved theme's, or, while a draft
+// is on preview, the draft's under the saved theme's id and name (the picker
+// marks the saved card "in use", and Use Default reads that id).
+function themeInfo(looks, ctx) {
+  let theme = null;
+  try {
+    theme = themeBoot(looks);
+    const draft = ctx && draftCss(ctx, looks);
+    if (draft && theme) {
+      const boot = themeBootOf({ id: theme.id, name: theme.name, theme: draft.theme, clashes: draft.clashes }, looks);
+      if (boot) theme = boot;
+    }
+  } catch {}
+  return theme;
+}
 
 /**
  * The page, with everything the first paint needs already in it.
@@ -355,14 +466,24 @@ function renderIndex(ctx) {
   if (indexTemplate === null) indexTemplate = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
   const state = ctx.readState();
   const looks = savedLooks();
+  // The theme in use (Default when none is saved or the saved one is broken),
+  // or a Themes skill draft on preview.
+  const theme = themeInfo(looks, ctx);
   const boot = {
     ...ctx.stateFrame(state),
     draft: readJson(ctx.files.draft, {}),
     looks,
+    theme,
   };
   let htmlAttrs = "";
-  if (looks && (looks.theme === "light" || looks.theme === "dark")) htmlAttrs += ` data-theme="${looks.theme}"`;
-  if (looks && accentId(looks.accent) !== DEFAULT_ACCENT) {
+  // A one-half theme forces its half, whatever Mode says; otherwise Mode's
+  // light or dark choice, as before.
+  const onlyHalf = theme && theme.halves.length === 1 ? theme.halves[0] : null;
+  if (onlyHalf) htmlAttrs += ` data-theme="${onlyHalf}"`;
+  else if (looks && (looks.theme === "light" || looks.theme === "dark")) htmlAttrs += ` data-theme="${looks.theme}"`;
+  // A theme with its own highlight carries it in its stylesheet: the person's
+  // accent stays saved but is not painted.
+  if (looks && accentId(looks.accent) !== DEFAULT_ACCENT && !(theme && theme.fixedHighlight)) {
     htmlAttrs += ` data-looks-accent="${accentId(looks.accent)}"`;
   }
   // The same first-paint reasoning as the accent: a Wide user never sees the
@@ -375,6 +496,16 @@ function renderIndex(ctx) {
   if (looks && textSize(looks.textSize) !== DEFAULT_TEXT_SIZE) {
     htmlAttrs += ` data-text-size="${textSize(looks.textSize)}"`;
   }
+  // Moving art off: the first paint already holds the theme's art still.
+  if (looks && looks.movingArt === false) htmlAttrs += ' class="art-still"';
+  // The saved theme, named only when it is not Default, so today's first
+  // paint keeps its exact attributes.
+  if (looks && isThemeId(looks.themeId) && looks.themeId !== DEFAULT_THEME_ID) {
+    htmlAttrs += ` data-theme-id="${escHtml(looks.themeId)}"`;
+  }
+  // The theme's stylesheet, addressed by its ETag: the first paint already has
+  // the right theme, and a changed theme is never served from a stale cache.
+  const themeHref = themeHrefFor(looks, ctx);
   const title = (state && state.title) || "Session";
   const workflow = state && state.workflow;
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
@@ -382,6 +513,7 @@ function renderIndex(ctx) {
   // `$'` in the inserted text as patterns, and titles and state are free text.
   return indexTemplate
     .replace('<html lang="en">', () => `<html lang="en"${htmlAttrs}>`)
+    .replace('<link rel="stylesheet" id="theme-css" href="/theme.css" />', () => `<link rel="stylesheet" id="theme-css" href="${themeHref}" />`)
     .replace(
       "<title>Plan2Code Console</title>",
       () => `<title>${escHtml(title)} · #${escHtml(String(ctx.sid).slice(-6))} · Plan2Code</title>`
@@ -587,6 +719,16 @@ function cleanLooks(input) {
   const out = {};
   for (const [k, v] of Object.entries(input)) {
     if (k === "__proto__" || k.length > 64) continue;
+    // A theme id only when it names a theme (else the page falls back to
+    // Default), and the Moving art switch only as true or false.
+    if (k === "themeId") {
+      if (isThemeId(v)) out[k] = v;
+      continue;
+    }
+    if (k === "movingArt") {
+      if (typeof v === "boolean") out[k] = v;
+      continue;
+    }
     const t = typeof v;
     if (t === "number" || t === "boolean" || (t === "string" && v.length <= 256)) out[k] = v;
     // The Activities' best scores alone take a key per game and per golf
@@ -600,13 +742,13 @@ function cleanLooks(input) {
 // localStorage is tied to the origin and the origin carries the ephemeral
 // port, so a new session on a new port starts on defaults. This file is the
 // copy that follows the app instead of the port.
-function looksGet(req, res) {
+function looksGet(req, res, ctx) {
   const saved = readJson(LOOKS_FILE, null);
   if (!saved || !saved.looks) return json(res, 404, { error: "no looks saved" });
-  return json(res, 200, saved);
+  return json(res, 200, { ...saved, ...themeAnswer(saved.looks, ctx) });
 }
 
-function looksPost(req, res) {
+function looksPost(req, res, ctx) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     // `set` carries only the keys one tab changed, merged onto what is on
@@ -620,7 +762,70 @@ function looksPost(req, res) {
     } catch (e) {
       return json(res, 500, { error: String(e.message) });
     }
-    return json(res, 200, { ok: true });
+    // A theme the person picked ends a Themes skill preview on this page.
+    if (set && Object.hasOwn(set, "themeId")) {
+      const name = draftName(ctx);
+      if (name) dismissedDraft = name;
+    }
+    return json(res, 200, { ok: true, ...themeAnswer(looks, ctx) });
+  });
+}
+
+// The picker's list (themes/store.mjs): Default first, then the other
+// built-ins, then Yours A to Z, each with what its card is drawn from. A broken
+// theme carries its reason and no card; no art is ever sent.
+function themesGet(req, res) {
+  const looks = savedLooks();
+  const themes = listThemes().map((e) => ({
+    id: e.id,
+    group: e.group,
+    name: e.name,
+    broken: e.broken,
+    warnings: e.warnings,
+    clashes: e.clashes,
+    halves: e.theme ? ["light", "dark"].filter((h) => e.theme[h]) : [],
+    fixedHighlight: Boolean(e.theme && e.theme.highlight !== "yours"),
+    card: e.theme ? themeCard(e.theme, looks && looks.accent) : null,
+  }));
+  return json(res, 200, { active: activeTheme(looks)?.id || DEFAULT_THEME_ID, themes });
+}
+
+// Make a copy and Delete: the body's `id` is the only thing read from it, and
+// it must be a theme id. Neither writes into the session folder or the project.
+function themesWrite(req, res, act) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const id = body && typeof body === "object" ? body.id : undefined;
+    if (!isThemeId(id)) return json(res, 400, { error: "bad-id" });
+    try {
+      return json(res, 200, { ok: true, ...act(id) });
+    } catch (e) {
+      if (e instanceof ThemeError) return json(res, e.status, { error: e.code });
+      return json(res, 500, { error: String(e.message) });
+    }
+  });
+}
+
+function themesCopy(req, res) {
+  return themesWrite(req, res, (id) => ({ id: copyTheme(id) }));
+}
+
+// Deleting the theme in use switches looks.json to Default first, through the
+// same merge looksPost uses, then moves the file into .previous/. A delete the
+// store would refuse (a built-in, a missing file) is refused before the switch,
+// so it never changes the saved look.
+function themesDelete(req, res) {
+  return themesWrite(req, res, (id) => {
+    deletableThemePath(id);
+    const saved = readJson(LOOKS_FILE, null)?.looks || {};
+    let looks = saved;
+    if (saved.themeId === id) {
+      looks = { ...saved, themeId: DEFAULT_THEME_ID };
+      ensureDir(path.dirname(LOOKS_FILE));
+      writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
+    }
+    deleteTheme(id);
+    return { active: activeTheme(looks)?.id || DEFAULT_THEME_ID };
   });
 }
 

@@ -4,6 +4,27 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.3.0 (2026-12-06)
+
+### Highlights
+
+- The web console and the desktop app's window can wear a theme: colors, fonts, corners, density, a background, SVG art and the sky behind Planny, picked from twenty-four built-ins or your own.
+- A new Themes skill makes a theme from words or a picture, previews it live on the page, and saves, exports, imports and fixes themes.
+- Every theme is checked before it is used (SVG allow list, size caps, readability); a broken one is never applied, and Use Default, Ctrl+Shift+D and `console.mjs theme default` always bring Default back.
+
+### ✨ Added
+
+- **Web console**: a Theme section at the top of User Preferences, Appearance, with twenty-four built-in themes (Default, High Contrast, Campfire, Arcade and twenty more) and your own from `~/.plan2code/themes/`; a pick applies at once with Undo, and Make a copy and Delete manage your own.
+- **Web console**: three ways back to Default that work even under an unreadable theme: the Use Default button, Ctrl+Shift+D, and `console.mjs theme default`.
+- **Web console**: a Moving art switch in Appearance; a theme's moving art holds still on your turn and under reduce motion.
+- **Desktop app**: the window's bar, menus, terminal and title bar follow the theme, with the app's own way back to Default (Ctrl+Shift+D or Cmd+Shift+D, the ... menu, and Use Default Theme in the macOS menu).
+- **Skills**: the Themes skill (`/plan2code-themes`, the last card on the dashboard) makes, previews, saves, exports, imports and fixes themes.
+
+### 🔧 Changed
+
+- **Web console**: the light and dark choice in Appearance is now called Mode.
+- **For contributors**: `scripts/css-snapshot.mjs` records every element's computed style on every console screen, for a before-and-after check of a stylesheet change; the theme core is covered by `test-web-console-themes.mjs`, `test-web-console-page-themes.mjs` and `test-script-themes.mjs`.
+
 ## v3.2.6 (2026-12-04)
 
 ### ✨ Added

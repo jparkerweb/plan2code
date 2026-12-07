@@ -30,6 +30,7 @@
     "test-script-test-commands.mjs",
     "test-script-test-map.mjs",
     "test-script-test-match.mjs",
+    "test-script-themes.mjs",
     "test-script-ui-prototype.mjs",
     "test-script-xray.mjs",
     "test-set-version.mjs",
@@ -49,6 +50,7 @@
     "test-web-console-spec-states.mjs",
     "test-web-console-state.mjs",
     "test-web-console-strengths.mjs",
+    "test-web-console-themes.mjs",
     "test-web-console-tones.mjs"
   ],
   "skipFast": [
@@ -129,6 +131,7 @@
     "test-web-console-page-prefs.mjs",
     "test-web-console-page-send.mjs",
     "test-web-console-page-session.mjs",
+    "test-web-console-page-themes.mjs",
     "test-web-console-page-setup.mjs",
     "test-web-console-page-workspace.mjs",
     "test-web-console-pointers.mjs",

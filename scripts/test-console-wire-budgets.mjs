@@ -47,6 +47,7 @@ export const BUDGETS = {
     "review.md": 1190, // raised by the lessons card line's bytes, then the Review Loop pointer line's bytes only
     "revise-plan.md": 1422, // raised by the UI prototype line's bytes only
     "test.md": 5540, // raised by the lessons card line's bytes only
+    "themes.md": 1500, // its written size (1,304 bytes) plus 10 percent, rounded up to the next 100
     "ui-prototype.md": 4600,
     "xray.md": 2500,
   },

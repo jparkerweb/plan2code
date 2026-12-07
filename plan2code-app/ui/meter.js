@@ -513,21 +513,93 @@ export function taskbarSwitch(data) {
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const isShadeSet = (shades) => Array.isArray(shades) && shades.length === 4 && shades.every((c) => typeof c === 'string' && HEX_COLOR.test(c));
 
+// The colors a theme's `values` may carry per half, as custom property names
+// without the "--" (src/web-console/themes/build.mjs APP_VALUE_NAMES).
+export const THEME_VALUE_NAMES = Object.freeze(['bg', 'panel', 'panel-2', 'ink', 'ink-2', 'ink-3', 'rule', 'rule-2', 'ok', 'warn', 'stage', 'focus', 'scrim', 'accent', 'accent-soft', 'accent-ink', 'accent-line']);
+
+// Each corner step's radii, the same table as build.mjs's CORNER_STEPS (which
+// shapeRules() writes): soft is tokens.css's own, so it sets nothing.
+export const CORNER_RADII = Object.freeze({
+  sharp: Object.freeze({ 'radius-2xs': '0', 'radius-xs': '0', 'radius-sm': '2px', 'radius-md': '2px', radius: '2px', 'radius-lg': '2px' }),
+  soft: Object.freeze({}),
+  round: Object.freeze({ 'radius-2xs': '4px', 'radius-xs': '7px', 'radius-sm': '11px', 'radius-md': '14px', radius: '18px', 'radius-lg': '28px' }),
+});
+
+// A font stack: family names of letters, digits, spaces and hyphens (quoted or
+// bare), comma-separated, the last a generic family; at most 200 characters.
+const FONT_FAMILY = /^(?:"[A-Za-z0-9 -]+"|'[A-Za-z0-9 -]+'|[A-Za-z0-9-][A-Za-z0-9 -]*)$/;
+const GENERIC_FAMILIES = ['serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded'];
+const isFontStack = (stack) => {
+  if (typeof stack !== 'string' || stack.length > 200) return false;
+  const items = stack.split(',').map((s) => s.trim());
+  return items.every((i) => FONT_FAMILY.test(i)) && GENERIC_FAMILIES.includes(items[items.length - 1]);
+};
+// The scrim is see-through: a #rrggbb or the builder's rgba() of whole channels.
+const SCRIM_COLOR = /^rgba\((?:25[0-5]|2[0-4]\d|1?\d?\d), (?:25[0-5]|2[0-4]\d|1?\d?\d), (?:25[0-5]|2[0-4]\d|1?\d?\d), (?:0|1|0?\.\d{1,3})\)$/;
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const onlyKeys = (obj, keys) => Object.keys(obj).every((k) => keys.includes(k));
+
+/**
+ * A theme's `values` as the shell takes them, checked: null stays null (Default:
+ * the shell's own tokens.css), a well formed object comes back as a fresh copy,
+ * and anything else is undefined (a reject). `halves` holds only `light` and
+ * `dark` (at least one), each every THEME_VALUE_NAMES color; `fonts` the text,
+ * headings and code stacks; `fontFaces` at most six bundled font files under
+ * fonts/; `corners` a CORNER_RADII step. theme-early.js keeps a small copy of
+ * these rules for the saved values.
+ */
+export function themeValuesFrom(values) {
+  if (values === null) return null;
+  if (!isPlainObject(values) || !onlyKeys(values, ['halves', 'fonts', 'fontFaces', 'corners'])) return undefined;
+  const { halves, fonts, fontFaces, corners } = values;
+  if (!isPlainObject(halves) || !onlyKeys(halves, ['light', 'dark']) || !Object.keys(halves).length) return undefined;
+  const outHalves = {};
+  for (const [half, colors] of Object.entries(halves)) {
+    if (!isPlainObject(colors) || !onlyKeys(colors, THEME_VALUE_NAMES)) return undefined;
+    for (const name of THEME_VALUE_NAMES) {
+      const c = colors[name];
+      if (typeof c !== 'string' || !(HEX_COLOR.test(c) || (name === 'scrim' && SCRIM_COLOR.test(c)))) return undefined;
+    }
+    outHalves[half] = Object.fromEntries(THEME_VALUE_NAMES.map((n) => [n, colors[n]]));
+  }
+  if (!isPlainObject(fonts) || !onlyKeys(fonts, ['text', 'headings', 'code'])) return undefined;
+  if (!['text', 'headings', 'code'].every((slot) => isFontStack(fonts[slot]))) return undefined;
+  if (!Array.isArray(fontFaces) || fontFaces.length > 6) return undefined;
+  const outFaces = [];
+  for (const face of fontFaces) {
+    if (!isPlainObject(face) || !onlyKeys(face, ['family', 'file', 'weight'])) return undefined;
+    if (typeof face.family !== 'string' || !/^[A-Za-z0-9 -]{1,60}$/.test(face.family)) return undefined;
+    if (typeof face.file !== 'string' || !/^fonts\/[a-z0-9-]+\.woff2$/.test(face.file)) return undefined;
+    if (typeof face.weight !== 'string' || !/^\d{3} \d{3,4}$/.test(face.weight)) return undefined;
+    outFaces.push({ family: face.family, file: face.file, weight: face.weight });
+  }
+  if (!Object.hasOwn(CORNER_RADII, corners)) return undefined;
+  return { halves: outHalves, fonts: { text: fonts.text, headings: fonts.headings, code: fonts.code }, fontFaces: outFaces, corners };
+}
+
 /**
  * What the shell takes from a `looks` message: `{ theme, light, dark }`, the
- * resolved theme ("light" or "dark") with both shade sets, or null for
- * anything that does not match those shapes (nothing is applied then). The
- * page's own sends carry them; a page that predates the theme sends only
- * `accent` (the dark shades), which keeps the shell dark with that highlight.
+ * resolved theme ("light" or "dark") with both shade sets, plus `values` when
+ * the message carries them (the theme's colors, fonts and corners, or null for
+ * Default); null for anything that does not match those shapes (nothing is
+ * applied then). The page's own sends carry them; a page that predates the
+ * theme sends only `accent` (the dark shades), which keeps the shell dark with
+ * that highlight. A message without `values` leaves the saved ones alone.
  */
 export function looksFromMessage(data) {
   if (!data || typeof data !== 'object') return null;
   if (data.theme === undefined && data.light === undefined && data.dark === undefined) {
-    return isShadeSet(data.accent) ? { theme: 'dark', light: null, dark: data.accent } : null;
+    return isShadeSet(data.accent) && data.values === undefined ? { theme: 'dark', light: null, dark: data.accent } : null;
   }
   if (data.theme !== 'light' && data.theme !== 'dark') return null;
   if (!isShadeSet(data.light) || !isShadeSet(data.dark)) return null;
-  return { theme: data.theme, light: [...data.light], dark: [...data.dark] };
+  const looks = { theme: data.theme, light: [...data.light], dark: [...data.dark] };
+  if (data.values !== undefined) {
+    const values = themeValuesFrom(data.values);
+    if (values === undefined) return null;
+    looks.values = values;
+  }
+  return looks;
 }
 
 // The terminal font's size steps, in px (Ctrl or Cmd with plus, minus, 0).
@@ -727,6 +799,7 @@ export const SHORTCUTS = Object.freeze([
   { id: 'new-session', key: 'n', shift: true, tip: 'New Session' },
   { id: 'change-project', key: 'o', shift: false, tip: 'Change project' },
   { id: 'preferences', key: ',', shift: false, tip: 'Open User Preferences' },
+  { id: 'use-default-theme', key: 'd', shift: true, tip: 'Use the Default theme' },
 ]);
 
 /**

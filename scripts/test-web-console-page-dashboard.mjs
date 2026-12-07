@@ -856,13 +856,20 @@ test("every group keeps one card width and leaves no card alone on a row, at eac
     await s.page.evaluate((w) => (document.documentElement.dataset.width = w), width);
     // What card-rows.js picks for this many cards at the grid's width: the
     // first row holds that many, so a new utility card never breaks this.
+    // When no column count avoids a short last row (13 cards two across),
+    // a lone last card passes only then, sitting at the left edge.
     let rows, want;
     const settled = await until(async () => {
       const box = await utilities.boundingBox();
       rows = box && (await cardRows(utilities));
       if (!rows) return false;
-      want = steadyColumns(rows.flat().length, Math.round(box.width)).cols;
-      return rows.length > 1 && rows[0].length === want && rows.every((r) => r.length >= 2) && new Set(rows.flat().map((c) => c.w)).size === 1;
+      const pick = steadyColumns(rows.flat().length, Math.round(box.width));
+      want = pick.cols;
+      const last = rows[rows.length - 1];
+      const lastOk = last.length >= 2 || (pick.center && last.length === 1 && Math.abs(last[0].x - box.x) <= 2);
+      // Every row, the short last one too, starts at the grid's left edge.
+      const leftOk = rows.every((r) => Math.abs(r[0].x - box.x) <= 2);
+      return rows.length > 1 && leftOk && rows[0].length === want && rows.slice(0, -1).every((r) => r.length >= 2) && lastOk && new Set(rows.flat().map((c) => c.w)).size === 1;
     });
     assert.ok(settled, `at ${width}, ${want} across, every row holding two cards or more, all one width: ${JSON.stringify(rows)}`);
   }

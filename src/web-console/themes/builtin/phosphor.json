@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "name": "Phosphor",
+  "author": "Plan2Code",
+  "description": "An old green-screen terminal: glowing green on black (or green ink on printout paper), all monospace, with a blinking cursor and falling digits while the agent works.",
+  "light": {
+    "colors": {
+      "page": "#f3f8f0",
+      "panel": "#fbfdf9",
+      "ink": "#0f3d1f",
+      "line": "#c3dac4",
+      "ok": "#19703a",
+      "warn": "#b02a20",
+      "working": "#7a5a00"
+    },
+    "overrides": {
+      "ink-2": "#2c5a3a",
+      "ink-3": "#44704f",
+      "lvl-0": "#44704f",
+      "lvl-1": "#0f6f78",
+      "lvl-1-soft": "#dcefec",
+      "lvl-3": "#6b4aa8",
+      "lvl-3-soft": "#e8e6f3",
+      "focus": "#0e7a3c"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#050a06",
+      "panel": "#0a120b",
+      "ink": "#62f08a",
+      "line": "#1d4d2a",
+      "ok": "#a6ffbd",
+      "warn": "#ff8676",
+      "working": "#ffc94a"
+    },
+    "overrides": {
+      "ink-2": "#46cf6e",
+      "ink-3": "#39ad5b",
+      "lvl-0": "#39ad5b",
+      "lvl-1": "#5fe3d6",
+      "lvl-1-soft": "#0a2523",
+      "lvl-3": "#c9a6ff",
+      "lvl-3-soft": "#1c1730",
+      "focus": "#62f08a"
+    }
+  },
+  "highlight": {
+    "light": [
+      "#0e7a3c",
+      "#dcefe0",
+      "#ffffff",
+      "#86bf98"
+    ],
+    "dark": [
+      "#39ff7a",
+      "#0f2a17",
+      "#03140a",
+      "#1f8a45"
+    ]
+  },
+  "fonts": {
+    "text": "JetBrains Mono",
+    "headings": "Martian Mono",
+    "code": "JetBrains Mono"
+  },
+  "corners": "sharp",
+  "density": "compact",
+  "seeThrough": 0,
+  "art": {
+    "pattern": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 64' width='16' height='64'><rect x='0' y='0' width='16' height='32' fill='{{ok}}' fill-opacity='0.035'/></svg>"
+    },
+    "waiting": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320' width='320' height='320'><g fill='none' stroke='{{ink-3}}' stroke-width='1.2' stroke-opacity='0.22'><circle cx='160' cy='160' r='50'/><circle cx='160' cy='160' r='100'/><circle cx='160' cy='160' r='150'/><path d='M160 6V314M6 160H314' stroke-opacity='0.14'/></g><g><path d='M160 160L160 10A150 150 0 0 0 85 30.100Z' fill='{{highlight}}' fill-opacity='0.1'/><path d='M160 160V10' stroke='{{highlight}}' stroke-width='1.6' stroke-opacity='0.4'/><animateTransform attributeName='transform' type='rotate' from='0 160 160' to='360 160 160' dur='5s' repeatCount='indefinite'/></g><circle cx='236' cy='96' r='4' fill='{{highlight}}' fill-opacity='0.3'><animate attributeName='fill-opacity' values='0;0;0.6;0' keyTimes='0;0.12;0.16;1' dur='5s' repeatCount='indefinite'/></circle><circle cx='98' cy='222' r='3' fill='{{highlight}}' fill-opacity='0.3'><animate attributeName='fill-opacity' values='0;0;0.6;0' keyTimes='0;0.62;0.66;1' dur='5s' repeatCount='indefinite'/></circle></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(38 0) scale(0.84)'><rect x='88' y='8' width='144' height='92' rx='4' fill='{{panel}}' stroke='{{ink-3}}' stroke-width='2'/><path d='M88 24H232' stroke='{{ink-3}}' stroke-width='2'/><circle cx='98' cy='16' r='2.4' fill='{{warn}}'/><circle cx='107' cy='16' r='2.4' fill='{{working}}'/><circle cx='116' cy='16' r='2.4' fill='{{ok}}'/><g fill='{{ink-3}}'><rect x='98' y='34' width='64' height='5'/><rect x='98' y='46' width='98' height='5' fill-opacity='0.7'/><rect x='98' y='58' width='42' height='5' fill-opacity='0.7'/></g><path d='M98 71L104 76L98 81' fill='none' stroke='{{highlight}}' stroke-width='2' stroke-linecap='square'/><rect x='112' y='73' width='56' height='5' fill='{{ink}}'><animate attributeName='width' values='0;0;56;56' keyTimes='0;0.1;0.7;1' dur='5s' repeatCount='indefinite'/></rect><rect x='172' y='70' width='7' height='12' fill='{{highlight}}'><animate attributeName='x' values='112;112;172;172' keyTimes='0;0.1;0.7;1' dur='5s' repeatCount='indefinite'/><animate attributeName='opacity' values='1;1;0;0' keyTimes='0;0.5;0.5;1' dur='1s' repeatCount='indefinite'/></rect></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect x='3' y='1.5' width='4' height='7' fill='none' stroke='{{ok}}' stroke-width='1.3'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M3.4 3.2L5.200 1.6V8.4M3.2 8.4H7.2' fill='none' stroke='{{ok}}' stroke-width='1.3' stroke-linecap='square'/></svg>"
+    ],
+    "colors": [
+      "ok",
+      "working"
+    ],
+    "motion": "fall",
+    "idle": "hidden"
+  }
+}

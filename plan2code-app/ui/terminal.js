@@ -17,6 +17,23 @@ function token(name, fallback) {
   return value || fallback;
 }
 
+// Whether a font stack's fonts are loaded (true for system fonts, which no
+// @font-face names), and a promise that settles once they are.
+function fontLoaded(family, size) {
+  try {
+    return document.fonts.check(`${size}px ${family}`);
+  } catch {
+    return true;
+  }
+}
+function fontReady(family, size) {
+  try {
+    return document.fonts.load(`${size}px ${family}`).then(() => {}, () => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
 // The xterm theme from the shell's tokens: panel and ink for the screen, the
 // highlight for the cursor and selection, and the theme's own ANSI palette.
 function buildTheme() {
@@ -65,6 +82,9 @@ export async function mountTerminal(container, { onInput, onResize, onFontSize, 
   }
   term.open(container);
   fit.fit();
+  // Whether the font the terminal started in had loaded when it measured its
+  // cells (a saved theme's bundled font may still be on its way).
+  let cellsMeasured = fontLoaded(term.options.fontFamily, term.options.fontSize);
 
   // Keystrokes and pasted text go on as typed.
   term.onData((data) => onInput(data));
@@ -189,14 +209,28 @@ export async function mountTerminal(container, { onInput, onResize, onFontSize, 
     },
     paste: pasteClipboard,
     // Rebuilds the colors and the font from the tokens as they are now: called
-    // whenever the console says the theme or highlight changed.
+    // whenever the console says the theme or highlight changed. xterm measures
+    // its cells once per font change, in whatever font is there, so a theme's
+    // bundled font (an @font-face from vendor/fonts/) is waited for first; a
+    // system font is ready at once.
     applyTheme() {
       term.options.theme = buildTheme();
       const family = token('--mono', '');
-      if (family && term.options.fontFamily !== family) {
-        term.options.fontFamily = family;
-        refit();
-      }
+      if (!family) return;
+      fontReady(family, term.options.fontSize).then(() => {
+        // A newer theme took over while this font loaded.
+        if (token('--mono', '') !== family) return;
+        if (term.options.fontFamily !== family) {
+          term.options.fontFamily = family;
+          refit();
+        } else if (!cellsMeasured) {
+          // Started in this font before it had loaded: measure the cells again.
+          term.options.fontFamily = 'monospace';
+          term.options.fontFamily = family;
+          refit();
+        }
+        cellsMeasured = true;
+      });
     },
   };
 }

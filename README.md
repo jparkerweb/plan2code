@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.2.6 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.3.0 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -24,6 +24,7 @@ Version 3.2.6 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code
 - [A session on the page](#a-session-on-the-page)
 - [The workflow](#the-workflow)
 - [The skills](#the-skills)
+- [Themes](#themes)
 - [The four rules](#the-four-rules-that-do-most-of-the-work)
 - [What lands in your repo](#what-lands-in-your-repo)
 - [Troubleshooting](#troubleshooting)
@@ -274,6 +275,7 @@ Each one is a card on the dashboard and a command in your agent. Which cards lig
 | `/plan2code-ui-prototype` | Prototype a screen: several versions on one page with live dials; never changes your code |
 | `/plan2code-changelog` | Changelog: check the CHANGELOG version against the default branch, suggest entries |
 | `/plan2code-git` | Git: branches, pull, push and commits on one board, asking before anything leaves your machine |
+| `/plan2code-themes` | Themes: make, preview and share looks for the console and the app |
 
 ### Prefer the terminal?
 
@@ -281,6 +283,18 @@ Every skill also runs right in the terminal. Typed on its own, a skill starts in
 with none saved it asks "web console or terminal?" each time, until you say "make the terminal (or
 web console) my default". Add `--web` (`/plan2code-1-plan --web plan a REST API for tasks`) or
 `--terminal` to override that for one session.
+
+---
+
+## Themes
+
+A theme changes how the console page and the desktop app's own window look, without moving anything on the page. It is one data-only JSON file: colors, fonts, corners, spacing density, a color or gradient background, optional SVG art (the page background, a repeating pattern, Planny's column, waiting screens, a corner figure) and the sky behind Planny. Twenty-four come built in: **Default** (today's look), **High Contrast**, **Campfire**, **Arcade** and twenty more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen, Groove, Mirage, Blueprint and Skyline) to livelier ones (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora, Orbit, Outrun and Phosphor).
+
+Pick one in User Preferences (the gear), Appearance, in the **Theme** section: a card drawn in each theme, grouped Built-in then Yours. A click applies and saves it at once, with Undo. A theme that fails the safety checks (body text under 3:1 contrast, art the rules refuse) shows as broken with its reason and is never applied. A **Moving art** switch holds theme art still.
+
+The **Themes** card on the dashboard (`/plan2code-themes`) makes a theme from plain words, from a copy of a built-in, or from a picture you attach; previews a few drafts live on the page; checks it and saves it. Yours live in `~/.plan2code/themes/`; deleting or replacing one keeps the old version in `~/.plan2code/themes/.previous/`. **Export** writes `<name>.plan2code-theme.json` into your Downloads folder, and **Import** reads one back, refusing a hostile, oversized or newer-format file with its reason.
+
+If a theme makes the page hard to use, three ways put Default back: the **Use Default** button in the Theme section, `Ctrl+Shift+D` (`Cmd+Shift+D` on a Mac), and `node "<console>" theme default`. The desktop app also has a **Use Default theme** menu item.
 
 ---
 

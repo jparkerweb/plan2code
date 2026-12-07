@@ -164,6 +164,7 @@ import {
   switchLabel,
 } from "../src/web-console/public/subagents.js";
 import { applyMention, matchNames, mentionAt } from "../src/web-console/public/mentions.js";
+import { cardModel, groupThemes, isDefaultThemeKey } from "../src/web-console/public/themes.js";
 import {
   pickerCommand,
   pickFolder,
@@ -799,20 +800,9 @@ test("the stop-with-a-handoff request is its own plain line, and stopAction sets
   assert.equal(stopAction({ handoff: true }).type, "stop");
 });
 
-// Nineteen highlight colors, four shades each, two themes: far too many to
-// trust to eyeballing, and a failure here is a label nobody can read.
-const hexLum = (h) => {
-  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-};
-const contrast = (a, b) => {
-  const [x, y] = [hexLum(a), hexLum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-};
-
-test("every highlight color is readable in both themes", () => {
-  const panel = { light: "#ffffff", dark: "#201d1a" };
-  const page = { light: "#f6f3ee", dark: "#171513" };
+// The highlight list's own facts. Whether each color reads in a theme is the
+// shared theme check's job, run over Default in scripts/test-web-console-themes.mjs.
+test("the highlight list fits the picker, holds the default and names each color once", () => {
   // Nineteen a row in the wide Preferences dialog, two rows at most.
   assert.ok(Object.keys(ACCENTS).length >= 32 && Object.keys(ACCENTS).length <= 38);
   assert.ok(ACCENTS[DEFAULT_ACCENT], "the default must be in the list");
@@ -821,12 +811,7 @@ test("every highlight color is readable in both themes", () => {
     assert.ok(!names.has(a.name), `duplicate name ${a.name}`);
     names.add(a.name);
     for (const theme of ["light", "dark"]) {
-      const [fill, soft, ink, line] = a[theme];
       for (const c of a[theme]) assert.match(c, /^#[0-9a-f]{6}$/, `${id} ${theme}: ${c}`);
-      assert.ok(contrast(ink, fill) >= 4.5, `${id} ${theme}: label on the fill is ${contrast(ink, fill).toFixed(2)}:1`);
-      assert.ok(contrast(fill, soft) >= 4.5, `${id} ${theme}: badge text on the tint is ${contrast(fill, soft).toFixed(2)}:1`);
-      assert.ok(contrast(fill, page[theme]) >= 4.5, `${id} ${theme}: accent text on the page is ${contrast(fill, page[theme]).toFixed(2)}:1`);
-      assert.ok(contrast(line, panel[theme]) >= 1.8, `${id} ${theme}: border barely shows at ${contrast(line, panel[theme]).toFixed(2)}:1`);
     }
   }
 });
@@ -1713,6 +1698,100 @@ test("validate: a lessons item takes rows each with a type and its own choices, 
   assert.ok(two.some((p) => p.includes("2 lessons cards are open at once")), two.join(" | "));
   const answered = validate({ items: [item({ rows: [row()], status: "answered" }), item({ id: "lessons-2", rows: [row()] })] });
   assert.deepEqual(answered, [], "an answered card does not count");
+});
+
+test("validate: a theme patch takes a reset (an ISO time) and a draft (null or a bare .json name)", () => {
+  assert.deepEqual(validate({ items: [], theme: { reset: "2026-12-06T10:00:00.000Z" } }), []);
+  assert.deepEqual(validate({ items: [], theme: { draft: "draft-1.json" } }), []);
+  assert.deepEqual(validate({ items: [], theme: { draft: null } }), []);
+  assert.deepEqual(validate({ items: [], theme: { reset: "2026-12-06T10:00:00.000Z", draft: "draft-my.theme_2.json" } }), []);
+  for (const draft of ["draft.json", "state.json", "my-theme.json", "draft-../x.json", "../x.json", "a/b.json", "a\b.json", ".hidden.json", "draft.txt", "x..json", "", 5, true]) {
+    assert.ok(validate({ items: [], theme: { draft } }).some((p) => p.startsWith("theme.draft")), JSON.stringify(draft));
+  }
+  const refused = (theme) => assert.ok(validate({ items: [], theme }).some((p) => p.startsWith("theme")), JSON.stringify(theme));
+  refused({ x: 1 });
+  refused({ reset: "2026-12-06T10:00:00.000Z", x: 1 });
+  refused({ reset: "yesterday" });
+  refused({ reset: 5 });
+  refused({});
+  refused("default");
+});
+
+test("theme default saves the Default look beside the other looks and stamps theme.reset into the session", () => {
+  const looksFile = path.join(HOME, "looks.json");
+  const saved = fs.existsSync(looksFile) ? fs.readFileSync(looksFile, "utf8") : null;
+  const sid = "theme-cmd-test";
+  const dir = path.join(HOME, "sessions", sid);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ sid, project: ROOT, workflow: "dashboard", items: [] }));
+    fs.writeFileSync(looksFile, JSON.stringify({ at: "2026-01-01T00:00:00.000Z", looks: { themeId: "yours/other", welcomeSeen: true } }));
+    const done = cli(["theme", "default", "--session", sid]);
+    assert.equal(done.json.ok, true);
+    assert.equal(done.json.sessions, 1);
+    const looks = JSON.parse(fs.readFileSync(looksFile, "utf8")).looks;
+    assert.equal(looks.themeId, "builtin/default");
+    assert.equal(looks.welcomeSeen, true, "the other saved looks stay");
+    const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+    assert.deepEqual(Object.keys(state.theme), ["reset"]);
+    assert.ok(Number.isFinite(Date.parse(state.theme.reset)));
+    assert.equal(cli(["theme", "other"], { expectFail: true }).status, 2);
+    assert.equal(cli(["theme"], { expectFail: true }).status, 2);
+    // The way back reaches a session with something else pending: an
+    // unanswered note fails the whole-state check, never this write.
+    const note = { id: "q1", kind: "text", title: "Name", body: "?", status: "open", thread: [{ who: "user", text: "Wait, why?" }] };
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ sid, project: ROOT, workflow: "plan", items: [note] }));
+    const pending = cli(["theme", "default", "--session", sid]);
+    assert.equal(pending.status, 0, pending.stderr);
+    assert.equal(pending.json.sessions, 1);
+    const after = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+    assert.ok(Number.isFinite(Date.parse(after.theme.reset)), "the reset is written beside the open note");
+    const last = after.items[0].thread.at(-1);
+    assert.equal(last.who, "user", "the note is still the last word");
+    assert.equal(last.text, "Wait, why?");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (saved === null) fs.rmSync(looksFile, { force: true });
+    else fs.writeFileSync(looksFile, saved);
+  }
+});
+
+test("themes: Built-in keeps the server's order and Yours goes A to Z", () => {
+  const list = [
+    { id: "builtin/default", group: "builtin", name: "Default" },
+    { id: "builtin/high-contrast", group: "builtin", name: "High Contrast" },
+    { id: "yours/zebra.json", group: "yours", name: "zebra" },
+    { id: "builtin/campfire", group: "builtin", name: "Campfire" },
+    { id: "yours/apple.json", group: "yours", name: "Apple" },
+    { id: "yours/moss.json", group: "yours", name: "Moss" },
+  ];
+  const { builtin, yours } = groupThemes(list);
+  assert.deepEqual(builtin.map((t) => t.name), ["Default", "High Contrast", "Campfire"]);
+  assert.deepEqual(yours.map((t) => t.name), ["Apple", "Moss", "zebra"]);
+  assert.deepEqual(groupThemes(null), { builtin: [], yours: [] });
+});
+
+test("themes: a card draws the current mode's half, or the only one, and a broken theme draws none", () => {
+  const colors = (bg) => ({ bg, panel: "#ffffff", ink: "#111111", rule: "#dddddd", accent: "#3366cc" });
+  const both = { id: "yours/a.json", card: { light: colors("#f0f0f0"), dark: colors("#101010"), corners: "round", headingFont: "Fraunces", headingFace: { file: "/fonts/fraunces.woff2", weight: "100 900" } } };
+  assert.equal(cardModel(both, "dark").bg, "#101010");
+  assert.equal(cardModel(both, "light").radius, "18px");
+  assert.equal(cardModel(both, "light").headingFont, '"Fraunces", serif');
+  assert.deepEqual(cardModel(both, "light").headingFace, { family: "Fraunces", file: "/fonts/fraunces.woff2", weight: "100 900" });
+  const darkOnly = { id: "yours/b.json", card: { dark: colors("#000000"), corners: "soft", headingFont: "Georgia, serif", headingFace: null } };
+  assert.equal(cardModel(darkOnly, "light").half, "dark");
+  assert.equal(cardModel(darkOnly, "light").headingFont, "Georgia, serif");
+  assert.equal(cardModel({ id: "yours/c.json", broken: "Body text is unreadable", card: null }, "light"), null);
+});
+
+test("themes: the way back's key is Ctrl+Shift+D, Cmd+Shift+D on a Mac, never with Alt", () => {
+  const key = (extra) => ({ key: "D", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+  assert.equal(isDefaultThemeKey(key({ ctrlKey: true }), false), true);
+  assert.equal(isDefaultThemeKey(key({ metaKey: true }), true), true);
+  assert.equal(isDefaultThemeKey(key({ ctrlKey: true, altKey: true }), false), false);
+  assert.equal(isDefaultThemeKey(key({ ctrlKey: true, shiftKey: false, key: "d" }), false), false);
+  assert.equal(isDefaultThemeKey(key({ metaKey: true }), false), false, "Cmd is not the chord off a Mac");
+  assert.equal(isDefaultThemeKey(key({ ctrlKey: true, key: "e" }), false), false);
 });
 
 test("validate: a lessons row takes the check's verdicts and a tag, and the card how it was checked", () => {
@@ -2716,7 +2795,7 @@ test("meter: the weights and labels built from the skill list are the ones writt
     plan: 2, "revise-plan": 1, document: 2, "implement-phase": 2, "implement-review-phase": 3,
     review: 2, "quick-task": 1, init: 2, "init-update": 2, finalize: 1, handoff: 0, git: 1,
     "git-commits": 0, "git-conflict": 1, changelog: 1, xray: 1, diagnose: 1, "pr-prep": 1, test: 1, "dead-code": 1, deps: 1,
-    "ui-prototype-round": 1,
+    "ui-prototype-round": 1, themes: 1,
   });
   assert.deepEqual({ ...LAUNCH_LABELS }, {
     plan: "Plan started", "revise-plan": "Revise plan started", document: "Document started",
@@ -2724,7 +2803,7 @@ test("meter: the weights and labels built from the skill list are the ones writt
     "init-update": "Init update started", finalize: "Finalize started", git: "Git started",
     changelog: "Changelog started", xray: "X-ray started", diagnose: "Diagnose started",
     "pr-prep": "PR Prep started", test: "Test started", "dead-code": "Dead Code started",
-    deps: "Update Dependencies started",
+    deps: "Update Dependencies started", themes: "Themes started",
   });
   assert.deepEqual({ ...RUN_LABELS }, {
     "pathfinder-chart": "Pathfinder map written", "pathfinder-question": "Pathfinder question settled",
@@ -2735,7 +2814,7 @@ test("meter: the weights and labels built from the skill list are the ones writt
     finalize: "Finalize run", handoff: "Handoff written", git: "Git run", "git-commits": "Commits in Git",
     "git-conflict": "Git conflict help", changelog: "Changelog run", xray: "X-ray run", diagnose: "Diagnose run",
     "pr-prep": "PR Prep run", test: "Test run", "dead-code": "Dead Code run", deps: "Update Dependencies run",
-    "ui-prototype-round": "Prototype round drawn",
+    "ui-prototype-round": "Prototype round drawn", themes: "Themes run",
   });
   for (const t of [WEIGHTS, LAUNCH_LABELS, RUN_LABELS]) assert.ok(Object.isFrozen(t));
 });

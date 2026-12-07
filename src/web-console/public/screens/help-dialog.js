@@ -1,6 +1,7 @@
 // Plan2Code Web Console - the Help dialog and the first-run Welcome (named so it is never confused with the pure help.js).
 
 import { looksReady, looks, saveLooks } from "../looks.js";
+import { skyStars, themeSky } from "../art.js";
 import { page } from "../state.js";
 import { isDashboard, finish, agentAdrift } from "../selectors.js";
 import { releasesLink, el, copyButton, lightDismiss } from "../render.js";
@@ -36,9 +37,28 @@ export function openWelcome() {
     bot.setAttribute("class", "planny is-point v1");
     slot.appendChild(bot);
   }
+  paintWelcomeSky();
   const dlg = $("welcome-modal");
   if (!dlg.open) dlg.showModal();
   $("welcome-done").focus();
+}
+
+// The Welcome poster's sky. Default's is six still dots in the markup; a theme
+// with a sky of its own turns it into a sky like the dock's, its particles
+// drawn in the theme's shapes and moved by its motion (/theme.css), small and
+// slow to suit the poster. Back on Default, the six dots return.
+function paintWelcomeSky() {
+  const host = document.querySelector("#welcome-modal .welcome-sky");
+  if (!host) return;
+  const sky = themeSky();
+  if (sky && sky.themed) {
+    const flight = document.createElement("div");
+    flight.className = "sky welcome-flight";
+    flight.append(...skyStars({ count: 14, hotEvery: 5, dur: [6, 14], y: [6, 70], size: [2, 3] }, sky));
+    host.replaceChildren(flight);
+  } else if (host.querySelector(".welcome-flight")) {
+    host.replaceChildren(...Array.from({ length: 6 }, () => document.createElement("i")));
+  }
 }
 
 // Whether the two halves are actually talking, in the one place someone goes

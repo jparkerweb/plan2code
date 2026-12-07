@@ -184,9 +184,11 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
     "Remove all lessons…",
   ]);
   // Keyboard reachable: the first item has focus, and the arrows move it.
-  await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 2000);
+  // Each step waits for the focus it needs: on a busy machine the menu's own focus call can
+  // land after a 2 second budget, and the arrow key then moved nothing.
+  assert.equal(await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 10000), true, "the first item takes focus");
   await s.page.keyboard.press("ArrowDown");
-  assert.equal(await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement), true);
+  assert.equal(await until(async () => (await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement)), 10000), true, "the arrow moves focus down");
   await s.page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   await more.click();

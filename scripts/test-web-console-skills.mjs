@@ -476,3 +476,14 @@ test("the Loop box: grayed outside the app and while a loop runs, else the loop'
   assert.equal(loopBoxState(implement, scanned, null, { inApp: true, driving: false }).on, false, "the Implementation Loop needs a documented or building spec");
   assert.equal(loopBoxState(review, scanned, null, { inApp: true, driving: false }).on, true, "the Review Loop is lit for any project state");
 });
+
+// FR-36: the dashboard draws its cards in the skill list's order, so the
+// Themes card stays last only while its entry is the last one with a card.
+test("Themes is the last card on the dashboard and the last entry with a card in the skill list", () => {
+  assert.equal(SKILL_CATALOG.at(-1).skill, "plan2code-themes", "the last dashboard card");
+  assert.equal(EVERY_ENTRY.filter((s) => s.card).at(-1).skill, "plan2code-themes", "the last entry with a card");
+  const at = EVERY_ENTRY.findIndex((s) => s.skill === "plan2code-themes");
+  assert.deepEqual(EVERY_ENTRY.slice(at + 1).filter((s) => s.card).map((s) => s.skill), [], "no card after it");
+  assert.equal(skillFor("themes").card.title, "Themes");
+  assert.equal(skillFor("themes").subagents, null, "Themes takes no helpers");
+});

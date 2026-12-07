@@ -11,8 +11,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
+import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
+import { checkTheme } from "../src/web-console/themes/check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(HERE, "../plan2code-app/ui/index.html");
@@ -978,6 +980,98 @@ test("looksFromMessage takes the resolved theme with both shade sets, and nothin
   ]) assert.equal(looksFromMessage(bad), null, JSON.stringify(bad));
 });
 
+// A starter theme's own values, as the console builds them: what a real page sends.
+const themeValuesOf = (file) => {
+  const text = fs.readFileSync(path.join(HERE, "../src/web-console/themes/builtin", file), "utf8");
+  return buildConsoleTheme(checkTheme(JSON.parse(text)).theme, { accentQuads: { light: SHADES_LIGHT, dark: SHADES_DARK } }).values;
+};
+
+test("looksFromMessage takes a theme's values (colors per half, fonts, font files, corners) or null, and rejects the whole message for anything else", () => {
+  const base = { theme: "light", light: SHADES_LIGHT, dark: SHADES_DARK };
+  // Every built-in but Default (whose values are null): the shell must take each one whole.
+  const builtins = fs.readdirSync(path.join(HERE, "../src/web-console/themes/builtin")).filter((n) => n.endsWith(".json") && n !== "default.json");
+  assert.ok(builtins.length >= 23, "the starters and the twenty added themes");
+  for (const file of builtins) {
+    const values = themeValuesOf(file);
+    const taken = looksFromMessage({ ...base, values });
+    assert.ok(taken, `${file}: accepted`);
+    assert.deepEqual(taken.values, values, `${file}: carried through unchanged`);
+  }
+  const values = themeValuesOf("campfire.json");
+  assert.ok(values.fontFaces.length > 0, "Campfire names a bundled font");
+  assert.deepEqual(looksFromMessage({ ...base, values: null }), { ...base, light: SHADES_LIGHT, dark: SHADES_DARK, values: null }, "null is Default");
+  assert.equal(Object.hasOwn(looksFromMessage(base), "values"), false, "no values leaves the saved ones alone");
+  const half = Object.keys(values.halves)[0];
+  const withHalf = (colors) => ({ ...values, halves: { [half]: colors } });
+  for (const [label, bad] of [
+    ["an unknown color key", withHalf({ ...values.halves[half], shadow: "#000000" })],
+    ["a missing color", withHalf(Object.fromEntries(Object.entries(values.halves[half]).filter(([k]) => k !== "ink")))],
+    ["a color that is not #rrggbb", withHalf({ ...values.halves[half], ink: "red" })],
+    ["an rgba() outside the scrim", withHalf({ ...values.halves[half], ink: "rgba(0, 0, 0, 0.5)" })],
+    ["a half that is neither light nor dark", { ...values, halves: { dusk: values.halves[half] } }],
+    ["no half at all", { ...values, halves: {} }],
+    ["a url( in a font stack", { ...values, fonts: { ...values.fonts, text: 'url("x.woff2"), sans-serif' } }],
+    ["a stack with no generic family last", { ...values, fonts: { ...values.fonts, code: '"Menlo", Consolas' } }],
+    ["a stack over 200 characters", { ...values, fonts: { ...values.fonts, text: `${"A".repeat(200)}, sans-serif` } }],
+    ["a fontFaces file outside fonts/", { ...values, fontFaces: [{ family: "Nunito", file: "../nunito.woff2", weight: "200 1000" }] }],
+    ["a fontFaces file that is not woff2", { ...values, fontFaces: [{ family: "Nunito", file: "fonts/nunito.ttf", weight: "200 1000" }] }],
+    ["a bad weight", { ...values, fontFaces: [{ family: "Nunito", file: "fonts/nunito.woff2", weight: "bold" }] }],
+    ["seven font files", { ...values, fontFaces: Array(7).fill({ family: "Nunito", file: "fonts/nunito.woff2", weight: "200 1000" }) }],
+    ["an unknown corner step", { ...values, corners: "bevel" }],
+    ["an unknown key", { ...values, density: "roomy" }],
+  ]) assert.equal(looksFromMessage({ ...base, values: bad }), null, label);
+  assert.equal(themeValuesFrom(values.halves), undefined, "a reject is undefined, Default null");
+  assert.equal(themeValuesFrom(null), null);
+  const scrim = values.halves[half].scrim;
+  assert.match(scrim, /^rgba\(/, "the builder writes the scrim see-through, which the shell takes");
+});
+
+test("every scrim the theme checker passes reaches the shell in the one shape it takes", () => {
+  const campfire = JSON.parse(fs.readFileSync(path.join(HERE, "../src/web-console/themes/builtin/campfire.json"), "utf8"));
+  const half = campfire.dark ? "dark" : "light";
+  for (const [scrim, expected] of [
+    ["rgb(0, 0, 0)", "rgba(0, 0, 0, 1)"],
+    ["rgba(0,0,0,0.5)", "rgba(0, 0, 0, 0.5)"],
+    ["rgba(10, 20, 30, 0.12345)", "rgba(10, 20, 30, 0.123)"],
+    ["rgba(300, 0, 0, 0.5)", "rgba(255, 0, 0, 0.5)"],
+    ["#1A2B3C", "#1a2b3c"],
+  ]) {
+    const file = { ...campfire, [half]: { ...campfire[half], overrides: { ...(campfire[half].overrides || {}), scrim } } };
+    const checked = checkTheme(file);
+    assert.equal(checked.broken, null, `${scrim}: the checker passes it`);
+    const values = buildConsoleTheme(checked.theme, { accentQuads: { light: SHADES_LIGHT, dark: SHADES_DARK } }).values;
+    assert.equal(values.halves[half].scrim, expected, scrim);
+    assert.ok(looksFromMessage({ theme: half, light: SHADES_LIGHT, dark: SHADES_DARK, values }), `${scrim}: the shell takes the message`);
+  }
+});
+
+test("the shell's value names and corner radii are the console builder's", () => {
+  assert.deepEqual([...THEME_VALUE_NAMES], [...APP_VALUE_NAMES]);
+  assert.deepEqual(CORNER_RADII.sharp, CORNER_STEPS.sharp);
+  assert.deepEqual(CORNER_RADII.round, CORNER_STEPS.round);
+  assert.deepEqual(CORNER_RADII.soft, {}, "soft is tokens.css's own, written by neither");
+  assert.deepEqual(Object.keys(CORNER_RADII), ["sharp", "soft", "round"]);
+  const early = fs.readFileSync(path.join(HERE, "../plan2code-app/ui/theme-early.js"), "utf8");
+  for (const [step, radii] of Object.entries(CORNER_RADII)) {
+    for (const [name, value] of Object.entries(radii)) assert.ok(early.includes(`'${name}': '${value}'`) || early.includes(`${name}: '${value}'`), `theme-early.js holds ${step}'s ${name}`);
+  }
+  assert.ok(early.includes(`var COLORS = [${THEME_VALUE_NAMES.map((n) => `'${n}'`).join(", ")}];`), "theme-early.js checks the same color names");
+});
+
+test("applyLooks paints the theme's values on the shell, clears them under Default and keeps them for the next launch", () => {
+  const apply = APP_JS.slice(APP_JS.indexOf("function paintThemeValues"), APP_JS.indexOf("// The app's own way back to Default"));
+  assert.match(apply, /const colors = values\.halves\[theme\] \|\| values\.halves\.light \|\| values\.halves\.dark;/, "the half in use, else the only half");
+  assert.match(apply, /root\.style\.setProperty\(name, values\.fonts\[slot\]\)/);
+  assert.match(apply, /CORNER_RADII\[values\.corners\]/);
+  assert.match(apply, /style\.id = 'theme-fonts';/);
+  assert.match(apply, /url\("vendor\/\$\{f\.file\}"\)/, "font files load from the app's own vendor copy");
+  assert.match(apply, /document\.getElementById\('theme-fonts'\)\?\.remove\(\);/, "a repaint or Default takes the old faces away");
+  assert.match(apply, /if \(values === null\) localStorage\.removeItem\(THEME_VALUES_KEY\);\s+else if \(values\) localStorage\.setItem\(THEME_VALUES_KEY, JSON\.stringify\(values\)\);/);
+  assert.ok(apply.indexOf("ACCENT_VARS.forEach") < apply.indexOf("paintThemeValues(themeValues, theme)"), "a theme's own highlight wins over the person's");
+  assert.ok(apply.indexOf("paintThemeValues(themeValues, theme)") < apply.indexOf("terminal.applyTheme();"), "the terminal reads the tokens after they are set");
+  assert.match(APP_JS, /const THEME_VALUES_KEY = 'p2c-app:theme-values';/);
+});
+
 test("the shell applies the looks message through meter.js and keeps the theme beside the accent for the next launch", () => {
   assert.match(APP_JS, /const looks = looksFromMessage\(event\.data\);\s+if \(looks\) applyLooks\(looks, \{ save: true \}\);/);
   assert.match(APP_JS, /root\.setAttribute\('data-theme', theme\);/);
@@ -988,6 +1082,8 @@ test("the shell applies the looks message through meter.js and keeps the theme b
   const early = fs.readFileSync(path.join(HERE, "../plan2code-app/ui/theme-early.js"), "utf8");
   assert.match(early, /p2c-app:theme/);
   assert.match(early, /p2c-app:accent/);
+  assert.match(early, /p2c-app:theme-values/, "the theme's own values are painted before the first frame too");
+  assert.match(early, /localStorage\.removeItem\('p2c-app:theme-values'\)/, "a saved copy that fails the check is dropped");
   assert.match(INDEX_HTML, /<script src="theme-early\.js"><\/script>/, "a classic script in the head, so it runs before the first paint");
   assert.ok(INDEX_HTML.indexOf("theme-early.js") < INDEX_HTML.indexOf("<style>"));
   assert.match(APP_JS, /getCurrentWindow\(\)\.show\(\)/, "the window opens hidden and is shown on the first paint");
@@ -1001,7 +1097,8 @@ test("the shell applies the looks message through meter.js and keeps the theme b
 
 test("the console's looks message carries the resolved theme and both shade sets", () => {
   const looksJs = fs.readFileSync(path.join(HERE, "../src/web-console/public/looks.js"), "utf8");
-  assert.match(looksJs, /tellApp\("looks", \{ accent: ACCENTS\[looks\.accent\]\.dark, theme: effectiveTheme\(\), light: ACCENTS\[looks\.accent\]\.light, dark: ACCENTS\[looks\.accent\]\.dark \}\);/);
+  assert.match(looksJs, /tellApp\("looks", \{ accent: ACCENTS\[looks\.accent\]\.dark, theme: effectiveTheme\(\), light: ACCENTS\[looks\.accent\]\.light, dark: ACCENTS\[looks\.accent\]\.dark, \.\.\.\(activeThemeInfo \? \{ values: activeThemeInfo\.values \?\? null \} : \{\}\) \}\);/, "the theme's values ride along once the server described the theme");
+  assert.match(looksJs, /export function followThemeAnswer\(reply\) \{[\s\S]*?applyLooks\(\);/, "a theme change sends the message again");
   const screen = fs.readFileSync(path.join(HERE, "../src/web-console/public/screens/looks.js"), "utf8");
   assert.match(screen, /matchMedia\("\(prefers-color-scheme: dark\)"\)\.addEventListener\("change", \(\) => \{\s+if \(looks\.theme === "system"\) \{\s+applyLooks\(\);/, "a system theme flip re-runs applyLooks, which tells the shell; looks.js adds no second listener");
   assert.doesNotMatch(looksJs, /addEventListener\("change"/);
@@ -1016,6 +1113,36 @@ test("the shell takes its colors from the console's tokens.css, copied by vendor
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, "no hex color left in the styles");
   assert.doesNotMatch(css, /\brgba?\(/, "no rgb color left in the styles");
   assert.doesNotMatch(css, /:root\s*\{[^}]*--(panel|ink|accent)\b/, "the dark token block is gone");
+  assert.doesNotMatch(css, /font-family:(?!\s*var\()/, "every font comes from the tokens, so a theme's fonts reach the bar, menus and banner");
+  assert.doesNotMatch(css, /border-radius:(?!\s*(?:var\(|calc\(var\(|50%))/, "every corner but a round dot comes from the tokens, so a theme's corners reach them");
+  assert.match(css, /body \{[^}]*font: [^;]*var\(--sans\)/);
+});
+
+test("the app's own way back to Default: Ctrl+Shift+D, the bar menu and the macOS menu clear the saved values with no console, and tell the page when one is up", () => {
+  const back = APP_JS.slice(APP_JS.indexOf("function useDefaultTheme"), APP_JS.indexOf("// The OS title bar follows"));
+  assert.match(back, /looksFromMessage\(\{ theme, light: saved\.light, dark: saved\.dark, values: null \}\)/, "Default at once, the person's highlight back");
+  assert.match(back, /localStorage\.removeItem\(THEME_VALUES_KEY\)/);
+  assert.match(back, /if \(tellPage && frameReady && frame\.contentWindow\) frame\.contentWindow\.postMessage\(\{ plan2code: 'use-default-theme' \}, '\*'\);/);
+  assert.match(APP_JS, /function runShortcut\(id\) \{\s*\/\/[^\n]*\n\s*if \(id === 'use-default-theme'\) \{\s*useDefaultTheme\(\);/, "ahead of the open-dialog guard: the way back always works");
+  assert.match(APP_JS, /if \(id === 'use-default-theme'\) useDefaultTheme\(\{ tellPage: false \}\);/, "a key the page forwards is not echoed back (the page switched itself, with its Undo)");
+  assert.match(INDEX_HTML, /<button id="app-default-theme" role="menuitem">Use Default theme<\/button>/);
+  assert.match(APP_JS, /document\.getElementById\('app-default-theme'\)\.onclick = \(\) => \{\s*closeBarMenus\(\);\s*useDefaultTheme\(\);/);
+  assert.match(APP_JS, /event\.payload === 'use-default-theme'\) useDefaultTheme\(\);/);
+  const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
+  assert.match(main, /MenuItemBuilder::with_id\("use-default-theme", "Use Default Theme"\)/);
+  assert.match(main, /"about" \| "check-updates" \| "help" \| "use-default-theme"/, "emitted as app-menu");
+});
+
+test("vendor.mjs copies the console's bundled fonts and their licenses beside the shell", () => {
+  const vendor = fs.readFileSync(path.join(HERE, "../plan2code-app/scripts/vendor.mjs"), "utf8");
+  assert.match(vendor, /const FONTS_DIR = '\.\.\/src\/web-console\/public\/fonts';/);
+  assert.match(vendor, /name\.endsWith\('\.woff2'\)/);
+  assert.match(vendor, /`fonts\/\$\{name\}`/, "into ui/vendor/fonts/, where the shell's @font-face rules look");
+  assert.match(vendor, /mkdirSync\(join\(out, 'fonts'\), \{ recursive: true \}\)/);
+  const fontsDir = path.join(HERE, "../src/web-console/public/fonts");
+  assert.ok(fs.readdirSync(fontsDir).filter((n) => n.endsWith(".woff2")).length >= 6, "there are fonts to copy");
+  const ignore = fs.readFileSync(path.join(HERE, "../.gitignore"), "utf8");
+  assert.match(ignore, /^plan2code-app\/ui\/vendor\/$/m, "the copies are never committed");
 });
 
 test("the terminal's font steps stay inside the saved range and the keys reach nothing else", () => {
@@ -1049,8 +1176,9 @@ const contrast = (a, b) => {
 
 test("the terminal's two ANSI palettes hold sixteen colors each and stay readable on the panel they sit on", () => {
   const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
-  const tokens = fs.readFileSync(path.join(HERE, "../src/web-console/public/styles/tokens.css"), "utf8");
-  const panels = { light: /:root \{[\s\S]*?--panel: (#[0-9a-f]{6})/.exec(tokens)[1], dark: /@media \(prefers-color-scheme: dark\) \{[\s\S]*?--panel: (#[0-9a-f]{6})/.exec(tokens)[1] };
+  // Default's panels, resolved by the theme builder from default.json (which a theme test holds equal to tokens.css).
+  const defaultTheme = JSON.parse(fs.readFileSync(path.join(HERE, "../src/web-console/themes/builtin/default.json"), "utf8"));
+  const panels = { light: resolveHalf(defaultTheme, "light").panel, dark: resolveHalf(defaultTheme, "dark").panel };
   for (const theme of ["light", "dark"]) {
     const palette = terminalAnsi(theme);
     assert.deepEqual(Object.keys(palette), names, theme);
@@ -1282,8 +1410,8 @@ test("the confirm modal is an alertdialog in the shell, outside the frame, with 
 
 test("shortcutAction: Ctrl or Cmd with the table's keys, never with Alt, and the other platform's modifier is no chord", () => {
   const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
-  assert.deepEqual(SHORTCUTS.map((s) => s.id), ["toggle-terminal", "focus-console", "focus-terminal", "new-session", "change-project", "preferences"]);
-  for (const [k, id, mods] of [["`", "toggle-terminal", {}], ["1", "focus-console", {}], ["2", "focus-terminal", {}], ["N", "new-session", { shiftKey: true }], ["o", "change-project", {}], [",", "preferences", {}]]) {
+  assert.deepEqual(SHORTCUTS.map((s) => s.id), ["toggle-terminal", "focus-console", "focus-terminal", "new-session", "change-project", "preferences", "use-default-theme"]);
+  for (const [k, id, mods] of [["`", "toggle-terminal", {}], ["1", "focus-console", {}], ["2", "focus-terminal", {}], ["N", "new-session", { shiftKey: true }], ["o", "change-project", {}], [",", "preferences", {}], ["D", "use-default-theme", { shiftKey: true }]]) {
     assert.equal(shortcutAction(key(k, { ctrlKey: true, ...mods })), id, `Ctrl+${k}`);
     assert.equal(shortcutAction(key(k, { metaKey: true, ...mods }), { mac: true }), id, `Cmd+${k}`);
     assert.equal(shortcutAction(key(k, { metaKey: true, ...mods })), null, `Cmd is no chord on Windows or Linux: ${k}`);
@@ -1291,6 +1419,7 @@ test("shortcutAction: Ctrl or Cmd with the table's keys, never with Alt, and the
     assert.equal(shortcutAction(key(k, { ctrlKey: true, altKey: true, ...mods })), null, `Alt cancels it: ${k}`);
   }
   assert.equal(shortcutAction(key("n", { ctrlKey: true })), null, "New Session needs Shift (plain Ctrl+N is not taken)");
+  assert.equal(shortcutAction(key("d", { ctrlKey: true })), null, "Use Default needs Shift (plain Ctrl+D stays the terminal's end of input)");
   assert.equal(shortcutAction(key("`", { ctrlKey: true, shiftKey: true })), null);
   assert.equal(shortcutAction(key("w", { ctrlKey: true })), null);
   assert.equal(shortcutAction(null), null);
@@ -1309,6 +1438,8 @@ test("shortcut tooltips name the chord for the platform, and the page can only a
   assert.equal(shortcutLabel("new-session", true), "Cmd+Shift+N");
   assert.equal(shortcutLabel("toggle-terminal"), "Ctrl+`");
   assert.equal(shortcutLabel("preferences", true), "Cmd+,");
+  assert.equal(shortcutLabel("use-default-theme"), "Ctrl+Shift+D");
+  assert.equal(shortcutLabel("use-default-theme", true), "Cmd+Shift+D");
   assert.equal(shortcutLabel("nope"), "");
   assert.equal(tipWithShortcut("Change project", "change-project"), "Change project (Ctrl+O)");
   assert.equal(tipWithShortcut("x", "nope"), "x");
@@ -1328,6 +1459,8 @@ test("the console page's forwarded keys are the shell's table: the same ids, key
   assert.match(core, /tellApp\("shortcut", \{ id \}\)/);
   assert.match(core, /onAppMessage\("open-preferences"/);
   assert.match(core, /onAppMessage\("open-help"/);
+  assert.match(core, /onAppMessage\("use-default-theme", \(\) => useDefault\(\)\);/, "the app's way back lands on the page's Use Default");
+  assert.equal(bridge.shortcutIdFor({ key: "D", ctrlKey: true, metaKey: false, shiftKey: true, altKey: false }, false), "use-default-theme");
   assert.match(APP_JS, /kind === 'shortcut'/);
   assert.match(APP_JS, /postMessage\(\{ plan2code: 'open-preferences' \}/);
 });
@@ -1341,10 +1474,10 @@ test("app.js routes the shortcuts from every focus position: the terminal's key 
   assert.match(APP_JS, /tipWithShortcut\(paneCollapsed \? 'Show the terminal' : 'Collapse', 'toggle-terminal', IS_MAC\)/, "shown in tooltips");
 });
 
-test("the '...' menu: About, Check for updates, Help and Quit, in the bar's menu pattern", () => {
+test("the '...' menu: About, Check for updates, Help, Use Default theme and Quit, in the bar's menu pattern", () => {
   assert.match(INDEX_HTML, /<button id="app-menu-button" class="bar-menu"[^>]*aria-haspopup="menu"[^>]*aria-controls="app-menu"/);
   const menu = INDEX_HTML.slice(INDEX_HTML.indexOf('id="app-menu"'), INDEX_HTML.indexOf('id="more-menu"'));
-  assert.deepEqual([...menu.matchAll(/role="menuitem">([^<]+)</g)].map((m) => m[1]), ["About Plan2Code", "Check for updates", "Help", "Quit"]);
+  assert.deepEqual([...menu.matchAll(/role="menuitem">([^<]+)</g)].map((m) => m[1]), ["About Plan2Code", "Check for updates", "Help", "Use Default theme", "Quit"]);
   assert.match(APP_JS, /\[appMenuBtn, appMenu\]/, "it opens, closes and takes focus like the other bar menus");
   assert.match(APP_JS, /invoke\('request_quit'\)/);
   assert.match(APP_JS, /openLink\(releaseNotesUrl\(status\.app\)\)/, "release notes through the opener");

@@ -31,12 +31,12 @@
   /* The grab bar rides the panel's top edge (over its padding) while the notes scroll under it. */
   .aside-grip {
     display: block; position: sticky; top: 0; z-index: 1; flex: none;
-    height: 14px; margin: -20px -20px 6px; background: var(--panel-2);
+    height: 14px; margin: calc(-20px * var(--density)) calc(-20px * var(--density)) calc(6px * var(--density)); background: var(--panel-2);
     cursor: ns-resize; touch-action: none;
   }
   .aside-grip::before {
-    content: ""; position: absolute; left: 50%; top: 5px; width: 44px; height: 4px; margin-left: -22px;
-    border-radius: 2px; background: var(--ink-3); opacity: 0.6;
+    content: ""; position: absolute; left: 50%; top: 5px; width: 44px; height: 4px; margin-left: -22px; /* half the width, not scaled */
+    border-radius: var(--radius-2xs); background: var(--ink-3); opacity: 0.6;
   }
   .aside-grip:hover::before, .aside-grip:focus-visible::before { background: var(--accent); opacity: 1; }
   .aside-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -56,14 +56,14 @@
   .layout, .layout:has(> .aside:empty), .layout:has(.git-board) { display: block; }
   .rail { border-right: 0; border-bottom: 1px solid var(--rule); }
   .sidebar, .aside { border: 0; border-bottom: 1px solid var(--rule); max-height: 30vh; }
-  .main { padding: 18px 16px 30px; }
-  .dock { flex-direction: row; text-align: left; gap: 12px; padding: 12px 16px; }
+  .main { padding: calc(18px * var(--density)) calc(16px * var(--density)) calc(30px * var(--density)); }
+  .dock { flex-direction: row; text-align: left; gap: calc(12px * var(--density)); padding: calc(12px * var(--density)) calc(16px * var(--density)); }
   .planny { width: 32px; height: 44px; }
 }
 
 @media (max-width: 720px) {
-  .card { --card-pad-b: 18px; padding: 18px 16px var(--card-pad-b); border-radius: var(--radius-md); }
-  .main > .card { padding-right: 22px; }
+  .card { --card-pad-b: calc(18px * var(--density)); padding: calc(18px * var(--density)) calc(16px * var(--density)) var(--card-pad-b); border-radius: var(--radius-md); }
+  .main > .card { padding-right: calc(22px * var(--density)); }
   .card h2 { font-size: var(--fs-h2); }
   /* Wrapping row: summary and Send fill the bar, so the where slot goes. */
   .footer { display: flex; flex-wrap: wrap; position: sticky; bottom: 0; z-index: var(--z-sticky); box-shadow: var(--shadow-up); }
@@ -73,20 +73,20 @@
   .footer.is-dash { justify-content: center; }
   .footer.is-dash .footer-where:not([hidden]) { display: block; max-width: 100%; }
   .progress-block { margin-left: 0; max-width: none; }
-  .topbar { padding: 12px 16px 0; }
-  .topbar-row.second { gap: 9px; }
+  .topbar { padding: calc(12px * var(--density)) calc(16px * var(--density)) 0; }
+  .topbar-row.second { gap: calc(9px * var(--density)); }
   .views-arrow { display: none; }
   .topbar-label { display: none; }
   /* Side by side: vertical space is scarce. */
-  .dock { flex-direction: row; text-align: left; gap: 12px; padding: 12px 16px; }
+  .dock { flex-direction: row; text-align: left; gap: calc(12px * var(--density)); padding: calc(12px * var(--density)) calc(16px * var(--density)); }
   .planny { width: 32px; height: 44px; }
   /* Three items per line is too many; the count is the optional one. */
-  .pager { gap: 8px; }
+  .pager { gap: calc(8px * var(--density)); }
   .pager-count { display: none; }
   /* The Notebook is full screen with fingertip-sized controls. Pictures go
      under Add image for full strip width; the preview's side columns narrow. */
   .btn.notepad-btn { min-width: 44px; }
-  .modal.notepad { width: 100%; height: 100%; margin: 0; padding: 18px 16px 16px; border: 0; border-radius: 0; }
+  .modal.notepad { width: 100%; height: 100%; margin: 0; padding: calc(18px * var(--density)) calc(16px * var(--density)) calc(16px * var(--density)); border: 0; border-radius: 0; }
   .modal.notepad .notepad-add,
   .modal.notepad .modal-actions .btn,
   .btn.picview-close { min-height: 44px; }
@@ -115,6 +115,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* A theme's art is held still by /theme.css's own rule: under reduce motion
+     every animated piece shows its still copy (themes/build.mjs motionRules()). */
   /* Pseudo-elements too, and no delay (a delayed entrance would sit blank). */
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   /* Keep the progress indicators: frozen, the spinner looks broken and
@@ -123,7 +125,10 @@
   .spinner { animation: spin 1.6s linear infinite !important; }
   .planny.is-work .eye { animation: planny-spin 4s linear infinite !important; }
   /* The flight holds still: collapsed to its last frame every star would sit
-     off the left edge and the sky would be empty. */
+     off the left edge and the sky would be empty. The same rule holds a
+     theme's sky still whatever its motion (sky-stream, -rise, -fall, -twinkle,
+     -drift), the Welcome dialog's too, which the page builds as a .sky when
+     the theme has a sky of its own. */
   .sky .star, .trail i, .dock.is-flying .planny { animation: none !important; }
   /* Step poses hold their finished drawing; only the star pulses. */
   .pose, .pose * { animation: none !important; }
@@ -135,20 +140,20 @@
 }
 
 /* Preferences action rows (Cleanup's buttons share this class). */
-.models-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.models-actions { display: flex; flex-wrap: wrap; gap: calc(8px * var(--density)); align-items: center; }
 .models-actions .help.error { color: var(--warn); }
 
 /* Cleanup's list of what would go. */
-.cleanup-list { display: grid; gap: 4px; max-height: 200px; overflow: auto; font-size: 0.88em; }
+.cleanup-list { display: grid; gap: calc(4px * var(--density)); max-height: 200px; overflow: auto; font-size: 0.88em; }
 .cleanup-list:empty { display: none; }
-.cleanup-summary { margin: 0 0 2px; font-weight: 600; }
-.cleanup-row { display: flex; align-items: baseline; gap: 10px; }
+.cleanup-summary { margin: 0 0 calc(2px * var(--density)); font-weight: 600; }
+.cleanup-row { display: flex; align-items: baseline; gap: calc(10px * var(--density)); }
 label.cleanup-row { cursor: pointer; }
 .cleanup-row input { flex: none; margin: 0; align-self: center; }
 .cleanup-row > span:not(.cleanup-size) { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); }
 .cleanup-kept-note summary { cursor: pointer; color: var(--ink-2); font-size: var(--fs-sm); }
 .cleanup-size { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.cleanup-more { display: grid; gap: 4px; }
+.cleanup-more { display: grid; gap: calc(4px * var(--density)); }
 .cleanup-more summary { cursor: pointer; color: var(--ink-2); }
 #cleanup-delete[hidden] { display: none; }
 
@@ -162,7 +167,7 @@ label.cleanup-row { cursor: pointer; }
 .agent-key-btn, .agent-terminal-btn {
   font: inherit; font-weight: 700; color: var(--accent);
   background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: var(--radius-sm);
-  padding: 0 6px; cursor: pointer;
+  padding: 0 calc(6px * var(--density)); cursor: pointer;
 }
 .agent-key-btn:hover:not(:disabled), .agent-terminal-btn:hover { border-color: var(--accent); }
 .agent-key-btn:disabled { opacity: 0.55; cursor: default; }
@@ -171,7 +176,7 @@ label.cleanup-row { cursor: pointer; }
 /* "What to check": a link styled as a button. */
 .status-help {
   font: inherit; font-size: 0.92em; font-weight: 600;
-  color: var(--accent); background: none; border: 0; padding: 0 2px;
+  color: var(--accent); background: none; border: 0; padding: 0 calc(2px * var(--density));
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
 }
 .status-help:hover { text-decoration-thickness: 2px; }
