@@ -284,8 +284,8 @@ const ART_LAYER = 'content:"";pointer-events:none;z-index:var(--z-art)';
 // halo-wide inline padding (PLATE_ROOM) so the scroller does not clip it.
 // Full-width lines (the Learning row and the dashboard's section titles) get
 // a solid fill instead (the Learning row's paused tint, a more specific rule,
-// still wins), and so does the session outline under Planny, unless the
-// theme's column art is meant to fill it.
+// still wins). The session outline under Planny gets no fill, so the art
+// shows through it.
 export const LOOSE_TEXT = Object.freeze([
   ".dash > .card-kicker",
   ".dash-title",

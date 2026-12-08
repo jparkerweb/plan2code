@@ -362,9 +362,11 @@ test("themes: the question counter and loose text get their backing only when ar
     assert.ok(ruleFor(css, LOOSE_TEXT.join(",")), `${slot} art gives loose text its plates`);
     assert.equal(ruleFor(css, ".main > .dash,.main > .dash-confirm"), ".main > .dash,.main > .dash-confirm{padding-inline:calc(6px * var(--density))}", `${slot} art makes room for the plates' halo in the scrolling panes`);
     assert.equal(ruleFor(css, ".dash-group-title"), ".dash-group-title{background:var(--panel);box-shadow:0 0 0 calc(6px * var(--density)) var(--panel)}", `${slot} art fills the section titles`);
-    assert.equal(ruleFor(css, ".sidebar"), "", `${slot} art leaves the session outline clear, so the art shows through it`);
+    assert.doesNotMatch(css, /\.sidebar\b/, `${slot} art leaves the session outline clear, so the art shows through it`);
+    assert.equal(ruleFor(css, ".rail::before"), "", `${slot} art alone puts no picture in Planny's column`);
     const withColumn = buildTheme(checkTheme(theme({ art: { ...art, column: { svg: STILL("ok") } } })).theme).css;
-    assert.equal(ruleFor(withColumn, ".sidebar"), "", `${slot} art with column art leaves the outline to the column picture`);
+    assert.ok(ruleFor(withColumn, ".rail::before"), `${slot} art with column art fills Planny's column with the column picture`);
+    assert.doesNotMatch(withColumn, /\.sidebar\b/, `${slot} art with column art leaves the outline clear too`);
   }
   for (const sel of [".dash-confirm > .card-kicker", ".confirm-about", ".confirm-spec", ".confirm-review"]) {
     assert.ok(LOOSE_TEXT.includes(sel), `${sel} (the launch confirm and loop setup panes) gets a plate`);
