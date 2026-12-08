@@ -276,10 +276,12 @@ export async function captureAppShot(name, h) {
       // The dashboard in the app opens on Planny asleep: wake him the way a
       // person would, past the intro.
       if (name === "app-terminal" || name === "loop-setup") {
-        const skip = frame.getByRole("button", { name: "Skip the intro" });
-        await skip.waitFor({ timeout: 20000 });
-        await skip.click();
-        await skip.waitFor({ state: "hidden" });
+        // Escape, since a first run has no Skip button. The click first wakes him
+        // and moves the keyboard into the frame, or the key never arrives.
+        await frame.locator("#wake").waitFor({ timeout: 20000 });
+        await frame.locator("#wake").click();
+        await frame.locator("body").press("Escape");
+        await frame.locator("#wake").waitFor({ state: "hidden" });
       }
       // Anything drawn in the main column: cards, the loop's end, or a phase's
       // build-in-progress heading.

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake } from "./page-test-helpers.mjs";
 import { HOME, MODELS_DIR, backdate, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
 
@@ -952,9 +952,7 @@ test("Set your role on the dashboard opens on Appearance with agents and models 
     workflow: "dashboard",
     payload: { menu: { note: "Nothing yet." }, agent: { status: "waiting" } },
   });
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await s.page.getByRole("button", { name: "set your role" }).click();
   await s.page.locator("#looks-modal[open]").waitFor();
   assert.equal(await selectedTab(s), "prefs-tab-appearance");

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, drawn, fillBox, itemCard, boxValue } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, drawn, fillBox, itemCard, boxValue, skipWake } from "./page-test-helpers.mjs";
 import { HOME, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { HELP_TABS } from "../src/web-console/public/help.js";
 import { CATALOG_GROUPS, SKILL_CATALOG } from "../src/web-console/public/answers.js";
@@ -48,9 +48,9 @@ const PLAN_QUESTION = {
 // wake-up plays once per tab, so a reloaded page has no intro to skip.
 async function toTheDashboard(s) {
   const heading = s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" });
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.or(heading).first().waitFor();
-  if (await skip.isVisible()) await skip.click();
+  const wake = s.page.locator("#wake:not([hidden])");
+  await wake.or(heading).first().waitFor();
+  if (await wake.isVisible()) await skipWake(s.page);
   await heading.waitFor();
 }
 
@@ -332,6 +332,10 @@ test("the setup's last step offers the highlight colors under a theme that uses 
   assert.equal(await sound.isChecked(), true, "sounds start on, as in Preferences");
   await sound.uncheck();
   assert.ok(await until(async () => (await saved()).sound === false), "sounds off was saved");
+  const skipIntro = welcome.getByRole("checkbox", { name: "Skip the wake-up intro from now on" });
+  assert.equal(await skipIntro.isChecked(), false, "the intro stays on unless skipped");
+  await skipIntro.check();
+  assert.ok(await until(async () => (await saved()).skipIntro === true), "skipping the intro was saved");
 
   // Pixel Garden brings its own highlight: the row goes away.
   await welcome.getByRole("button", { name: "Back", exact: true }).click();

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
 import { cli, until, CONSOLE_CLI, HOME, JPEG, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, markTabSent, saveNote } from "../src/web-console/notepads.mjs";
 import { steadyColumns } from "../src/web-console/public/card-rows.js";
@@ -112,9 +112,7 @@ function fixedProject() {
 // Past Planny's wake-up and, on this console home's first run, the Welcome,
 // to the menu.
 async function toTheMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   const main = s.page.locator("#main");
   const heading = main.getByRole("heading", { name: "What are we doing today?" });
   await heading.waitFor();
@@ -414,14 +412,33 @@ test("a spec not documented yet shows its Map and Plan draft as tabs, and a docu
   assert.ok(await until(async () => (await tab("Overview").count()) === 0), "no spec, no spec tabs");
 });
 
+test("the first-ever wake-up offers no Skip button, and Escape still ends it", async (t) => {
+  fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  await s.page.locator("#wake").waitFor();
+  assert.equal(await s.page.getByRole("button", { name: "Skip the intro" }).isVisible(), false);
+  await skipWake(s.page);
+  // The same press must not close the Welcome that opens behind it.
+  await s.page.locator("#welcome-modal").waitFor();
+});
+
+test("Escape after the waking click ends the first wake-up and leaves the Welcome open", async (t) => {
+  fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  await s.page.locator("#wake").click();
+  await skipWake(s.page);
+  await s.page.locator("#welcome-modal").waitFor();
+});
+
 // What a person would see break: the intro cannot be skipped, or it replays
 // on every reload of the same tab.
 test("Skip the intro ends the first-open wake-up at once, and a reload of the tab does not play it again", async (t) => {
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.waitFor();
-  await toTheMenu(s);
-  assert.equal(await skip.isVisible(), false);
+  await skip.click();
+  await skip.waitFor({ state: "hidden" });
+  await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
 
   await s.page.reload({ waitUntil: "domcontentloaded" });
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();

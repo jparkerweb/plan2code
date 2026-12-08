@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { gitInit } from "./skill-script-helpers.mjs";
-import { pageSuite, openSession, tempProject, sendAndCollect, drawn, itemCard, scrollTopOf, scrollCard, stylesOf, styleOf , fillBox, boxValue, settled } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, sendAndCollect, drawn, itemCard, scrollTopOf, scrollCard, stylesOf, styleOf , fillBox, boxValue, settled, skipWake } from "./page-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -373,7 +373,7 @@ test("a redraw keeps the place of the dashboard, the waiting screen and the fini
   // The dashboard's menu scrolls itself.
   let s = await openSession(await suite.browser(), { t, workflow: "dashboard" });
   await s.page.setViewportSize({ width: 1280, height: 420 });
-  await s.page.getByRole("button", { name: "Skip the intro" }).click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
   if (await welcomeDone.isVisible()) await welcomeDone.click();

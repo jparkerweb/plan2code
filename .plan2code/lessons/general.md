@@ -5,6 +5,12 @@
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
 - Noted: 2026-11-17, implement-review
 
+### A keydown handler that dismisses an overlay with Escape calls preventDefault(), or the same press also closes a dialog that opens as the overlay goes.
+- Kind: correction
+- About: src/web-console/public/boot.js
+- Why: Escape on the wake-up also closed the Welcome, so a first-time person would never see it.
+- Noted: 2026-12-08, quick-task
+
 ### A new dialog wider than 440px needs max-width: none next to its width, sized like the Notebook dialog (min(1200px, 90vw)); the base .modal caps every dialog at 440px, so a width alone has no effect.
 - Kind: correction
 - About: src/web-console/public/styles/learning.css, src/web-console/public/styles/pieces.css
@@ -39,6 +45,12 @@
 - Kind: convention
 - About: src/web-console/public/loop-parts.js
 - Noted: 2026-11-28, implement-review
+
+### A page test that only needs to get past the dashboard wake-up uses skipWake() from page-test-helpers.mjs, since a first run has no Skip button.
+- Kind: convention
+- About: scripts/page-test-helpers.mjs
+- Why: A first run has no Skip button, so tests that clicked it timed out.
+- Noted: 2026-12-08, quick-task
 
 ### A test that sets a PLAN2CODE_*_DIR variable read by files.mjs must import web-console-test-helpers.mjs dynamically after setting it: the helpers load files.mjs, which reads each variable once at load.
 - Kind: correction

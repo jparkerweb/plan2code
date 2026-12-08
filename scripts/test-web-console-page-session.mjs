@@ -11,7 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet, skipWake } from "./page-test-helpers.mjs";
 import { cli, until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { STOP_HANDOFF_REPLY, HOME_REPLY, HOME_OFF_TITLES } from "../src/web-console/public/answers.js";
 import { CHAT_OFFLINE_TEXT } from "../src/web-console/public/chat.js";
@@ -306,9 +306,7 @@ test("a quiet dashboard agent shows a continue button under the app, which asks 
     init: FAKE_APP_FRAME,
   });
   // The dashboard's wake-up intro covers the page until it is skipped.
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await dismissWelcome(s);
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code has gone quiet\./);
@@ -332,9 +330,7 @@ test("a quiet dashboard agent in a browser says to type continue in the terminal
 // A pick nobody collected: the saved-and-waiting screen. Under the app it holds
 // a Reconnect to agent button; in a browser its hint says to type continue.
 async function pickFromMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await dismissWelcome(s);
   const main = s.page.locator("#main");
   await main.getByRole("button").filter({ has: s.page.locator("code", { hasText: /^\/plan2code-1-plan$/ }) }).click();
@@ -988,7 +984,7 @@ test("the footer keeps its workspace label on the dashboard, and the label opens
   const name = path.basename(project);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", project });
   // Past Planny's wake-up and, on this console home's first run, the Welcome.
-  await s.page.getByRole("button", { name: "Skip the intro" }).click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   await dismissWelcome(s);
   const foot = s.page.locator("footer.footer");
@@ -1063,8 +1059,7 @@ async function dismissWelcome(s) {
 
 // The dashboard, past Planny's wake-up and the first-run Welcome.
 async function pastTheIntro(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   await dismissWelcome(s);
 }

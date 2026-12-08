@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake } from "./page-test-helpers.mjs";
 import { until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -141,9 +141,7 @@ async function pausedNow(s) {
 
 // Past Planny's wake-up and, on this console home's first run, the Welcome.
 async function pastTheIntro(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
   if (await welcomeDone.isVisible()) {

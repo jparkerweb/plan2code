@@ -1,7 +1,7 @@
 // Plan2Code Web Console - the first-run setup inside the Welcome dialog: after
 // the hello, four short steps (Light or dark, a theme on its shelf, the card
-// width, and a last step with the highlight color, Moving art and sounds) for
-// a person who has never picked a theme. Every choice applies and saves at once,
+// width, and a last step with the highlight color, Moving art, sounds and
+// Skip the wake-up intro) for a person who has never picked a theme. Every choice applies and saves at once,
 // as the same choice in User Preferences, Appearance does, so the page behind
 // the dialog (and the dialog itself) wears it straight away. Closing the
 // dialog by any route keeps whatever was chosen so far; help-dialog.js saves
@@ -315,6 +315,7 @@ function drawReady() {
   $("welcome-ready-summary").textContent = `${name}, ${how}, ${width} cards. Planny is ready when you are.`;
   $("welcome-moving-art").checked = looks.movingArt !== false;
   $("welcome-sound").checked = looks.sound !== false;
+  $("welcome-skip-intro").checked = looks.skipIntro === true;
   drawSwatches();
 }
 
@@ -388,6 +389,10 @@ export function wireWelcomeSetup() {
   $("welcome-surprise").addEventListener("click", surprise);
   $("welcome-moving-art").addEventListener("change", (e) => {
     looks.movingArt = e.target.checked;
+    saveLooks();
+  });
+  $("welcome-skip-intro").addEventListener("change", (e) => {
+    looks.skipIntro = e.target.checked;
     saveLooks();
   });
   // As Preferences' Play sounds does: off drops any held cue, on plays one so

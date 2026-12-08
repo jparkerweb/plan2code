@@ -392,6 +392,9 @@ function maybeWake() {
     snore.play().catch(() => {});
   }
   pilot.classList.add("is-waking");
+  // No Skip button until the Welcome has been seen, so a new person watches the
+  // intro once before being offered a way past it. Escape still skips.
+  stage.querySelector(".wake-skip").hidden = looks.welcomeSeen !== true;
   playWake({
     stage,
     bot: stage.querySelector(".wake-bot"),

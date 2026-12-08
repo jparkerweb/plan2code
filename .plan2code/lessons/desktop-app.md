@@ -12,6 +12,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: Without ui/vendor/ app.js stops at its top-level await, and from file:// the module never loads, so fitBar() never ran.
 - Noted: 2026-12-03, implement-review
 
+### Before sending a key to an iframe in Playwright, click inside the frame: locator('body').press() alone leaves the keyboard in the outer page.
+- Kind: how-it-works
+- About: scripts/capture-app-shots.mjs
+- Why: The app screenshot script's Escape never reached the dashboard frame until a click went first.
+- Noted: 2026-12-08, quick-task
+
 ### The desktop app's CSP allows no inline script, so anything that must run before the first paint (the saved theme and accent) goes in the classic head script ui/theme-early.js, not in app.js.
 - Kind: convention
 - About: plan2code-app/ui/theme-early.js
