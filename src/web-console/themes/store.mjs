@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { THEMES_DIR, ensureDir, writeJsonAtomic } from "../files.mjs";
 import { ACCENTS, DEFAULT_ACCENT, accentId } from "../public/palette.js";
-import { buildTheme, resolveHalf } from "./build.mjs";
+import { buildTheme, resolveHalf, stillCopy, svgDataUrl, svgWithColors } from "./build.mjs";
 import { checkTheme } from "./check.mjs";
 import { FONT_FILES } from "./names.mjs";
 import { isDefaultSky } from "./skies.mjs";
@@ -240,22 +240,44 @@ export function deleteTheme(id, now = new Date()) {
   return { id };
 }
 
-// What the picker's card is drawn from: each half's page, panel, text, line and
-// highlight, resolved with the person's accent for a theme that uses theirs.
+// A card's picture of one art slot in a half's colors, always the still copy:
+// two dozen cards moving at once would be noise. Null for an empty slot.
+function cardArt(theme, slot, resolved) {
+  const piece = theme.art?.[slot];
+  if (!piece) return null;
+  try {
+    return svgDataUrl(svgWithColors(stillCopy(piece.svg), resolved));
+  } catch {
+    return null;
+  }
+}
+
+// What the picker's card is drawn from: each half's page, panel, text, line,
+// highlight and status colors, resolved with the person's accent for a theme
+// that uses theirs, with its page art and corner figure.
 export function themeCard(theme, accent) {
   const quads = ACCENTS[accentId(accent)] || ACCENTS[DEFAULT_ACCENT];
   const card = {};
   for (const half of ["light", "dark"]) {
     if (!theme[half]) continue;
     const r = resolveHalf(theme, half, quads[half]);
-    card[half] = { bg: r.bg, panel: r.panel, ink: r.ink, rule: r.rule, accent: r.accent };
+    card[half] = {
+      bg: r.bg, panel: r.panel, ink: r.ink, ink2: r["ink-2"], rule: r.rule,
+      accent: r.accent, accentInk: r["accent-ink"], ok: r.ok, warn: r.warn, working: r.stage,
+      bgImage: r["bg-image"] || "none",
+      pattern: cardArt(theme, "pattern", r),
+      background: cardArt(theme, "background", r),
+      corner: cardArt(theme, "corner", r),
+    };
   }
   card.corners = theme.corners;
   card.headingFont = theme.fonts.headings;
-  // A bundled heading font's file and weights, so the card can load it
-  // (font-src 'self'); null for a system stack.
-  const face = FONT_FILES[theme.fonts.headings];
-  card.headingFace = face ? { file: face.file, weight: face.weight } : null;
+  card.textFont = theme.fonts.text;
+  // A bundled font's file and weights, so the card can load it (font-src
+  // 'self'); null for a system stack.
+  const faceOf = (name) => (FONT_FILES[name] ? { file: FONT_FILES[name].file, weight: FONT_FILES[name].weight } : null);
+  card.headingFace = faceOf(theme.fonts.headings);
+  card.textFace = faceOf(theme.fonts.text);
   return card;
 }
 

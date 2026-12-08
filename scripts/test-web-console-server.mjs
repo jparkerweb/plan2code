@@ -1457,7 +1457,12 @@ test("/themes lists Default first, then Yours A to Z with broken reasons, never 
     assert.equal(themes[0].broken, null);
     assert.deepEqual(themes[0].halves, ["light", "dark"]);
     assert.equal(themes[0].fixedHighlight, false);
-    assert.deepEqual(themes[0].card.light, { bg: "#f6f3ee", panel: "#ffffff", ink: "#1d1a17", rule: "#e4ddd1", accent: ACCENTS[DEFAULT_ACCENT].light[0].toLowerCase() });
+    assert.deepEqual(themes[0].card.light, {
+      bg: "#f6f3ee", panel: "#ffffff", ink: "#1d1a17", ink2: "#5d564d", rule: "#e4ddd1",
+      accent: ACCENTS[DEFAULT_ACCENT].light[0].toLowerCase(), accentInk: ACCENTS[DEFAULT_ACCENT].light[2].toLowerCase(),
+      ok: "#2f6b45", warn: "#9c3327", working: "#8f620f",
+      bgImage: themes[0].card.light.bgImage, pattern: null, background: null, corner: null,
+    });
     assert.equal(themes[0].card.corners, "soft");
     assert.equal(themes[0].card.headingFont, DEFAULT_THEME.fonts.headings);
     assert.deepEqual(themes.filter((t) => t.group === "builtin").map((t) => [t.id, t.name, t.broken]), [

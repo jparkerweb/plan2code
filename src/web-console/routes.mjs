@@ -882,7 +882,8 @@ function looksPost(req, res, ctx) {
 
 // The picker's list (themes/store.mjs): Default first, then the other
 // built-ins, then Yours A to Z, each with what its card is drawn from. A broken
-// theme carries its reason and no card; no art is ever sent.
+// theme carries its reason and no card. A card carries still copies of its
+// page art and corner figure as data: addresses, never the theme's file.
 function themesGet(req, res) {
   const looks = savedLooks();
   const themes = listThemes().map((e) => ({

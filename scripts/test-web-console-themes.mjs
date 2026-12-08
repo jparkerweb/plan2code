@@ -18,7 +18,7 @@ import { resolveHalf, buildTheme, svgWithColors, stillCopy, svgDataUrl, LOOSE_TE
 import { SKIES, resolveSky } from "../src/web-console/themes/skies.mjs";
 import { OVERRIDE_NAMES, SVG_COLOR_NAMES, FORMAT, DEFAULTS, BUNDLED_FONTS, FONT_FILES, SKY_RECIPES, CALM_MIN_SECONDS } from "../src/web-console/themes/names.mjs";
 import { SERVABLE } from "../src/web-console/static.mjs";
-import { BUILTIN_ORDER } from "../src/web-console/themes/store.mjs";
+import { BUILTIN_ORDER, themeCard } from "../src/web-console/themes/store.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONSOLE_DIR = path.join(HERE, "..", "src", "web-console");
@@ -563,4 +563,18 @@ test("themes: every built-in passes with no warnings, has both halves unless it 
     else if (stem !== "default") assert.ok(FIXED_HIGHLIGHT.includes(stem) && r.theme.highlight !== "yours", `${stem} pins its clashes or brings its own highlight`);
     assert.ok(r.theme.description && r.theme.author === "Plan2Code" || stem === "default", `${stem} has a description and an author`);
   }
+});
+
+test("a card carries a theme's status colors, body font and still art", () => {
+  const builtin = (stem) => JSON.parse(fs.readFileSync(path.join(CONSOLE_DIR, "themes", "builtin", `${stem}.json`), "utf8"));
+  const arcade = themeCard(builtin("arcade"));
+  for (const key of ["ink2", "accentInk", "ok", "warn", "working"]) assert.match(arcade.light[key], /^#[0-9a-f]{6}$/, key);
+  assert.equal(arcade.textFont, "Nunito");
+  assert.ok(arcade.textFace.file.startsWith("fonts/"));
+  assert.equal(arcade.light.background, null);
+  for (const key of ["pattern", "corner"]) {
+    assert.ok(arcade.light[key].startsWith("data:image/svg+xml"), key);
+    assert.doesNotMatch(decodeURIComponent(arcade.light[key]), /<animate|{{/, "still, with its colors filled in");
+  }
+  assert.equal(themeCard(builtin("default")).light.corner, null);
 });

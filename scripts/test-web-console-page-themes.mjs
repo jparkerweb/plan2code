@@ -326,3 +326,28 @@ test("the Themes picture card shows the Attach file row only when marked attach"
   await s.page.locator('[data-item="pic2"] .field').first().waitFor({ timeout: 5000 });
   assert.equal(await s.page.locator('[data-item="pic2"] .attach-row.is-under').count(), 0, "an unmarked box on Themes has none");
 });
+
+test("a theme card is a large mini-page of its theme", async (t) => {
+  stageThemes(t, { "forest.json": FOREST, "night-only.json": { format: 1, name: "Night Only", dark: FOREST.dark } });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await lightPage(s);
+  await openAppearance(s);
+  const part = (id, name) => card(s, id).locator(`.theme-mini-${name}`);
+  const image = (id, name) => styleOf(part(id, name), "background-image");
+
+  assert.ok((await card(s, "builtin/default").boundingBox()).width >= 170, "the cards are large");
+  assert.match(await image("builtin/campfire", "art"), /^url\("data:image\/svg\+xml/, "the page art");
+  assert.match(await image("builtin/arcade", "corner"), /^url\("data:image\/svg\+xml/, "the corner figure");
+  assert.equal(await image("builtin/default", "art"), "none", "a theme with no art draws none");
+  assert.match(await styleOf(part("builtin/campfire", "title"), "font-family"), /^"?Fraunces/, "the heading font");
+  assert.match(await styleOf(part("builtin/campfire", "text"), "font-family"), /^"?Nunito/, "the body font");
+  assert.equal(await card(s, "builtin/campfire").locator(".theme-mini-dot").count(), 3);
+  assert.equal(await styleOf(part("builtin/campfire", "dot").first(), "background-color"), "rgb(61, 110, 47)", "the done color");
+  assert.equal(await card(s, "builtin/pixel-garden").locator(".theme-tag").innerText(), "Light only");
+  assert.equal(await card(s, "builtin/campfire").locator(".theme-tag").count(), 0);
+  assert.match(await card(s, "builtin/pixel-garden").getAttribute("aria-label"), /, light only/, "the tag is read out too");
+  assert.match(await image("yours/forest.json", "art"), /none/, "a theme of Yours without art");
+  assert.match(await styleOf(card(s, "builtin/pixel-garden").locator(".theme-card-face"), "background-image"), /gradient/, "the page gradient");
+  assert.equal(await styleOf(part("builtin/campfire", "art"), "transform"), "matrix(0.25, 0, 0, 0.25, 0, 0)", "art shrunk with the page");
+  assert.equal(await card(s, "yours/night-only.json").locator(".theme-tag").innerText(), "Dark only");
+});

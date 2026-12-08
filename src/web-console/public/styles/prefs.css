@@ -167,10 +167,9 @@
 .theme-cards { display: grid; gap: calc(12px * var(--density)); }
 .theme-group { display: grid; gap: calc(6px * var(--density)); }
 .theme-group-label { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-3); }
-/* 104px: five cards a row in the dialog, so two dozen built-ins take five rows. */
-.theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: calc(8px * var(--density)); }
+/* 180px: four cards a row in the dialog, fewer when it is narrow. */
+.theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: calc(10px * var(--density)); }
 .theme-card {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: calc(6px * var(--density));
@@ -187,33 +186,86 @@
 .theme-card:hover { border-color: var(--accent-line); }
 .theme-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .theme-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The mini-page. Everything in it is sized in cqw, so it scales with the card
+   as one picture. */
 .theme-card-face {
+  container-type: inline-size;
   position: relative;
   display: block;
-  height: 58px;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
+  isolation: isolate;
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
-  background: var(--card-bg);
+  background-color: var(--card-bg);
+  background-image: var(--card-bg-image);
 }
-.theme-card-panel {
+/* The art is drawn on a page four times the card and shrunk to fit, so a
+   tile or a ground band takes about the share it does on the real page. */
+.theme-mini-art {
   position: absolute;
-  inset: 9px 24px 8px 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--card-rule);
-  border-radius: var(--card-radius);
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+  background-image: var(--card-art-image);
+  background-size: var(--card-art-size);
+  background-repeat: var(--card-art-repeat);
+  background-position: var(--card-art-position);
+}
+.theme-mini-corner {
+  position: absolute;
+  right: 2cqw;
+  bottom: 2cqw;
+  width: 24cqw;
+  aspect-ratio: 1;
+  background: var(--card-corner) right bottom / contain no-repeat;
+}
+.theme-mini-question {
+  position: absolute;
+  left: 7cqw;
+  top: 10cqw;
+  display: grid;
+  gap: 2.6cqw;
+  width: 60cqw;
+  padding: 4.5cqw 5cqw;
+  border: max(1px, 0.4cqw) solid var(--card-rule);
+  border-radius: min(var(--card-radius), 3.5cqw);
   background: var(--card-panel);
 }
-.theme-card-aa { font-family: var(--card-font); font-size: 17px; font-weight: 600; line-height: 1; color: var(--card-ink); }
-.theme-card-stripe { display: block; width: 70%; height: 7px; border-radius: var(--card-radius); background: var(--card-rule); }
-.theme-card-star { position: absolute; top: 5px; right: 6px; font-size: 14px; line-height: 1; color: var(--card-accent); }
+.theme-mini-title,
+.theme-mini-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-mini-title { font-family: var(--card-font); font-size: 8.2cqw; font-weight: 650; line-height: 1.1; color: var(--card-ink); }
+.theme-mini-text { font-family: var(--card-text-font); font-size: 4.4cqw; line-height: 1.25; color: var(--card-ink-2); }
+.theme-mini-row { display: flex; align-items: center; gap: 2.5cqw; }
+.theme-mini-button,
+.theme-mini-ghost {
+  padding: 2.2cqw 3.4cqw;
+  border: max(1px, 0.3cqw) solid var(--card-rule);
+  border-radius: min(var(--card-radius), 2.4cqw);
+  font-family: var(--card-text-font);
+  font-size: 4cqw;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--card-ink-2);
+}
+.theme-mini-button { border-color: var(--card-accent); background: var(--card-accent); font-weight: 700; color: var(--card-accent-ink); }
+.theme-mini-dots { position: absolute; left: 7cqw; bottom: 5cqw; display: flex; gap: 2cqw; }
+.theme-mini-dot { width: 3.6cqw; height: 3.6cqw; border-radius: 50%; box-shadow: 0 0 0 max(1px, 0.4cqw) var(--card-panel); }
+.theme-mini-dot.is-ok { background: var(--card-ok); }
+.theme-mini-dot.is-warn { background: var(--card-warn); }
+.theme-mini-dot.is-working { background: var(--card-working); }
 .theme-card.is-broken .theme-card-face { display: grid; place-items: center; background: var(--panel-2); }
 .theme-card-broken { font-size: var(--fs-sm); font-weight: 600; color: var(--warn); }
-.theme-card-name { overflow: hidden; font-size: var(--fs-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; padding-right: calc(14px * var(--density)); }
-.theme-card-mark { position: absolute; right: calc(8px * var(--density)); bottom: calc(6px * var(--density)); font-weight: 700; color: var(--accent); }
+.theme-card-foot { display: flex; align-items: center; gap: calc(6px * var(--density)); min-width: 0; }
+.theme-card-name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.theme-tag { padding: 0 calc(6px * var(--density)); border: 1px solid var(--rule-2); border-radius: var(--radius-pill); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-3); white-space: nowrap; }
+.theme-card-mark { font-weight: 700; color: var(--accent); }
+@media (forced-colors: active) {
+  .theme-card-face { forced-color-adjust: none; }
+}
 .theme-detail { display: grid; gap: calc(6px * var(--density)); }
 .theme-detail:empty { display: none; }
 .theme-detail-line { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }

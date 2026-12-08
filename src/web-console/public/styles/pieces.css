@@ -854,7 +854,6 @@ h4.md-h, h5.md-h, h6.md-h { font-size: var(--fs-base); }
 }
 .welcome-mode[aria-checked="true"] .welcome-width-face > span { background: repeating-linear-gradient(180deg, var(--accent) 0 3px, transparent 3px 9px), var(--accent-soft); border-color: var(--accent); }
 .welcome-width-px { margin-top: calc(-4px * var(--density)); }
-.welcome-theme-cards .theme-list { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: calc(10px * var(--density)); }
 .welcome-theme-shelves { display: grid; gap: calc(16px * var(--density)); text-align: left; }
 .welcome-theme-shelves .theme-group-label span { font-weight: 400; }
 .welcome-theme-tools { display: flex; justify-content: flex-end; margin: calc(-12px * var(--density)) 0 calc(8px * var(--density)); }

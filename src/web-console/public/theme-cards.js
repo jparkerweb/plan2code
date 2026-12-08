@@ -6,7 +6,7 @@
 import { el } from "./render.js";
 import { cardLabel, cardModel } from "./themes.js";
 
-// A card's bundled heading font, loaded once from the console's own /fonts/
+// A card's bundled font, loaded once from the console's own /fonts/
 // (font-src 'self'); the stack's fallback shows until it arrives.
 const facesLoaded = new Set();
 function loadFace(face) {
@@ -19,15 +19,42 @@ function loadFace(face) {
   } catch {}
 }
 
-// One theme card, drawn in `mode` ("light" or "dark"): a radio button with the
-// theme's page, panel, "Aa" in its heading font and its highlight star. Shared
-// by the picker and the first-run setup.
+// The model's values a card's styles read, each as --card-<name>.
+const CARD_PROPS = {
+  bg: "bg", bgImage: "bg-image", panel: "panel", ink: "ink", ink2: "ink-2", rule: "rule", accent: "accent", accentInk: "accent-ink",
+  ok: "ok", warn: "warn", working: "working", radius: "radius", headingFont: "font", textFont: "text-font", corner: "corner",
+};
+
+const part = (name, text) => el("span", `theme-mini-${name}`, text);
+
+function withParts(node, ...parts) {
+  node.append(...parts);
+  return node;
+}
+
+// The picture in a card: a small console page in the theme's own colors,
+// fonts and art, with one question on it and the three status colors.
+function miniPage() {
+  const question = withParts(
+    part("question"),
+    part("title", "Export"),
+    part("text", "Which file format?"),
+    withParts(part("row"), part("button", "Use CSV"), part("ghost", "JSON"))
+  );
+  const dots = withParts(part("dots"), ...["ok", "warn", "working"].map((s) => el("span", `theme-mini-dot is-${s}`)));
+  return [part("art"), question, dots, part("corner")];
+}
+
+// One theme card, drawn in `mode` ("light" or "dark"): a radio button with a
+// mini-page of the theme over its name. Shared by the picker and the first-run
+// setup.
 export function themeCardNode(entry, { selected, active, mode, onPick }) {
   const card = el("button", "theme-card");
   card.type = "button";
   card.setAttribute("role", "radio");
   card.setAttribute("aria-checked", String(selected));
-  card.setAttribute("aria-label", cardLabel(entry, selected) + (active ? ", in use" : ""));
+  const oneHalf = !entry.broken && entry.halves?.length === 1 ? `${entry.halves[0] === "light" ? "Light" : "Dark"} only` : "";
+  card.setAttribute("aria-label", cardLabel(entry, selected) + (oneHalf ? `, ${oneHalf.toLowerCase()}` : "") + (active ? ", in use" : ""));
   card.dataset.themeId = entry.id;
   card.tabIndex = selected ? 0 : -1;
   if (active) card.classList.add("is-active");
@@ -35,25 +62,25 @@ export function themeCardNode(entry, { selected, active, mode, onPick }) {
   face.setAttribute("aria-hidden", "true");
   const model = cardModel(entry, mode);
   if (model) {
-    // Colors through setProperty: the page's CSP refuses style attributes.
-    card.style.setProperty("--card-bg", model.bg);
-    card.style.setProperty("--card-panel", model.panel);
-    card.style.setProperty("--card-ink", model.ink);
-    card.style.setProperty("--card-rule", model.rule);
-    card.style.setProperty("--card-accent", model.accent);
-    card.style.setProperty("--card-radius", model.radius);
-    card.style.setProperty("--card-font", model.headingFont);
+    // Values through setProperty: the page's CSP refuses style attributes.
+    for (const [key, prop] of Object.entries(CARD_PROPS)) card.style.setProperty(`--card-${prop}`, model[key]);
+    for (const [key, value] of Object.entries(model.art)) card.style.setProperty(`--card-art-${key}`, value);
     loadFace(model.headingFace);
-    const panel = el("span", "theme-card-panel");
-    panel.append(el("span", "theme-card-aa", "Aa"), el("span", "theme-card-stripe"));
-    face.append(panel, el("span", "theme-card-star", "★"));
+    loadFace(model.textFace);
+    face.append(...miniPage());
   } else {
     card.classList.add("is-broken");
     face.append(el("span", "theme-card-broken", "⚠ Broken"));
   }
-  const name = el("span", "theme-card-name", entry.name);
-  card.append(face, name);
-  if (active) card.append(el("span", "theme-card-mark", "✓"));
+  const foot = el("span", "theme-card-foot");
+  foot.append(el("span", "theme-card-name", entry.name));
+  if (oneHalf) foot.append(el("span", "theme-tag", oneHalf));
+  if (active) {
+    const mark = el("span", "theme-card-mark", "✓");
+    mark.setAttribute("aria-hidden", "true");
+    foot.append(mark);
+  }
+  card.append(face, foot);
   card.addEventListener("click", () => onPick(entry.id));
   return card;
 }

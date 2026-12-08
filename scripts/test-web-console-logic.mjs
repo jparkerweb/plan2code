@@ -3262,3 +3262,25 @@ test("what's new: every release note is well formed, newest first, and none is a
     }
   }
 });
+
+test("cardModel layers a pattern over the background, takes only data: art and keeps generic fonts unquoted", () => {
+  const art = (name) => `data:image/svg+xml;charset=utf-8,${name}`;
+  const entry = {
+    id: "yours/art.json",
+    card: {
+      light: { bg: "#ffffff", pattern: art("dots"), background: art("hills"), corner: "https://x.test/a.svg" },
+      headingFont: "monospace",
+      textFont: "system-ui",
+      textFace: null,
+    },
+  };
+  const model = cardModel(entry, "light");
+  assert.equal(model.art.image, `url("${art("dots")}"), url("${art("hills")}")`);
+  assert.equal(model.art.size, "auto, cover");
+  assert.equal(model.art.repeat, "repeat, no-repeat");
+  assert.equal(model.art.position, "0 0, center");
+  assert.equal(model.corner, "none");
+  assert.equal(model.bgImage, "none");
+  assert.equal(model.headingFont, "monospace");
+  assert.equal(model.textFont, "system-ui");
+});
