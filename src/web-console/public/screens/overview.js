@@ -1,5 +1,5 @@
-// Plan2Code Web Console - the Visual Overview button: lit or grayed with a
-// reason, its popover (a note, Draw, and Open for a picture already drawn),
+// Plan2Code Web Console - the Visual Overview button: shown only where a
+// picture can be drawn and hidden everywhere else, its popover (a note, Draw, and Open for a picture already drawn),
 // the `__overview` send, the Drawing state, and opening the finished picture
 // once by itself; defines only. Never named renderOverview: docs.js already
 // draws the spec's overview.md under that name.
@@ -9,9 +9,6 @@ import { hooks, page, redraw } from "../state.js";
 import { fetchOverviewList, localTime, openAndTell } from "../overviews.js";
 
 const $ = (id) => document.getElementById(id);
-
-const GENERIC = "Draws the map, the plan, an X-ray answer or a diagnosis; open one of those to use it";
-const ENDED = "The session has ended";
 
 // The phrase after "Draw a visual overview of" for each picture.
 const PHRASE = {
@@ -29,29 +26,28 @@ function xrayDoc() {
 }
 
 /**
- * What the button does on this screen: { picture } when lit, { reason } when
- * grayed, or { hidden: true } on the agent-less setup page. Exported for tests.
+ * What the button does on this screen: { picture } when it can draw, {} when it
+ * cannot (the button is hidden then), or { hidden: true } on the agent-less
+ * setup page, where a picture is not even watched for.
  */
 export function overviewOffer() {
   const S = page.S;
   if (!S || S.workflow === "setup") return { hidden: true };
   const flow = S.workflow;
   const ended = page.gone || Boolean(finish());
-  if (flow === "pathfinder") return ended ? { reason: ENDED } : { picture: "map" };
-  if (flow === "plan" || flow === "revise-plan") return ended ? { reason: ENDED } : { picture: "plan" };
+  if (ended) return {};
+  if (flow === "pathfinder") return { picture: "map" };
+  if (flow === "plan" || flow === "revise-plan") return { picture: "plan" };
   if (flow === "xray") {
-    if (ended) return { reason: ENDED };
     const doc = xrayDoc();
-    if (!doc) return { reason: "Comes once the X-ray answer is up" };
+    if (!doc) return {};
     return { picture: doc === "spots" ? "xray-spots" : "xray-explain" };
   }
   if (flow === "diagnose") {
-    if (ended) return { reason: ENDED };
     const cause = docs().find((d) => d && d.id === "cause");
-    if (!cause || !cause.saved) return { reason: "Comes once the diagnosis is saved" };
-    return { picture: "diagnose" };
+    return cause && cause.saved ? { picture: "diagnose" } : {};
   }
-  return { reason: GENERIC };
+  return {};
 }
 
 const overviewState = () => (page.S && page.S.overview && typeof page.S.overview === "object" ? page.S.overview : null);
@@ -64,23 +60,16 @@ const activityLine = () => (page.S && page.S.agent && typeof page.S.agent.activi
 export function renderOverviewButton() {
   const btn = $("btn-overview");
   const offer = overviewOffer();
-  btn.hidden = Boolean(offer.hidden);
-  if (offer.hidden) {
-    showPop(false);
-    return;
-  }
-  watchOverview();
-  const drawing = drawingNow() && !offer.reason;
-  if (offer.reason) {
-    btn.setAttribute("aria-disabled", "true");
-    btn.title = offer.reason;
-    btn.textContent = "Visual Overview";
+  // Watch before any hide but the setup page's: a picture that finishes after
+  // the session ended still opens by itself, and a failure still warns.
+  if (!offer.hidden) watchOverview();
+  btn.hidden = !offer.picture;
+  if (!offer.picture) {
     btn.removeAttribute("aria-busy");
     showPop(false);
     return;
   }
-  btn.removeAttribute("aria-disabled");
-  if (drawing) {
+  if (drawingNow()) {
     btn.textContent = "Drawing…";
     btn.setAttribute("aria-busy", "true");
     btn.title = activityLine() || "Drawing the picture";
@@ -151,6 +140,10 @@ function showPop(show) {
   if (pop.hidden === !show) return;
   pop.hidden = !show;
   $("btn-overview").setAttribute("aria-expanded", String(show));
+  // Hung from the slot's right edge, it opens leftward; where a wrapped tab
+  // strip leaves too little room for that, it opens rightward instead.
+  pop.classList.remove("from-left");
+  if (show && pop.getBoundingClientRect().left < 8) pop.classList.add("from-left");
 }
 
 async function openPop() {
@@ -226,7 +219,6 @@ function openExisting() {
 export function wireOverview() {
   const btn = $("btn-overview");
   btn.addEventListener("click", () => {
-    if (btn.getAttribute("aria-disabled") === "true") return;
     if ($("overview-pop").hidden) openPop();
     else showPop(false);
   });

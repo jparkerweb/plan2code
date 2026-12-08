@@ -941,7 +941,7 @@ export function render() {
 // An agent-less session's top bar is down to Help: every button listed here
 // either sends to the agent or reports on it, and there is no agent to reach.
 // Runs after the other renders, which may re-show their button each pass.
-const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "btn-brief", "btn-overview"];
+const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "stop-slot", "btn-brief", "btn-overview"];
 
 function agentlessChrome() {
   if (!isAgentless(page.S && page.S.workflow)) return;
@@ -1559,7 +1559,10 @@ export function renderStatus() {
 
 function renderViews() {
   const nav = $("views");
-  nav.replaceChildren();
+  // Only the tabs are redrawn. The Visual Overview slot stays put between
+  // them and Ask, so its open popover keeps focus and a typed note.
+  for (const old of nav.querySelectorAll(":scope > .view-tab")) old.remove();
+  const slot = nav.querySelector(":scope > .overview-slot");
   // Sent and not yet picked up: the same ring as Ask, until Plan2Code moves on
   // or goes quiet (a turning ring would pass a dead session for a slow one).
   const sentBusy = page.pendingResult && !page.gone && !agentAdrift();
@@ -1650,7 +1653,8 @@ function renderViews() {
         loadAgentsDoc();
       }
     });
-    nav.appendChild(b);
+    if (slot && t.id !== "ask") nav.insertBefore(b, slot);
+    else nav.appendChild(b);
   }
   // Reports whether a tab appeared that the last draw did not have.
   const ids = new Set(tabs.map((t) => t.id));

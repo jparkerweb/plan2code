@@ -514,7 +514,10 @@
   color: var(--accent);
   pointer-events: none;
 }
-.views-arrow:has(+ .views:empty) { visibility: hidden; }
+/* No tabs, no arrows. The Visual Overview slot always sits in the strip, so
+   the test is for a tab, not for an empty strip. One :has() at the top level:
+   a :has() nested inside another is invalid and drops the whole rule. */
+.views-arrow:not(:has(+ .views > .view-tab)) { visibility: hidden; }
 .views-arrow svg {
   width: 10px;
   height: 16px;

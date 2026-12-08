@@ -4,7 +4,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
-## v3.3.0 (2026-12-07)
+## v3.3.0 (2026-12-08)
 
 ### Highlights
 
@@ -15,14 +15,14 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### ✨ Added
 
-- **Web console**: a Theme section at the top of User Preferences, Appearance, with twenty-three built-in themes (Default, Campfire, Arcade, Pixel Garden and nineteen more) and your own from `~/.plan2code/themes/`; a pick applies at once with Undo, and Make a copy and Delete manage your own.
+- **Web console**: a Theme section in User Preferences, Appearance, below Highlight color, with twenty-three built-in themes (Default, Campfire, Arcade, Pixel Garden and nineteen more) and your own from `~/.plan2code/themes/`; a pick applies at once with Undo, and Make a copy and Delete manage your own.
 - **Web console**: a first-run setup in the Welcome dialog for a person who has never picked a theme: Light or dark, then a theme tried on live as it is clicked (on To start, Quiet and Lively shelves, with Surprise me), then the card width, then the highlight color, Moving art and sounds. Each choice saves at once; Skip keeps Default, and Help's Show the welcome again walks through it again.
 - **Web console**: What's New. After an update, the first dashboard shows a few lines on each release since the version you last saw, once per version, with a link to every release note and Pick a theme for this release; Help's first topic brings it back. A first Welcome stands in for it, and a release with nothing to tell shows nothing.
 - **Web console**: three ways back to Default that work even under an unreadable theme: the Use Default button, Ctrl+Shift+D, and `console.mjs theme default`.
 - **Web console**: a Moving art switch in Appearance; a theme's moving art holds still on your turn and under reduce motion.
 - **Desktop app**: the window's bar, menus, terminal and title bar follow the theme, with the app's own way back to Default (Ctrl+Shift+D or Cmd+Shift+D, the ... menu, and Use Default Theme in the macOS menu).
 - **Skills**: the Themes skill (`/plan2code-themes`, the last card on the dashboard) makes, previews, saves, exports, imports and fixes themes.
-- **Web console**: a **Visual Overview** button beside Write a brief — lit in Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved — takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
+- **Web console**: a **Visual Overview** button right before the Ask tab, shown only where it can draw (Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved), takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
 - **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
 - **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual Overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
 
@@ -33,6 +33,8 @@ All notable changes to Plan2Code will be documented in this file.
 - **For contributors**: `scripts/css-snapshot.mjs` records every element's computed style on every console screen, for a before-and-after check of a stylesheet change; the theme core is covered by `test-web-console-themes.mjs`, `test-web-console-page-themes.mjs` and `test-script-themes.mjs`.
 - **Web console**: the Quick task card now offers Start with a note from your Notebook with a spec picked too, not only on Start fresh; only a folder of saved prototypes, which opens on a recap instead of an idea box, leaves it out.
 - **Web console**: a theme's loose page text sits on a solid plate over page art, so it stays readable.
+- **Web console**: shorter top bar buttons: Stop session now reads **Stop**, and the way home reads **Dashboard** in place of the triangle.
+- **Web console**: on a finished screen **Dashboard** stays where it was and a quiet Finished or Stopped takes Stop's place, so the other buttons no longer slide; when Dashboard cannot be used it is grayed, and pressing it says why.
 - **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
 
 ## v3.2.7 (2026-12-05)

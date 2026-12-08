@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet } from "./page-test-helpers.mjs";
 import { cli, until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
-import { STOP_HANDOFF_REPLY, HOME_REPLY } from "../src/web-console/public/answers.js";
+import { STOP_HANDOFF_REPLY, HOME_REPLY, HOME_OFF_TITLES } from "../src/web-console/public/answers.js";
 import { CHAT_OFFLINE_TEXT } from "../src/web-console/public/chat.js";
 // How long the page waits without contact before it calls itself offline:
 // the page's own constant, so this file never drifts from it.
@@ -675,7 +675,7 @@ test("outside the app, the not running line's continue stays a word to type", as
   assert.equal(await s.page.locator("#agent-text strong.agent-key").textContent(), "continue");
 });
 
-test("Stop session, confirmed, sends __stop with no handoff", async (t) => {
+test("Stop, confirmed, sends __stop with no handoff", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-stop");
   await s.page.locator("#stop-go").click();
@@ -1257,7 +1257,80 @@ test("every finished shape shows Before you close this with its three rows, and 
   withWarning.stopWarning = "Answers since the last save will not be kept.";
   fs.writeFileSync(statePath, JSON.stringify(withWarning));
   await closeGuide(s).getByText(/The command above starts it again\./).waitFor();
-  assert.equal(await s.page.locator("#btn-home").isVisible(), false, "a finished screen carries its own way back");
+  // A paused finish keeps Dashboard in place, off, with the resume hint, and
+  // shows Stopped where Stop was.
+  const home = s.page.locator("#btn-home");
+  assert.equal(await home.isVisible(), true, "Dashboard stays in place on a finished screen");
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  assert.equal(await home.getAttribute("title"), HOME_OFF_TITLES.paused);
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Stopped");
+  assert.equal(await s.page.locator("#btn-stop").isVisible(), false, "the marker takes Stop's place");
+});
+
+// What a person sees break: Dashboard or the buttons after it jumping when the
+// session finishes, a live finish's Dashboard doing nothing, or a second press
+// going out from the card or footer after the top bar's.
+test("a live finish keeps Dashboard in place and sends __dashboard with no confirm; all three buttons lock together", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  const xOf = (id) => s.page.evaluate((i) => Math.round(document.getElementById(i).getBoundingClientRect().left), id);
+  await s.page.locator("#btn-home").waitFor();
+  const before = { home: await xOf("btn-home"), notepad: await xOf("btn-notepad") };
+  s.post({ finish: { headline: "Phase 3 is done", command: "/plan2code-4-finalize specs/x/overview.md", dashboard: true } });
+  await s.page.locator("#main").getByRole("heading", { name: "Phase 3 is done" }).waitFor();
+  await s.page.locator("#stop-mark").waitFor();
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Finished");
+  assert.equal(await s.page.locator("#stop-mark").evaluate((n) => n.tagName), "SPAN", "the marker is not a button");
+  const fit = await s.page.evaluate(() => {
+    const m = document.getElementById("stop-mark");
+    const slot = document.getElementById("stop-slot").getBoundingClientRect();
+    const r = m.getBoundingClientRect();
+    return { fits: m.scrollWidth <= m.clientWidth, inside: r.left >= slot.left - 0.5 && r.right <= slot.right + 0.5, weight: getComputedStyle(m).fontWeight };
+  });
+  assert.deepEqual(fit, { fits: true, inside: true, weight: "500" }, "the marker's text fits its own box inside Stop's slot, in its quiet weight");
+  assert.deepEqual({ home: await xOf("btn-home"), notepad: await xOf("btn-notepad") }, before, "nothing in the row slid");
+  const home = s.page.locator("#btn-home");
+  assert.equal(await home.getAttribute("aria-disabled"), null, "a live finish's Dashboard is pressable");
+  await home.click();
+  assert.equal(await s.page.locator("#home-modal").isVisible(), false, "no confirm on a finished screen");
+  const got = collect(s);
+  assert.deepEqual(got.actions.map(({ i, type }) => ({ i, type })), [{ i: "__dashboard", type: "dashboard" }]);
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  assert.equal(await home.getAttribute("title"), "Opening the dashboard…", "its own press is named, not a pending send");
+  assert.equal(await s.page.locator("#main .dashboard-go").first().isDisabled(), true, "the card's button locks too");
+  assert.equal(await s.page.locator("#btn-dashboard").isDisabled(), true, "the footer's button locks too");
+});
+
+// What a person sees break: a press on Dashboard mid-stop inviting Esc, which
+// would interrupt the very stop it waits on.
+test("during a stop, a press on Dashboard says a stop is under way, never press Esc", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await fillBox(itemCard(s.page, "q1").locator(".md-host, input[type=text]").first(), "audit-export");
+  const notepadX = () => s.page.evaluate(() => Math.round(document.getElementById("btn-notepad").getBoundingClientRect().left));
+  const before = await notepadX();
+  await s.page.click("#btn-stop");
+  await s.page.locator("#stop-go").click();
+  collect(s);
+  await s.page.waitForFunction(() => document.getElementById("btn-stop").textContent === "Stopping…");
+  assert.equal(await notepadX(), before, "the longer Stopping… label moves nothing after Stop");
+  const hide = s.page.locator("#stopping-hide");
+  if (await hide.isVisible()) await hide.click();
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  await s.page.locator("#btn-home").click({ force: true });
+  const pop = await textOf(s.page.locator(".lock-pop"));
+  assert.equal(pop, HOME_OFF_TITLES.stopping);
+  assert.doesNotMatch(pop, /Esc/);
+});
+
+// What a person sees break: a stopped screen's Dashboard ignoring a press.
+test("a paused finish shows Stopped, and a press on Dashboard says why", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: { headline: "Paused at Task 2", command: "/plan2code-3-implement specs/x/overview.md" } });
+  await s.page.locator("#stop-mark").waitFor();
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Stopped");
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  await s.page.locator("#btn-home").click({ force: true });
+  assert.match(await textOf(s.page.locator(".lock-pop")), /resume command/);
+  assert.equal(s.wait(1).code === 0, false, "a locked Dashboard sent something");
 });
 
 // Under the app the same three rows point at the app's own controls instead:
@@ -1326,9 +1399,9 @@ test("under the app, a gone session's review and dashboard fallbacks name the te
   assert.equal(await main.getByText(/run this in a new conversation/i).count(), 0, "no stray reconnect command under the app");
 });
 
-// What a person sees break: the triangle leaving answers behind, or sending a
+// What a person sees break: Dashboard leaving answers behind, or sending a
 // finish-style stop instead of the way home.
-test("the top bar's back triangle asks first, then sends __dashboard with the typed answers and the home reply", async (t) => {
+test("the top bar's Dashboard button asks first mid-workflow, then sends __dashboard with the typed answers and the home reply", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await fillBox(itemCard(s.page, "q1").locator(".md-host, input[type=text]").first(), "audit-export");
   await s.page.click("#btn-home");
@@ -1526,7 +1599,7 @@ test("every finish shape shows exactly one primary button by the fixed rule, and
 
 // Stop and Back lock with aria-disabled while Plan2Code has the turn: a press
 // opens a small note saying why, and acts on nothing.
-test("Stop session and Back are aria-disabled mid-task, and a press explains instead of stopping", async (t) => {
+test("Stop and Back are aria-disabled mid-task, and a press explains instead of stopping", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 3" } } });
   const stop = s.page.locator("#btn-stop");
   await stop.waitFor();

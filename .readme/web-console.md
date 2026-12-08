@@ -92,7 +92,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 
 - **The document taking shape**, in a tab, with the parts that are still guesses marked as guesses. A spec's **Overview**, **Map**, **Plan draft** and **Prototypes** tabs appear when the files exist: read-only, and read fresh from disk each time you open one.
 - **A brief, on demand** (Pathfinder). *Write a brief*, choose how far back, and a plain-English report of what is decided, open and next opens in its own tab with Print and Save. It is the thing you take to a meeting.
-- **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose). *Visual Overview*, beside *Write a brief*, draws one picture of the work in front of you: the Pathfinder map, the plan, an X-ray answer or its rough spots, or a diagnosis. It is lit in Pathfinder, Plan and Revise plan, in X-ray once an answer is up and in Diagnose once the diagnosis is saved; anywhere else it is grayed, and its tooltip says why. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec). On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
+- **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose). *Visual Overview*, right before the *Ask* tab and only when there is something to draw, draws one picture of the work in front of you: the Pathfinder map, the plan, an X-ray answer or its rough spots, or a diagnosis. It shows in Pathfinder, Plan and Revise plan, in X-ray once an answer is up and in Diagnose once the diagnosis is saved, until the session ends; anywhere else it is not shown. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec). On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
 - **It tells you when the other half stops listening.** The terminal and the page fail separately, so the page says so and what to do; answering anyway still works, because what you send is held on disk until something comes for it.
 - **Whose turn it is, at a glance.** A chime plays when new questions arrive or a tab joins (a *Play sounds* switch and a box per moment are in User Preferences, with a menu of 19 sounds for seven of them). The tab icon's bar is dashed amber while Plan2Code works, solid green on your move and solid red when it has gone quiet or the connection is lost. After about 30 silent seconds, Planny asks whether it is still working or waiting on an approval in your terminal.
 - **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px), Wide (1080px) or Ultra wide (1440px, the default; on a smaller window it simply fills the space), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
@@ -166,7 +166,7 @@ that the page found an agent, closes the page and picks it on the launch card.
 
 ### Your role
 
-The last control on *User Preferences*' Appearance tab (the gear button) is **Role**:
+Near the bottom of *User Preferences*' Appearance tab (the gear button) is **Role**:
 Engineer, Product lead / PM, Architect / tech lead, Designer (UX), QA / test
 engineer, Engineering manager, or **Not set / none of these**, the default.
 It only reorders things: the starter templates on an idea card and the starter
@@ -270,7 +270,7 @@ the agent can
 hand independent pieces of work to subagents
 while it keeps the conversation with you.
 
-- **The button.** An icon in the top bar, after Stop session (and Write a
+- **The button.** An icon in the top bar, after Stop (and Write a
   brief on Pathfinder): one larger node linked to three smaller ones, lit in
   your highlight color while subagents are on. It shows only on those skills,
   and only when the skill's copy of the console can pass the setting on.
@@ -456,10 +456,10 @@ A finished session says so, and ends in one of three shapes:
 - **All done.** Nothing is left to run, so there is no command to copy:
   *"All done, nothing left to run."* Init, Init update and Handoff end this
   way, and so do Review and Finalize when nothing landed that needs committing.
-- **Stopped.** You pressed *Stop session*. The card names what was saved and
+- **Stopped.** You pressed *Stop*. The card names what was saved and
   gives the command that picks it up later. Nothing else is offered.
 
-*Stop session* offers two ways to stop (on the dashboard, where nothing has
+*Stop* offers two ways to stop (on the dashboard, where nothing has
 started, it is a plain Stop). **Stop with a handoff**, the suggested one,
 saves your place as usual and also has the agent write a handoff: where the
 work stands and the next task, kept in `~/.plan2code/handoffs/` rather than in
@@ -512,13 +512,20 @@ stop: **Continue building** after a crash, a silence or your own stop, **Fix
 together with an agent** after a failed check, a blocked task, a refused commit
 or a question. The phases and uncommitted files sit under **Details**.
 
-You don't have to finish first. On every skill but the dashboard itself, a
-small **triangle** pointing left, in your highlight color, sits beside *Stop
-session*. Press it, confirm, and the agent saves your place exactly as a stop
-would, with any answers you have ready going along. Then the page turns into
+You don't have to finish first. On every skill but the dashboard itself,
+**Dashboard** sits left of *Stop* in the top bar. Press it, confirm, and the
+agent saves your place exactly as a stop would, with any answers you have ready going along. Then the page turns into
 the dashboard instead of showing a finish card. Pick the same skill again to
 carry on, or pick another one. Like Stop, it only works on your turn, and where
 nothing is saved yet (early in a plan) the confirm says what would be lost.
+
+When a session ends, the top bar keeps still. **Dashboard** stays where it
+was, and on a finished screen that offers the way home it goes there at once,
+like the card's *Back to the dashboard*; a press of any of those buttons grays
+all of them. Where Stop was, a quiet **Finished** or **Stopped** says how the
+session ended, so nothing after it slides. On a stopped screen, or once the
+session has closed or lost its connection, Dashboard is grayed, and pressing it
+says why and what to do instead.
 
 ### Attachments in notes and questions
 
@@ -665,7 +672,7 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 
 | Tab | What it holds |
 | --- | --- |
-| **Appearance** | Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Mode (Follow my system, Light or Dark), Card width, Highlight color and Role |
+| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
 | **System** | Cleanup, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |

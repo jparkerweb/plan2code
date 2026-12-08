@@ -52,6 +52,12 @@
 - Why: The new tools fold-out reused git-tools and the Branches row's flex rule laid it out side by side.
 - Noted: 2026-11-17, quick-task
 
+### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (stop-mark in ending.css) restyles both.
+- Kind: correction
+- About: src/web-console/public/styles
+- Why: The top bar's new stop-mark marker took ending.css's 13px bold step-mark rule and overflowed its slot.
+- Noted: 2026-12-08, implement-review
+
 ### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
 - Kind: how-it-works
 - About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
@@ -91,15 +97,20 @@
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
 
-### Playwright counts aria-disabled as disabled: a page test pressing an aria-disabled button (Stop session, Back) uses click({ force: true }) and reads .disabled via evaluate().
+### Playwright counts aria-disabled as disabled: a page test pressing an aria-disabled button (Stop, Back, Dashboard) uses click({ force: true }) and reads .disabled via evaluate().
 - Kind: command
 - About: scripts/test-web-console-page-session.mjs
-- Noted: 2026-11-17, implement-review
+- Noted: 2026-11-17, implement-review, checked 2026-12-08
 
 ### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
 - Kind: how-it-works
 - About: src/web-console/public/screens/agents
 - Noted: 2026-11-17, implement-review
+
+### The tab strip nav#views also holds the persistent Visual Overview slot: renderViews() removes only .view-tab buttons and inserts tabs around the slot, so never call replaceChildren() on #views.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js
+- Noted: 2026-12-08, implement-review
 
 ### To drive several launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): each prompt opens a new readline on stdin, so piping all answers at once loses every one after the first.
 - Kind: how-it-works

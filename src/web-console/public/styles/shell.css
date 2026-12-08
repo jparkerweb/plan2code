@@ -56,31 +56,61 @@
 }
 .row-left { display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .brief-btn { border-color: var(--rule-2); color: var(--ink-2); }
-/* Visual Overview: quiet like Write a brief; grayed (aria-disabled, with its
-   reason as the title) where no picture can be drawn, so the reason still
-   shows on hover. */
-.overview-slot { position: relative; display: inline-flex; align-self: center; }
+/* Visual Overview: quiet like Write a brief; hidden wherever no picture can
+   be drawn. It sits in the tab strip right before Ask, centered on the tabs'
+   line, and wraps with them. */
+.overview-slot { position: relative; display: inline-flex; align-self: center; flex: none; }
 .overview-slot:has(> .overview-btn[hidden]) { display: none; }
 .overview-btn { border-color: var(--rule-2); color: var(--ink-2); white-space: nowrap; }
 .overview-btn[hidden] { display: none; }
-.overview-btn:hover:not([aria-disabled="true"]) { color: var(--accent); border-color: var(--accent-line); }
-.overview-btn[aria-disabled="true"] { color: var(--ink-3); cursor: default; }
+.overview-btn:hover { color: var(--accent); border-color: var(--accent-line); }
 .overview-btn[aria-busy="true"] { color: var(--accent); border-color: var(--accent-line); }
 
-/* Back to the dashboard: a triangle in the highlight color. */
-.home-btn { border-color: var(--rule-2); display: inline-flex; align-items: center; justify-content: center; }
-/* As tall as Stop session beside it, with an icon's narrower sides. */
-.btn.home-btn { padding: 0 calc(6px * var(--density)); align-self: stretch; margin-right: calc(-8px * var(--density)); }
+/* Back to the dashboard: a quiet text button like Stop beside it, reading
+   "Dashboard" at every width; locked, it fades like any .btn.is-locked. */
+.home-btn { border-color: var(--rule-2); display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .home-btn[hidden] { display: none; }
-.home-btn svg { width: 16px; height: 16px; display: block; }
-.home-btn path { fill: var(--accent); stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
-.home-btn:hover:not(:disabled):not(.is-locked) { border-color: var(--accent-line); background: var(--accent-soft); }
-.home-btn:disabled path, .home-btn.is-locked path { fill: var(--ink-3); stroke: var(--ink-3); }
+.home-btn:hover:not(:disabled):not(.is-locked) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 
 /* Ending the session: quiet (never the next step), red only on hover (it
    saves, then stops, so it is not dangerous). */
 .stop-btn { border-color: var(--rule-2); color: var(--ink-2); }
 .stop-btn:hover:not(:disabled):not(.is-locked) { color: var(--warn); border-color: var(--warn); }
+
+/* Stop and its Finished or Stopped marker stack in one grid cell, as wide as
+   the widest word either ever shows, so swapping one for the other, or Stop
+   reading "Stopping…", moves nothing after them. The one not showing keeps its size but is invisible, which also takes
+   it out of the tab order and the accessibility tree. */
+.stop-slot { display: inline-grid; align-items: center; flex: none; }
+.stop-slot[hidden] { display: none; }
+.stop-slot > * { grid-area: 1 / 1; }
+.stop-slot > [hidden] { display: inline-block; visibility: hidden; }
+/* Holds the room for Stop's widest label from the start, taking no height. */
+.stop-slot::after {
+  content: "Stopping…";
+  grid-area: 1 / 1;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  padding: 0 calc(13px * var(--density));
+  border: solid transparent;
+  border-width: 0 1px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* The marker: quiet text in Stop's box, never a button (no hover, no press).
+   Not .stop-mark: that is the stopping dialog's step marks (ending.css). */
+.stop-marker {
+  padding: calc(7px * var(--density)) calc(13px * var(--density));
+  border: 1px solid transparent;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: center;
+  white-space: nowrap;
+  cursor: default;
+}
 .brief-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
 
 /* Subagents: hollow outline unlit, filled with the highlight color when lit. */
@@ -137,9 +167,11 @@
 }
 .meter-pop[hidden] { display: none; }
 /* The Visual Overview popover: the meter popover's box, with a note, an Open
-   line for a picture already drawn, and Draw. */
+   line for a picture already drawn, and Draw. The button sits in the tab
+   strip at the right of the row, so the popover hangs from the slot's right
+   edge and opens leftward, inside the window. */
 .overview-pop {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-pop);
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-pop);
   width: min(320px, calc(100vw - 32px));
   display: flex; flex-direction: column; gap: calc(8px * var(--density));
   padding: calc(10px * var(--density)) calc(12px * var(--density));
@@ -148,6 +180,10 @@
   box-shadow: var(--shadow-2);
 }
 .overview-pop[hidden] { display: none; }
+/* Where the tab strip wrapped and the slot sits too near the window's left
+   edge for that, the popover hangs from the slot's left edge instead
+   (screens/overview.js measures it on opening). */
+.overview-pop.from-left { left: 0; right: auto; }
 .overview-label { font-size: var(--fs-sm); color: var(--ink-2); }
 .overview-pop textarea { width: 100%; resize: vertical; font: inherit; font-size: var(--fs-sm); }
 .overview-drawing, .overview-existing { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
@@ -762,6 +798,5 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 .banner .banner-dismiss svg { width: 14px; height: 14px; display: block; }
 .banner .banner-dismiss:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
 
-/* The home and Subagents buttons name themselves beside their icons, as Notebook does; the narrow strip keeps the icons alone. */
-.home-btn .topbar-label, .subagents-btn .topbar-label { margin-left: calc(6px * var(--density)); font-size: var(--fs-sm); line-height: 1; }
-.btn.home-btn { gap: 0; }
+/* The Subagents button names itself beside its icon, as Notebook does; the narrow strip keeps the icon alone. */
+.subagents-btn .topbar-label { margin-left: calc(6px * var(--density)); font-size: var(--fs-sm); line-height: 1; }

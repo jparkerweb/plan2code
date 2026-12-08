@@ -238,8 +238,9 @@
       </div>
       <div class="topbar-row second">
         <div class="row-left">
-          <!-- Back to the dashboard: every skill but the dashboard itself. A
-               filled triangle in the highlight color, pointing the way home. -->
+          <!-- Back to the dashboard: every skill but the dashboard itself. Plain
+               text, "Dashboard" at every width (no topbar-label, which narrow
+               widths hide). -->
           <button
             type="button"
             class="btn ghost sm home-btn"
@@ -247,33 +248,17 @@
             title="Back to the dashboard"
             aria-label="Back to the dashboard"
             hidden
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 4.5v15L5.5 12z" /></svg>
-            <span class="topbar-label">Dashboard</span>
-          </button>
-          <button type="button" class="btn ghost sm stop-btn" id="btn-stop">Stop session</button>
+          >Dashboard</button>
+          <!-- Stop, and the quiet Finished or Stopped marker that takes its place
+               once the session ends. Both share one cell, sized by the wider of
+               the two, so the buttons after them never slide. -->
+          <span class="stop-slot" id="stop-slot">
+            <button type="button" class="btn ghost sm stop-btn" id="btn-stop">Stop</button>
+            <span class="stop-marker" id="stop-mark" role="status" hidden>Finished</span>
+          </span>
           <button type="button" class="btn ghost sm brief-btn" id="btn-brief" hidden>
             Write a brief
           </button>
-          <!-- Visual Overview: shown in every workflow but the agent-less setup
-               page, lit only where a picture can be drawn (screens/overview.js).
-               The slot holds the popover under the button, like the meter's. -->
-          <span class="overview-slot">
-            <button type="button" class="btn ghost sm overview-btn" id="btn-overview" aria-haspopup="dialog" aria-expanded="false" hidden>Visual Overview</button>
-            <div class="overview-pop" id="overview-pop" role="dialog" aria-label="Visual Overview" hidden>
-              <label class="overview-label" for="overview-note">A note for the picture</label>
-              <textarea id="overview-note" maxlength="400" rows="3" placeholder="What should it stress? (optional)"></textarea>
-              <p class="overview-drawing" id="overview-drawing" hidden></p>
-              <p class="overview-existing" id="overview-existing" hidden>
-                <span id="overview-existing-text"></span>
-                <button type="button" class="btn sm" id="overview-open">Open</button>
-              </p>
-              <div class="overview-actions">
-                <button type="button" class="btn sm" id="overview-cancel">Cancel</button>
-                <button type="button" class="btn primary sm" id="overview-draw">Draw</button>
-              </div>
-            </div>
-          </span>
           <!-- Subagents: opted-in skills only. Lit while helpers are on; a click
                opens the Subagents dialog and never toggles them itself. -->
           <button type="button" class="btn ghost sm subagents-btn" id="btn-subagents" aria-haspopup="dialog" hidden>
@@ -306,7 +291,28 @@
             <svg viewBox="0 0 10 16" focusable="false"><path d="M2 2l6 6-6 6" /></svg>
             <svg viewBox="0 0 10 16" focusable="false"><path d="M2 2l6 6-6 6" /></svg>
           </span>
-          <nav class="views" id="views" aria-label="Views"></nav>
+          <nav class="views" id="views" aria-label="Views">
+            <!-- Visual Overview: shown only where a picture can be drawn
+                 (screens/overview.js), right before the Ask tab. renderViews()
+                 in screens/core.js redraws the tabs around this slot and never
+                 moves it, so the popover keeps focus and a typed note. -->
+            <span class="overview-slot">
+              <button type="button" class="btn ghost sm overview-btn" id="btn-overview" aria-haspopup="dialog" aria-expanded="false" hidden>Visual Overview</button>
+              <div class="overview-pop" id="overview-pop" role="dialog" aria-label="Visual Overview" hidden>
+                <label class="overview-label" for="overview-note">A note for the picture</label>
+                <textarea id="overview-note" maxlength="400" rows="3" placeholder="What should it stress? (optional)"></textarea>
+                <p class="overview-drawing" id="overview-drawing" hidden></p>
+                <p class="overview-existing" id="overview-existing" hidden>
+                  <span id="overview-existing-text"></span>
+                  <button type="button" class="btn sm" id="overview-open">Open</button>
+                </p>
+                <div class="overview-actions">
+                  <button type="button" class="btn sm" id="overview-cancel">Cancel</button>
+                  <button type="button" class="btn primary sm" id="overview-draw">Draw</button>
+                </div>
+              </div>
+            </span>
+          </nav>
         </div>
       </div>
     </header>
@@ -1507,7 +1513,7 @@
               A simplified outline of this page with six numbered areas, in the
               same order as the sections below: 1, the top bar, with the title on
               the left, the progress bar in the middle, the gear and question
-              mark buttons on the right, and Stop session under the title;
+              mark buttons on the right, and Dashboard and Stop under the title;
               2, Planny and the outline down the left; 3, the view tabs, on the
               top bar's second row at the right; 4, the question card in the
               middle with Previous and Next under it; 5, the notes panel on the
@@ -1522,8 +1528,10 @@
             <circle class="hd-accent" cx="493" cy="21" r="5" />
             <rect class="hd-box" x="510" y="10" width="22" height="22" rx="5" />
             <text class="hd-label" x="521" y="26" text-anchor="middle">?</text>
-            <rect class="hd-box" x="20" y="38" width="96" height="20" rx="5" />
-            <text class="hd-label small" x="68" y="52" text-anchor="middle">Stop session</text>
+            <rect class="hd-box" x="20" y="38" width="62" height="20" rx="5" />
+            <text class="hd-label small" x="51" y="52" text-anchor="middle">Dashboard</text>
+            <rect class="hd-box" x="88" y="38" width="44" height="20" rx="5" />
+            <text class="hd-label small" x="110" y="52" text-anchor="middle">Stop</text>
             <text class="hd-label small" x="340" y="53">Questions</text>
             <text class="hd-label small" x="408" y="53">Overview</text>
             <text class="hd-label small" x="540" y="53" text-anchor="end">Ask</text>
@@ -1589,13 +1597,16 @@
             small games to play while you wait. See "Activities".
           </li>
           <li>
-            <strong>Stop session</strong> ends the session and saves your place.
+            <strong>Stop</strong> ends the session and saves your place. Once
+            the session ends, a quiet <strong>Finished</strong> or
+            <strong>Stopped</strong> takes its place, so nothing beside it moves.
             See "Stopping and finishing".
           </li>
           <li>
-            The <strong>triangle</strong> beside it, pointing left, saves your
-            place and takes you back to the dashboard. It is there on every step
-            except the dashboard itself.
+            <strong>Dashboard</strong>, left of Stop, saves your place and takes
+            you back to the dashboard. It is there on every step except the
+            dashboard itself, and it stays on a finished screen. When it cannot
+            be used, it is grayed, and pressing it says why.
           </li>
         </ul>
         <h4>Planny and the outline, on the left</h4>
@@ -1642,7 +1653,7 @@
         <h4>Your notebook</h4>
         <p>
           The <strong>Notebook</strong> button, a small notebook with an elastic
-          band, sits beside Stop session on every screen. It opens a notebook of
+          band, sits beside Stop on every screen. It opens a notebook of
           your own for this folder, somewhere to jot things down as you go.
         </p>
         <ul>
@@ -2149,12 +2160,12 @@
         </p>
         <h4>Visual overviews</h4>
         <p>
-          <strong>Visual Overview</strong>, beside <strong>Write a brief</strong>,
-          draws one picture of the work in front of you: the Pathfinder map, the
-          plan, an X-ray answer or a diagnosis. It is lit in Pathfinder, Plan and
-          Revise plan, in X-ray once an answer is up and in Diagnose once the
-          diagnosis is saved; anywhere else it is grayed, and hovering it says
-          why. Add an optional note on what to stress and press
+          <strong>Visual Overview</strong>, before <strong>Ask</strong>, and
+          only when there is something to draw, draws one picture of the work in
+          front of you: the Pathfinder map, the plan, an X-ray answer or a
+          diagnosis. It shows in Pathfinder, Plan and Revise plan, in X-ray once
+          an answer is up and in Diagnose once the diagnosis is saved, until the
+          session ends; anywhere else it is not shown. Add an optional note on what to stress and press
           <strong>Draw</strong>, or press <strong>Open</strong> for a picture
           already drawn. The picture opens in your default browser and is saved
           with the work, in <code>specs/&lt;spec&gt;/overviews/</code>, or in
@@ -2913,7 +2924,7 @@
           with <strong>Back to the dashboard</strong>; if nothing did, the page
           goes straight back to the dashboard. It grays while a command runs and
           comes back when it is done; if Plan2Code stops checking in,
-          <strong>Stop session</strong> in the top bar ends the session instead.
+          <strong>Stop</strong> in the top bar ends the session instead.
           While a question of Plan2Code's waits, it cancels that question and
           finishes.
         </p>
@@ -2974,7 +2985,7 @@
           Handoff), Plan2Code
           can hand independent pieces of work to subagents while it
           keeps the conversation with you. The <strong>Subagents</strong> button in the top bar, after
-          Stop session, is lit while subagents are on.
+          Stop, is lit while subagents are on.
         </p>
         <h4>The switch</h4>
         <ul>
@@ -3635,7 +3646,7 @@
         </p>
         <h4>Stopping early</h4>
         <p id="help-finishing-stop-text">
-          <strong>Stop session</strong>, at the top, ends the session and saves
+          <strong>Stop</strong>, at the top, ends the session and saves
           your place. Any answers you have ready go with it, and Plan2Code
           gives you a command to pick up where you left off, in a new
           conversation.
@@ -3666,7 +3677,7 @@
         </ul>
         <h4>Back to the dashboard, mid-way</h4>
         <p>
-          The <strong>triangle</strong> left of Stop session leaves the step you
+          <strong>Dashboard</strong>, left of Stop, leaves the step you
           are in for the dashboard, in this same session. Your place is saved
           the way a stop saves it, with any answers you have ready going along,
           and the menu appears here instead of a finish screen. From there,
@@ -3686,7 +3697,7 @@
             nothing to copy but the command that opens the dashboard.
           </li>
           <li>
-            <strong>Stopped.</strong> You pressed <strong>Stop session</strong>.
+            <strong>Stopped.</strong> You pressed <strong>Stop</strong>.
             The screen names what was saved and gives the command that picks it
             up later. Nothing else is offered.
           </li>
@@ -3706,8 +3717,13 @@
         <h4>Back to the dashboard</h4>
         <p id="help-finishing-dashboard-text">
           A finished screen (never a paused one) has a <strong>Back to the
-          dashboard</strong> button. It turns this page back into the cards, in
-          the same conversation, so the next step starts right here.
+          dashboard</strong> button, and <strong>Dashboard</strong> in the top bar
+          stays where it was and does the same. It turns this page back into the
+          cards, in the same conversation, so the next step starts right here.
+          Where Stop was, a quiet <strong>Finished</strong> or
+          <strong>Stopped</strong> says how the session ended. On a stopped
+          screen, or once the session has closed, Dashboard is grayed, and
+          pressing it says why and what to do instead.
           Plan2Code listens for it for as long as the session is open.
           Once the session has closed, the button becomes the
           <code>/plan2code</code> command to run in a new conversation
@@ -3792,8 +3808,8 @@
         </p>
         <ul>
           <li>
-            <strong>Appearance</strong>: Theme, Moving art, Mode, Card width,
-            Highlight color, Role and Intro.
+            <strong>Appearance</strong>: Mode, Card width, Highlight color,
+            Theme, Moving art, Role and Intro.
           </li>
           <li>
             <strong>Agents &amp; models</strong>: the agents you can start and
@@ -3816,14 +3832,6 @@
         <h4>Appearance</h4>
         <ul>
           <li>
-            <strong>Theme</strong>: the look of the page and the desktop app.
-            The "Themes" topic covers it.
-          </li>
-          <li>
-            <strong>Moving art</strong>: holds a theme's art still. See
-            <strong>Less motion</strong> below.
-          </li>
-          <li>
             <strong>Mode</strong>: <strong>Follow my system</strong> (the
             default), <strong>Light</strong> or <strong>Dark</strong>.
           </li>
@@ -3841,6 +3849,14 @@
             <strong>Highlight color</strong>: one of
             <span data-fact="accentCount">38</span>, ocean blue to begin with. It marks
             what is yours to do, and Planny's star uses it while he works.
+          </li>
+          <li>
+            <strong>Theme</strong>: the look of the page and the desktop app.
+            The "Themes" topic covers it.
+          </li>
+          <li>
+            <strong>Moving art</strong>: holds a theme's art still. See
+            <strong>Less motion</strong> below.
           </li>
           <li>
             <strong>Role</strong>: Engineer, Product lead / PM, Architect / tech
@@ -3997,8 +4013,8 @@
         </p>
         <h4>Picking a theme</h4>
         <p>
-          Open User Preferences, Appearance. <strong>Theme</strong> is at the
-          top, a card for each theme drawn in that theme's own look, grouped
+          Open User Preferences, Appearance. <strong>Theme</strong> sits below
+          Highlight color, a card for each theme drawn in that theme's own look, grouped
           <strong>Built-in</strong> then <strong>Yours</strong>. A click applies
           it and saves it at once, with <strong>Undo</strong> for a few seconds.
           There are twenty-three built-in themes: <strong>Default</strong> (the
@@ -4011,7 +4027,7 @@
           Garden bring a highlight color of their own; the rest use yours.
           Pixel Garden is drawn for light only, so the page stays light while
           you use it. <strong>Mode</strong> (Follow my system, Light or Dark)
-          is a separate choice below it. The first time you open the console,
+          is a separate choice above it. The first time you open the console,
           the Welcome walks you through Mode, a theme, the card width, your
           highlight color, Moving art and sounds; Help's <strong>Show the welcome again</strong>
           brings that back.
@@ -4259,6 +4275,31 @@
                 starter templates most useful to you first; it never changes the questions
                 you're asked.
               </p>
+              <fieldset data-section="mode" class="modal-ranges looks-row" id="looks-mode">
+                <legend>Mode</legend>
+                <label><input type="radio" name="looks-theme" value="system" checked /> <span>Follow my system</span></label>
+                <label><input type="radio" name="looks-theme" value="light" /> <span>Light</span></label>
+                <label><input type="radio" name="looks-theme" value="dark" /> <span>Dark</span></label>
+              </fieldset>
+              <fieldset data-section="width" class="modal-ranges looks-row four">
+                <legend>Card width</legend>
+                <label><input type="radio" name="looks-width" value="narrow" /> <span>Narrow</span></label>
+                <label><input type="radio" name="looks-width" value="comfortable" /> <span>Comfortable</span></label>
+                <label><input type="radio" name="looks-width" value="wide" /> <span>Wide</span></label>
+                <label><input type="radio" name="looks-width" value="ultrawide" checked /> <span>Ultra wide</span></label>
+                <p class="help">How wide the questions, documents and dashboard are. On a smaller window they fit the space there is.</p>
+              </fieldset>
+              <fieldset data-section="accent" class="modal-ranges">
+                <legend>Highlight color</legend>
+                <div class="swatches" id="looks-swatches"></div>
+                <p class="help looks-accent-note" id="looks-accent-note" role="status" hidden></p>
+                <p class="help">
+                  Your highlight color marks what is yours to do, and Planny's
+                  star uses it while he works. Green, amber and red also mean done,
+                  staged and careful, so a highlight close to one of those can blur
+                  which is which.
+                </p>
+              </fieldset>
               <fieldset data-section="theme" class="modal-ranges theme-section" id="looks-theme-section">
                 <legend>Theme</legend>
                 <!-- Make a theme and Import start the Themes skill (screens/theme-picker.js). -->
@@ -4288,31 +4329,6 @@
                 <legend>Moving art</legend>
                 <label><input type="checkbox" id="looks-moving-art" checked /> <span>Let theme art move</span></label>
                 <p class="help">Theme art moves while the agent works.</p>
-              </fieldset>
-              <fieldset data-section="mode" class="modal-ranges looks-row" id="looks-mode">
-                <legend>Mode</legend>
-                <label><input type="radio" name="looks-theme" value="system" checked /> <span>Follow my system</span></label>
-                <label><input type="radio" name="looks-theme" value="light" /> <span>Light</span></label>
-                <label><input type="radio" name="looks-theme" value="dark" /> <span>Dark</span></label>
-              </fieldset>
-              <fieldset data-section="width" class="modal-ranges looks-row four">
-                <legend>Card width</legend>
-                <label><input type="radio" name="looks-width" value="narrow" /> <span>Narrow</span></label>
-                <label><input type="radio" name="looks-width" value="comfortable" /> <span>Comfortable</span></label>
-                <label><input type="radio" name="looks-width" value="wide" /> <span>Wide</span></label>
-                <label><input type="radio" name="looks-width" value="ultrawide" checked /> <span>Ultra wide</span></label>
-                <p class="help">How wide the questions, documents and dashboard are. On a smaller window they fit the space there is.</p>
-              </fieldset>
-              <fieldset data-section="accent" class="modal-ranges">
-                <legend>Highlight color</legend>
-                <div class="swatches" id="looks-swatches"></div>
-                <p class="help looks-accent-note" id="looks-accent-note" role="status" hidden></p>
-                <p class="help">
-                  Your highlight color marks what is yours to do, and Planny's
-                  star uses it while he works. Green, amber and red also mean done,
-                  staged and careful, so a highlight close to one of those can blur
-                  which is which.
-                </p>
               </fieldset>
               <fieldset data-section="role" class="modal-ranges looks-row">
                 <legend>Role</legend>

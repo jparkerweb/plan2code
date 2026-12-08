@@ -451,7 +451,7 @@ input[type="text"].invalid, .md-host.invalid { border-color: var(--warn); }
 .btn:hover:not(:disabled) { background: var(--panel-2); }
 .btn:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.97); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* Locked with aria-disabled (Stop session, Back): looks off, but a press still explains why. */
+/* Locked with aria-disabled (Stop, Dashboard): looks off, but a press still explains why. */
 .btn.is-locked { opacity: 0.45; cursor: not-allowed; }
 .btn.is-locked:hover { background: transparent; }
 .btn.is-locked:active { transform: none; filter: none; }

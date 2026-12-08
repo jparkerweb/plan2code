@@ -958,7 +958,22 @@ export function stopInProgress() {
 
 export function renderStopButton() {
   const b = $("btn-stop");
-  if (!page.S || finish()) {
+  const mark = $("stop-mark");
+  const fin = page.S && finish();
+  // The slot is hidden before the first state and on an agent-less page
+  // (agentlessChrome() in core.js runs after this), so every other render
+  // shows it again.
+  $("stop-slot").hidden = !page.S;
+  // A finished session shows a quiet marker in Stop's place: "Stopped" for a
+  // pause, "Finished" otherwise. It shares Stop's cell, so nothing slides.
+  mark.hidden = !fin;
+  // Written only on a change: it is a live region, and a rewrite on every
+  // redraw can have a screen reader say the word again.
+  if (fin) {
+    const word = finishPaused(fin) ? "Stopped" : "Finished";
+    if (mark.textContent !== word) mark.textContent = word;
+  }
+  if (!page.S || fin) {
     b.hidden = true;
     return;
   }
@@ -970,7 +985,7 @@ export function renderStopButton() {
     setLocked(b, "");
     return;
   }
-  b.textContent = "Stop session";
+  b.textContent = "Stop";
   // Only on the person's turn, unless nothing is coming (see turnGate).
   const gate = turnGate({ gone: page.gone, pendingResult: page.pendingResult, waiting: agentHasTheBall() });
   // A way home in flight holds Stop back too, unless the agent went quiet
@@ -1055,14 +1070,21 @@ function agentHasTheBall() {
   return (agentWorking() || awaitingReply().length > 0) && !agentAdrift();
 }
 
-// The triangle left of Stop session. Mid-workflow it is a stop that lands on
+// The Dashboard button left of Stop. Mid-workflow it is a stop that lands on
 // the menu instead of a finish: the same staged answers ride along, the agent
 // saves its place the same way, then resumes the session as the dashboard.
+// On a finished screen it stays where it was and is the finish's own way home,
+// the same offer as the card's and the footer's buttons: one press of any of
+// them locks all three (afterFinishButton).
 export function renderHomeButton() {
   const b = $("btn-home");
+  const fin = page.S && finish();
   const st = homeButtonState({
     workflow: page.S && page.S.workflow,
-    finished: Boolean(page.S && finish()),
+    finished: Boolean(fin),
+    offered: Boolean(fin) && dashboardLive(fin),
+    paused: Boolean(fin) && finishPaused(fin),
+    inApp: Boolean(page.inApp),
     stopping: Boolean(page.S && stopInProgress()),
     homeward: Boolean(page.local.homeward),
     adrift: Boolean(page.S) && agentAdrift(),
@@ -1072,12 +1094,26 @@ export function renderHomeButton() {
     warned: Boolean(page.S) && Boolean(stopWarning()),
   });
   b.hidden = st.hidden;
+  if (fin) {
+    const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult);
+    // This page's own press also reads as a pending send, so it is named first:
+    // "your last answers are still being picked up" would be about nothing.
+    const answered = Boolean(page.local.afterBuild) && !page.gone && dashboardLive(fin);
+    const title = !answered
+      ? st.title
+      : asked
+        ? "Opening the dashboard…"
+        : "Your choice on this page is on its way. It opens here in a moment.";
+    b.title = loopDriving() ? LOOP_LOCK_TITLE : title;
+    setLocked(b, st.disabled || disabled || loopDriving() ? b.title : "");
+    return;
+  }
   b.title = loopDriving() ? LOOP_LOCK_TITLE : st.title;
   const gate = turnGate({ gone: page.gone, pendingResult: page.pendingResult, waiting: Boolean(page.S) && agentHasTheBall() });
-  // Already on its way home: say so, never "mid-task, press Esc", which would
-  // invite interrupting the hand-off the person just asked for.
-  const homeward = page.local.homeward && !agentAdrift() && !loopDriving();
-  setLocked(b, st.disabled || loopDriving() ? (homeward ? st.title : lockWhy("Back to the dashboard", gate, b.title)) : "");
+  // Already on its way home, or a stop under way: say so, never "mid-task,
+  // press Esc", which would invite interrupting what the person just asked for.
+  const settling = ((page.local.homeward && !agentAdrift()) || Boolean(page.S && stopInProgress())) && !loopDriving();
+  setLocked(b, st.disabled || loopDriving() ? (settling ? st.title : lockWhy("Back to the dashboard", gate, b.title)) : "");
 }
 
 function openHomeConfirm() {
@@ -1338,7 +1374,12 @@ export function renderFooterDashboard() {
 // The top bar's way home and Stop, wired once at start-up.
 export function wireEnding() {
   $("btn-dashboard").addEventListener("click", () => sendAfterBuild("dashboard"));
-  $("btn-home").addEventListener("click", whenOpen($("btn-home"), openHomeConfirm));
+  // On a finished screen the press is the finish's own answer, with no confirm:
+  // there is nothing left to save. Mid-workflow it asks first.
+  $("btn-home").addEventListener(
+    "click",
+    whenOpen($("btn-home"), () => (page.S && finish() ? sendAfterBuild("dashboard") : openHomeConfirm()))
+  );
   $("home-cancel").addEventListener("click", () => $("home-modal").close());
   $("home-go").addEventListener("click", goHome);
   $("btn-stop").addEventListener("click", whenOpen($("btn-stop"), openStopConfirm));

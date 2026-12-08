@@ -533,7 +533,7 @@ export function stopAction({ handoff } = {}) {
 }
 
 /**
- * Why a session-level button (Stop session, Back to the dashboard) cannot be
+ * Why a session-level button (Stop, Dashboard) cannot be
  * pressed right now, or null when it can. Both wait for the person's turn:
  * while Plan2Code has the ball it may be halfway through writing their last
  * answers into the files, and a request landing then is how a question ends up
@@ -561,16 +561,42 @@ const HOME_TITLES = {
   waiting: "Plan2Code is working on your answers. You can leave once it replies.",
 };
 
+// Why the Dashboard button is off where it used to be hidden: each says what
+// is going on and what to do instead, since a grayed button with no reason
+// reads as broken.
+export const HOME_OFF_TITLES = {
+  stopping: "A stop is under way. Its screen says when your place is saved and how to pick it up.",
+  paused: "This session is stopped. To pick it up, run the resume command on this page.",
+  gone: "Not connected to Plan2Code. Run /plan2code in a new conversation to open the dashboard.",
+  closed: "This session has closed. Run /plan2code in a new conversation to open the dashboard.",
+  // Inside the desktop app there is no new conversation to run it in: the
+  // app's bar reconnects, and the terminal panel takes the command.
+  goneApp: "Not connected to Plan2Code. Reconnect the console from the app's bar.",
+  closedApp: "This session has closed. Paste /plan2code into the terminal panel below to open the dashboard.",
+};
+
 /**
- * The top bar's Back to the dashboard button. Hidden on the dashboard itself,
- * on a finished screen (which carries its own way back) and while a stop is
- * under way; otherwise pressable on the person's turn, like Stop session.
- * Once pressed it waits for the page to turn, unless the agent has gone
- * adrift: then it comes back, and a second press is safe because the server
- * refuses a duplicate while the first is uncollected.
+ * The top bar's Back to the dashboard button. Hidden only on the dashboard
+ * itself (or with no workflow): everywhere else it stays in its place, so the
+ * buttons after it never slide. Mid-workflow it is pressable on the person's
+ * turn, like Stop. On a finished screen it is live when the finish offers the
+ * way home (`offered`, the page's dashboardLive()) and nothing is in flight;
+ * otherwise it is off, with a title that says why and what to do. Once
+ * pressed it waits for the page to turn, unless the agent has gone adrift:
+ * then it comes back, and a second press is safe because the server refuses
+ * a duplicate while the first is uncollected.
  */
-export function homeButtonState({ workflow, finished = false, stopping = false, homeward = false, adrift = false, warned = false, ...turn } = {}) {
-  if (!workflow || workflow === "dashboard" || finished || stopping) return { hidden: true, disabled: true, title: "" };
+export function homeButtonState({ workflow, finished = false, offered = false, paused = false, inApp = false, stopping = false, homeward = false, adrift = false, warned = false, ...turn } = {}) {
+  if (!workflow || workflow === "dashboard") return { hidden: true, disabled: true, title: "" };
+  const off = (title) => ({ hidden: false, disabled: true, title });
+  if (finished) {
+    if (paused) return off(HOME_OFF_TITLES.paused);
+    if (turn.gone) return off(inApp ? HOME_OFF_TITLES.goneApp : HOME_OFF_TITLES.gone);
+    if (!offered) return off(inApp ? HOME_OFF_TITLES.closedApp : HOME_OFF_TITLES.closed);
+    if (turn.pendingResult) return off(HOME_TITLES.pending);
+    return { hidden: false, disabled: false, title: "Back to the dashboard, right here in this session." };
+  }
+  if (stopping) return off(HOME_OFF_TITLES.stopping);
   if (homeward && !adrift) return { hidden: false, disabled: true, title: "Opening the dashboard…" };
   const gate = turnGate(turn);
   return {

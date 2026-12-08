@@ -2780,15 +2780,18 @@ test("subagents: helperRows gives each reported strength and effort a badge rank
   ]);
 });
 
-test("page: the Subagents button sits right after Write a brief and Visual Overview, and its dialog is in the page with no inline styles or scripts", () => {
+test("page: the Subagents button sits right after Write a brief, Visual Overview sits in the tab strip, and the Subagents dialog is in the page with no inline styles or scripts", () => {
   const html = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "index.html"), "utf8");
   const row = html.match(/<div class="row-left">([\s\S]*?)<\/div>\s*<div class="views-group">/);
   assert.ok(row, "index.html has the second row's left cluster");
   const ids = [...row[1].matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(ids[ids.indexOf("btn-brief") + 1], "btn-overview", "Visual Overview follows Write a brief");
-  // The Visual Overview popover's own buttons sit inside its wrapper, between the two.
-  const bar = ids.filter((id) => id.startsWith("btn-"));
-  assert.equal(bar[bar.indexOf("btn-overview") + 1], "btn-subagents", "the Subagents button follows Visual Overview");
+  assert.deepEqual(ids, ["btn-home", "btn-stop", "btn-brief", "btn-subagents", "btn-notepad"], "Dashboard, Stop, Write a brief, Subagents, Notebook");
+  // Visual Overview and its popover live in the tab strip, where renderViews()
+  // puts every tab but Ask before the slot.
+  const nav = html.match(/<nav class="views" id="views"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, "index.html has the tab strip");
+  assert.match(nav[1], /<span class="overview-slot">\s*<button[^>]*id="btn-overview"/, "the slot holds the button");
+  assert.ok(nav[1].includes('id="overview-pop"'), "and its popover");
   assert.match(row[1], /<button[^>]*id="btn-subagents"[^>]*\bhidden\b/, "the button starts hidden");
   for (const part of ["sa-hub", "sa-node", "sa-link"]) assert.ok(row[1].includes(`class="${part}"`), `the icon has ${part}`);
   const dialog = html.match(/<dialog class="modal looks subagents" id="subagents-modal" aria-labelledby="subagents-title">([\s\S]*?)<\/dialog>/);

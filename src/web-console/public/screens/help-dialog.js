@@ -144,7 +144,9 @@ function renderFinishingDashboardHelp() {
   $("help-finishing-dashboard-text").replaceChildren(
     "A finished screen (never a stopped one) has a ",
     el("strong", null, "Back to the dashboard"),
-    " button. It turns this page back into the cards, in the same conversation, so the next step starts right here. Plan2Code listens for it for as long as the session is open. Once the session has closed, the app's own bar notices and offers to reconnect it, no command needed."
+    " button, and ",
+    el("strong", null, "Dashboard"),
+    " in the top bar stays where it was and does the same. It turns this page back into the cards, in the same conversation, so the next step starts right here. Where Stop was, a quiet Finished or Stopped says how the session ended. On a stopped screen, or once the session has closed, Dashboard is grayed, and pressing it says why and what to do instead. Plan2Code listens for it for as long as the session is open. Once the session has closed, the app's own bar notices and offers to reconnect it, no command needed."
   );
 }
 
@@ -221,7 +223,7 @@ function renderPlannyDoneHelp() {
 function renderFinishingStopHelp() {
   if (!page.inApp) return;
   $("help-finishing-stop-text").replaceChildren(
-    el("strong", null, "Stop session"),
+    el("strong", null, "Stop"),
     ", at the top, ends the session and saves your place. Any answers you have ready go with it, and Plan2Code gives you a command to pick up where you left off, to paste into the terminal panel."
   );
 }
