@@ -46,16 +46,10 @@
 - Why: A static helpers import pointed the new overviews test at the real ~/.plan2code/overviews/ and it wrote there.
 - Noted: 2026-12-07, implement-review
 
-### Before adding a class to the git board, grep styles/git.css for it: short names like git-tools and git-path are already taken (the Branches search row, the file path cell).
-- Kind: correction
-- About: src/web-console/public/styles/git.css
-- Why: The new tools fold-out reused git-tools and the Branches row's flex rule laid it out side by side.
-- Noted: 2026-11-17, quick-task
-
-### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (stop-mark in ending.css) restyles both.
+### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
 - Kind: correction
 - About: src/web-console/public/styles
-- Why: The top bar's new stop-mark marker took ending.css's 13px bold step-mark rule and overflowed its slot.
+- Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
 ### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
