@@ -20,13 +20,22 @@ import { checkTheme } from "./check.mjs";
 import { FONT_FILES } from "./names.mjs";
 import { isDefaultSky } from "./skies.mjs";
 
-// Default, High Contrast and the two starters first, then the quieter themes,
-// then the livelier ones.
-export const BUILTIN_ORDER = Object.freeze([
-  "default", "high-contrast", "campfire", "arcade",
-  "slate", "graphite", "paper", "solstice", "fjord", "evergreen", "groove", "mirage", "blueprint", "skyline",
-  "ink-wave", "rosewood", "macaron", "sakura", "nightshade", "deep-sea", "aurora", "orbit", "outrun", "phosphor",
-]);
+// The built-ins on three shelves: Default and the three starters, then the
+// quieter themes, then the livelier ones. The first-run setup heads its cards
+// with them (GET /themes sends each built-in's shelf). Pixel Garden is the one
+// built-in with a single half (light).
+export const BUILTIN_SHELVES = Object.freeze({
+  starter: Object.freeze(["default", "campfire", "arcade", "pixel-garden"]),
+  quiet: Object.freeze(["slate", "graphite", "paper", "solstice", "fjord", "evergreen", "groove", "mirage", "blueprint", "skyline"]),
+  lively: Object.freeze(["ink-wave", "rosewood", "macaron", "sakura", "nightshade", "deep-sea", "aurora", "orbit", "outrun"]),
+});
+export const BUILTIN_ORDER = Object.freeze([...BUILTIN_SHELVES.starter, ...BUILTIN_SHELVES.quiet, ...BUILTIN_SHELVES.lively]);
+
+// The shelf a built-in's stem sits on, or null for anything else.
+export function builtinShelf(stem) {
+  for (const [shelf, stems] of Object.entries(BUILTIN_SHELVES)) if (stems.includes(stem)) return shelf;
+  return null;
+}
 export const DEFAULT_THEME_ID = "builtin/default";
 
 const BUILTIN_DIR = fileURLToPath(new URL("./builtin/", import.meta.url));

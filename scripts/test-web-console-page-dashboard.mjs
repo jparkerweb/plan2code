@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp } from "./page-test-helpers.mjs";
-import { cli, until, CONSOLE_CLI, HOME, JPEG } from "./web-console-test-helpers.mjs";
+import { cli, until, CONSOLE_CLI, HOME, JPEG, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, markTabSent, saveNote } from "../src/web-console/notepads.mjs";
 import { steadyColumns } from "../src/web-console/public/card-rows.js";
 
@@ -891,7 +891,7 @@ function savedLooksFile(t, looks) {
 }
 
 test("before the first launch the dashboard holds the role line and draws Learning at the bottom", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);
@@ -904,7 +904,7 @@ test("before the first launch the dashboard holds the role line and draws Learni
 });
 
 test("after the first launch one quiet line offers the role and Learning, and a launch sets the flag", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);
@@ -926,7 +926,7 @@ test("after the first launch one quiet line offers the role and Learning, and a 
 });
 
 test("with the flag set the dashboard shows the quiet extras line", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true, skillLaunched: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, skillLaunched: true });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);

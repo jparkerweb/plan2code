@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACCENTS, DEFAULT_ACCENT } from "../src/web-console/public/palette.js";
+import { ACCENTS } from "../src/web-console/public/palette.js";
 import { readSvg, writeSvg } from "../src/web-console/themes/svg-read.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
 import { ratio, mix, checkHalf, clashingHighlights, gradientColors } from "../src/web-console/themes/contrast.mjs";
@@ -249,7 +249,7 @@ test("themes: a theme's stylesheet writes each half under tokens.css's own selec
   assert.match(css, /--accent:#206cc3/, "a fixed highlight writes its shades");
   const faces = css.split("\n").filter((l) => l.startsWith("@font-face"));
   assert.equal(faces.length, 1, "the one bundled font the theme names gets its rule");
-  for (const face of faces) assert.match(face, /src:url\("\/fonts\/[a-z-]+\.woff2"\) format\("woff2"\)/, "a font's url is one of the served font files");
+  for (const face of faces) assert.match(face, /src:url\("fonts\/[a-z-]+\.woff2"\) format\("woff2"\)/, "a font's url is one of the served font files, page-relative");
   assert.doesNotMatch(css.split("\n").filter((l) => !l.startsWith("@font-face")).join("\n"), /url\(|@import|<|\\/);
   assert.deepEqual(Object.keys(values.halves), ["light", "dark"]);
   assert.equal(values.fonts.text.split(",")[0], '"Atkinson Hyperlegible Next"');
@@ -448,8 +448,8 @@ test("themes: a theme naming bundled fonts builds one @font-face each and sets t
   const css = buildTheme(checked.theme).css;
   const faces = css.split("\n").filter((l) => l.startsWith("@font-face"));
   assert.equal(faces.length, 2, "exactly two @font-face rules");
-  assert.ok(faces[0].includes('font-family:"Nunito"') && faces[0].includes('url("/fonts/nunito.woff2") format("woff2")') && faces[0].includes("font-weight:200 1000"), faces[0]);
-  assert.ok(faces[1].includes('font-family:"Fraunces"') && faces[1].includes('url("/fonts/fraunces.woff2")'), faces[1]);
+  assert.ok(faces[0].includes('font-family:"Nunito"') && faces[0].includes('url("fonts/nunito.woff2") format("woff2")') && faces[0].includes("font-weight:200 1000"), faces[0]);
+  assert.ok(faces[1].includes('font-family:"Fraunces"') && faces[1].includes('url("fonts/fraunces.woff2")'), faces[1]);
   for (const face of faces) assert.ok(face.includes("font-style:normal") && face.includes("font-display:swap"), face);
   assert.ok(css.startsWith("@font-face"), "the font faces lead the stylesheet");
   assert.ok(css.includes(`--sans:"Nunito", ${DEFAULTS.fonts.text}`), "--sans leads with Nunito, then Default's stack");
@@ -520,7 +520,7 @@ test("themes: Default passes the shared check with no warnings in both halves, f
 // The clashes each built-in that uses the person's highlight keeps on purpose,
 // by half: empty today, so a palette change that makes a highlight color read
 // badly fails here and is noticed. Fjord, Blueprint, Nightshade, Outrun and
-// Phosphor bring a highlight of their own, so they have none to pin.
+// Pixel Garden bring a highlight of their own, so they have none to pin.
 const STARTER_CLASHES = {
   campfire: { light: [], dark: [] },
   arcade: { light: [], dark: [] },
@@ -540,9 +540,11 @@ const STARTER_CLASHES = {
   aurora: { light: [], dark: [] },
   orbit: { light: [], dark: [] },
 };
-const FIXED_HIGHLIGHT = ["high-contrast", "fjord", "blueprint", "nightshade", "outrun", "phosphor"];
+const FIXED_HIGHLIGHT = ["fjord", "blueprint", "nightshade", "outrun", "pixel-garden"];
+// The built-ins drawn for one half only, by design: that half and nothing else.
+const ONE_HALF = { "pixel-garden": ["light"] };
 
-test("themes: every built-in passes with no warnings, High Contrast's body text clears 7:1, and the starters' clashes are pinned", () => {
+test("themes: every built-in passes with no warnings, has both halves unless it is a one-half theme, and the starters' clashes are pinned", () => {
   const dir = path.join(CONSOLE_DIR, "themes", "builtin");
   const stems = fs.readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -".json".length));
   assert.deepEqual([...stems].sort(), [...BUILTIN_ORDER].sort(), "one file per BUILTIN_ORDER entry");
@@ -551,17 +553,12 @@ test("themes: every built-in passes with no warnings, High Contrast's body text 
     const r = checkTheme(text);
     assert.equal(r.broken, null, stem);
     assert.deepEqual(r.warnings, [], stem);
-    assert.deepEqual(Object.keys(r.theme).filter((k) => k === "light" || k === "dark"), ["light", "dark"], `${stem} has both halves`);
+    assert.deepEqual(Object.keys(r.theme).filter((k) => k === "light" || k === "dark"), ONE_HALF[stem] || ["light", "dark"], `${stem} has both halves, or only the one it is drawn for`);
     for (const [slot, piece] of Object.entries(r.theme.art)) {
       assert.ok(Buffer.byteLength(piece.svg) < 20 * 1024, `${stem} ${slot} art is under 20 KB`);
     }
     if (stem in STARTER_CLASHES) assert.deepEqual(r.clashes, STARTER_CLASHES[stem], `${stem} clashes`);
     else if (stem !== "default") assert.ok(FIXED_HIGHLIGHT.includes(stem) && r.theme.highlight !== "yours", `${stem} pins its clashes or brings its own highlight`);
     assert.ok(r.theme.description && r.theme.author === "Plan2Code" || stem === "default", `${stem} has a description and an author`);
-  }
-  const hc = checkTheme(fs.readFileSync(path.join(dir, "high-contrast.json"), "utf8")).theme;
-  for (const half of ["light", "dark"]) {
-    const resolved = resolveHalf(hc, half, ACCENTS[DEFAULT_ACCENT][half]);
-    for (const bg of ["bg", "panel"]) assert.ok(ratio(resolved.ink, resolved[bg]) >= 7, `High Contrast ${half}: ink on ${bg} clears 7:1`);
   }
 });

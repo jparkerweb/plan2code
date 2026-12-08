@@ -79,6 +79,12 @@
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
 
+### In a page test, stub a console route with a regex such as /\/overviews\?/, never a glob like **/overviews*: the glob also catches the page module overviews.js and the page stops loading.
+- Kind: correction
+- About: scripts/page-test-helpers.mjs
+- Why: A **/overviews* stub answered overviews.js with JSON, so the page failed to load after a reload and three tests timed out.
+- Noted: 2026-12-07, implement-review
+
 ### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
 - Kind: convention
 - About: src/web-console/public/screens/cards.js

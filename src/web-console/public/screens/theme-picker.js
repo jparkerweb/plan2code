@@ -8,7 +8,8 @@
 // session, asking first when another skill is running (FR-32).
 
 import { activeThemeInfo, effectiveTheme, looks, reloadLooks, saveLooks, setThemeLink } from "../looks.js";
-import { cardLabel, cardModel, groupThemes, switchedNote } from "../themes.js";
+import { groupThemes, switchedNote } from "../themes.js";
+import { themeCardNode, wireThemeCardKeys } from "../theme-cards.js";
 import { RESET_UNDO_MS } from "../prefs.js";
 import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
@@ -73,54 +74,8 @@ export function themeChanged() {
 
 /* -------------------------------------------------------------- the cards */
 
-// A card's bundled heading font, loaded once from the console's own /fonts/
-// (font-src 'self'); the stack's fallback shows until it arrives.
-const facesLoaded = new Set();
-function loadFace(face) {
-  if (!face || facesLoaded.has(face.family) || typeof FontFace !== "function" || !document.fonts) return;
-  facesLoaded.add(face.family);
-  try {
-    const font = new FontFace(face.family, `url("${face.file}") format("woff2")`, { weight: face.weight, style: "normal", display: "swap" });
-    document.fonts.add(font);
-    font.load().catch(() => {});
-  } catch {}
-}
-
 function cardFor(entry, active) {
-  const selected = entry.id === selectedId;
-  const card = el("button", "theme-card");
-  card.type = "button";
-  card.setAttribute("role", "radio");
-  card.setAttribute("aria-checked", String(selected));
-  card.setAttribute("aria-label", cardLabel(entry, selected) + (entry.id === active ? ", in use" : ""));
-  card.dataset.themeId = entry.id;
-  card.tabIndex = selected ? 0 : -1;
-  if (entry.id === active) card.classList.add("is-active");
-  const face = el("span", "theme-card-face");
-  face.setAttribute("aria-hidden", "true");
-  const model = cardModel(entry, effectiveTheme());
-  if (model) {
-    // Colors through setProperty: the page's CSP refuses style attributes.
-    card.style.setProperty("--card-bg", model.bg);
-    card.style.setProperty("--card-panel", model.panel);
-    card.style.setProperty("--card-ink", model.ink);
-    card.style.setProperty("--card-rule", model.rule);
-    card.style.setProperty("--card-accent", model.accent);
-    card.style.setProperty("--card-radius", model.radius);
-    card.style.setProperty("--card-font", model.headingFont);
-    loadFace(model.headingFace);
-    const panel = el("span", "theme-card-panel");
-    panel.append(el("span", "theme-card-aa", "Aa"), el("span", "theme-card-stripe"));
-    face.append(panel, el("span", "theme-card-star", "★"));
-  } else {
-    card.classList.add("is-broken");
-    face.append(el("span", "theme-card-broken", "⚠ Broken"));
-  }
-  const name = el("span", "theme-card-name", entry.name);
-  card.append(face, name);
-  if (entry.id === active) card.append(el("span", "theme-card-mark", "✓"));
-  card.addEventListener("click", () => pickCard(entry.id));
-  return card;
+  return themeCardNode(entry, { selected: entry.id === selectedId, active: entry.id === active, mode: effectiveTheme(), onPick: pickCard });
 }
 
 function drawPicker() {
@@ -135,23 +90,6 @@ function drawPicker() {
   $("theme-group-yours").hidden = !yours.length;
   drawDetail();
   if (focusedId) focusCard(focusedId);
-}
-
-// Arrow keys move between the cards (both groups, in order); Enter or Space
-// applies, as each card is a button.
-function wireCardKeys() {
-  $("theme-cards").addEventListener("keydown", (e) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!step && e.key !== "Home" && e.key !== "End") return;
-    const cards = [...$("theme-cards").querySelectorAll(".theme-card")];
-    const at = cards.indexOf(document.activeElement);
-    if (at < 0 || !cards.length) return;
-    e.preventDefault();
-    const next = e.key === "Home" ? 0 : e.key === "End" ? cards.length - 1 : (at + step + cards.length) % cards.length;
-    for (const c of cards) c.tabIndex = -1;
-    cards[next].tabIndex = 0;
-    cards[next].focus();
-  });
 }
 
 /* ------------------------------------------------------------ applying */
@@ -493,7 +431,7 @@ export function showWayBack(text, undo) {
 }
 
 export function wireThemePicker() {
-  wireCardKeys();
+  wireThemeCardKeys($("theme-cards"));
   $("theme-use-default").addEventListener("click", useDefault);
   $("theme-make").addEventListener("click", () => startThemes("make", null));
   $("theme-import").addEventListener("click", () => startThemes("import", null));

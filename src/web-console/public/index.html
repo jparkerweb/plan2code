@@ -1226,6 +1226,7 @@
         </p>
         <p>
           New here? <button type="button" class="help-link" data-action="welcome">Show the welcome again</button>
+          Just updated? <button type="button" class="help-link" data-action="whats-new">See what's new</button>
         </p>
         <figure class="help-figure" data-figure="about">
           <svg class="help-diagram" viewBox="0 0 560 160" role="img" aria-labelledby="hd-about-title hd-about-desc">
@@ -3830,11 +3831,11 @@
             <strong>Card width</strong>: how wide the questions, documents and dashboard are.
             <strong>Narrow</strong> (<span data-fact="cardWidths">720</span> px),
             <strong>Comfortable</strong>
-            (<span data-fact="cardWidths">880</span> px, the default),
+            (<span data-fact="cardWidths">880</span> px),
             <strong>Wide</strong> (<span data-fact="cardWidths">1,080</span> px) or
-            <strong>Ultra wide</strong> (<span data-fact="cardWidths">1,440</span> px),
-            for an ultrawide monitor.
-            On a smaller window they fit the space there is.
+            <strong>Ultra wide</strong> (<span data-fact="cardWidths">1,440</span> px,
+            the default). On a smaller window they fit the space there is, so
+            Ultra wide simply fills it.
           </li>
           <li>
             <strong>Highlight color</strong>: one of
@@ -4000,16 +4001,20 @@
           top, a card for each theme drawn in that theme's own look, grouped
           <strong>Built-in</strong> then <strong>Yours</strong>. A click applies
           it and saves it at once, with <strong>Undo</strong> for a few seconds.
-          There are twenty-four built-in themes: <strong>Default</strong> (the
-          look you have had all along), <strong>High Contrast</strong>,
-          <strong>Campfire</strong>, <strong>Arcade</strong> and twenty more,
-          from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen,
-          Groove, Mirage, Blueprint and Skyline) to livelier ones
+          There are twenty-three built-in themes: <strong>Default</strong> (the
+          look you have had all along), <strong>Campfire</strong>,
+          <strong>Arcade</strong>, <strong>Pixel Garden</strong> and nineteen
+          more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord,
+          Evergreen, Groove, Mirage, Blueprint and Skyline) to livelier ones
           (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora,
-          Orbit, Outrun and Phosphor). Fjord, Blueprint, Nightshade, Outrun and
-          Phosphor bring a highlight color of their own; the rest use yours.
-          <strong>Mode</strong> (Follow my system, Light or Dark) is a separate
-          choice below it.
+          Orbit and Outrun). Fjord, Blueprint, Nightshade, Outrun and Pixel
+          Garden bring a highlight color of their own; the rest use yours.
+          Pixel Garden is drawn for light only, so the page stays light while
+          you use it. <strong>Mode</strong> (Follow my system, Light or Dark)
+          is a separate choice below it. The first time you open the console,
+          the Welcome walks you through Mode, a theme, the card width, your
+          highlight color, Moving art and sounds; Help's <strong>Show the welcome again</strong>
+          brings that back.
         </p>
         <h4>Make a copy and Delete</h4>
         <ul>
@@ -4293,9 +4298,9 @@
               <fieldset data-section="width" class="modal-ranges looks-row four">
                 <legend>Card width</legend>
                 <label><input type="radio" name="looks-width" value="narrow" /> <span>Narrow</span></label>
-                <label><input type="radio" name="looks-width" value="comfortable" checked /> <span>Comfortable</span></label>
+                <label><input type="radio" name="looks-width" value="comfortable" /> <span>Comfortable</span></label>
                 <label><input type="radio" name="looks-width" value="wide" /> <span>Wide</span></label>
-                <label><input type="radio" name="looks-width" value="ultrawide" /> <span>Ultra wide</span></label>
+                <label><input type="radio" name="looks-width" value="ultrawide" checked /> <span>Ultra wide</span></label>
                 <p class="help">How wide the questions, documents and dashboard are. On a smaller window they fit the space there is.</p>
               </fieldset>
               <fieldset data-section="accent" class="modal-ranges">
@@ -4653,8 +4658,12 @@
     </dialog>
 
     <!-- Shown once, on the first dashboard a person sees. Closing it by any
-         route saves looks.welcomeSeen; Help's first tab reopens it. -->
+         route saves looks.welcomeSeen; Help's first tab reopens it. For a
+         person who has never picked a theme it is also the first-run setup:
+         after the hello come Light or dark, a theme (tried on at once), the
+         card width and a last step, drawn by screens/welcome-setup.js. -->
     <dialog class="modal welcome" id="welcome-modal" aria-labelledby="welcome-title">
+      <div class="welcome-step" data-step="hello">
       <div class="welcome-poster">
         <div class="welcome-sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <!-- Planny is cloned in from #planny by app.js, so he is always the
@@ -4697,8 +4706,94 @@
           <p>Press <kbd>?</kbd> or the <strong>?</strong> button for Help; the gear holds your preferences.</p>
         </div>
       </div>
+      </div>
+      <div class="welcome-step welcome-setup" data-step="mode" hidden>
+        <p class="welcome-setup-kicker">Make it yours</p>
+        <h2 id="welcome-mode-title">Light or dark?</h2>
+        <p class="welcome-setup-lead">Pick how the page should look. It changes as you choose.</p>
+        <div class="welcome-modes" id="welcome-modes" role="radiogroup" aria-labelledby="welcome-mode-title">
+          <button type="button" class="welcome-mode" role="radio" data-mode="system" aria-checked="false">
+            <span class="welcome-mode-face is-system" aria-hidden="true"><span></span><span></span></span>
+            <span class="welcome-mode-name">Follow my system</span>
+            <span class="welcome-mode-hint" id="welcome-mode-system-hint"></span>
+          </button>
+          <button type="button" class="welcome-mode" role="radio" data-mode="light" aria-checked="false">
+            <span class="welcome-mode-face is-light" aria-hidden="true"><span></span></span>
+            <span class="welcome-mode-name">Light</span>
+            <span class="welcome-mode-hint">Bright, for daylight</span>
+          </button>
+          <button type="button" class="welcome-mode" role="radio" data-mode="dark" aria-checked="false">
+            <span class="welcome-mode-face is-dark" aria-hidden="true"><span></span></span>
+            <span class="welcome-mode-name">Dark</span>
+            <span class="welcome-mode-hint">Easy on the eyes at night</span>
+          </button>
+        </div>
+        <p class="welcome-setup-note" id="welcome-mode-note" hidden></p>
+      </div>
+      <div class="welcome-step welcome-setup" data-step="theme" hidden>
+        <p class="welcome-setup-kicker">Make it yours</p>
+        <h2 id="welcome-theme-title">Pick a theme</h2>
+        <p class="welcome-setup-lead">Click one to try it on: the whole page changes at once. Try as many as you like.</p>
+        <div class="welcome-theme-tools">
+          <button type="button" class="btn sm ghost" id="welcome-surprise">Surprise me</button>
+        </div>
+        <!-- One group per shelf (To start, Quiet, Lively, then Yours), drawn by
+             welcome-setup.js; the arrow keys move across every card. -->
+        <div class="theme-cards welcome-theme-cards" id="welcome-theme-cards" role="radiogroup" aria-labelledby="welcome-theme-title">
+          <div class="welcome-theme-shelves" id="welcome-theme-list"></div>
+        </div>
+        <p class="welcome-setup-note" id="welcome-theme-detail" aria-live="polite"></p>
+      </div>
+      <div class="welcome-step welcome-setup" data-step="width" hidden>
+        <p class="welcome-setup-kicker">Make it yours</p>
+        <h2 id="welcome-width-title">How wide should the page be?</h2>
+        <p class="welcome-setup-lead">How much of the window the questions, documents and dashboard use. On a smaller window each one fits the space there is.</p>
+        <!-- One tile per card width (CARD_WIDTHS in palette.js), drawn by
+             welcome-setup.js: a little screen with the card's share of it. -->
+        <div class="welcome-modes welcome-widths" id="welcome-widths" role="radiogroup" aria-labelledby="welcome-width-title"></div>
+      </div>
+      <div class="welcome-step welcome-setup" data-step="ready" hidden>
+        <!-- Planny with both arms up, cloned in from #planny by welcome-setup.js. -->
+        <div class="welcome-ready-bot" id="welcome-ready-bot" aria-hidden="true"></div>
+        <p class="welcome-setup-kicker">Make it yours</p>
+        <h2 id="welcome-ready-title">You are all set</h2>
+        <p class="welcome-setup-lead" id="welcome-ready-summary"></p>
+        <div class="welcome-ready-row" id="welcome-accent-row">
+          <p class="welcome-ready-label" id="welcome-accent-label">Your highlight color</p>
+          <div class="swatches welcome-swatches" id="welcome-swatches" role="group" aria-labelledby="welcome-accent-label"></div>
+          <p class="welcome-setup-note" id="welcome-accent-note" hidden></p>
+        </div>
+        <div class="welcome-ready-toggles">
+          <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-moving-art" /> <span>Let the theme's art move</span></label>
+          <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-sound" /> <span>Play sounds, such as a chime when it is my turn</span></label>
+        </div>
+        <p class="welcome-setup-note">Change any of this later: the gear in the top bar opens User Preferences, where Appearance holds every theme, your highlight color and more.</p>
+      </div>
       <div class="modal-actions">
+        <span class="welcome-progress" id="welcome-progress" hidden></span>
+        <button type="button" class="btn ghost" id="welcome-back" hidden>Back</button>
+        <button type="button" class="btn ghost" id="welcome-skip" hidden>Skip and start building</button>
+        <button type="button" class="btn primary" id="welcome-next" hidden>Choose my look</button>
         <button type="button" class="btn primary" id="welcome-done">Start building</button>
+      </div>
+    </dialog>
+
+    <!-- What's New: shown once on the dashboard after an update (the rule is
+         whatsNewPlan() in whats-new.js), drawn by screens/whats-new.js.
+         Closing it by any route saves looks.whatsNewSeen; Help's first topic
+         reopens it. -->
+    <dialog class="modal whats-new" id="whats-new-modal" aria-labelledby="whats-new-title">
+      <div class="whats-new-head">
+        <div class="whats-new-bot" id="whats-new-bot" aria-hidden="true"></div>
+        <div>
+          <p class="whats-new-kicker">What's new</p>
+          <h2 id="whats-new-title">Plan2Code</h2>
+        </div>
+      </div>
+      <div class="whats-new-body" id="whats-new-body"></div>
+      <div class="modal-actions">
+        <span class="whats-new-all" id="whats-new-all"></span>
+        <button type="button" class="btn primary" id="whats-new-done">Got it</button>
       </div>
     </dialog>
 

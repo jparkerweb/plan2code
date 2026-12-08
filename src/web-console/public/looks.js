@@ -168,6 +168,9 @@ export function adoptLooks(saved) {
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
+  // The version whose What's New was last seen (screens/whats-new.js); kept
+  // only as text, like welcomeSeen kept outside DEFAULT_LOOKS.
+  if (Object.hasOwn(looks, "whatsNewSeen") && typeof looks.whatsNewSeen !== "string") delete looks.whatsNewSeen;
   if (typeof looks.hideActivities !== "boolean") looks.hideActivities = DEFAULT_LOOKS.hideActivities;
   if (typeof looks.activitySounds !== "boolean") looks.activitySounds = DEFAULT_LOOKS.activitySounds;
   if (typeof looks.gameMusic !== "boolean") looks.gameMusic = DEFAULT_LOOKS.gameMusic;
@@ -498,5 +501,5 @@ export function resetLooks(keys) {
     kept[memoKey(a.id)] = looks[memoKey(a.id)];
     kept[playedKey(a.id)] = looks[playedKey(a.id)];
   }
-  looks = { ...DEFAULT_LOOKS, ...kept, role: ROLE_NOT_SET, welcomeSeen: looks.welcomeSeen, skillLaunched: looks.skillLaunched, meterTipSeen: looks.meterTipSeen };
+  looks = { ...DEFAULT_LOOKS, ...kept, role: ROLE_NOT_SET, welcomeSeen: looks.welcomeSeen, whatsNewSeen: looks.whatsNewSeen, skillLaunched: looks.skillLaunched, meterTipSeen: looks.meterTipSeen };
 }

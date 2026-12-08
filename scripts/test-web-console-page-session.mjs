@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet } from "./page-test-helpers.mjs";
-import { cli, until, HOME } from "./web-console-test-helpers.mjs";
+import { cli, until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { STOP_HANDOFF_REPLY, HOME_REPLY } from "../src/web-console/public/answers.js";
 import { CHAT_OFFLINE_TEXT } from "../src/web-console/public/chat.js";
 // How long the page waits without contact before it calls itself offline:
@@ -1465,7 +1465,7 @@ test("under the app, Planny's finished line says to close the window, not the ta
 test("the meter popover shows a one-time tip the first time the pill turns yellow", async (t) => {
   const file = path.join(HOME, "looks.json");
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ looks: { welcomeSeen: true } }));
+  fs.writeFileSync(file, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
   t.after(() => fs.rmSync(file, { force: true }));
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
   const once = s.page.locator("#meter-once");

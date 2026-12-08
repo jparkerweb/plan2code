@@ -12,10 +12,11 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, tempProject, textOf, drawn, fillBox, itemCard, boxValue } from "./page-test-helpers.mjs";
-import { HOME, cli, until } from "./web-console-test-helpers.mjs";
+import { HOME, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { HELP_TABS } from "../src/web-console/public/help.js";
 import { CATALOG_GROUPS, SKILL_CATALOG } from "../src/web-console/public/answers.js";
 import { GONE_AFTER_MS } from "../src/web-console/public/screens/core.js";
+import { WHATS_NEW, latestNotes } from "../src/web-console/public/whats-new.js";
 
 // The agent's side of `stop`, leaving the browser context open (s.stop()
 // closes it, which would hide what the page does next).
@@ -64,7 +65,7 @@ async function openHelp(s) {
 }
 
 test("Help opens on a tab, moves between tabs with the arrow, Home and End keys, and closes with Escape", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   // Built on first open: the tab buttons are not in the page before it.
   assert.equal(await s.page.locator("#help-tabs [role=tab]").count(), 0, "Help is built before it is opened");
@@ -114,7 +115,7 @@ test("Help opens on a tab, moves between tabs with the arrow, Home and End keys,
 });
 
 test("Help shows the live connection line and the version as a safe link to the Releases page", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openHelp(s);
   const live = s.page.locator("#about-live");
@@ -138,7 +139,7 @@ test("Help shows the live connection line and the version as a safe link to the 
 });
 
 test("a click on Help's backdrop closes it, and a click inside it does not", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openHelp(s);
   await s.page.locator("#help-title").click();
@@ -149,7 +150,7 @@ test("a click on Help's backdrop closes it, and a click inside it does not", asy
 });
 
 test("Ctrl+Enter does not send while Help is open, and sends once it is closed", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await fillBox(s.page.locator('[data-item="q1"]').first().locator(".md-host, input[type=text]").first(), "audit-export");
   await openHelp(s);
@@ -199,9 +200,233 @@ test("the Welcome shows on a first dashboard, saves that it was seen, and Help's
   await welcome.waitFor({ state: "hidden" });
 });
 
+test("the Welcome walks a person who never picked a theme through Light or dark, a theme and a last step, saving each choice at once", async (t) => {
+  savedLooks(t, null);
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(s);
+  const welcome = s.page.locator("#welcome-modal");
+  await welcome.waitFor();
+  const saved = () => s.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}));
+
+  // The hello offers the setup, with a way to skip it.
+  assert.equal(await welcome.getByRole("button", { name: "Skip and start building" }).isVisible(), true);
+  assert.equal(await focusedId(s), "welcome-next", "the setup's first button has focus");
+  await welcome.getByRole("button", { name: "Choose my look" }).click();
+
+  // Step 1: Light or dark, saved as it is picked.
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 1 of 4" }).waitFor();
+  assert.equal(await welcome.getAttribute("aria-labelledby"), "welcome-mode-title");
+  await welcome.getByRole("radio", { name: /^Dark/ }).click();
+  assert.equal(await welcome.getByRole("radio", { name: /^Dark/ }).getAttribute("aria-checked"), "true");
+  assert.ok(await until(async () => (await saved()).theme === "dark"), "Dark was saved");
+  assert.equal(await s.page.evaluate(() => document.documentElement.dataset.theme), "dark", "the page went dark");
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+
+  // Step 2: every built-in as a card; a click tries it on and saves it.
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 2 of 4" }).waitFor();
+  const cards = s.page.locator("#welcome-theme-list .theme-card");
+  await cards.first().waitFor();
+  const names = await s.page.locator("#welcome-theme-list .theme-card-name").allInnerTexts();
+  assert.deepEqual(names.slice(0, 4), ["Default", "Campfire", "Arcade", "Pixel Garden"]);
+  assert.equal(names.includes("Phosphor") || names.includes("High Contrast"), false, "the removed themes are gone");
+  assert.equal(await s.page.locator('#welcome-theme-list .theme-card[aria-checked="true"]').getAttribute("data-theme-id"), "builtin/default");
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/campfire"]').click();
+  assert.ok(await until(async () => (await saved()).themeId === "builtin/campfire"), "Campfire was saved");
+  await s.page.locator("#welcome-theme-detail").filter({ hasText: "Campfire: Warm and soft" }).waitFor();
+  // A one-half theme says so, and the page wears its half.
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/pixel-garden"]').click();
+  await s.page.locator("#welcome-theme-detail").filter({ hasText: "drawn for light only" }).waitFor();
+  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "light")), "Pixel Garden forced the light half");
+  // The arrows move between the cards.
+  await s.page.keyboard.press("ArrowLeft");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/arcade");
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+
+  // Step 3: the card width, Ultra wide (the default) marked, saved as picked.
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 3 of 4" }).waitFor();
+  const widths = s.page.locator("#welcome-widths");
+  assert.deepEqual(await widths.locator(".welcome-mode-name").allInnerTexts(), ["Narrow", "Comfortable", "Wide", "Ultra wide"]);
+  assert.equal(await widths.getByRole("radio", { name: /^Ultra wide/ }).getAttribute("aria-checked"), "true", "Ultra wide is the default");
+  assert.equal(await s.page.evaluate(() => document.documentElement.hasAttribute("data-width")), false, "the default writes no data-width");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.width), "ultrawide", "the chosen width has focus");
+  await s.page.keyboard.press("ArrowLeft");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.width), "wide", "an arrow picks the next width");
+  assert.ok(await until(async () => (await saved()).width === "wide"), "Wide was saved");
+  assert.equal(await s.page.evaluate(() => document.documentElement.dataset.width), "wide", "the page went Wide");
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+
+  // Step 4: the summary, the Moving art switch, and Start building.
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 4 of 4" }).waitFor();
+  assert.match(await textOf(s.page.locator("#welcome-ready-summary")), /^Pixel Garden, light only, Wide cards\./);
+  assert.equal(await welcome.getByRole("button", { name: "Skip and start building" }).isVisible(), false);
+  await welcome.getByRole("checkbox", { name: "Let the theme's art move" }).uncheck();
+  assert.ok(await until(async () => (await saved()).movingArt === false), "Moving art off was saved");
+  // Back goes a step back at a time, with each choice still marked.
+  await s.page.locator("#welcome-modal").getByRole("button", { name: "Back", exact: true }).click();
+  assert.equal(await widths.getByRole("radio", { name: /^Wide/ }).getAttribute("aria-checked"), "true");
+  await s.page.locator("#welcome-modal").getByRole("button", { name: "Back", exact: true }).click();
+  assert.equal(await s.page.locator('#welcome-theme-list .theme-card[aria-checked="true"]').getAttribute("data-theme-id"), "builtin/pixel-garden");
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  await welcome.getByRole("button", { name: "Start building" }).click();
+  await welcome.waitFor({ state: "hidden" });
+  assert.ok(await until(async () => (await saved()).welcomeSeen === true), "the Welcome being seen was saved");
+  assert.equal((await saved()).themeId, "builtin/pixel-garden", "the theme picked stays");
+});
+
+test("the Welcome offers no setup to a person who already picked a theme, and Skip keeps Default", async (t) => {
+  const browser = await suite.browser();
+  savedLooks(t, { themeId: "builtin/arcade" });
+  const picked = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(picked);
+  await picked.page.locator("#welcome-modal").waitFor();
+  assert.equal(await picked.page.locator("#welcome-modal").getByRole("button", { name: "Choose my look" }).isVisible(), false, "no setup for a chosen theme");
+  assert.equal(await focusedId(picked), "welcome-done");
+  await picked.page.locator("#welcome-modal").getByRole("button", { name: "Start building", exact: true }).click();
+  await picked.page.locator("#welcome-modal").waitFor({ state: "hidden" });
+  // Its save lands before the next session's looks are cleared.
+  assert.ok(await until(() => picked.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}).welcomeSeen === true)));
+
+  savedLooks(t, null);
+  const fresh = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(fresh);
+  await fresh.page.locator("#welcome-modal").waitFor();
+  await fresh.page.locator("#welcome-modal").getByRole("button", { name: "Skip and start building" }).click();
+  await fresh.page.locator("#welcome-modal").waitFor({ state: "hidden" });
+  const looksNow = async () => (await fresh.page.evaluate(async () => (await (await fetch("/looks")).json()).looks)) || {};
+  assert.ok(await until(async () => (await looksNow()).welcomeSeen === true), "skipping saves the Welcome as seen");
+  const { themeId } = await looksNow();
+  assert.equal(themeId === undefined || themeId === "builtin/default", true, "Default stays");
+});
+
+test("the setup's last step offers the highlight colors under a theme that uses yours, hides them under one with its own, and saves sounds", async (t) => {
+  savedLooks(t, null);
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(s);
+  const welcome = s.page.locator("#welcome-modal");
+  await welcome.waitFor();
+  const saved = () => s.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}));
+  await welcome.getByRole("button", { name: "Choose my look" }).click();
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+
+  // The cards sit on their shelves, in order, and Surprise me picks another.
+  await s.page.locator("#welcome-theme-list .theme-card").first().waitFor();
+  assert.deepEqual(
+    (await s.page.locator("#welcome-theme-list .theme-group-label").allInnerTexts()).map((x) => x.split(":")[0]),
+    ["To start", "Quiet", "Lively"]
+  );
+  await welcome.getByRole("button", { name: "Surprise me" }).click();
+  assert.ok(await until(async () => (await saved()).themeId && (await saved()).themeId !== "builtin/default"), "Surprise me picked and saved another theme");
+
+  // Campfire uses your highlight: the colors show, and a click saves one.
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/campfire"]').click();
+  assert.ok(await until(async () => (await saved()).themeId === "builtin/campfire"));
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  const row = s.page.locator("#welcome-accent-row");
+  await row.waitFor();
+  await row.getByRole("button", { name: "Teal", exact: true }).click();
+  assert.equal(await row.getByRole("button", { name: "Teal", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.ok(await until(async () => (await saved()).accent === "teal"), "the highlight was saved");
+  const sound = welcome.getByRole("checkbox", { name: /^Play sounds/ });
+  assert.equal(await sound.isChecked(), true, "sounds start on, as in Preferences");
+  await sound.uncheck();
+  assert.ok(await until(async () => (await saved()).sound === false), "sounds off was saved");
+
+  // Pixel Garden brings its own highlight: the row goes away.
+  await welcome.getByRole("button", { name: "Back", exact: true }).click();
+  await welcome.getByRole("button", { name: "Back", exact: true }).click();
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/pixel-garden"]').click();
+  assert.ok(await until(async () => (await saved()).themeId === "builtin/pixel-garden"));
+  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "light")), "the server has answered for Pixel Garden");
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  await welcome.getByRole("button", { name: "Next", exact: true }).click();
+  await row.waitFor({ state: "hidden" });
+});
+
+test("What's New shows once after an update, saves the version on close, and stays away after a reload", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: "0.0.1" });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(s);
+  const dlg = s.page.locator("#whats-new-modal");
+  await dlg.waitFor();
+  const notes = WHATS_NEW.filter((e) => e.version !== "0.0.1");
+  const expectTitle = notes.length === 1 ? notes[0].title : "Since you last looked";
+  assert.equal(await textOf(s.page.locator("#whats-new-title")), expectTitle);
+  assert.equal(await dlg.locator(".whats-new-item").count(), notes.reduce((n, e) => n + e.items.length, 0), "every item of every release since");
+  assert.equal(await dlg.getByRole("link", { name: "All release notes" }).getAttribute("href"), "https://github.com/jparkerweb/plan2code/releases/");
+  assert.equal(await focusedId(s), "whats-new-done");
+  await dlg.getByRole("button", { name: "Got it" }).click();
+  await dlg.waitFor({ state: "hidden" });
+  assert.ok(
+    await until(() => s.page.evaluate(async (v) => ((await (await fetch("/looks")).json()).looks || {}).whatsNewSeen === v, CONSOLE_VERSION)),
+    "the version was saved as seen"
+  );
+
+  await s.page.reload({ waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  await toTheDashboard(s);
+  await s.page.waitForTimeout(800);
+  assert.equal(await dlg.isVisible(), false, "What's New came back after it was seen");
+
+  // Help's first topic brings the latest note back.
+  await openHelp(s);
+  await tabButton(s, HELP_TABS[0].id).click();
+  await s.page.getByRole("button", { name: "See what's new" }).click();
+  await dlg.waitFor();
+  assert.equal(await helpModal(s).isVisible(), false, "Help stepped aside");
+  assert.equal(await textOf(s.page.locator("#whats-new-title")), latestNotes(CONSOLE_VERSION)[0].title);
+  await s.page.keyboard.press("Escape");
+  await dlg.waitFor({ state: "hidden" });
+});
+
+test("What's New's Pick a theme opens the setup on Light or dark, for someone updating from before it existed", async (t) => {
+  savedLooks(t, { welcomeSeen: true });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(s);
+  const dlg = s.page.locator("#whats-new-modal");
+  await dlg.waitFor();
+  assert.equal(await textOf(s.page.locator("#whats-new-title")), latestNotes(CONSOLE_VERSION)[0].title, "only the latest note for an update from before What's New");
+  await dlg.getByRole("button", { name: "Pick a theme" }).click();
+  await dlg.waitFor({ state: "hidden" });
+  const welcome = s.page.locator("#welcome-modal");
+  await welcome.waitFor();
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 1 of 4" }).waitFor();
+  assert.ok(
+    await until(() => s.page.evaluate(async (v) => ((await (await fetch("/looks")).json()).looks || {}).whatsNewSeen === v, CONSOLE_VERSION)),
+    "closing What's New saved the version"
+  );
+  await s.page.keyboard.press("Escape");
+  await welcome.waitFor({ state: "hidden" });
+});
+
+test("What's New never follows a first Welcome, and never shows off the dashboard", async (t) => {
+  const browser = await suite.browser();
+  savedLooks(t, null);
+  const fresh = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(fresh);
+  await fresh.page.locator("#welcome-modal").waitFor();
+  await fresh.page.locator("#welcome-modal").getByRole("button", { name: "Skip and start building" }).click();
+  await fresh.page.locator("#welcome-modal").waitFor({ state: "hidden" });
+  assert.ok(
+    await until(() => fresh.page.evaluate(async (v) => ((await (await fetch("/looks")).json()).looks || {}).whatsNewSeen === v, CONSOLE_VERSION)),
+    "the first Welcome marks this version seen"
+  );
+  await fresh.page.reload({ waitUntil: "domcontentloaded" });
+  await drawn(fresh.page);
+  await toTheDashboard(fresh);
+  await fresh.page.waitForTimeout(800);
+  assert.equal(await fresh.page.locator("#whats-new-modal").isVisible(), false, "What's New followed a first Welcome");
+
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: "0.0.1" });
+  const plan = await openSession(browser, { t, workflow: "plan", payload: PLAN_QUESTION });
+  await plan.page.waitForTimeout(800);
+  assert.equal(await plan.page.locator("#whats-new-modal").isVisible(), false, "What's New showed on a workflow page");
+});
+
 test("the Welcome stays away when the person has seen it, and off the dashboard", async (t) => {
   const browser = await suite.browser();
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const seen = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
   await toTheDashboard(seen);
   await seen.page.waitForTimeout(800);
@@ -215,7 +440,7 @@ test("the Welcome stays away when the person has seen it, and off the dashboard"
 });
 
 test("Help's dashboard topic lists every card once, grouped and in the dashboard's order, by its Help line or blurb", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
   await toTheDashboard(s);
   await openHelp(s);
@@ -269,7 +494,7 @@ function aNewerReleaseExists(t) {
 }
 
 test("the update banner opens a modal with the exact update commands, and its dismissal is remembered for the session", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   aNewerReleaseExists(t);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
   await toTheDashboard(s);
@@ -309,7 +534,7 @@ test("the update banner opens a modal with the exact update commands, and its di
 // Under the app Help's update line names both notices, says the command runs
 // outside the app with a reopen after, and keeps Update skills for a mismatch.
 test("under the app, Help's update line says to run the command outside the app and keeps Update skills for a mismatch", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "dashboard",
@@ -331,7 +556,7 @@ test("under the app, Help's update line says to run the command outside the app 
 // line must not send the reader hunting for a link in a terminal: the app's
 // own bar already notices and offers to reconnect it.
 test("under the app, Help's live line about a gone console names the app's bar, not a terminal link", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -357,7 +582,7 @@ test("under the app, Help's live line about a gone console names the app's bar, 
 // "paste into the terminal... in a new conversation": wrong under the app,
 // where it's the one terminal panel, not a separate conversation.
 test("under the app, Help's Finishing topic says to paste into the terminal panel, not a new conversation", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -376,7 +601,7 @@ test("under the app, Help's Finishing topic says to paste into the terminal pane
 // also described classic-only behavior the screens themselves no longer show
 // under the app: a command to copy, and a new conversation to start fresh in.
 test("under the app, Help's dashboard and Continue here explainers point at the app's own controls", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -416,7 +641,7 @@ test("under the app, the Welcome dialog's terminal tip names the terminal panel 
 // classic-only (it ends in a command that prints a fresh browser link);
 // under the app, Reconnect the console in the bar already does this.
 test("under the app, Help's Troubleshooting topic names Reconnect the console, not a new link to print", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -444,7 +669,7 @@ test("under the app, Help's Troubleshooting topic names Reconnect the console, n
 // under the app that means New Session first, then the terminal panel, not
 // "a new conversation" that does not exist there.
 test("under the app, Help's Ask topic says to press New Session and paste into the terminal panel, not a new conversation", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -462,7 +687,7 @@ test("under the app, Help's Ask topic says to press New Session and paste into t
 // "Stopping early" also pointed to a terminal command "in a new conversation":
 // matches ending.js's own renderStopping, which already says the terminal panel.
 test("under the app, Help's Stopping early topic says to paste into the terminal panel, not a new conversation", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -480,7 +705,7 @@ test("under the app, Help's Stopping early topic says to paste into the terminal
 // The Planny-poses catalog's own "Done" entry also said "close the tab":
 // there is no tab under the app, only the one window.
 test("under the app, Planny's Done pose says to close the window, not the tab", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "plan",
@@ -498,7 +723,7 @@ test("under the app, Planny's Done pose says to close the window, not the tab", 
 // Help's own description of the handoff Copy button named "a new conversation",
 // the console's own wording for what New Session does under the app.
 test("under the app, Help's dashboard topic calls the handoff copy button Copy for another session", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "dashboard",
@@ -532,7 +757,7 @@ const APP_ONLY = [/terminal panel/i, /app's window/i, /app's own bar/i, /New Ses
 
 for (const inApp of [true, false]) {
   test(`every Help topic reads right ${inApp ? "under the app" : "in a browser"}`, async (t) => {
-    savedLooks(t, { welcomeSeen: true });
+    savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
     const s = await openSession(await suite.browser(), {
       t,
       workflow: "plan",
@@ -558,7 +783,7 @@ for (const inApp of [true, false]) {
 }
 
 test("? opens Help from the page, but not from a text box or behind a dialog", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   const box = itemCard(s.page, "q1").locator(".md-host, input[type=text], textarea").first();
   await box.waitFor();
@@ -588,7 +813,7 @@ test("? opens Help from the page, but not from a text box or behind a dialog", a
 });
 
 test("Help's topics sit under four group headings that the arrow keys skip, and the filter hides what does not match", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openHelp(s);
   const heads = s.page.locator("#help-tabs .help-tab-group");
@@ -620,7 +845,7 @@ test("Help's topics sit under four group headings that the arrow keys skip, and 
 });
 
 test("with a filter typed the topic list stays reachable by keyboard, and a closed Help forgets the filter", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openHelp(s);
   const filter = s.page.locator("#help-filter");

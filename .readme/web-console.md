@@ -28,6 +28,13 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
   the same card, or press **Show me it working** to have the agent start the app and show you
   screenshots of the change right on the page.
 
+**The first time.** Your first dashboard opens a Welcome. Press **Choose my look** for three short
+steps: Light or dark, a theme (each click tries it on live, sorted into To start, Quiet and Lively,
+with a **Surprise me**), how wide the page should be (Ultra wide unless you pick another), then your
+highlight color, Moving art and sounds. Every choice saves as you
+make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** brings the
+steps back.
+
 **Where next.** [walkthrough.md](walkthrough.md) follows one feature from the first idea to the
 last phase. The rest of this file is the reference: every card, button and rule. Prefer the terminal?
 Answer **terminal** the one time a skill asks (or add `--terminal`); the
@@ -88,7 +95,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 - **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose). *Visual Overview*, beside *Write a brief*, draws one picture of the work in front of you: the Pathfinder map, the plan, an X-ray answer or its rough spots, or a diagnosis. It is lit in Pathfinder, Plan and Revise plan, in X-ray once an answer is up and in Diagnose once the diagnosis is saved; anywhere else it is grayed, and its tooltip says why. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec). On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
 - **It tells you when the other half stops listening.** The terminal and the page fail separately, so the page says so and what to do; answering anyway still works, because what you send is held on disk until something comes for it.
 - **Whose turn it is, at a glance.** A chime plays when new questions arrive or a tab joins (a *Play sounds* switch and a box per moment are in User Preferences, with a menu of 19 sounds for seven of them). The tab icon's bar is dashed amber while Plan2Code works, solid green on your move and solid red when it has gone quiet or the connection is lost. After about 30 silent seconds, Planny asks whether it is still working or waiting on an approval in your terminal.
-- **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px, the default), Wide (1080px) or Ultra wide (1440px), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
+- **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px), Wide (1080px) or Ultra wide (1440px, the default; on a smaller window it simply fills the space), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
 - **Files in your notes, and a notebook of your own.** Attach a screenshot or a document to any note or quick question (see *Attachments in notes and questions*), and keep a private notebook per folder (see *Your notebook*).
 - **Where you are, at the bottom.** The footer names the folder and its git branch; click it to open the Workspace dialog (see *Your workspace*).
 - **Help.** The **?** at the top right opens a Help dialog with 25 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
@@ -625,6 +632,13 @@ The `plan2code` command tells you too: before it starts your agent it prints
 one line, `Plan2Code v<latest> is out (you have v<installed>). Run: plan2code update`.
 It reads the same saved check, so it never waits on the network; when that
 check is missing or old, it refreshes it in the background for next time.
+
+After you update, the first dashboard you open shows **What's new**: a few
+lines on each release since the version you last saw, with a link to every
+release note. It shows once per version (**Got it**, `Esc` or a click outside
+all count), never in the middle of a skill, and never right after your first
+Welcome. A release with nothing to tell shows nothing. Help's first topic has
+**See what's new** to read it again.
 
 The check uses your own git login to read the repo's release tags, once an
 hour at most. If git cannot reach the repo (no git, no access, offline), you

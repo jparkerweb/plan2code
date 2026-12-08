@@ -756,6 +756,170 @@ h4.md-h, h5.md-h, h6.md-h { font-size: var(--fs-base); }
   .modal.welcome h2 { font-size: var(--fs-h1); }
   .welcome-cols { grid-template-columns: 1fr 1fr; padding: calc(24px * var(--density)) calc(20px * var(--density)) calc(8px * var(--density)); }
 }
+/* The first-run setup's steps (screens/welcome-setup.js): one step shows at a
+   time, the hello's poster and columns or a plain step in the theme's own
+   panel colors, so a theme tried on shows in the dialog too. */
+.welcome-step { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.welcome-step[hidden] { display: none; }
+/* The hello scrolls as one piece in a short window, so the buttons below it
+   always show: its poster never shrinks, and the columns follow it. */
+.welcome-step[data-step="hello"] { overflow-y: auto; }
+.welcome-step[data-step="hello"] .welcome-cols { flex: none; overflow: visible; }
+.welcome-setup {
+  overflow-y: auto;
+  padding: calc(40px * var(--density)) calc(40px * var(--density)) calc(8px * var(--density));
+  text-align: center;
+}
+.welcome-setup-kicker {
+  margin: 0 0 calc(6px * var(--density));
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.modal.welcome .welcome-setup h2 { font-size: var(--fs-h1); color: var(--ink); margin-bottom: calc(6px * var(--density)); }
+.welcome-setup-lead { margin: 0 auto calc(24px * var(--density)); max-width: 56ch; font-size: var(--fs-base); line-height: 1.5; color: var(--ink-2); }
+.welcome-setup-note { margin: calc(18px * var(--density)) auto 0; max-width: 64ch; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-2); }
+.welcome-setup-note:empty { display: none; }
+.welcome-setup-note strong { color: var(--ink); }
+.welcome-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(14px * var(--density)); max-width: 640px; margin: 0 auto; }
+.welcome-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(6px * var(--density));
+  padding: calc(10px * var(--density));
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.welcome-mode:hover { border-color: var(--accent-line); }
+.welcome-mode[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.welcome-mode:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.welcome-mode-name { font-weight: 600; font-size: var(--fs-base); }
+.welcome-mode-hint { font-size: var(--fs-xs); color: var(--ink-3); min-height: 1.3em; }
+/* The previews are fixed drawings of a light and a dark page, not theme colors:
+   they show what each choice means whatever theme is on. */
+.welcome-mode-face { position: relative; display: flex; height: 72px; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--rule); }
+.welcome-mode-face > span { flex: 1; position: relative; }
+.welcome-mode-face.is-light > span,
+.welcome-mode-face.is-system > span:first-child { background: linear-gradient(180deg, #fbf7f0, #efe7da); }
+.welcome-mode-face.is-dark > span,
+.welcome-mode-face.is-system > span:last-child { background: linear-gradient(180deg, #1e2230, #121520); }
+.welcome-mode-face.is-light > span::after,
+.welcome-mode-face.is-system > span:first-child::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  left: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #f2b33d;
+  box-shadow: 0 0 0 6px rgb(242 179 61 / 0.25);
+}
+.welcome-mode-face.is-dark > span::after,
+.welcome-mode-face.is-system > span:last-child::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  left: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset -8px -3px 0 0 #e8e4d8;
+}
+/* The width tiles: four across, each a little screen with the card's share
+   of it (--share, set from CARD_WIDTHS) drawn as a bar of panel lines. */
+.welcome-widths { grid-template-columns: repeat(4, 1fr); max-width: 760px; }
+.welcome-width-face {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  height: 72px;
+  padding: 10px 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.welcome-width-face > span {
+  width: var(--share);
+  border-radius: 4px;
+  background: repeating-linear-gradient(180deg, var(--accent-soft) 0 8px, transparent 8px 13px), var(--panel);
+  border: 1px solid var(--accent-line);
+}
+.welcome-mode[aria-checked="true"] .welcome-width-face > span { background: repeating-linear-gradient(180deg, var(--accent) 0 3px, transparent 3px 9px), var(--accent-soft); border-color: var(--accent); }
+.welcome-width-px { margin-top: calc(-4px * var(--density)); }
+.welcome-theme-cards .theme-list { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: calc(10px * var(--density)); }
+.welcome-theme-shelves { display: grid; gap: calc(16px * var(--density)); text-align: left; }
+.welcome-theme-shelves .theme-group-label span { font-weight: 400; }
+.welcome-theme-tools { display: flex; justify-content: flex-end; margin: calc(-12px * var(--density)) 0 calc(8px * var(--density)); }
+.welcome-theme-tools .btn[hidden] { display: none; }
+/* The last step: the highlight colors (38, two rows of 19 at 30px so they fit
+   the dialog), then the two switches. */
+.welcome-ready-row { margin: calc(4px * var(--density)) auto calc(18px * var(--density)); }
+.welcome-ready-row[hidden] { display: none; }
+.welcome-ready-label { margin: 0 0 calc(10px * var(--density)); font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+.welcome-swatches { grid-template-columns: repeat(19, minmax(0, 30px)); justify-content: center; }
+.welcome-ready-row .welcome-setup-note { margin-top: calc(10px * var(--density)); }
+.welcome-ready-toggles { display: flex; flex-direction: column; align-items: center; gap: calc(8px * var(--density)); }
+.welcome-ready-bot { display: flex; justify-content: center; margin-bottom: calc(10px * var(--density)); }
+.welcome-ready-bot .planny { width: 54px; height: 74px; }
+.welcome-ready-toggle { display: inline-flex; align-items: flex-start; gap: calc(8px * var(--density)); max-width: 100%; font-size: var(--fs-base); line-height: 1.4; text-align: left; color: var(--ink); cursor: pointer; }
+.welcome-ready-toggle input { flex: none; margin-top: 0.2em; }
+.modal.welcome .modal-actions { flex-wrap: wrap; gap: calc(10px * var(--density)); }
+.modal.welcome .modal-actions .btn.ghost { padding-left: calc(20px * var(--density)); padding-right: calc(20px * var(--density)); }
+.welcome-progress { align-self: center; margin-right: auto; font-size: var(--fs-sm); color: var(--ink-3); }
+.welcome-progress[hidden] { display: none; }
+.modal.welcome .modal-actions .btn[hidden] { display: none; }
+@media (forced-colors: active) {
+  .welcome-mode-face { forced-color-adjust: none; }
+  .welcome-mode[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+@media (max-width: 720px) {
+  .welcome-setup { padding: calc(28px * var(--density)) calc(18px * var(--density)) calc(8px * var(--density)); }
+  .welcome-modes { grid-template-columns: 1fr; }
+  .welcome-widths { grid-template-columns: 1fr 1fr; }
+  .welcome-width-face { height: 48px; padding: 6px 0; }
+  .welcome-swatches { grid-template-columns: repeat(10, minmax(0, 30px)); }
+  .welcome-mode-face { height: 48px; }
+  /* The step count takes its own line so the buttons share one row. */
+  .modal.welcome .modal-actions { gap: calc(6px * var(--density)); padding: calc(14px * var(--density)) calc(14px * var(--density)) calc(18px * var(--density)); }
+  .modal.welcome .modal-actions .btn,
+  .modal.welcome .modal-actions .btn.ghost { padding: calc(10px * var(--density)) calc(14px * var(--density)); }
+  .welcome-progress { flex-basis: 100%; margin: 0; text-align: center; }
+}
+/* What's New (screens/whats-new.js): Planny celebrating beside the heading,
+   a scrolling list of highlights, the release notes link and Got it. */
+.modal.whats-new { width: min(640px, calc(100vw - 32px)); max-width: none; }
+.modal.whats-new[open] { display: flex; flex-direction: column; max-height: calc(100vh - 96px); }
+.whats-new-head { display: flex; align-items: center; gap: calc(14px * var(--density)); flex: none; margin-bottom: calc(6px * var(--density)); }
+.whats-new-bot { flex: none; }
+.whats-new-bot .planny { width: 44px; height: 60px; display: block; }
+.whats-new-kicker {
+  margin: 0 0 calc(2px * var(--density));
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.modal.whats-new h2 { margin: 0; }
+.whats-new-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-4px * var(--density)); padding: 0 calc(4px * var(--density)); }
+.whats-new-version { margin: calc(16px * var(--density)) 0 calc(4px * var(--density)); font: 600 var(--fs-base)/1.3 var(--sans); color: var(--ink); }
+.whats-new-items { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(4px * var(--density)); }
+.whats-new-item { padding: calc(10px * var(--density)) 0; border-bottom: 1px solid var(--rule); }
+.whats-new-item:last-child { border-bottom: 0; }
+.whats-new-item strong { display: block; font-size: var(--fs-base); color: var(--ink); }
+.whats-new-item p { margin: calc(3px * var(--density)) 0 0; font-size: var(--fs-sm); line-height: 1.55; color: var(--ink-2); }
+.whats-new-action { margin-top: calc(8px * var(--density)); }
+.modal.whats-new .modal-actions { flex: none; align-items: center; }
+.whats-new-all { margin-right: auto; font-size: var(--fs-sm); }
+.whats-new-all a { color: var(--accent); }
 .help-link {
   background: none;
   border: 0;

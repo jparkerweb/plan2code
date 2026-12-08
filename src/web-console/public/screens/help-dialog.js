@@ -2,23 +2,31 @@
 
 import { looksReady, looks, saveLooks } from "../looks.js";
 import { skyStars, themeSky } from "../art.js";
-import { page } from "../state.js";
+import { hooks, page } from "../state.js";
 import { isDashboard, finish, agentAdrift } from "../selectors.js";
 import { releasesLink, el, copyButton, lightDismiss } from "../render.js";
 import { HELP_TABS, helpGroupStart, helpTabFor } from "../help.js";
 import { wireTabs } from "../tabs.js";
 import { CATALOG_GROUPS, SKILL_CATALOG } from "../answers.js";
+import { DEFAULT_THEME_ID } from "../themes.js";
 
 const $ = (id) => document.getElementById(id);
 
 // The first dashboard a person ever sees gets a Welcome dialog. Closing it by
 // any route (button, Esc, backdrop) saves looks.welcomeSeen, which rides in
 // looks.json like every other preference. Waits out the wake-up animation and
-// never lands on top of another open dialog.
+// never lands on top of another open dialog. A person who has never picked a
+// theme (still on Default) is offered the first-run setup after the hello.
+// Once the Welcome has been seen, the same moments may bring What's New after
+// an update (screens/whats-new.js, through a hook).
 export function maybeWelcome() {
-  if (!looksReady || looks.welcomeSeen === true || !page.S || !isDashboard() || finish() || page.wake) return;
+  if (!looksReady || !page.S || !isDashboard() || finish() || page.wake) return;
+  if (looks.welcomeSeen === true) {
+    hooks.maybeWhatsNew();
+    return;
+  }
   if (document.querySelector("dialog[open]")) return;
-  openWelcome();
+  openWelcome({ offerSetup: looks.themeId === DEFAULT_THEME_ID });
 }
 
 // Under the app the agent runs in the window's terminal panel, not a terminal.
@@ -27,8 +35,13 @@ function renderWelcomeTerminalHelp() {
   $("welcome-terminal-text").textContent = "If the page goes quiet, your agent may be asking permission in the terminal panel.";
 }
 
-export function openWelcome() {
+// Help's Show the welcome again offers the setup too, so a person can walk
+// through it again; What's New's Pick a theme opens it on a step (`at`).
+export function openWelcome({ offerSetup = true, at } = {}) {
   renderWelcomeTerminalHelp();
+  // The steps are screens/welcome-setup.js's, reached through a hook since a
+  // screen never imports another.
+  const focusTarget = hooks.startWelcome({ offerSetup, at });
   if ($("help-modal").open) $("help-modal").close();
   const slot = $("welcome-bot");
   if (!slot.firstElementChild) {
@@ -40,7 +53,7 @@ export function openWelcome() {
   paintWelcomeSky();
   const dlg = $("welcome-modal");
   if (!dlg.open) dlg.showModal();
-  $("welcome-done").focus();
+  focusTarget.focus();
 }
 
 // The Welcome poster's sky. Default's is six still dots in the markup; a theme
@@ -412,11 +425,14 @@ export function wireHelp() {
     if (looks.welcomeSeen !== true) {
       looks.welcomeSeen = true;
       saveLooks();
+      // A first Welcome speaks for this version: no What's New after it.
+      hooks.markVersionSeen();
     }
     $("btn-about").focus();
   });
   $("help-panels").addEventListener("click", (e) => {
-    if (e.target.closest && e.target.closest('[data-action="welcome"]')) openWelcome();
+    if (e.target.closest && e.target.closest('[data-action="welcome"]')) openWelcome({ offerSetup: true });
+    if (e.target.closest && e.target.closest('[data-action="whats-new"]')) hooks.openWhatsNewFromHelp();
   });
 
   $("btn-about").addEventListener("click", () => {

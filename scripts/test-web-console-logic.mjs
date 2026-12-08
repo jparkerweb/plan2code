@@ -166,6 +166,7 @@ import {
 } from "../src/web-console/public/subagents.js";
 import { applyMention, matchNames, mentionAt } from "../src/web-console/public/mentions.js";
 import { cardModel, groupThemes, isDefaultThemeKey } from "../src/web-console/public/themes.js";
+import { WHATS_NEW, WHATS_NEW_ACTIONS, compareVersions, isVersion, latestNotes, whatsNewPlan } from "../src/web-console/public/whats-new.js";
 import {
   pickerCommand,
   pickerOutcome,
@@ -1776,25 +1777,25 @@ test("theme default saves the Default look beside the other looks and stamps the
 test("themes: Built-in keeps the server's order and Yours goes A to Z", () => {
   const list = [
     { id: "builtin/default", group: "builtin", name: "Default" },
-    { id: "builtin/high-contrast", group: "builtin", name: "High Contrast" },
+    { id: "builtin/pixel-garden", group: "builtin", name: "Pixel Garden" },
     { id: "yours/zebra.json", group: "yours", name: "zebra" },
     { id: "builtin/campfire", group: "builtin", name: "Campfire" },
     { id: "yours/apple.json", group: "yours", name: "Apple" },
     { id: "yours/moss.json", group: "yours", name: "Moss" },
   ];
   const { builtin, yours } = groupThemes(list);
-  assert.deepEqual(builtin.map((t) => t.name), ["Default", "High Contrast", "Campfire"]);
+  assert.deepEqual(builtin.map((t) => t.name), ["Default", "Pixel Garden", "Campfire"]);
   assert.deepEqual(yours.map((t) => t.name), ["Apple", "Moss", "zebra"]);
   assert.deepEqual(groupThemes(null), { builtin: [], yours: [] });
 });
 
 test("themes: a card draws the current mode's half, or the only one, and a broken theme draws none", () => {
   const colors = (bg) => ({ bg, panel: "#ffffff", ink: "#111111", rule: "#dddddd", accent: "#3366cc" });
-  const both = { id: "yours/a.json", card: { light: colors("#f0f0f0"), dark: colors("#101010"), corners: "round", headingFont: "Fraunces", headingFace: { file: "/fonts/fraunces.woff2", weight: "100 900" } } };
+  const both = { id: "yours/a.json", card: { light: colors("#f0f0f0"), dark: colors("#101010"), corners: "round", headingFont: "Fraunces", headingFace: { file: "fonts/fraunces.woff2", weight: "100 900" } } };
   assert.equal(cardModel(both, "dark").bg, "#101010");
   assert.equal(cardModel(both, "light").radius, "18px");
   assert.equal(cardModel(both, "light").headingFont, '"Fraunces", serif');
-  assert.deepEqual(cardModel(both, "light").headingFace, { family: "Fraunces", file: "/fonts/fraunces.woff2", weight: "100 900" });
+  assert.deepEqual(cardModel(both, "light").headingFace, { family: "Fraunces", file: "fonts/fraunces.woff2", weight: "100 900" });
   const darkOnly = { id: "yours/b.json", card: { dark: colors("#000000"), corners: "soft", headingFont: "Georgia, serif", headingFace: null } };
   assert.equal(cardModel(darkOnly, "light").half, "dark");
   assert.equal(cardModel(darkOnly, "light").headingFont, "Georgia, serif");
@@ -3202,4 +3203,59 @@ test("whenWords writes how long ago, then the short date and time, against a fix
   assert.equal(whenTitle(at(H)), new Date(now - H).toLocaleString());
   assert.equal(whenTitle("nope"), "");
   assert.equal(agoWords(59 * 60_000), "59 min ago");
+});
+
+/* ---------------------------------------------------------- What's New */
+
+test("what's new: versions compare by number, not as text", () => {
+  assert.equal(compareVersions("3.10.0", "3.9.9"), 1);
+  assert.equal(compareVersions("3.3.0", "3.3.0"), 0);
+  assert.equal(compareVersions("2.99.99", "3.0.0"), -1);
+  assert.equal(isVersion("3.3.0"), true);
+  for (const bad of ["3.3", "v3.3.0", "", null, 3, "3.3.0-beta"]) assert.equal(isVersion(bad), false, String(bad));
+});
+
+test("what's new: the plan shows each release since the one seen, marks quietly when none has notes, and leaves new people to the Welcome", () => {
+  const list = [
+    { version: "3.5.0", title: "Five", items: [] },
+    { version: "3.3.0", title: "Three", items: [] },
+    { version: "3.4.0", title: "Four", items: [] },
+    { version: "9.0.0", title: "Future", items: [] },
+  ];
+  const plan = (seen, welcomeSeen, current) => whatsNewPlan({ seen, welcomeSeen, current, list });
+  // Updated past two releases with notes: both, newest first, never a future one.
+  assert.deepEqual(plan("3.3.0", true, "3.5.1").show.map((e) => e.version), ["3.5.0", "3.4.0"]);
+  // Seen this version, or a newer one after a downgrade: nothing.
+  assert.deepEqual(plan("3.5.1", true, "3.5.1"), {});
+  assert.deepEqual(plan("3.6.0", true, "3.5.1"), {});
+  // A patch with no notes since the one seen: marked without a word.
+  assert.deepEqual(plan("3.5.0", true, "3.5.2"), { mark: true });
+  // Never seen any: a new person (Welcome not yet seen) gets nothing here...
+  assert.deepEqual(plan(undefined, false, "3.5.1"), {});
+  // ...and someone updating from before What's New gets the latest note only.
+  assert.deepEqual(plan(undefined, true, "3.5.1").show.map((e) => e.version), ["3.5.0"]);
+  assert.deepEqual(plan("", true, "3.2.0"), { mark: true }, "nothing up to this version: a quiet mark");
+  // No version known: nothing at all.
+  assert.deepEqual(plan("3.3.0", true, null), {});
+  assert.deepEqual(latestNotes("3.4.9", list).map((e) => e.version), ["3.4.0"]);
+});
+
+test("what's new: every release note is well formed, newest first, and none is ahead of version.json", () => {
+  const current = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
+  const versions = WHATS_NEW.map((e) => e.version);
+  assert.ok(versions.length > 0, "at least one release note");
+  assert.deepEqual(versions, [...versions].sort((a, b) => compareVersions(b, a)), "newest first");
+  assert.equal(new Set(versions).size, versions.length, "one note per version");
+  assert.ok(compareVersions(versions[0], current) <= 0, `the newest note (${versions[0]}) is not ahead of version.json (${current})`);
+  for (const entry of WHATS_NEW) {
+    assert.ok(isVersion(entry.version), entry.version);
+    assert.ok(typeof entry.title === "string" && entry.title.length > 0 && entry.title.length <= 60, `${entry.version} title`);
+    assert.ok(Array.isArray(entry.items) && entry.items.length >= 1 && entry.items.length <= 6, `${entry.version}: one to six items`);
+    for (const item of entry.items) {
+      assert.ok(item.title && item.title.length <= 60, `${entry.version}: "${item.title}" is a short title`);
+      assert.ok(item.text && item.text.length <= 260, `${entry.version}: "${item.title}" is a sentence or two`);
+      assert.ok(item.action === undefined || Object.hasOwn(WHATS_NEW_ACTIONS, item.action), `${entry.version}: "${item.title}" names a known action`);
+      assert.doesNotMatch(item.title + item.text, /\u2014/, "no em dashes in the page's voice");
+    }
+  }
 });

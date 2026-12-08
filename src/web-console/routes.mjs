@@ -58,7 +58,7 @@ import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES } from "./themes/names.mjs";
-import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, builtinShelf, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -889,6 +889,10 @@ function themesGet(req, res) {
     id: e.id,
     group: e.group,
     name: e.name,
+    // The theme's own line about itself, and a built-in's shelf (starter,
+    // quiet or lively), for the first-run setup's detail and headings.
+    description: e.theme && typeof e.theme.description === "string" ? e.theme.description : "",
+    shelf: e.group === "builtin" ? builtinShelf(e.id.slice("builtin/".length)) : null,
     broken: e.broken,
     warnings: e.warnings,
     clashes: e.clashes,

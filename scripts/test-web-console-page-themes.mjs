@@ -96,9 +96,9 @@ test("a broken theme is never applied", async (t) => {
   // Built-in first, then Yours A to Z.
   const builtins = await s.page.locator("#theme-list-builtin .theme-card .theme-card-name").allInnerTexts();
   assert.deepEqual(builtins, [
-    "Default", "High Contrast", "Campfire", "Arcade",
+    "Default", "Campfire", "Arcade", "Pixel Garden",
     "Slate", "Graphite", "Paper", "Solstice", "Fjord", "Evergreen", "Groove", "Mirage", "Blueprint", "Skyline",
-    "Ink Wave", "Rosewood", "Macaron", "Sakura", "Nightshade", "Deep Sea", "Aurora", "Orbit", "Outrun", "Phosphor",
+    "Ink Wave", "Rosewood", "Macaron", "Sakura", "Nightshade", "Deep Sea", "Aurora", "Orbit", "Outrun",
   ]);
   const yours = await s.page.locator("#theme-list-yours .theme-card .theme-card-name").allInnerTexts();
   assert.deepEqual(yours, ["Forest", "Neon Night"]);
@@ -119,7 +119,7 @@ test("a broken theme is never applied", async (t) => {
   await drawn(s.page);
   assert.equal(await pageBg(s), before, "the page still shows Default after a reload");
   const link = await s.page.locator("#theme-css").getAttribute("href");
-  const css = await (await s.context.request.get(new URL(link, s.url).href)).text();
+  const css = await (await s.context.request.get(new URL(link, s.page.url()).href)).text();
   assert.equal(css, "", "the theme stylesheet is Default's, empty");
 });
 
@@ -133,7 +133,7 @@ test("a quick second pick wins even when the first sheet loads last", async (t) 
   const release = (route) => route.continue().catch(() => {});
 
   await card(s, "builtin/campfire").click();
-  await s.page.waitForFunction(() => document.querySelectorAll('link[href^="/theme.css"]').length === 2);
+  await s.page.waitForFunction(() => document.querySelectorAll('link[href^="theme.css"]').length === 2);
   for (let i = 0; held.length < 1 && i < 250; i += 1) await s.page.waitForTimeout(20);
   await card(s, "builtin/arcade").click();
   for (let i = 0; held.length < 2 && i < 250; i += 1) await s.page.waitForTimeout(20);
@@ -144,8 +144,8 @@ test("a quick second pick wins even when the first sheet loads last", async (t) 
   await release(held[0]);
   await s.page.waitForTimeout(150);
   await release(held[1]);
-  await s.page.waitForFunction((href) => document.getElementById("theme-css")?.getAttribute("href") === href, wanted.pathname + wanted.search);
-  assert.equal(await s.page.locator('link[href^="/theme.css"]').count(), 1, "one theme link is left");
+  await s.page.waitForFunction((href) => document.getElementById("theme-css")?.getAttribute("href") === href, "theme.css" + wanted.search);
+  assert.equal(await s.page.locator('link[href^="theme.css"]').count(), 1, "one theme link is left");
   assert.equal(savedThemeId(), "builtin/arcade");
   await s.page.unroute(/\/theme\.css/);
 });
@@ -250,12 +250,12 @@ test("a card click applies with Undo", async (t) => {
   assert.equal(await card(s, "builtin/default").getAttribute("aria-checked"), "true");
 
   // From the keyboard: arrows move between the cards, Enter applies, and focus
-  // stays on the card through the redraw the server's answer brings. Phosphor
+  // stays on the card through the redraw the server's answer brings. Outrun
   // is the last built-in, so the next card is the first of Yours.
   await card(s, "builtin/default").focus();
   await s.page.keyboard.press("ArrowRight");
-  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/high-contrast");
-  await card(s, "builtin/phosphor").focus();
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/campfire");
+  await card(s, "builtin/outrun").focus();
   await s.page.keyboard.press("ArrowRight");
   assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "yours/forest.json");
   await s.page.keyboard.press("Enter");
@@ -263,7 +263,7 @@ test("a card click applies with Undo", async (t) => {
   await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
   await s.page.waitForFunction(() => document.activeElement && document.activeElement.dataset.themeId === "yours/forest.json");
   await s.page.keyboard.press("ArrowLeft");
-  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/phosphor", "the arrows still work after the redraw");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/outrun", "the arrows still work after the redraw");
 });
 
 test("a Themes skill draft goes up live, and Use Default takes it down", async (t) => {

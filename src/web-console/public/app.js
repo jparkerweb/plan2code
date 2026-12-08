@@ -24,7 +24,8 @@ import {
   wakeHoldsChime, wireAsk, wireCards, wireChrome, wireCleanup, wireDashboard, wireDocs, wireOverview, wireEnding,
   wireActivities, wireLoopSetup, wireHelp, launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, wireLooks, wireNotepad, wirePrefs, wireWorkspace,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, wireThemePicker,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, wireThemePicker, startWelcome, wireWelcomeSetup,
+  openWelcome, markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp, wireWhatsNew,
 } from "./screens/core.js";
 import { sound } from "./sound.js";
 
@@ -39,7 +40,8 @@ onSave(save);
 useHooks({
   launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, askSuggestions, banner, clearBanner, fitGrowBox, markSent, maybeWelcome, renderFooter, renderSidebar, renderWhere, stagedPayload, syncWorkspaceScope,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, fillSky,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, fillSky, startWelcome,
+  openWelcome, markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp,
 });
 
 const boot = bootData();
@@ -49,6 +51,8 @@ fillSky(boot && boot.theme ? boot.theme.sky : undefined);
 wireCards();
 wireWorkspace();
 wireHelp();
+wireWelcomeSetup();
+wireWhatsNew();
 wireDashboard();
 wireEnding();
 wireLooks();

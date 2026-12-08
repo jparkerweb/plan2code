@@ -2,6 +2,9 @@
 // cards, what one card draws, and the way-back note's words. No DOM access:
 // the page and `node --test` both import this file.
 
+// The theme every person starts on, and the one a broken theme falls back to.
+export const DEFAULT_THEME_ID = "builtin/default";
+
 // The corner radius a card's stripe uses for each corners step: today's
 // --radius for soft, and the builder's own values for sharp and round
 // (themes/build.mjs CORNER_STEPS).

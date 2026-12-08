@@ -104,11 +104,22 @@ export { wireDocs } from "./docs.js";
 export { wireOverview } from "./overview.js";
 export { wireAsk } from "./ask.js";
 export { syncWorkspaceScope, wireWorkspace } from "./workspace.js";
-export { maybeWelcome, openHelpOn, wireHelp } from "./help-dialog.js";
+export { maybeWelcome, openHelpOn, openWelcome, wireHelp } from "./help-dialog.js";
+export { markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp, wireWhatsNew } from "./whats-new.js";
 export { wireCleanup } from "./cleanup.js";
 export { startLooks, wireLooks } from "./looks.js";
 export { confirmUnsaved, markSaved, openPrefs, wirePrefs } from "./prefs-dialog.js";
-export { loadThemePicker, themeChanged, wireThemePicker } from "./theme-picker.js";
+export { loadThemePicker, wireThemePicker } from "./theme-picker.js";
+import { themeChanged as pickerThemeChanged } from "./theme-picker.js";
+import { welcomeThemeChanged } from "./welcome-setup.js";
+export { startWelcome, wireWelcomeSetup } from "./welcome-setup.js";
+
+// A theme, mode or highlight change: the Preferences picker and the first-run
+// setup's step on screen both follow it.
+export function themeChanged() {
+  pickerThemeChanged();
+  welcomeThemeChanged();
+}
 export { discardOpen, focusOpen, hasUnsaved, loadAgentsView, saveOpen, unsavedName, wireAgentsView } from "./agents-view.js";
 export { wireEnding } from "./ending.js";
 export { wireNotepad } from "./notepad.js";

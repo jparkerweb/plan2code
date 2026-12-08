@@ -698,7 +698,7 @@ async function main() {
     // A saved role keeps the dashboard's "pick your role" banner out of shot,
     // and the Ocean highlight is the console's nearest to the Plan2Code blue
     // the landing page uses.
-    fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { role: "engineer", accent: "ocean", welcomeSeen: true, skillLaunched: true, meterTipSeen: true } }));
+    fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { role: "engineer", accent: "ocean", welcomeSeen: true, whatsNewSeen: JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version, skillLaunched: true, meterTipSeen: true } }));
     browser = await launchBrowser({
       ...(typeof args.browser === "string" ? { executablePath: args.browser } : {}),
       args: ["--no-first-run", "--no-default-browser-check", "--mute-audio"],

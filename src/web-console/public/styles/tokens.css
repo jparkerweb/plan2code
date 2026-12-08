@@ -107,7 +107,7 @@
   --sp-5: calc(24px * var(--density));
   --sp-6: calc(32px * var(--density));
   /* The column's width: the card, the pager and the documents. */
-  --card-width: 880px;
+  --card-width: 1440px;
   /* Type: text steps, h1 to h4, one poster size; weights 400, 600, 700 only. */
   --fs-2xs: calc(11px * var(--text-scale));
   --fs-xs: calc(12px * var(--text-scale));
@@ -132,8 +132,10 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-/* Card-width presets: must agree with CARD_WIDTHS in palette.js. */
+/* Card-width presets: must agree with CARD_WIDTHS in palette.js. Ultra wide
+   is the default (--card-width above), so the page writes no data-width for it. */
 :root[data-width="narrow"] { --card-width: 720px; }
+:root[data-width="comfortable"] { --card-width: 880px; }
 :root[data-width="wide"] { --card-width: 1080px; }
 :root[data-width="ultrawide"] { --card-width: 1440px; }
 :root[data-text-size="80"] { --text-scale: 0.8; }

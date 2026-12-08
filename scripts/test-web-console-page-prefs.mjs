@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf } from "./page-test-helpers.mjs";
-import { HOME, MODELS_DIR, backdate, until } from "./web-console-test-helpers.mjs";
+import { HOME, MODELS_DIR, backdate, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
 
 const suite = pageSuite(test);
@@ -930,8 +930,8 @@ test("with the Narrow card width in a wide window, no Appearance choice overflow
   // The other widths stay clean too.
   for (const width of ["comfortable", "wide", "ultrawide"]) {
     await s.page.locator(`input[name="looks-width"][value="${width}"]`).check();
-    // The default width leaves no attribute on the page.
-    await s.page.waitForFunction((w) => (document.documentElement.getAttribute("data-width") ?? "comfortable") === w, width);
+    // The default width (Ultra wide) leaves no attribute on the page.
+    await s.page.waitForFunction((w) => (document.documentElement.getAttribute("data-width") ?? "ultrawide") === w, width);
     assert.deepEqual(await crampedChoices(s), [], width);
   }
   // A small window still stacks the choices in one column.
@@ -941,7 +941,7 @@ test("with the Narrow card width in a wide window, no Appearance choice overflow
 
 test("Set your role on the dashboard opens on Appearance with agents and models loaded", async (t) => {
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, skillLaunched: true } }));
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, skillLaunched: true } }));
   t.after(() => fs.rmSync(LOOKS_FILE, { force: true }));
   const file = path.join(MODELS_DIR, "agents.json");
   fs.mkdirSync(MODELS_DIR, { recursive: true });

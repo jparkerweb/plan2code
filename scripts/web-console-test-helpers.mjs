@@ -25,6 +25,10 @@ import { readChat } from "../src/web-console/inbox.mjs";
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const CONSOLE_CLI = path.join(ROOT, "src", "web-console", "console.mjs");
+// The version the test consoles run (the repo's version.json), for saved
+// looks that have seen this version's What's New (whatsNewSeen), so the
+// dialog never opens over a dashboard a test is driving.
+export const CONSOLE_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
 
 // Canonicalized the same way server.mjs canonicalizes a session dir (DIR,
 // server.mjs): on a machine whose %TEMP% itself resolves through an 8.3

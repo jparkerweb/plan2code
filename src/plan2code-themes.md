@@ -27,7 +27,7 @@ The FIRST thing you do, before anything else in this file: **terminal** or **web
 
 ## Rules
 
-- Where themes live: the built-ins (Default, High Contrast, Campfire, Arcade and twenty more; `list` names them) are read-only; the person's own ("Yours") are the `*.json` files in `~/.plan2code/themes/`, with older versions kept in `~/.plan2code/themes/.previous/`, which the picker never lists. Drafts live only in the console session's folder (the `session` path `open` printed) or, in the terminal, the OS temp folder: never in Yours, never in the project.
+- Where themes live: the built-ins (Default, Campfire, Arcade, Pixel Garden and nineteen more; `list` names them) are read-only; the person's own ("Yours") are the `*.json` files in `~/.plan2code/themes/`, with older versions kept in `~/.plan2code/themes/.previous/`, which the picker never lists. Drafts live only in the console session's folder (the `session` path `open` printed) or, in the terminal, the OS temp folder: never in Yours, never in the project.
 - A built-in is never changed: starting from one means starting from a copy (`template --from <id>`), which always saves as a new theme.
 - Read the shape from `template` and the limits from `check`, rather than from memory. In short:
   - `format` (the newest number `template` writes), `name` (1 to 40 characters), optional `author` and `description`.

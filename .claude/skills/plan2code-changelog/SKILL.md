@@ -100,6 +100,7 @@ Read the current `CHANGELOG.md` on the branch. Look for:
 **If no entry exists**, draft a new one based on the commits and changed files. Match this repo's house format exactly: a `## vX.Y.Z (YYYY-MM-DD)` heading with the release date (take it from `version.json`'s `releaseDate`, or today's date for an entry not yet released; older headings have no date and stay as they are), emoji `###` headings from the Step 2 table in the order Added, Changed, Fixed, and a blank line between bullets. The format going forward:
 
 - A minor release opens with a `### Highlights` block of exactly three plain-language bullets, before Added.
+- A release worth telling people about (usually a minor one) also gets a What's New note: an entry at the top of `WHATS_NEW` in `src/web-console/public/whats-new.js` (a short title and up to six items of a title and a sentence or two, no em dashes), which the console shows once after the update. Offer to draft it from the Highlights; a release without one shows nothing.
 - Game changes sit under one `Activities` line.
 - Tooling and test lines go under a `**For contributors**` bullet group at the end of the section.
 

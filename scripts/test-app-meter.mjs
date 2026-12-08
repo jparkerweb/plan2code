@@ -1015,7 +1015,7 @@ test("looksFromMessage takes a theme's values (colors per half, fonts, font file
   const base = { theme: "light", light: SHADES_LIGHT, dark: SHADES_DARK };
   // Every built-in but Default (whose values are null): the shell must take each one whole.
   const builtins = fs.readdirSync(path.join(HERE, "../src/web-console/themes/builtin")).filter((n) => n.endsWith(".json") && n !== "default.json");
-  assert.ok(builtins.length >= 23, "the starters and the twenty added themes");
+  assert.ok(builtins.length >= 22, "the three starters and the nineteen added themes");
   for (const file of builtins) {
     const values = themeValuesOf(file);
     const taken = looksFromMessage({ ...base, values });

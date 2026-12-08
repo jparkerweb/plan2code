@@ -114,8 +114,8 @@ test("saved looks are painted by the server before any script runs", async () =>
     assert.match(html, /<html lang="en" data-theme="dark" data-looks-accent="violet" data-width="wide">/);
     // The theme's stylesheet follows /app.css, addressed by the ETag /theme.css answers with.
     const themeEtag = (await fetch(m[1] + "/theme.css", { headers: { cookie } })).headers.get("etag");
-    assert.ok(html.includes(`<link rel="stylesheet" href="/app.css" />
-    <link rel="stylesheet" id="theme-css" href="/theme.css?v=${themeEtag.replace(/"/g, "")}" />`));
+    assert.ok(html.includes(`<link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" id="theme-css" href="theme.css?v=${themeEtag.replace(/"/g, "")}" />`));
     const css = await (await fetch(m[1] + "/app.css", { headers: { cookie } })).text();
     assert.ok(css.includes(`:root[data-looks-accent="violet"][data-theme="dark"]{--accent:${ACCENTS.violet.dark[0]}`));
     assert.ok(!css.includes(`data-looks-accent="${DEFAULT_ACCENT}"`), "the default needs no rule");
@@ -251,10 +251,10 @@ test("every skill opens the console before it reads anything", () => {
 
 
 
-test("the card-width presets validate a saved width and fall back to comfortable", () => {
+test("the card-width presets validate a saved width and fall back to ultra wide, the default", () => {
   for (const key of Object.keys(CARD_WIDTHS)) assert.equal(cardWidth(key), key);
-  for (const junk of [undefined, "huge", "__proto__", 42]) assert.equal(cardWidth(junk), "comfortable");
-  assert.equal(DEFAULT_CARD_WIDTH, "comfortable");
+  for (const junk of [undefined, "huge", "__proto__", 42]) assert.equal(cardWidth(junk), "ultrawide");
+  assert.equal(DEFAULT_CARD_WIDTH, "ultrawide");
   assert.deepEqual(
     Object.values(CARD_WIDTHS).map((w) => w.px),
     [720, 880, 1080, 1440]
@@ -1343,7 +1343,7 @@ test("/theme.css is empty for Default, holds :root rules for one of Yours, falls
 
     // The first paint links the same stylesheet, versioned by its ETag.
     let html = await (await fetch(base + "/", { headers: { cookie } })).text();
-    assert.ok(html.includes(`<link rel="stylesheet" href="/app.css" />\n    <link rel="stylesheet" id="theme-css" href="/theme.css?v=${etag.replace(/"/g, "")}" />`));
+    assert.ok(html.includes(`<link rel="stylesheet" href="app.css" />\n    <link rel="stylesheet" id="theme-css" href="theme.css?v=${etag.replace(/"/g, "")}" />`));
     assert.match(html, /<html lang="en">/, "Default writes no new attribute");
 
     putTheme("mine.json", { ...DEFAULT_THEME, name: "Mine" });
@@ -1357,7 +1357,7 @@ test("/theme.css is empty for Default, holds :root rules for one of Yours, falls
     assert.equal(mineAgain.status, 304, "one of Yours revalidates on its own ETag");
     await mineAgain.arrayBuffer();
     html = await (await fetch(base + "/", { headers: { cookie } })).text();
-    assert.ok(html.includes(`id="theme-css" href="/theme.css?v=${mine.headers.get("etag").replace(/"/g, "")}"`), "a changed theme gets a new address");
+    assert.ok(html.includes(`id="theme-css" href="theme.css?v=${mine.headers.get("etag").replace(/"/g, "")}"`), "a changed theme gets a new address");
     assert.match(html, /<html lang="en" data-theme-id="yours\/mine\.json">/);
 
     putTheme("mine.json", { format: 1, name: "Mine, broken" });
@@ -1395,13 +1395,13 @@ test("/theme.css serves a Themes skill draft while the session names one, until 
     assert.ok(draft.css.includes(":root{--bg:#f6f3ee;"), "the draft is served");
     assert.notEqual(draft.etag, saved.etag);
     const html = await (await fetch(base + "/", { headers: { cookie } })).text();
-    assert.ok(html.includes(`id="theme-css" href="/theme.css?v=${draft.etag.replace(/"/g, "")}"`), "the first paint links the draft");
+    assert.ok(html.includes(`id="theme-css" href="theme.css?v=${draft.etag.replace(/"/g, "")}"`), "the first paint links the draft");
     const looks = await (await fetch(base + "/looks", { headers: { cookie } })).json();
-    assert.equal(looks.themeCss, `/theme.css?v=${draft.etag.replace(/"/g, "")}`, "GET /looks points the page at the draft");
+    assert.equal(looks.themeCss, `theme.css?v=${draft.etag.replace(/"/g, "")}`, "GET /looks points the page at the draft");
 
     // A theme saved through POST /looks (here Default again) ends the preview.
     const picked = await (await post("/looks", { set: { themeId: "builtin/default" } })).json();
-    assert.equal(picked.themeCss, `/theme.css?v=${saved.etag.replace(/"/g, "")}`);
+    assert.equal(picked.themeCss, `theme.css?v=${saved.etag.replace(/"/g, "")}`);
     assert.equal((await get()).css, "", "dismissed");
     assert.equal(cli(["theme", "--session", sid, "--draft", "draft-1.json"]).status, 0);
     assert.equal((await get()).css, "", "the same draft name stays dismissed");
@@ -1462,9 +1462,9 @@ test("/themes lists Default first, then Yours A to Z with broken reasons, never 
     assert.equal(themes[0].card.headingFont, DEFAULT_THEME.fonts.headings);
     assert.deepEqual(themes.filter((t) => t.group === "builtin").map((t) => [t.id, t.name, t.broken]), [
       ["builtin/default", "Default", null],
-      ["builtin/high-contrast", "High Contrast", null],
       ["builtin/campfire", "Campfire", null],
       ["builtin/arcade", "Arcade", null],
+      ["builtin/pixel-garden", "Pixel Garden", null],
       ["builtin/slate", "Slate", null],
       ["builtin/graphite", "Graphite", null],
       ["builtin/paper", "Paper", null],
@@ -1484,7 +1484,6 @@ test("/themes lists Default first, then Yours A to Z with broken reasons, never 
       ["builtin/aurora", "Aurora", null],
       ["builtin/orbit", "Orbit", null],
       ["builtin/outrun", "Outrun", null],
-      ["builtin/phosphor", "Phosphor", null],
     ], "every built-in, in order, none broken");
     for (const t of themes) {
       assert.equal("theme" in t, false, "the checked theme stays on the server");
@@ -1501,7 +1500,7 @@ test("/themes lists Default first, then Yours A to Z with broken reasons, never 
 
 test("Make a copy of each starter writes <name> (copy) into Yours", async () => {
   await withThemeServer(async ({ post }) => {
-    for (const [stem, name] of [["high-contrast", "High Contrast"], ["campfire", "Campfire"], ["arcade", "Arcade"]]) {
+    for (const [stem, name] of [["campfire", "Campfire"], ["arcade", "Arcade"], ["pixel-garden", "Pixel Garden"]]) {
       const r = await post("/themes/copy", { id: `builtin/${stem}` });
       assert.equal(r.status, 200);
       assert.deepEqual(await r.json(), { ok: true, id: `yours/${stem}-copy.json` });
@@ -1606,7 +1605,7 @@ test("the theme in use reaches the first paint, the boot data and both /looks an
     assert.equal(answer.theme.fixedHighlight, true);
     assert.equal(answer.theme.clashes, null, "a fixed highlight has no clashes to mark");
     assert.equal(answer.theme.values.halves.dark.bg, "#101418", "the app's values come with it");
-    assert.match(answer.themeCss, /^\/theme\.css\?v=[\w-]+$/);
+    assert.match(answer.themeCss, /^theme\.css\?v=[\w-]+$/);
 
     let first = await page();
     assert.match(first.tag, /data-theme="dark"/, "a one-half theme forces its half over Mode's light");
@@ -1629,7 +1628,7 @@ test("the theme in use reaches the first paint, the boot data and both /looks an
 
     // A card's bundled heading font comes with its file, a system stack without.
     const { themes } = await (await fetch(base + "/themes", { headers: { cookie } })).json();
-    assert.deepEqual(themes.find((t) => t.id === "yours/night.json").card.headingFace, { file: "/fonts/fraunces.woff2", weight: "100 900" });
+    assert.deepEqual(themes.find((t) => t.id === "yours/night.json").card.headingFace, { file: "fonts/fraunces.woff2", weight: "100 900" });
     assert.equal(themes.find((t) => t.id === "builtin/default").card.headingFace, null);
   });
 });

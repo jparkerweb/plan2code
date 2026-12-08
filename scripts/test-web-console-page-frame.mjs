@@ -11,7 +11,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, drawn } from "./page-test-helpers.mjs";
-import { until, HOME } from "./web-console-test-helpers.mjs";
+import { until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -29,7 +29,7 @@ const FRAME_ENV = { PLAN2CODE_EMBED_ORIGIN: "tauri://localhost", NODE_OPTIONS: `
 const frameKey = (token) => crypto.createHash("sha256").update(token).digest("hex").slice(0, 32);
 
 test("under the frame's prefix, with no cookie, the dashboard draws, its stream connects, and nothing it asks for leaves the prefix", async (t) => {
-  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, hideActivities: false } }));
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, hideActivities: false } }));
   t.after(() => fs.rmSync(LOOKS_FILE, { force: true }));
   const browser = await suite.browser();
   const s = await openSession(browser, { t, workflow: "dashboard", env: FRAME_ENV });
