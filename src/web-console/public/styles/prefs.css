@@ -226,10 +226,13 @@
 .theme-mini-question {
   position: absolute;
   left: 7cqw;
-  top: 10cqw;
+  top: 12.5cqw;
   display: grid;
   gap: 2.6cqw;
-  width: 60cqw;
+  /* Grows with a long theme name; it starts below the check in the corner. */
+  width: max-content;
+  min-width: 60cqw;
+  max-width: 86cqw;
   padding: 4.5cqw 5cqw;
   border: max(1px, 0.4cqw) solid var(--card-rule);
   border-radius: min(var(--card-radius), 3.5cqw);
@@ -238,6 +241,7 @@
 .theme-mini-title,
 .theme-mini-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .theme-mini-title { font-family: var(--card-font); font-size: 8.2cqw; font-weight: 650; line-height: 1.1; color: var(--card-ink); }
+.theme-mini-title.is-long { font-size: 7cqw; }
 .theme-mini-text { font-family: var(--card-text-font); font-size: 4.4cqw; line-height: 1.25; color: var(--card-ink-2); }
 .theme-mini-row { display: flex; align-items: center; gap: 2.5cqw; }
 .theme-mini-button,
@@ -257,12 +261,40 @@
 .theme-mini-dot.is-ok { background: var(--card-ok); }
 .theme-mini-dot.is-warn { background: var(--card-warn); }
 .theme-mini-dot.is-working { background: var(--card-working); }
-.theme-card.is-broken .theme-card-face { display: grid; place-items: center; background: var(--panel-2); }
+.theme-card.is-broken .theme-card-face { display: grid; place-content: center; justify-items: center; gap: calc(4px * var(--density)); background: var(--panel-2); }
+.theme-card.is-broken .theme-card-name { max-width: 100%; overflow: hidden; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .theme-card-broken { font-size: var(--fs-sm); font-weight: 600; color: var(--warn); }
-.theme-card-foot { display: flex; align-items: center; gap: calc(6px * var(--density)); min-width: 0; }
-.theme-card-name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.theme-tag { padding: 0 calc(6px * var(--density)); border: 1px solid var(--rule-2); border-radius: var(--radius-pill); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink-3); white-space: nowrap; }
-.theme-card-mark { font-weight: 700; color: var(--accent); }
+/* The tag and the check are the page's own, not the theme's: they sit on the
+   mini-page in the page's colors so they read over any theme's art. */
+.theme-card-face .theme-tag {
+  position: absolute;
+  right: 3cqw;
+  bottom: 3.5cqw;
+  padding: 0 calc(6px * var(--density));
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.theme-card-mark {
+  position: absolute;
+  top: 2.5cqw;
+  right: 2.5cqw;
+  display: grid;
+  place-items: center;
+  width: max(15px, 9cqw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel);
+  font-size: max(9px, 5.4cqw);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-ink);
+}
 @media (forced-colors: active) {
   .theme-card-face { forced-color-adjust: none; }
 }

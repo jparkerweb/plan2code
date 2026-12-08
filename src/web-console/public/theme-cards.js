@@ -33,21 +33,27 @@ function withParts(node, ...parts) {
 }
 
 // The picture in a card: a small console page in the theme's own colors,
-// fonts and art, with one question on it and the three status colors.
-function miniPage() {
+// fonts and art, with one question on it (titled with the theme's name, so
+// the card needs no caption) and the three status colors.
+function miniPage(name) {
+  const title = part("title", name);
+  title.classList.add("theme-card-name");
+  // A long name (Pixel Garden in its wide pixel face) a size smaller, to fit.
+  if (name.length > 10) title.classList.add("is-long");
   const question = withParts(
     part("question"),
-    part("title", "Export"),
-    part("text", "Which file format?"),
-    withParts(part("row"), part("button", "Use CSV"), part("ghost", "JSON"))
+    title,
+    part("text", "Pick this theme?"),
+    withParts(part("row"), part("button", "Confirm"), part("ghost", "Cancel"))
   );
   const dots = withParts(part("dots"), ...["ok", "warn", "working"].map((s) => el("span", `theme-mini-dot is-${s}`)));
   return [part("art"), question, dots, part("corner")];
 }
 
-// One theme card, drawn in `mode` ("light" or "dark"): a radio button with a
-// mini-page of the theme over its name. Shared by the picker and the first-run
-// setup.
+// One theme card, drawn in `mode` ("light" or "dark"): a radio button that is
+// a mini-page of the theme, its name as the page's title, a "Light only" or
+// "Dark only" tag in its lower right and a check in its upper right while in
+// use. Shared by the picker and the first-run setup.
 export function themeCardNode(entry, { selected, active, mode, onPick }) {
   const card = el("button", "theme-card");
   card.type = "button";
@@ -67,20 +73,14 @@ export function themeCardNode(entry, { selected, active, mode, onPick }) {
     for (const [key, value] of Object.entries(model.art)) card.style.setProperty(`--card-art-${key}`, value);
     loadFace(model.headingFace);
     loadFace(model.textFace);
-    face.append(...miniPage());
+    face.append(...miniPage(entry.name));
   } else {
     card.classList.add("is-broken");
-    face.append(el("span", "theme-card-broken", "⚠ Broken"));
+    face.append(el("span", "theme-card-name", entry.name), el("span", "theme-card-broken", "⚠ Broken"));
   }
-  const foot = el("span", "theme-card-foot");
-  foot.append(el("span", "theme-card-name", entry.name));
-  if (oneHalf) foot.append(el("span", "theme-tag", oneHalf));
-  if (active) {
-    const mark = el("span", "theme-card-mark", "✓");
-    mark.setAttribute("aria-hidden", "true");
-    foot.append(mark);
-  }
-  card.append(face, foot);
+  if (oneHalf) face.append(el("span", "theme-tag", oneHalf));
+  if (active) face.append(el("span", "theme-card-mark", "✓"));
+  card.append(face);
   card.addEventListener("click", () => onPick(entry.id));
   return card;
 }
