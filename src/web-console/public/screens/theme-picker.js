@@ -1,4 +1,4 @@
-// Plan2Code Web Console - the Theme section at the top of User Preferences,
+// Plan2Code Web Console - the Theme section of User Preferences,
 // Appearance: one card per theme (Built-in, then Yours), a click that applies
 // and saves with Undo, the selected card's actions (Make a copy, Delete), the
 // broken and warning lines, and the ways back to Default (the Use Default

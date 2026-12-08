@@ -10,7 +10,7 @@ const tab = (id, label, hint, sections) => Object.freeze({ id, label, hint, sect
 
 // Each section id names one fieldset in the dialog (its data-section).
 export const PREFS_TABS = Object.freeze([
-  tab("appearance", "Appearance", "Theme, mode, moving art, width, color, role, intro", ["theme", "mode", "width", "accent", "role", "intro"]),
+  tab("appearance", "Appearance", "Mode, width, color, theme, moving art, role, intro", ["mode", "width", "accent", "theme", "role", "intro"]),
   tab("agents", "Agents & models", "Your CLIs and models", ["agents"]),
   tab("system", "System", "Cleanup, desktop app", ["cleanup", "desktop"]),
   tab("sounds", "Sounds & activities", "What plays", ["sounds", "activities"]),

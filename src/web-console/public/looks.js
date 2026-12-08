@@ -139,6 +139,25 @@ export function setThemeLink(href) {
   sky();
 }
 
+// A theme can hide Mode or add the highlight note, both above Preferences'
+// theme cards. Redraw with the cards staying where they are: space that went
+// is held as a margin over the Theme section (--theme-hold, which
+// openPrefs() clears), and
+// space that came uses that margin up, then scrolls.
+function holdingThemeSection(redraw) {
+  const section = $("looks-theme-section");
+  // No boxes while the dialog or its Appearance tab is not showing.
+  if (!section || !section.getClientRects().length) return redraw();
+  const top = () => section.getBoundingClientRect().top;
+  const before = top();
+  redraw();
+  const moved = top() - before;
+  if (!moved) return;
+  const held = parseFloat(section.style.getPropertyValue("--theme-hold")) || 0;
+  section.style.setProperty("--theme-hold", `${Math.max(0, held - moved)}px`);
+  section.closest(".prefs-body").scrollTop += top() - before;
+}
+
 // What a GET or POST /looks answer says of the theme: adopt it, swap the link
 // and repaint when it changed anything.
 export function followThemeAnswer(reply) {
@@ -146,9 +165,11 @@ export function followThemeAnswer(reply) {
   if (reply.theme) adoptThemeInfo(reply.theme);
   if (reply.themeCss) setThemeLink(reply.themeCss);
   linkedFor = linkKey();
-  applyLooks();
-  renderSwatches();
-  hooks.themeChanged();
+  holdingThemeSection(() => {
+    applyLooks();
+    renderSwatches();
+    hooks.themeChanged();
+  });
 }
 
 export function adoptLooks(saved) {

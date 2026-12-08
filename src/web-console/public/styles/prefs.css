@@ -153,10 +153,13 @@
 
 /* --------------------------------------------------------- the Theme section
 
-   Appearance's first fieldset (screens/theme-picker.js): the cards in two
+   Appearance's Theme fieldset (screens/theme-picker.js): the cards in two
    groups, the selected card's detail, the hint and the way back. A card's
    own colors come in as custom properties set from script (--card-bg and the
    rest): the page's CSP refuses style attributes. */
+/* The usual gap between sections, plus any space looks.js holds so the cards
+   stay put when a section above them shrinks. */
+.prefs-panel #looks-theme-section { margin-top: calc(18px * var(--density) + var(--theme-hold, 0px)); }
 .prefs-panel fieldset[hidden],
 .theme-group[hidden] { display: none; }
 .theme-head { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }

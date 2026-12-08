@@ -88,6 +88,8 @@ function markReset(fieldset, undo) {
 // Every way in: the gear, the dashboard's Set up preferences, or a caller
 // naming the tab it wants. Agents and models load each time it opens.
 export function openPrefs(tab) {
+  // Space held under the pointer on the last visit (looks.js).
+  $("looks-theme-section").style.removeProperty("--theme-hold");
   renderSwatches();
   hooks.loadAgentsView();
   prefsTabs.select(prefsOpenTab(tab));
