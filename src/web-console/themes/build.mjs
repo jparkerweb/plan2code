@@ -322,7 +322,8 @@ const PLATE_ROOM = `padding-inline:${PLATE_HALO}`;
 // screen it takes Planny's place (his stage shows the picture and hides his
 // drawing and sky, so the words sit under it, not over it); the corner figure
 // is a body::after fixed bottom-right, hidden on a narrow window. Nothing goes
-// behind the top bar or in the side panel. With art on the page, the loose
+// behind the top bar or in the side panel; the question list under Planny stays
+// clear, so the page art shows through it. With art on the page, the loose
 // text that sits on it (the question counter's pill, LOOSE_TEXT's plates and
 // the Learning row's fill) gets a solid backing so it stays readable. Then the
 // motion rules. A theme with no art writes nothing.
@@ -354,7 +355,6 @@ export function artRules(theme, resolvedByHalf) {
     css += rule(".main > .dash,.main > .dash-confirm", "", PLATE_ROOM);
     css += rule(".learn-line", "", "background:var(--panel)");
     css += rule(".dash-group-title", "", `background:var(--panel);box-shadow:0 0 0 ${PLATE_HALO} var(--panel)`);
-    if (!at.column) css += rule(".sidebar", "", "background:var(--bg)");
   }
   if (at.column) {
     css += rule(".rail", "", "position:relative;isolation:isolate");

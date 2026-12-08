@@ -362,7 +362,7 @@ test("themes: the question counter and loose text get their backing only when ar
     assert.ok(ruleFor(css, LOOSE_TEXT.join(",")), `${slot} art gives loose text its plates`);
     assert.equal(ruleFor(css, ".main > .dash,.main > .dash-confirm"), ".main > .dash,.main > .dash-confirm{padding-inline:calc(6px * var(--density))}", `${slot} art makes room for the plates' halo in the scrolling panes`);
     assert.equal(ruleFor(css, ".dash-group-title"), ".dash-group-title{background:var(--panel);box-shadow:0 0 0 calc(6px * var(--density)) var(--panel)}", `${slot} art fills the section titles`);
-    assert.equal(ruleFor(css, ".sidebar"), ".sidebar{background:var(--bg)}", `${slot} art with no column art makes the session outline solid`);
+    assert.equal(ruleFor(css, ".sidebar"), "", `${slot} art leaves the session outline clear, so the art shows through it`);
     const withColumn = buildTheme(checkTheme(theme({ art: { ...art, column: { svg: STILL("ok") } } })).theme).css;
     assert.equal(ruleFor(withColumn, ".sidebar"), "", `${slot} art with column art leaves the outline to the column picture`);
   }
