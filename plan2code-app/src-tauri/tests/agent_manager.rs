@@ -188,7 +188,7 @@ fn restart_keeps_the_previous_agent_kind_mode_model_and_effort() {
         (Some("gpt-5".to_string()), Some("high".to_string()))
     );
 
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     let after = h.manager.snapshot();
     assert_eq!(
@@ -258,7 +258,7 @@ fn restart_between_steps_replaces_the_agent_at_once() {
     h.start_and_wait_ready();
     let generation = h.manager.snapshot().generation;
 
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
 
     let now = h.manager.snapshot();
     assert_eq!(now.state, AgentState::Running);
@@ -275,7 +275,7 @@ fn restart_mid_step_kills_the_step_at_once_instead_of_waiting_for_it() {
     h.wait_for_output("working 1/30", 1);
 
     let started = Instant::now();
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
 
     // Running again straight away: no wait for the step to finish.
     h.wait_state("Running again", is_running);
@@ -318,7 +318,7 @@ fn an_agent_that_exits_by_itself_ends_with_its_code_and_nothing_restarts() {
     assert!(!h.manager.is_active());
 
     // A press of Restart starts a fresh one on the same brief.
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     assert_eq!(h.manager.snapshot().state, AgentState::Running);
     h.manager.stop();
@@ -361,7 +361,7 @@ fn quitting_with_a_running_agent_stops_it() {
         "an agent started after the stop"
     );
     assert!(
-        h.manager.restart().is_err(),
+        h.manager.restart(false).is_err(),
         "there is nothing left to restart"
     );
 }
@@ -376,7 +376,7 @@ fn the_replay_buffer_holds_recent_output_and_clears_on_a_fresh_agent() {
         "replay should hold what was just printed; got {replay:?}"
     );
 
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     let replay = String::from_utf8_lossy(&h.manager.replay()).into_owned();
     assert_eq!(
@@ -390,27 +390,35 @@ fn the_replay_buffer_holds_recent_output_and_clears_on_a_fresh_agent() {
 #[test]
 fn a_restart_runs_the_brief_hook_and_the_bar_gets_its_note() {
     let mut h = Harness::new();
-    let runs = Arc::new(Mutex::new(0));
+    let runs = Arc::new(Mutex::new(Vec::new()));
     let counter = Arc::clone(&runs);
-    h.manager.set_before_fresh(Arc::new(move || {
-        *counter.lock().unwrap() += 1;
-        Some("Brief ready on the dashboard".to_string())
+    h.manager.set_before_fresh(Arc::new(move |leave| {
+        counter.lock().unwrap().push(leave);
+        leave.then(|| "Brief ready on the dashboard".to_string())
     }));
     h.start_and_wait_ready();
-    assert_eq!(*runs.lock().unwrap(), 0, "a first start leaves no brief");
+    assert!(
+        runs.lock().unwrap().is_empty(),
+        "a first start leaves no brief"
+    );
     assert_eq!(h.manager.snapshot().brief_note, None);
 
-    h.manager.restart().unwrap();
+    h.manager.restart(true).unwrap();
 
     assert_eq!(
         *runs.lock().unwrap(),
-        1,
-        "the restart did not run the brief once"
+        vec![true],
+        "the restart did not run the brief once, with the person's yes"
     );
     assert_eq!(
         h.manager.snapshot().brief_note.as_deref(),
         Some("Brief ready on the dashboard")
     );
+
+    // A no to the handoff reaches the hook too, and the bar's old note goes.
+    h.manager.restart(false).unwrap();
+    assert_eq!(*runs.lock().unwrap(), vec![true, false]);
+    assert_eq!(h.manager.snapshot().brief_note, None);
     h.manager.stop();
 }
 
@@ -435,7 +443,7 @@ fn the_agent_gets_the_in_app_signal_and_a_restart_keeps_it() {
         "PLAN2CODE_CONSOLE_SID".to_string(),
         "sid-window-b".to_string(),
     )]);
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     h.type_line("ENV PLAN2CODE_CONSOLE_SID");
     h.wait_for_output("ENV PLAN2CODE_CONSOLE_SID=sid-window-b", 1);
@@ -478,7 +486,7 @@ fn a_custom_agent_runs_the_override_too_and_restart_keeps_its_id() {
         .expect("start the custom agent");
     h.wait_for_output(READY, 1);
     assert_eq!(h.manager.snapshot().kind, Some("goose".to_string()));
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     assert_eq!(
         h.manager.snapshot().kind,
@@ -583,7 +591,7 @@ fn ended_runs_once_for_the_old_agent_on_restart_and_on_a_fresh_start() {
     let mut h = Harness::new();
     let ends = count_ends(&h);
     h.start_and_wait_ready();
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     h.wait_for_output(READY, 2);
     expect_ends(&mut h, &ends, 1, "the restarted agent's old one");
     h.manager
@@ -701,7 +709,7 @@ fn a_stopped_agent_takes_its_process_group_with_it() {
 fn a_replaced_agent_takes_its_process_group_with_it() {
     let mut h = Harness::new();
     let stray = start_with_stray(&mut h);
-    h.manager.restart().unwrap();
+    h.manager.restart(false).unwrap();
     assert!(
         stray_gone(stray),
         "the stray child outlived its replaced agent"
@@ -716,7 +724,7 @@ fn a_replaced_agent_takes_its_process_group_with_it() {
 fn a_stop_right_after_a_restart_waits_for_the_replaced_agents_process_group() {
     let mut h = Harness::new();
     let stray = start_with_stray(&mut h);
-    h.manager.restart().expect("restart");
+    h.manager.restart(false).expect("restart");
     h.manager.stop();
     let left = process_alive(stray);
     assert!(stray_gone(stray), "the stray child outlived its grace");

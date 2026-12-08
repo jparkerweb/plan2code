@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
@@ -256,9 +256,16 @@ test("app.js never sets statePlannyEl.hidden directly: SVGElement does not refle
 
 test("the Restart confirmation is the shell modal, with New Session as its danger verb and Cancel first", () => {
   const confirmRestart = APP_JS.slice(APP_JS.indexOf("async function confirmRestart"), APP_JS.indexOf("function showTerminal"));
-  assert.match(confirmRestart, /await confirmModal\(\{\s*title: 'Restart the agent on a fresh context window\?'/);
+  assert.match(confirmRestart, /await confirmModal\(\{\s*title: 'Start a New Session\?'/);
   assert.match(confirmRestart, /primary: 'New Session',\s*\n\s*danger: true,/);
   assert.doesNotMatch(confirmRestart, /showState\(\s*'Restart the agent/, "no longer drawn over the dashboard pane");
+  // A handoff is never left unasked: with one on offer, one button each way, and the answer reaches Rust.
+  assert.match(confirmRestart, /invoke\('restart_brief_offer'\)/);
+  assert.match(confirmRestart, /secondary: 'Without a handoff',\s*\n\s*primary: 'With a handoff',\s*\n\s*plain: true,/, "neither answer is steered");
+  assert.doesNotMatch(confirmRestart, /not saved/, "nothing is lost by a New Session, so the dialog never says so");
+  assert.match(APP_JS, /restartBtn\.onclick = \(\) => confirmRestart\(\(leaveBrief\) => agentAction\('agent_restart', \{ leaveBrief \}\)\);/);
+  assert.match(APP_JS, /confirmSecondaryBtn\.onclick = \(\) => closeConfirm\('secondary'\);/);
+  assert.match(INDEX_HTML, /<button id="confirm-cancel"[^>]*><\/button>\s*<button id="confirm-secondary" type="button" hidden><\/button>\s*<button id="confirm-primary"/);
   // The first frame is "Starting Plan2Code" with a plain Planny (no mug); showState hides or restyles it from then on.
   assert.match(INDEX_HTML, /<svg id="dashboard-state-planny" class="is-plain"[^>]*>/, "the plain Planny is in the markup, visible");
   assert.doesNotMatch(INDEX_HTML, /<svg id="dashboard-state-planny"[^>]*hidden>/);
@@ -1403,10 +1410,41 @@ test("one busy style for every wait, and the wait timer: waits start through beg
   }
 });
 
+test("New Session's dialog names each skill as the dashboard does: its card title, else its name", async () => {
+  const { SKILLS } = await import(pathToFileURL(path.join(HERE, "..", "src", "web-console", "public", "skills.js")).href);
+  const src = (file) => fs.readFileSync(path.join(HERE, "..", "plan2code-app", "src-tauri", "src", file), "utf8");
+  const body = (text, name) => text.slice(text.indexOf(`fn ${name}(`), text.indexOf("\n}\n", text.indexOf(`fn ${name}(`)));
+  const arms = (text) => [...text.matchAll(/"([a-z-]+)" => "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  const labels = arms(body(src("restart_brief.rs"), "workflow_label"));
+  const mapped = arms(body(src("brief.rs"), "skill_for_workflow")).map(([w]) => w);
+  assert.deepEqual(labels.map(([w]) => w).sort(), [...mapped].sort(), "one label per workflow the brief maps");
+  const list = Array.isArray(SKILLS) ? SKILLS : Object.values(SKILLS);
+  for (const [workflow, label] of labels) {
+    const skill = list.find((s) => s.workflow === workflow);
+    assert.ok(skill, `${workflow} is in skills.js`);
+    assert.equal(label, (skill.card && skill.card.title) || skill.name, workflow);
+  }
+});
+
+test("New Session asks about a handoff whenever one is on offer, running or ended, and a cancel starts nothing", () => {
+  const offer = { skill: "plan2code-git", label: "Git", spec: null };
+  assert.equal(newSessionAsk({ running: true, offer }), "handoff");
+  assert.equal(newSessionAsk({ running: false, offer }), "handoff", "an ended agent is asked too");
+  assert.equal(newSessionAsk({ running: true, offer: null }), "plain");
+  assert.equal(newSessionAsk({ running: false, offer: null }), "none");
+  assert.equal(handoffChoice(true), true, "With a handoff");
+  assert.equal(handoffChoice("secondary"), false, "Without a handoff");
+  assert.equal(handoffChoice(false), null, "Cancel");
+  assert.equal(handoffChoice(undefined), null);
+});
+
 test("confirmButtons puts the safe button first with focus and the danger verb last; trapTab wraps in both directions", () => {
   assert.deepEqual(confirmButtons(), { order: ["cancel", "primary"], focus: "cancel" });
   assert.deepEqual(confirmButtons({ safeFirst: true }), { order: ["cancel", "primary"], focus: "cancel" });
   assert.deepEqual(confirmButtons({ safeFirst: false }), { order: ["primary", "cancel"], focus: "primary" });
+  // A middle choice sits just before the primary, whichever side the safe button is on.
+  assert.deepEqual(confirmButtons({ secondary: true }), { order: ["cancel", "secondary", "primary"], focus: "cancel" });
+  assert.deepEqual(confirmButtons({ safeFirst: false, secondary: true }), { order: ["secondary", "primary", "cancel"], focus: "primary" });
   assert.equal(trapTab(false, 0, 2), 1);
   assert.equal(trapTab(false, 1, 2), 0, "forward from the last wraps to the first");
   assert.equal(trapTab(true, 0, 2), 1, "back from the first wraps to the last");
@@ -1424,7 +1462,7 @@ test("the confirm modal is an alertdialog in the shell, outside the frame, with 
   assert.match(modal, /event\.key !== 'Escape' \|\| confirmModalEl\.hidden[\s\S]*?stopImmediatePropagation\(\);\s*closeConfirm\(false\)/, "Escape cancels, heard on the document in the capture phase so a scrim click does not lose it");
   assert.match(APP_JS, /if \(event\.defaultPrevented \|\| event\.key !== 'Escape' \|\| folderPickerEl\.hidden\) return;/, "and a handled Escape never closes the folder picker behind it");
   assert.match(APP_JS, /listen\('confirm-cancel'/, "the Rust side can take a request back");
-  assert.match(modal, /confirmButtons\(\{ safeFirst: primary \? safeFirst : true \}\)/);
+  assert.match(modal, /confirmButtons\(\{ safeFirst: primary \? safeFirst : true, secondary: true \}\)/);
   assert.match(modal, /\(layout\.focus === 'cancel' \? confirmCancelBtn : confirmPrimaryBtn\)\.focus\(\)/, "focus goes to the safe button");
   assert.match(modal, /\{ kind: 'callout'|item\.kind === 'callout'/, "an amber callout line is allowed");
   assert.match(modal, /document\.createElement\('pre'\)/, "and a code block");

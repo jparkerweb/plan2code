@@ -1,6 +1,12 @@
 # Desktop app
 Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 
+### A handoff is written only on the person's explicit yes: New Session's confirm asks with two equal plain buttons, and no other path may write one unasked.
+- Kind: convention
+- About: plan2code-app/src-tauri/src/restart_brief.rs, plan2code-app/ui/app.js
+- Why: Unasked Restart handoffs piled up as dashboard chips the person had to delete by hand.
+- Noted: 2026-12-08, quick-task
+
 ### An extra review round in a loop phase reaches the driver through loop_driver::note_page: a Review page goes to rec.round_wait, because rec.sid still holds the phase's own session.
 - Kind: how-it-works
 - About: plan2code-app/src-tauri/src/loop_driver.rs
@@ -16,6 +22,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Kind: how-it-works
 - About: scripts/capture-app-shots.mjs
 - Why: The app screenshot script's Escape never reached the dashboard frame until a click went first.
+- Noted: 2026-12-08, quick-task
+
+### Every New Session press (the bar, its shortcut, the meter, a finish screen, the stranded screen, Pathfinder's Start fresh) reaches confirmRestart() in plan2code-app/ui/app.js.
+- Kind: how-it-works
+- About: plan2code-app/ui/app.js
 - Noted: 2026-12-08, quick-task
 
 ### The desktop app's CSP allows no inline script, so anything that must run before the first paint (the saved theme and accent) goes in the classic head script ui/theme-early.js, not in app.js.

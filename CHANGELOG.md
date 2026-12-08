@@ -11,7 +11,7 @@ All notable changes to Plan2Code will be documented in this file.
 - The web console and the desktop app's window can wear a theme: colors, fonts, corners, density, a background, SVG art and the sky behind Planny, picked from twenty-three built-ins or your own, with a short first-run setup that helps a new person choose one.
 - A new Themes skill makes a theme from words or a picture, previews it live on the page, and saves, exports, imports and fixes themes.
 - Every theme is checked before it is used (SVG allow list, size caps, readability); a broken one is never applied, and Use Default, Ctrl+Shift+D and `console.mjs theme default` always bring Default back.
-- A **Visual Overview** button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work in front of you as one self-contained HTML picture — the map, the plan, an X-ray answer or a diagnosis — saved with the work and opened in your browser.
+- A **Visual overview** button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work in front of you as one self-contained HTML picture — the map, the plan, an X-ray answer or a diagnosis — saved with the work and opened in your browser.
 
 ### ✨ Added
 
@@ -23,9 +23,9 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: a Moving art switch in Appearance; a theme's moving art holds still on your turn and under reduce motion.
 - **Desktop app**: the window's bar, menus, terminal and title bar follow the theme, with the app's own way back to Default (Ctrl+Shift+D or Cmd+Shift+D, the ... menu, and Use Default Theme in the macOS menu).
 - **Skills**: the Themes skill (`/plan2code-themes`, the last card on the dashboard) makes, previews, saves, exports, imports and fixes themes.
-- **Web console**: a **Visual Overview** button right before the Ask tab, shown only where it can draw (Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved), takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
+- **Web console**: a **Visual overview** button right before the Ask tab, shown only where it can draw (Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved), takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
 - **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
-- **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual Overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
+- **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
 
 ### 🔧 Changed
 
@@ -36,6 +36,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: a theme's loose page text sits on a solid plate over page art, so it stays readable.
 - **Web console**: shorter top bar buttons: Stop session now reads **Stop**, and the way home reads **Dashboard** in place of the triangle.
 - **Web console**: on a finished screen **Dashboard** stays where it was and a quiet Finished or Stopped takes Stop's place, so the other buttons no longer slide; when Dashboard cannot be used it is grayed, and pressing it says why.
+- **Desktop app**: New Session no longer leaves a "Restart of ..." handoff on its own. When a skill is part way through, it asks first, with **With a handoff** and **Without a handoff** side by side and neither suggested, even when the agent has already ended. Its dialogs now say your work so far stays as it is.
 - **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
 
 ## v3.2.7 (2026-12-05)

@@ -409,8 +409,9 @@ fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
     }
 }
 
-// What New Session does before the fresh agent starts. It leaves the brief for
-// the dashboard, from the console session running now, then forgets that
+// What New Session does before the fresh agent starts. When the person said
+// yes to a handoff in its confirm, it leaves the brief for the dashboard, from
+// the console session running now. Either way it then forgets that
 // session, so the fresh agent's `open` starts one of its own: a session that
 // joined the old one would carry its meter along, still red after the very
 // press the red meter asks for. The old console is left running under the
@@ -419,7 +420,7 @@ fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
 fn before_fresh_hook(state: &AppState) -> BeforeFresh {
     let console = Arc::clone(&state.console);
     let announce = Arc::clone(&state.announce);
-    Arc::new(move || {
+    Arc::new(move |leave| {
         let sid = console
             .lock()
             .ok()
@@ -427,7 +428,7 @@ fn before_fresh_hook(state: &AppState) -> BeforeFresh {
         if let (Some(sid), Some(home)) = (sid.as_deref(), session_reader::console_home()) {
             restart_brief::leave_spec(&home, sid, chrono::Utc::now().timestamp_millis());
         }
-        let note = sid.and_then(|sid| restart_brief::note_for_restart(&sid));
+        let note = sid.and_then(|sid| restart_brief::note_for_restart(&sid, leave));
         if let Ok(guard) = announce.lock() {
             if let Some(server) = guard.as_ref() {
                 server.forget_current();
@@ -609,12 +610,26 @@ fn agent_resize(state: State<'_, AppState>, cols: u16, rows: u16) -> Result<(), 
     }
 }
 
+/// New Session. `leave_brief` is the person's answer to its confirm: a
+/// handoff for the dashboard is written only on a yes.
 #[tauri::command(async)]
-fn agent_restart(state: State<'_, AppState>) -> Result<(), String> {
+fn agent_restart(state: State<'_, AppState>, leave_brief: bool) -> Result<(), String> {
     refuse_while_looping(&state, "agent")?;
     current_agent(&state)
         .ok_or("no agent has been started")?
-        .restart()
+        .restart(leave_brief)
+}
+
+/// The handoff New Session could leave for the console session the window is
+/// on, so its confirm can ask about it. `None` when there is nothing to offer.
+#[tauri::command]
+fn restart_brief_offer(state: State<'_, AppState>) -> Option<restart_brief::BriefOffer> {
+    let sid = state
+        .console
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|sup| sup.session().sid.clone()))?;
+    restart_brief::offer_for_restart(&sid)
 }
 
 fn idle_snapshot_json() -> serde_json::Value {
@@ -2229,6 +2244,7 @@ fn main() {
             agent_input,
             agent_resize,
             agent_restart,
+            restart_brief_offer,
             agent_reattach,
             app_state,
             save_term_panel,
@@ -2782,7 +2798,7 @@ mod tests {
         announce_page(&state, "s1");
 
         // No console supervised here, so no brief to write: only the forgetting.
-        assert_eq!(before_fresh_hook(&state)(), None);
+        assert_eq!(before_fresh_hook(&state)(true), None);
         assert_eq!(
             state.announce.lock().unwrap().as_ref().unwrap().current(),
             None,

@@ -778,8 +778,29 @@ export function endedView(reason) {
  * and takes focus, the named danger verb comes last. `safeFirst: false` is for a confirm whose
  * primary is the harmless one.
  */
-export function confirmButtons({ safeFirst = true } = {}) {
-  return safeFirst ? { order: ['cancel', 'primary'], focus: 'cancel' } : { order: ['primary', 'cancel'], focus: 'primary' };
+export function confirmButtons({ safeFirst = true, secondary = false } = {}) {
+  const primary = secondary ? ['secondary', 'primary'] : ['primary'];
+  return safeFirst ? { order: ['cancel', ...primary], focus: 'cancel' } : { order: [...primary, 'cancel'], focus: 'primary' };
+}
+
+/**
+ * What New Session's confirm asks. `offer` is restart_brief_offer's answer (null when the session
+ * has nothing to hand off): with one it is 'handoff', asked even when the agent already ended;
+ * without one it is 'plain' for a running agent and 'none' (no dialog at all) for an ended one.
+ */
+export function newSessionAsk({ running, offer }) {
+  if (offer) return 'handoff';
+  return running ? 'plain' : 'none';
+}
+
+/**
+ * The handoff question's answer from confirmModal: true for With a handoff (the primary), false
+ * for Without a handoff (the middle button), null for Cancel or Escape, which starts nothing.
+ */
+export function handoffChoice(answer) {
+  if (answer === true) return true;
+  if (answer === 'secondary') return false;
+  return null;
 }
 
 /** Where Tab goes inside the modal: it wraps, so focus never leaves it. `at` is -1 when focus is outside. */

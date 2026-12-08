@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -118,6 +118,7 @@ const confirmBodyEl = document.getElementById('confirm-body');
 const confirmActionsEl = document.getElementById('confirm-actions');
 const confirmCancelBtn = document.getElementById('confirm-cancel');
 const confirmPrimaryBtn = document.getElementById('confirm-primary');
+const confirmSecondaryBtn = document.getElementById('confirm-secondary');
 
 // Cmd on a Mac, Ctrl elsewhere: for the shortcuts and the tooltips that name them.
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
@@ -465,23 +466,56 @@ new MutationObserver(scheduleFitBar).observe(barRowEl, { childList: true, subtre
 // before anything can show.
 let restarting = false;
 
+// New Session never leaves a handoff unasked: when the session it replaces has
+// one on offer (restart_brief_offer: a skill mid-way, not the dashboard and not
+// finished), the confirm asks, even for an agent that already ended. Neither
+// answer is pushed: both buttons look the same and Cancel keeps the focus, since
+// a handoff nobody wanted is one more chip to delete. Nothing is lost either
+// way, so the words never say otherwise. `onYes` gets the answer, true for a
+// handoff.
 async function confirmRestart(onYes) {
-  if (agent.state !== 'running') {
-    onYes();
+  const running = agent.state === 'running';
+  let offer = null;
+  try {
+    offer = await invoke('restart_brief_offer');
+  } catch {
+    offer = null;
+  }
+  const ask = newSessionAsk({ running, offer });
+  let leave = false;
+  if (ask === 'handoff') {
+    const what = (offer.label || offer.skill) + (offer.spec ? ` on ${offer.spec}` : '');
+    const answer = await confirmModal({
+      title: 'Start a New Session?',
+      lines: [
+        { kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' },
+        { kind: 'text', text: `A handoff also notes where ${what} stands and what was next, as a Handoff chip on the dashboard to pick up later. Leave one to carry on from here, or skip it when you already know your next step.` },
+      ],
+      secondary: 'Without a handoff',
+      primary: 'With a handoff',
+      plain: true,
+    });
+    const choice = handoffChoice(answer);
+    if (choice === null) return;
+    leave = choice;
+  } else if (ask === 'plain') {
+    const yes = await confirmModal({
+      title: 'Start a New Session?',
+      lines: [{ kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' }],
+      primary: 'New Session',
+      danger: true,
+    });
+    if (!yes) return;
+  }
+  if (!running) {
+    onYes(leave);
     return;
   }
-  const yes = await confirmModal({
-    title: 'Restart the agent on a fresh context window?',
-    lines: [{ kind: 'text', text: 'What the agent was doing is not saved.' }],
-    primary: 'New Session',
-    danger: true,
-  });
-  if (!yes) return;
   restarting = true;
   currentUrl = null;
   frameReady = false;
   showState('The agent is restarting on a fresh context window. Please wait for the dashboard to load.');
-  onYes();
+  onYes(leave);
 }
 
 // Shows the agent's terminal: expands a collapsed pane (its own button, so
@@ -795,9 +829,9 @@ async function startAgent(event) {
   }
 }
 
-async function agentAction(command) {
+async function agentAction(command, args) {
   try {
-    await invoke(command);
+    await invoke(command, args);
     terminal.focus();
   } catch (error) {
     setAgentError(error, 'do that');
@@ -806,7 +840,7 @@ async function agentAction(command) {
 
 launchCard.addEventListener('submit', startAgent);
 setupCloseBtn.onclick = () => finishSetup();
-restartBtn.onclick = () => confirmRestart(() => agentAction('agent_restart'));
+restartBtn.onclick = () => confirmRestart((leaveBrief) => agentAction('agent_restart', { leaveBrief }));
 // Only ever enabled once the agent has ended: nothing active to lose, so no confirm.
 changeAgentBtn.onclick = () => {
   closeBarMenus();
@@ -2353,7 +2387,10 @@ let confirmReturnFocus = null;
 let confirmShownId = '';
 const shellParts = () => ['bar', 'loop-banner', 'workspace'].map((id) => document.getElementById(id)).filter(Boolean);
 
-function confirmModal({ title, lines = [], primary = 'OK', cancel = 'Cancel', danger = false, safeFirst = true, id = '' }) {
+// Resolves true for the primary button, 'secondary' for the optional middle
+// one, false for Cancel, Escape or a request taken back. `plain` draws the
+// primary button like the others, for a choice that must not be steered.
+function confirmModal({ title, lines = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, plain = false, safeFirst = true, id = '' }) {
   if (confirmResolve) closeConfirm(false);
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -2378,8 +2415,13 @@ function confirmModal({ title, lines = [], primary = 'OK', cancel = 'Cancel', da
     confirmPrimaryBtn.hidden = !primary;
     confirmPrimaryBtn.textContent = primary || '';
     confirmPrimaryBtn.classList.toggle('is-danger', Boolean(danger));
-    const layout = confirmButtons({ safeFirst: primary ? safeFirst : true });
-    confirmActionsEl.replaceChildren(...layout.order.map((which) => (which === 'cancel' ? confirmCancelBtn : confirmPrimaryBtn)));
+    confirmPrimaryBtn.classList.toggle('is-primary', !plain);
+    confirmSecondaryBtn.hidden = !secondary;
+    confirmSecondaryBtn.textContent = secondary || '';
+    // The middle choice always sits just before the primary button; a hidden one stays in place.
+    const layout = confirmButtons({ safeFirst: primary ? safeFirst : true, secondary: true });
+    const buttons = { cancel: confirmCancelBtn, secondary: confirmSecondaryBtn, primary: confirmPrimaryBtn };
+    confirmActionsEl.replaceChildren(...layout.order.map((which) => buttons[which]));
     // The rest of the shell is out of reach while it asks.
     for (const part of shellParts()) part.inert = true;
     confirmModalEl.hidden = false;
@@ -2401,6 +2443,7 @@ function closeConfirm(answer) {
 
 confirmCancelBtn.onclick = () => closeConfirm(false);
 confirmPrimaryBtn.onclick = () => closeConfirm(true);
+confirmSecondaryBtn.onclick = () => closeConfirm('secondary');
 // Escape is heard on the document, in the capture phase, while the modal is up: a click on the scrim
 // leaves focus on the page, where a listener on the modal never sees it, and nothing behind the modal
 // (the folder picker, a bar menu) may take the same key.
