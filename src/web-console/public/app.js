@@ -69,12 +69,20 @@ wireChrome();
 startClock();
 
 // The theme's page art ends where the footer begins, so its bottom edge is not
-// hidden behind the footer: themes/build.mjs insets body::before by this.
+// hidden behind the footer, and where the right panel begins (0 while that
+// panel is not drawn or sits stacked under the page, as at responsive.css's
+// 1080px breakpoint), so its right edge is not hidden behind it: themes/build.mjs
+// insets body::before and body::after by these.
 {
-  const foot = document.querySelector(".footer");
-  if (foot && typeof ResizeObserver === "function") {
-    new ResizeObserver(() => document.documentElement.style.setProperty("--footer-h", `${foot.offsetHeight}px`)).observe(foot);
-  }
+  const stacked = matchMedia("(max-width: 1080px)");
+  const watch = (selector, property, side) => {
+    const el = document.querySelector(selector);
+    if (el && typeof ResizeObserver === "function") {
+      new ResizeObserver(() => document.documentElement.style.setProperty(property, `${side(el)}px`)).observe(el);
+    }
+  };
+  watch(".footer", "--footer-h", (el) => el.offsetHeight);
+  watch(".aside", "--aside-w", (el) => (stacked.matches ? 0 : el.offsetWidth));
 }
 
 // Screens draw again through state.js's redraw(); the render loop answers it.

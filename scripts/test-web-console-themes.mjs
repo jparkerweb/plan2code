@@ -327,7 +327,7 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   for (const slot of ["pattern", "waiting"]) assert.doesNotMatch(light, new RegExp(`--art-${slot}-still`), `still ${slot} needs no still copy`);
   assert.ok(lines(css).some((l) => l.startsWith(':root[data-theme="dark"]{--art-')), "the dark half has its own colored copies");
   const page = ruleFor(css, "body::before");
-  assert.match(page, /position:fixed;inset:0/);
+  assert.match(page, /position:fixed;inset:0 var\(--aside-w,0px\) var\(--footer-h,0px\) 0;/, "page art ends at the footer and at the right panel");
   assert.match(page, /background-image:var\(--art-pattern\),var\(--art-background-on,var\(--art-background\)\)/, "the pattern lies over the background, the moving piece through its -on property");
   assert.match(page, /background-size:auto,cover;background-repeat:repeat,no-repeat/);
   assert.match(ruleFor(css, ".pager .pager-count"), /margin-inline:auto;.*background:var\(--panel\)/, "the question counter gets a solid pill over page art");
@@ -337,7 +337,7 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   assert.match(ruleFor(css, LOOSE_TEXT.join(",")), /width:fit-content;background:var\(--panel\);.*box-shadow:0 0 0 calc\(6px \* var\(--density\)\) var\(--panel\)/, "loose text gets a solid plate over page art");
   assert.equal(ruleFor(css, ".learn-line"), ".learn-line{background:var(--panel)}", "the Learning row gets a solid fill over page art");
   assert.match(ruleFor(css, ".wake::before"), /background-image:var\(--art-waiting\)/);
-  assert.match(ruleFor(css, "body::after"), /position:fixed;right:0;bottom:var\(--footer-h,0px\);width:240px;height:160px/);
+  assert.match(ruleFor(css, "body::after"), /position:fixed;right:var\(--aside-w,0px\);bottom:var\(--footer-h,0px\);width:240px;height:160px/, "the corner figure sits beside the right panel");
   assert.ok(css.includes("@media (max-width: 999px){body::after{display:none}}"), "the corner figure hides on a narrow window");
   for (const sel of ["body::before", ".rail::before", "body::after"]) {
     assert.match(ruleFor(css, sel), /content:"";pointer-events:none;z-index:var\(--z-art\)/, `${sel} carries no text and takes no clicks`);

@@ -346,7 +346,7 @@ export function artRules(theme, resolvedByHalf) {
   const page = [at.pattern, at.background].filter(Boolean);
   if (page.length) {
     const both = page.length === 2;
-    css += rule("body::before", "", `${ART_LAYER};position:fixed;inset:0 0 var(--footer-h,0px) 0;background-image:${page.map(shown).join(",")};` +
+    css += rule("body::before", "", `${ART_LAYER};position:fixed;inset:0 var(--aside-w,0px) var(--footer-h,0px) 0;background-image:${page.map(shown).join(",")};` +
       `background-size:${both ? "auto,cover" : at.pattern ? "auto" : "cover"};` +
       `background-repeat:${both ? "repeat,no-repeat" : at.pattern ? "repeat" : "no-repeat"};` +
       `background-position:${both ? "0 0,center" : at.pattern ? "0 0" : "center"}`);
@@ -368,7 +368,7 @@ export function artRules(theme, resolvedByHalf) {
     css += rule(".launching.starting .launch-stage > *", "", "display:none");
   }
   if (at.corner) {
-    css += rule("body::after", "", `${ART_LAYER};position:fixed;right:0;bottom:var(--footer-h,0px);width:240px;height:160px;background:${shown(at.corner)} right bottom/contain no-repeat`);
+    css += rule("body::after", "", `${ART_LAYER};position:fixed;right:var(--aside-w,0px);bottom:var(--footer-h,0px);width:240px;height:160px;background:${shown(at.corner)} right bottom/contain no-repeat`);
     css += rule("body::after", "@media (max-width: 999px)", "display:none");
   }
   return css + motionRules(pieces);

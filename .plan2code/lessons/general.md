@@ -62,6 +62,12 @@
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
 
+### On the web console, a completed init or init-update run posts a finish with no command; the Session End 'Returning context' line is the terminal's resume hint, never finish.command.
+- Kind: correction
+- About: src/plan2code-init-update.md
+- Why: A run put the returning-context line in finish.command and the finish screen offered to re-run the skill as the next step.
+- Noted: 2026-12-09, quick-task
+
 ### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
 - Kind: how-it-works
 - About: src/web-console/public/screens/agents
