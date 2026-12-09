@@ -5,7 +5,7 @@
 - [New here? A two-minute tour](#new-here-a-two-minute-tour)
 - [Quick start](#quick-start)
 - [What you get](#what-you-get)
-- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, keyboard
+- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, themes, keyboard
 - [User Preferences](#user-preferences)
 - [Troubleshooting](#troubleshooting)
 - [Is it safe?](#is-it-safe)
@@ -669,11 +669,18 @@ hour at most. If git cannot reach the repo (no git, no access, offline), you
 simply see no banner, and nothing waits on it. The version in Help always
 links to the Releases page.
 
+### Themes
+
+The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
+
+The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme on shelves of cards, for a person still on Default.
+
 ### Keyboard
 
 | Key | Does |
 | --- | --- |
 | `Ctrl` + `Enter` (`⌘` + `Enter` on a Mac) | Send |
+| `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) | Back to the Default theme |
 | `Tab` / `Space` | Move between options and pick one |
 | In the Ask box: `Enter` / `Ctrl` + `Enter` (`⌘` + `Enter`) | `Enter` is a new line; `Ctrl` + `Enter` sends the quick question, never the cards |
 | `Esc` | Closes whichever dialog is open; on the dashboard, backs out of a pick |

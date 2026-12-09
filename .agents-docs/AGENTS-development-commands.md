@@ -29,8 +29,9 @@ npm run play
 # labeled `full-matrix`.
 npm run test:fast
 
-# Full check (takes minutes; every page suite drives a browser): list check, char limits,
-# skills/ build, browser-module parse check, dashboard skill-table check, web console +
+# Full check (takes minutes; every page suite drives a browser): test-lane list check,
+# char limits, skills/ build, version sync, doc size, browser-module parse check,
+# dashboard skill-table check, prompt wording, console openings, web console +
 # launcher + getting-started node:test suites. Never the Activities game tests: they are an
 # add-on, run only on request with npm run test:games
 npm test

@@ -76,6 +76,7 @@ exception being the note attachments the agent keeps for a spec, above):
 | `~/.plan2code/console/subagents.json` | your Subagents switch, instruction and limit, per project folder and skill | always |
 | `~/.plan2code/console/sessions/<id>/subagents-setting.json`, `subagents-cursor.json` | this session's copy of the switch, and how far the agent has been told of it | with the session |
 | `~/.plan2code/agents.json` | your custom agent CLIs (User Preferences → Agents & models), read by the `plan2code` command and the desktop app | always |
+| `~/.plan2code/themes/` | your theme files: the ones the picker lists under Yours (`*.json`), and `.previous/`, where a replaced or deleted theme goes (`themes/store.mjs` is their one owner; the built-ins ship inside the console) | always |
 | your system temp directory | the port, process id and session token | until reboot |
 
 Each of the workspace and meter files has exactly one writer: the server owns
@@ -200,6 +201,10 @@ origin.
 | `POST /agents` | `{ agents, replace? }`. Saves the custom-agent list to `~/.plan2code/agents.json`, validated first (400 `{ error, index, field }`); 409 while the file holds entries `GET /agents` could not read, unless `replace: true`. |
 | `POST /agents/test` | `{ command }`. Where a command would run from (`{ found, path }`), for the form's Test button; never runs it. |
 | `POST /agents/use-path` | `{ id }`. "Use it from here": saves the location the lookup found off PATH as the agent's `command` (a built-in becomes a new custom entry; 404 unknown, 409 `not-found`). |
+| `GET /theme.css` | The saved theme's stylesheet, empty for Default — or a Themes skill draft's while one is previewing (`state.theme.draft` names a draft file in the session folder). `cache-control: no-cache` with an ETag and 304. |
+| `GET /themes` | The theme picker's data: `{ active, themes }`, each entry `{ id, group, name, description, shelf, broken, warnings, clashes, halves, fixedHighlight, defaultAccent, card }` (`card` is resolved colors, fonts and still `data:` copies of the art); never the theme's file. |
+| `POST /themes/copy`, `POST /themes/delete` | `{ id }`, origin-checked. `400 bad-id`, `403 builtin`, `404 not-found`, `409 broken`. A delete moves the file into `~/.plan2code/themes/.previous/` and, when it was the theme in use, switches the saved pick back to Default first. |
+| `GET /looks`, `POST /looks` | The saved looks (`looks.json`) as one object — role, theme, accent, card width, sounds, the activity switches and scores. The POST saves the keys it is given; a `themeId` saved with no `accent` applies that theme's named default accent too. |
 | `POST /handover` | Setup sessions only, and only with the session's setup token in `x-plan2code-token`: the new agent's `open` posts `{ url }` here, the server broadcasts a `move` event with it and the setup tab follows. 409 `moved` once it has happened. |
 
 ## For maintainers
