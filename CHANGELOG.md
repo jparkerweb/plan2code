@@ -4,7 +4,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
-## v3.3.0 (2026-12-08)
+## v3.3.0 (2026-12-09)
 
 ### Highlights
 
@@ -27,6 +27,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
 - **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
 - **Installer**: a small prompt hook for Claude Code, Codex, Gemini CLI and Devin tells the agent, out of sight, when something you sent from the web console is waiting for it (Codex asks once to trust it). It only reads Plan2Code's own session files, and uninstall removes only Plan2Code's entry.
+- **Web console**: a theme can name its own highlight — picking it starts your highlight color at the theme's accent (Undo covers the switch, the card previews it, your own pick still wins after), or the theme locks the highlight entirely, as Deep Sea does.
 
 ### 🔧 Changed
 
@@ -45,6 +46,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **For contributors**: `npm test` run from the desktop app's own terminal no longer fails console tests: the test helpers drop the app's variables (`PLAN2CODE_IN_APP`, `PLAN2CODE_EMBED_ORIGIN` and the rest) from the test process as well as the servers it starts, and the smoke agent test's cleanup retries while Windows releases its folder.
 - **Web console**: a session that has ended (your Done press, or Plan2Code's stop after its finish) now stays ended: its finish shows read only with the command to run in a new conversation, presses and Ask messages on it are refused instead of being saved where no agent will collect them, and the desktop app no longer reopens it. A console that crashed still reconnects, and the app's own restarts (after Update skills, or Reconnect) keep a finish's buttons.
+- **Web console**: a finished Refresh AGENTS.md no longer offers to run it again as the next step.
 
 ## v3.2.7 (2026-12-05)
 
