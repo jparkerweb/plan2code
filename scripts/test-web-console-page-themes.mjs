@@ -351,3 +351,39 @@ test("a theme card is a large mini-page of its theme", async (t) => {
   assert.equal(await styleOf(part("builtin/campfire", "art"), "transform"), "matrix(0.25, 0, 0, 0.25, 0, 0)", "art shrunk with the page");
   assert.equal(await card(s, "yours/night-only.json").locator(".theme-tag").innerText(), "Dark only");
 });
+
+test("a card's text stays inside its card at the narrowest card, in every theme's fonts", async (t) => {
+  stageThemes(t, {});
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  for (const mode of ["light", "dark"]) {
+    await s.page.emulateMedia({ colorScheme: mode });
+    await openAppearance(s);
+    // 180px is the least the grid gives a card. Set from script, as the page's
+    // CSP refuses style attributes.
+    await s.page.evaluate(() => {
+      for (const list of document.querySelectorAll(".theme-list")) list.style.setProperty("grid-template-columns", "repeat(auto-fill, 180px)");
+    });
+    await s.page.evaluate(() => document.fonts.ready);
+    await s.page.waitForFunction(() => [...document.fonts].every((f) => f.status !== "loading"));
+    assert.ok(await s.page.evaluate(() => document.fonts.check('12px "Martian Mono"')), "the wide monospace heading font is loaded");
+    const spills = await s.page.evaluate(() => {
+      const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+      const out = [];
+      for (const c of document.querySelectorAll("#theme-list-builtin .theme-card")) {
+        const face = c.querySelector(".theme-card-face").getBoundingClientRect();
+        const question = c.querySelector(".theme-mini-question");
+        const box = question.getBoundingClientRect();
+        if (c.offsetWidth !== 180) out.push(`${c.dataset.themeId}: card is ${c.offsetWidth}px`);
+        if (!inside(box, face)) out.push(`${c.dataset.themeId}: question`);
+        for (const name of ["title", "text", "button", "ghost"]) {
+          const r = c.querySelector(`.theme-mini-${name}`).getBoundingClientRect();
+          if (!inside(r, box)) out.push(`${c.dataset.themeId}: ${name}`);
+        }
+      }
+      return out;
+    });
+    assert.deepEqual(spills, [], `${mode}: every card's text inside its card`);
+    await s.page.keyboard.press("Escape");
+    await s.page.waitForFunction(() => !document.getElementById("looks-modal").open);
+  }
+});

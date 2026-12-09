@@ -39,6 +39,10 @@ All notable changes to Plan2Code will be documented in this file.
 - **Desktop app**: New Session no longer leaves a "Restart of ..." handoff on its own. When a skill is part way through, it asks first, with **With a handoff** and **Without a handoff** side by side and neither suggested, even when the agent has already ended. Its dialogs now say your work so far stays as it is.
 - **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
 
+### 🐛 Fixed
+
+- **For contributors**: `npm test` run from the desktop app's own terminal no longer fails console tests: the test helpers drop the app's variables (`PLAN2CODE_IN_APP`, `PLAN2CODE_EMBED_ORIGIN` and the rest) from the test process as well as the servers it starts, and the smoke agent test's cleanup retries while Windows releases its folder.
+
 ## v3.2.7 (2026-12-05)
 
 ### 🔧 Changed

@@ -82,13 +82,13 @@ const AMBIENT_ENV_KEYS = [
   "SSH_CONNECTION",
   "PLAN2CODE_PICKER_ECHO",
   "PLAN2CODE_NOW",
-  // Set by the desktop app for its own terminal: a run from inside the app
-  // would otherwise frame every plain-browser test as in the app.
-  "PLAN2CODE_IN_APP",
-  "PLAN2CODE_CONSOLE_SID",
-  "PLAN2CODE_APP_ANNOUNCE",
-  "PLAN2CODE_APP_TOKEN",
 ];
+// Set by the desktop app for its own terminal: a run from inside the app
+// would otherwise frame every plain-browser test as in the app. Dropped from
+// this process too, so what a test works out in-process (terminalLine(), the
+// cookie a server would set) matches the servers and CLIs it starts.
+const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN"];
+for (const k of APP_ENV_KEYS) delete process.env[k];
 const scrubbed = { ...process.env };
 for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];
 // GIT_CONFIG_GLOBAL wants a real path: os.devNull is `\\.\nul` here, which git

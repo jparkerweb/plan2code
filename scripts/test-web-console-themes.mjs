@@ -578,3 +578,52 @@ test("a card carries a theme's status colors, body font and still art", () => {
   }
   assert.equal(themeCard(builtin("default")).light.corner, null);
 });
+
+test("every built-in's card art is still and fully colored, in each half and art place", () => {
+  let pieces = 0;
+  for (const stem of BUILTIN_ORDER) {
+    const { theme } = checkTheme(fs.readFileSync(path.join(CONSOLE_DIR, "themes", "builtin", `${stem}.json`), "utf8"));
+    const card = themeCard(theme);
+    for (const half of ["light", "dark"]) {
+      if (!card[half]) continue;
+      for (const slot of ["pattern", "background", "corner"]) {
+        const src = card[half][slot];
+        assert.equal(src === null, !theme.art[slot], `${stem} ${half} ${slot}: sent exactly when the theme has it`);
+        if (src === null) continue;
+        pieces++;
+        assert.ok(src.startsWith("data:image/svg+xml"), `${stem} ${half} ${slot}`);
+        assert.doesNotMatch(decodeURIComponent(src), /<(animate|animateTransform|animateMotion|set)\b|{{/, `${stem} ${half} ${slot}: still, with its colors filled in`);
+      }
+    }
+  }
+  assert.ok(pieces > 20, `checked ${pieces} pieces`);
+});
+
+test("a card leaves out an art piece that cannot be colored and keeps the rest", () => {
+  const { theme } = checkTheme(fs.readFileSync(path.join(CONSOLE_DIR, "themes", "builtin", "arcade.json"), "utf8"));
+  // Past the checker, which would refuse the unknown color, straight to the card.
+  const bad = structuredClone(theme);
+  bad.art.corner.svg = bad.art.corner.svg.replace("{{highlight}}", "{{nope}}");
+  assert.notEqual(bad.art.corner.svg, theme.art.corner.svg, "the corner names an unknown color");
+  const card = themeCard(bad);
+  for (const half of ["light", "dark"]) {
+    assert.equal(card[half].corner, null, `${half}: the corner is left out`);
+    assert.ok(card[half].pattern.startsWith("data:image/svg+xml"), `${half}: the pattern still comes`);
+    assert.match(card[half].accent, /^#[0-9a-f]{6}$/, `${half}: the colors still come`);
+  }
+});
+
+test("a card's art follows the saved highlight, and a one-half theme sends one half", () => {
+  const builtin = (stem) => JSON.parse(fs.readFileSync(path.join(CONSOLE_DIR, "themes", "builtin", `${stem}.json`), "utf8"));
+  // Arcade uses the person's highlight, and its corner figure is drawn in it.
+  const maroon = themeCard(builtin("arcade"), "maroon");
+  const coral = themeCard(builtin("arcade"), "coral");
+  assert.equal(maroon.light.accent, ACCENTS.maroon.light[0].toLowerCase());
+  assert.match(decodeURIComponent(maroon.light.corner), new RegExp(ACCENTS.maroon.light[0], "i"), "the corner in the saved highlight");
+  assert.doesNotMatch(decodeURIComponent(coral.light.corner), new RegExp(ACCENTS.maroon.light[0], "i"), "another highlight, another corner");
+  assert.notEqual(maroon.dark.corner, coral.dark.corner);
+  // Pixel Garden is drawn for light only.
+  const garden = themeCard(builtin("pixel-garden"));
+  assert.ok(garden.light);
+  assert.equal(garden.dark, undefined);
+});
