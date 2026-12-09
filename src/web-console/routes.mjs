@@ -57,8 +57,8 @@ import { followCounts, learningScan, learningState, writePause, writeTidyQuiet }
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
-import { THEME_MAX_BYTES } from "./themes/names.mjs";
-import { DEFAULT_THEME_ID, ThemeError, activeTheme, builtinShelf, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
+import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, builtinShelf, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -865,6 +865,13 @@ function looksPost(req, res, ctx) {
     const set = body && body.set !== undefined ? cleanLooks(body.set) : null;
     const looks = set ? { ...(readJson(LOOKS_FILE, null)?.looks || {}), ...set } : cleanLooks(body && body.looks);
     if (!looks) return json(res, 400, { error: "looks must be an object of simple settings" });
+    // A theme pick brings the theme's default highlight with it; an accent the
+    // same write carries wins over it (the picker sends both).
+    if (set && Object.hasOwn(set, "themeId") && !Object.hasOwn(set, "accent")) {
+      const entry = isThemeId(set.themeId) ? readThemeById(set.themeId) : null;
+      const accent = entry && entry.theme ? highlightDefault(entry.theme) : null;
+      if (accent) looks.accent = accent;
+    }
     try {
       ensureDir(path.dirname(LOOKS_FILE));
       writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
@@ -886,6 +893,10 @@ function looksPost(req, res, ctx) {
 // page art and corner figure as data: addresses, never the theme's file.
 function themesGet(req, res) {
   const looks = savedLooks();
+  const activeId = activeTheme(looks)?.id || DEFAULT_THEME_ID;
+  // A card shows the highlight applying it would give: the saved pick for the
+  // theme in use, the theme's own default (else the saved pick) for the rest.
+  const cardAccent = (e) => (e.id === activeId ? looks && looks.accent : (e.theme && highlightDefault(e.theme)) || (looks && looks.accent));
   const themes = listThemes().map((e) => ({
     id: e.id,
     group: e.group,
@@ -898,10 +909,11 @@ function themesGet(req, res) {
     warnings: e.warnings,
     clashes: e.clashes,
     halves: e.theme ? ["light", "dark"].filter((h) => e.theme[h]) : [],
-    fixedHighlight: Boolean(e.theme && e.theme.highlight !== "yours"),
-    card: e.theme ? themeCard(e.theme, looks && looks.accent) : null,
+    fixedHighlight: Boolean(e.theme && isFixedHighlight(e.theme.highlight)),
+    defaultAccent: e.theme ? highlightDefault(e.theme) : null,
+    card: e.theme ? themeCard(e.theme, cardAccent(e)) : null,
   }));
-  return json(res, 200, { active: activeTheme(looks)?.id || DEFAULT_THEME_ID, themes });
+  return json(res, 200, { active: activeId, themes });
 }
 
 // Make a copy and Delete: the body's `id` is the only thing read from it, and
@@ -934,7 +946,9 @@ function themesDelete(req, res) {
     const saved = readJson(LOOKS_FILE, null)?.looks || {};
     let looks = saved;
     if (saved.themeId === id) {
-      looks = { ...saved, themeId: DEFAULT_THEME_ID };
+      const fallback = readThemeById(DEFAULT_THEME_ID);
+      const accent = fallback && fallback.theme ? highlightDefault(fallback.theme) : null;
+      looks = { ...saved, themeId: DEFAULT_THEME_ID, ...(accent ? { accent } : {}) };
       ensureDir(path.dirname(LOOKS_FILE));
       writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
     }

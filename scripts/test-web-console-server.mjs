@@ -1565,7 +1565,7 @@ test("copy and delete take only a theme id, refuse built-ins, bad ids and other 
     const del = await post("/themes/delete", { id: "yours/default-copy.json" });
     assert.equal(del.status, 200);
     assert.deepEqual(await del.json(), { ok: true, active: "builtin/default" });
-    assert.deepEqual(readLooks(), { themeId: "builtin/default", accent: "violet" });
+    assert.deepEqual(readLooks(), { themeId: "builtin/default", accent: "ocean" }, "a delete reset takes Default's own accent");
     assert.equal(fs.existsSync(path.join(THEMES_DIR, "default-copy.json")), false);
     const kept = fs.readdirSync(path.join(THEMES_DIR, ".previous"));
     assert.equal(kept.length, 1);
@@ -1594,8 +1594,10 @@ test("the theme in use reaches the first paint, the boot data and both /looks an
     const darkHalf = { colors: { page: "#101418", panel: "#182028", ink: "#e8eef4", line: "#2a3644", ok: "#7fc79a", warn: "#f08a7c", working: "#e3b85c" } };
     // One half and its own highlight: Mode is forced, the person's accent kept but not painted.
     putTheme("night.json", { format: 1, name: "Night", dark: darkHalf, highlight: { dark: ["#ffcc00", "#332a00", "#1a1400", "#ffcc00"] }, fonts: { headings: "Fraunces" } });
-    // Both halves and the person's highlight.
+    // Both halves and a named default highlight (Default's own ocean).
     putTheme("duo.json", { ...DEFAULT_THEME, name: "Duo" });
+    // Both halves and the person's highlight, plainly "yours".
+    putTheme("plain.json", { ...DEFAULT_THEME, name: "Plain", highlight: "yours" });
     const page = async () => {
       const html = await (await fetch(base + "/", { headers: { cookie } })).text();
       const boot = JSON.parse(html.match(/id="boot">([\s\S]*?)<\/script>/)[1]);
@@ -1628,10 +1630,21 @@ test("the theme in use reaches the first paint, the boot data and both /looks an
     const duo = await (await post("/looks", { set: { themeId: "yours/duo.json" } })).json();
     assert.deepEqual(duo.theme.halves, ["light", "dark"]);
     assert.equal(duo.theme.fixedHighlight, false);
+    assert.equal(duo.theme.defaultAccent, "ocean", "the boot data names the theme's default accent");
     assert.deepEqual(Object.keys(duo.theme.clashes), ["light", "dark"]);
     first = await page();
     assert.match(first.tag, /data-theme="light"/, "Mode decides again");
-    assert.match(first.tag, /data-looks-accent="violet"/);
+    assert.doesNotMatch(first.tag, /data-looks-accent/, "the theme's default took the pick's place: ocean is the stylesheet's own");
+    const afterDuo = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.equal(afterDuo.looks.accent, "ocean", "a themeId save applies the theme's named default");
+
+    // An accent in the same write wins over a named default; "yours" leaves the pick alone.
+    await post("/looks", { set: { themeId: "yours/duo.json", accent: "violet" } });
+    const duoPick = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.equal(duoPick.looks.accent, "violet", "an accent in the same write wins over the named default");
+    await post("/looks", { set: { themeId: "yours/plain.json" } });
+    const plain = await (await fetch(base + "/looks", { headers: { cookie } })).json();
+    assert.equal(plain.looks.accent, "violet", "a yours theme keeps the person's pick");
 
     // A card's bundled heading font comes with its file, a system stack without.
     const { themes } = await (await fetch(base + "/themes", { headers: { cookie } })).json();

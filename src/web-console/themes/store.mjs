@@ -17,7 +17,7 @@ import { THEMES_DIR, ensureDir, writeJsonAtomic } from "../files.mjs";
 import { ACCENTS, DEFAULT_ACCENT, accentId } from "../public/palette.js";
 import { buildTheme, resolveHalf, stillCopy, svgDataUrl, svgWithColors } from "./build.mjs";
 import { checkTheme } from "./check.mjs";
-import { FONT_FILES } from "./names.mjs";
+import { FONT_FILES, highlightDefault, isFixedHighlight } from "./names.mjs";
 import { isDefaultSky } from "./skies.mjs";
 
 // The built-ins on three shelves: Default and the three starters, then the
@@ -253,8 +253,10 @@ function cardArt(theme, slot, resolved) {
 }
 
 // What the picker's card is drawn from: each half's page, panel, text, line,
-// highlight and status colors, resolved with the person's accent for a theme
-// that uses theirs, with its page art and corner figure.
+// highlight and status colors, resolved with the accent it is given for a theme
+// that uses the person's (the caller passes the saved one for the theme in use
+// and the theme's own default for the rest), with its page art and corner
+// figure.
 export function themeCard(theme, accent) {
   const quads = ACCENTS[accentId(accent)] || ACCENTS[DEFAULT_ACCENT];
   const card = {};
@@ -289,7 +291,8 @@ function skyBoot(sky) {
 }
 
 // What the page and the app need of the theme in use, without its art or its
-// file: { id, name, halves, fixedHighlight, clashes, values }, where `values` is the
+// file: { id, name, halves, fixedHighlight, defaultAccent, clashes, values },
+// where `values` is the
 // builder's flat list for the app shell. Built with the person's accent, as
 // themeCss() is. Falls back to Default as activeTheme() does.
 // Memoized like themeCss() (below): the first paint and every GET and POST
@@ -318,7 +321,10 @@ export function themeBootOf(entry, looks) {
     id: entry.id,
     name: entry.name,
     halves: ["light", "dark"].filter((h) => entry.theme[h]),
-    fixedHighlight: Boolean(entry.theme.highlight && entry.theme.highlight !== "yours"),
+    fixedHighlight: isFixedHighlight(entry.theme.highlight),
+    // The accent the pick starts at for a theme that names one (null for
+    // "yours" and fixed shades): a themeId save sets it.
+    defaultAccent: highlightDefault(entry.theme),
     // Per half, the highlight colors that read poorly in it (a theme using the
     // person's highlight only), for the Highlight row's marks.
     clashes: entry.clashes || null,

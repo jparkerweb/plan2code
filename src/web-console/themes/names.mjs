@@ -17,8 +17,11 @@
 //                                        ("bg-image": "linear-gradient(180deg, #fbf3e6, #f1e2cc)")
 //     },
 //     "dark": { ... },                   optional half, the same shape
-//     "highlight": "yours",              "yours" (the person's pick) or
-//                                        { "light": [fill, soft, ink, line], "dark": [...] } for the halves present
+//     "highlight": "yours",              "yours" (the person's pick, the global default when they
+//                                        have not made one), an accent name like "aqua" (the same,
+//                                        but the theme starts the pick at that color), or
+//                                        { "light": [fill, soft, ink, line], "dark": [...] } for the
+//                                        halves present (locked: no pick at all)
 //     "fonts": { "text", "headings", "code" },   each a BUNDLED_FONTS name or a stack ending in a generic family
 //     "corners": "soft",                 one of CORNERS
 //     "density": "normal",               one of DENSITIES
@@ -81,6 +84,15 @@ export const FIXED_NAMES = Object.freeze([
 
 // The four highlight shades, in the order a fixed highlight lists them.
 export const ACCENT_NAMES = Object.freeze(["accent", "accent-soft", "accent-ink", "accent-line"]);
+
+// The highlight's three forms: "yours" and an accent name are both the person's
+// pick (the name is the theme's default for it); only fixed shades lock it.
+export const isFixedHighlight = (highlight) => highlight !== null && typeof highlight === "object";
+
+// The accent a theme starts the pick at, or null when it has none ("yours", or
+// fixed shades). checkTheme() guarantees the name is an ACCENTS key.
+export const highlightDefault = (theme) =>
+  typeof theme.highlight === "string" && theme.highlight !== "yours" ? theme.highlight : null;
 
 // The color names an SVG may use in a {{name}} placeholder.
 export const SVG_COLOR_NAMES = Object.freeze([

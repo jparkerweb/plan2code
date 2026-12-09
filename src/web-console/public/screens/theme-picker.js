@@ -7,7 +7,8 @@
 // Make a theme, Import, Export and Fix it start the Themes skill in this
 // session, asking first when another skill is running (FR-32).
 
-import { activeThemeInfo, effectiveTheme, looks, reloadLooks, saveLooks, setThemeLink } from "../looks.js";
+import { activeThemeInfo, applyLooks, effectiveTheme, looks, reloadLooks, renderSwatches, saveLooks, setThemeLink } from "../looks.js";
+import { DEFAULT_ACCENT } from "../palette.js";
 import { groupThemes, switchedNote } from "../themes.js";
 import { themeCardNode, wireThemeCardKeys } from "../theme-cards.js";
 import { RESET_UNDO_MS } from "../prefs.js";
@@ -95,9 +96,12 @@ function drawPicker() {
 /* ------------------------------------------------------------ applying */
 
 // Apply a theme by id and save it: the server builds its stylesheet and
-// looks.js swaps the link once it answers.
+// looks.js swaps the link once it answers. A theme naming a default highlight
+// starts the pick there; the swatches still change it after.
 function applyTheme(id) {
   looks.themeId = id;
+  const entry = entryOf(id);
+  if (entry && entry.defaultAccent) looks.accent = entry.defaultAccent;
   return saveLooks();
 }
 
@@ -111,20 +115,35 @@ function pickCard(id) {
   detailError = "";
   if (entry.broken || id === activeId()) {
     // The theme in use, picked while a Themes skill draft is up: back to it.
-    if (!entry.broken && draftShowing) endDraft(id);
+    // Its default accent lands too, so a deliberate pick gets an Undo.
+    if (!entry.broken && draftShowing) {
+      const beforeAccent = looks.accent;
+      endDraft(id);
+      if (looks.accent !== beforeAccent) {
+        showWayBack(switchedNote(entry.name), () => {
+          looks.accent = beforeAccent;
+          saveLooks();
+          drawPicker();
+        });
+      }
+    }
     drawPicker();
     focusCard(id);
     return;
   }
-  const before = looks.themeId;
+  const before = { themeId: looks.themeId, accent: looks.accent };
   // Saving a themeId ends any Themes skill draft on preview (routes.mjs).
   draftShowing = false;
   applyTheme(id);
   drawPicker();
   focusCard(id);
   showWayBack(switchedNote(entry.name), () => {
-    selectedId = before;
-    applyTheme(before);
+    selectedId = before.themeId;
+    // Back exactly as it was: the pick's accent comes back, not the old
+    // theme's own default.
+    looks.themeId = before.themeId;
+    looks.accent = before.accent;
+    saveLooks();
     drawPicker();
   });
 }
@@ -137,12 +156,12 @@ function focusCard(id) {
 // Use Default, the key and the console command all land here: Default at once,
 // the theme left as it was in the picker, and Undo for a few seconds.
 export function useDefault() {
-  const before = looks.themeId;
+  const before = { themeId: looks.themeId, accent: looks.accent };
   const onDraft = draftShowing;
-  const changed = before !== DEFAULT_THEME_ID || activeId() !== DEFAULT_THEME_ID || onDraft;
+  const changed = before.themeId !== DEFAULT_THEME_ID || activeId() !== DEFAULT_THEME_ID || onDraft;
   // Saved Default already, with a draft up: saving the same id posts nothing,
   // so the draft is ended by saying Default to the server directly.
-  if (before === DEFAULT_THEME_ID && onDraft) endDraft(DEFAULT_THEME_ID);
+  if (before.themeId === DEFAULT_THEME_ID && onDraft) endDraft(DEFAULT_THEME_ID);
   else if (changed) applyTheme(DEFAULT_THEME_ID);
   draftShowing = false;
   selectedId = DEFAULT_THEME_ID;
@@ -154,15 +173,23 @@ export function useDefault() {
   }
   showWayBack(
     switchedNote("Default"),
-    before !== DEFAULT_THEME_ID
+    wayBackChanged(before)
       ? () => {
-          selectedId = before;
-          applyTheme(before);
+          selectedId = before.themeId;
+          looks.themeId = before.themeId;
+          looks.accent = before.accent;
+          saveLooks();
           if (listed) drawPicker();
         }
       : null
   );
 }
+
+// The accent a reset to Default writes (its theme's own default, ocean when
+// the list has not loaded): an Undo is owed whenever the look actually moves.
+const wayBackChanged = (before) =>
+  before.themeId !== DEFAULT_THEME_ID ||
+  before.accent !== ((entryOf(DEFAULT_THEME_ID) || {}).defaultAccent || DEFAULT_ACCENT);
 
 // The console's `theme default` writes { theme: { reset } } into the session:
 // once per new reset, read looks.json again (it already says Default) and say
@@ -176,17 +203,19 @@ export function noticeThemeReset(theme, firstLoad) {
   }
   if (!reset || reset === seenReset) return;
   seenReset = reset;
-  const before = looks.themeId;
+  const before = { themeId: looks.themeId, accent: looks.accent };
   reloadLooks().then((read) => {
     if (!read) return;
     selectedId = DEFAULT_THEME_ID;
     if (listed) drawPicker();
     showWayBack(
       switchedNote("Default"),
-      before !== DEFAULT_THEME_ID
+      wayBackChanged(before)
         ? () => {
-            selectedId = before;
-            applyTheme(before);
+            selectedId = before.themeId;
+            looks.themeId = before.themeId;
+            looks.accent = before.accent;
+            saveLooks();
             if (listed) drawPicker();
           }
         : null
@@ -227,7 +256,15 @@ function relinkTheme(draft) {
 // once a themeId is saved through POST /looks, even the one already saved.
 function endDraft(id) {
   draftShowing = false;
-  fetch("looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ set: { themeId: id } }) })
+  const entry = entryOf(id);
+  const set = entry && entry.defaultAccent ? { themeId: id, accent: entry.defaultAccent } : { themeId: id };
+  // The page's accent follows what the file just got: a theme's own default.
+  if (set.accent && set.accent !== looks.accent) {
+    looks.accent = set.accent;
+    applyLooks();
+    renderSwatches();
+  }
+  fetch("looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ set }) })
     .catch(() => {})
     .finally(() => relinkTheme(null));
 }

@@ -47,7 +47,20 @@
       "bg-image": "linear-gradient(180deg, #0c2333, #07151f)"
     }
   },
-  "highlight": "yours",
+  "highlight": {
+    "light": [
+      "#0e74a7",
+      "#ebf5fa",
+      "#ffffff",
+      "#85b9d3"
+    ],
+    "dark": [
+      "#21a9ed",
+      "#182b35",
+      "#0c1417",
+      "#325c71"
+    ]
+  },
   "fonts": {
     "text": "Nunito",
     "headings": "Nunito",

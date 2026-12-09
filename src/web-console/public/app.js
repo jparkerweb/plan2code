@@ -68,6 +68,15 @@ wireLoopSetup();
 wireChrome();
 startClock();
 
+// The theme's page art ends where the footer begins, so its bottom edge is not
+// hidden behind the footer: themes/build.mjs insets body::before by this.
+{
+  const foot = document.querySelector(".footer");
+  if (foot && typeof ResizeObserver === "function") {
+    new ResizeObserver(() => document.documentElement.style.setProperty("--footer-h", `${foot.offsetHeight}px`)).observe(foot);
+  }
+}
+
 // Screens draw again through state.js's redraw(); the render loop answers it.
 onRedraw(render);
 // The state came with the page, so the real screen is drawn in this same

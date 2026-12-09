@@ -45,7 +45,7 @@
       "focus": "#7e9cd8"
     }
   },
-  "highlight": "yours",
+  "highlight": "mono",
   "fonts": {
     "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
     "headings": "Fraunces",

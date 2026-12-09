@@ -47,7 +47,7 @@
       "bg-image": "linear-gradient(180deg, #10141a, #0b0e12)"
     }
   },
-  "highlight": "yours",
+  "highlight": "slate",
   "fonts": {
     "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
     "headings": "Archivo",

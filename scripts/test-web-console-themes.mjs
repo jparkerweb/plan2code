@@ -16,7 +16,7 @@ import { checkTheme } from "../src/web-console/themes/check.mjs";
 import { ratio, mix, checkHalf, clashingHighlights, gradientColors } from "../src/web-console/themes/contrast.mjs";
 import { resolveHalf, buildTheme, svgWithColors, stillCopy, svgDataUrl, LOOSE_TEXT } from "../src/web-console/themes/build.mjs";
 import { SKIES, resolveSky } from "../src/web-console/themes/skies.mjs";
-import { OVERRIDE_NAMES, SVG_COLOR_NAMES, FORMAT, DEFAULTS, BUNDLED_FONTS, FONT_FILES, SKY_RECIPES, CALM_MIN_SECONDS } from "../src/web-console/themes/names.mjs";
+import { OVERRIDE_NAMES, SVG_COLOR_NAMES, FORMAT, DEFAULTS, BUNDLED_FONTS, FONT_FILES, SKY_RECIPES, CALM_MIN_SECONDS, highlightDefault, isFixedHighlight } from "../src/web-console/themes/names.mjs";
 import { SERVABLE } from "../src/web-console/static.mjs";
 import { BUILTIN_ORDER, themeCard } from "../src/web-console/themes/store.mjs";
 
@@ -126,6 +126,7 @@ const GOOD = {
   "Default": DEFAULT_TEXT,
   "a one-half dark theme": { format: 1, name: "Night", dark: { colors: { ...DEFAULT.dark.colors } }, sky: { recipe: "fireflies", idle: "still" } },
   "a fixed-highlight theme": theme({ name: "Fixed", highlight: { light: [...ACCENTS.ocean.light], dark: [...ACCENTS.ocean.dark] }, corners: "sharp", density: "compact", fonts: { text: "Atkinson Hyperlegible Next", code: "ui-monospace, Menlo, monospace" } }),
+  "a theme with a named default highlight": theme({ name: "Defaulted", highlight: "aqua" }),
   "a theme with calm art": theme({ name: "Calm", art: { waiting: { svg: CALM_ART, calm: true }, corner: { svg: svg('<path d="M0 0L10 10" stroke="{{line}}"/>') } }, seeThrough: 10, sky: { shapes: [svg('<circle r="1" fill="{{ink-3}}"/>')], colors: ["ink-3", "highlight"], motion: "rise", idle: "moving", calm: true } }),
 };
 
@@ -141,6 +142,11 @@ test("themes: every good file passes the checker, normalized to the newest forma
   assert.deepEqual(night.clashes.light, undefined);
   assert.ok(Array.isArray(night.clashes.dark), "a yours theme lists its clashing highlight colors");
   assert.equal(checkTheme(GOOD["a fixed-highlight theme"]).clashes, undefined, "a fixed highlight has no clash list");
+  const defaulted = checkTheme(GOOD["a theme with a named default highlight"]);
+  assert.equal(defaulted.theme.highlight, "aqua", "a named default stays a string");
+  assert.equal(highlightDefault(defaulted.theme), "aqua");
+  assert.equal(isFixedHighlight(defaulted.theme.highlight), false, "a named default is still the person's pick");
+  assert.ok(Array.isArray(defaulted.clashes.light), "a named default still lists its clashing highlight colors");
 });
 
 /* -------------------------------------------------------------- hostile files */
@@ -176,6 +182,8 @@ const HOSTILE = [
   ["a url() in the page background", theme({ light: { colors: { ...DEFAULT.light.colors }, overrides: { "bg-image": "linear-gradient(#ffffff, #000000), url(https://x.test/a.png)" } } }), "The light override bg-image is not none or a gradient of plain colors"],
   ["a shadow base out of range", theme({ dark: { colors: { ...DEFAULT.dark.colors }, overrides: { "shadow-ink": "0, 0, 256" } } }), "The dark override shadow-ink is not three numbers from 0 to 255, like 0, 0, 0"],
   ["a lone surrogate in art text", theme({ art: { corner: { svg: svg("<text>\ud800</text>") } } }), "Corner figure: the text holds the character U+D800, which is not allowed"],
+  ["an unknown accent name", theme({ highlight: "blue" }), "The highlight names blue, which is not a highlight color the picker offers"],
+  ["a number as the highlight", theme({ highlight: 7 }), 'The highlight must be "yours", an accent name or fixed light and dark shades'],
 ];
 
 test("themes: every hostile file is broken, with the reason naming the place and the part", () => {
@@ -329,7 +337,7 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   assert.match(ruleFor(css, LOOSE_TEXT.join(",")), /width:fit-content;background:var\(--panel\);.*box-shadow:0 0 0 calc\(6px \* var\(--density\)\) var\(--panel\)/, "loose text gets a solid plate over page art");
   assert.equal(ruleFor(css, ".learn-line"), ".learn-line{background:var(--panel)}", "the Learning row gets a solid fill over page art");
   assert.match(ruleFor(css, ".wake::before"), /background-image:var\(--art-waiting\)/);
-  assert.match(ruleFor(css, "body::after"), /position:fixed;right:0;bottom:0;width:240px;height:160px/);
+  assert.match(ruleFor(css, "body::after"), /position:fixed;right:0;bottom:var\(--footer-h,0px\);width:240px;height:160px/);
   assert.ok(css.includes("@media (max-width: 999px){body::after{display:none}}"), "the corner figure hides on a narrow window");
   for (const sel of ["body::before", ".rail::before", "body::after"]) {
     assert.match(ruleFor(css, sel), /content:"";pointer-events:none;z-index:var\(--z-art\)/, `${sel} carries no text and takes no clicks`);
@@ -521,8 +529,9 @@ test("themes: Default passes the shared check with no warnings in both halves, f
 
 // The clashes each built-in that uses the person's highlight keeps on purpose,
 // by half: empty today, so a palette change that makes a highlight color read
-// badly fails here and is noticed. Fjord, Blueprint, Nightshade, Outrun and
-// Pixel Garden bring a highlight of their own, so they have none to pin.
+// badly fails here and is noticed. Fjord, Blueprint, Nightshade, Deep Sea, Outrun
+// and Pixel Garden bring a locked highlight of their own, so they have none to
+// pin.
 const STARTER_CLASHES = {
   campfire: { light: [], dark: [] },
   arcade: { light: [], dark: [] },
@@ -538,11 +547,32 @@ const STARTER_CLASHES = {
   rosewood: { light: [], dark: [] },
   macaron: { light: [], dark: [] },
   sakura: { light: [], dark: [] },
-  "deep-sea": { light: [], dark: [] },
   aurora: { light: [], dark: [] },
   orbit: { light: [], dark: [] },
 };
-const FIXED_HIGHLIGHT = ["fjord", "blueprint", "nightshade", "outrun", "pixel-garden"];
+// The accent each changeable built-in starts the highlight pick at (Default's
+// is the global ocean); pinned so a quiet default change is noticed. A default
+// must never sit in its own theme's clash list.
+const STARTER_DEFAULTS = {
+  default: "ocean",
+  campfire: "rust",
+  arcade: "magenta",
+  slate: "slate",
+  graphite: "steel",
+  paper: "brown",
+  solstice: "gold",
+  evergreen: "moss",
+  groove: "coral",
+  mirage: "clay",
+  skyline: "graphite",
+  "ink-wave": "mono",
+  rosewood: "mauve",
+  macaron: "lemon",
+  sakura: "rose",
+  aurora: "aqua",
+  orbit: "indigo",
+};
+const FIXED_HIGHLIGHT = ["fjord", "blueprint", "nightshade", "deep-sea", "outrun", "pixel-garden"];
 // The built-ins drawn for one half only, by design: that half and nothing else.
 const ONE_HALF = { "pixel-garden": ["light"] };
 
@@ -560,7 +590,11 @@ test("themes: every built-in passes with no warnings, has both halves unless it 
       assert.ok(Buffer.byteLength(piece.svg) < 20 * 1024, `${stem} ${slot} art is under 20 KB`);
     }
     if (stem in STARTER_CLASHES) assert.deepEqual(r.clashes, STARTER_CLASHES[stem], `${stem} clashes`);
-    else if (stem !== "default") assert.ok(FIXED_HIGHLIGHT.includes(stem) && r.theme.highlight !== "yours", `${stem} pins its clashes or brings its own highlight`);
+    else if (stem !== "default") assert.ok(FIXED_HIGHLIGHT.includes(stem) && isFixedHighlight(r.theme.highlight), `${stem} pins its clashes or brings its own highlight`);
+    if (stem in STARTER_DEFAULTS) {
+      assert.equal(highlightDefault(r.theme), STARTER_DEFAULTS[stem], `${stem} default highlight`);
+      for (const half of Object.keys(r.clashes || {})) assert.ok(!r.clashes[half].includes(STARTER_DEFAULTS[stem]), `${stem}'s default never clashes in ${half}`);
+    }
     assert.ok(r.theme.description && r.theme.author === "Plan2Code" || stem === "default", `${stem} has a description and an author`);
   }
 });

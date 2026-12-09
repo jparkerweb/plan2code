@@ -15,7 +15,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ACCENTS, DEFAULT_ACCENT } from "../public/palette.js";
 import { mix, ratio } from "./contrast.mjs";
-import { ACCENT_NAMES, BUNDLED_FONTS, DEFAULTS, FIXED_NAMES, FONT_FILES, FONT_SLOTS, OVERRIDE_NAMES, SHADOW_NAMES, SVG_ANIMATION_ELEMENTS } from "./names.mjs";
+import { ACCENT_NAMES, BUNDLED_FONTS, DEFAULTS, FIXED_NAMES, FONT_FILES, FONT_SLOTS, OVERRIDE_NAMES, SHADOW_NAMES, SVG_ANIMATION_ELEMENTS, isFixedHighlight } from "./names.mjs";
 import { hotShape, isDefaultSky, resolveSky } from "./skies.mjs";
 import { readSvg, writeSvg } from "./svg-read.mjs";
 
@@ -87,7 +87,8 @@ const darker = (a, b) => (ratio(a, "#000000") <= ratio(b, "#000000") ? a : b);
 
 // The full token map for one half: every OVERRIDE_NAMES token plus the four
 // highlight shades. accentQuad is the person's pick ([fill, soft, ink, line]),
-// used when the theme's highlight is "yours"; it falls back to Default's ocean.
+// used when the theme's highlight is theirs ("yours" or an accent name); it
+// falls back to Default's ocean.
 export function resolveHalf(theme, half, accentQuad) {
   const source = theme[half];
   if (!source) throw new Error(`The theme has no ${half} half`);
@@ -111,7 +112,7 @@ export function resolveHalf(theme, half, accentQuad) {
   for (const [name, value] of Object.entries(source.overrides || {})) {
     out[name] = /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : value;
   }
-  const quad = theme.highlight && theme.highlight !== "yours" ? theme.highlight[half] : accentQuad || ACCENTS[DEFAULT_ACCENT][half];
+  const quad = isFixedHighlight(theme.highlight) ? theme.highlight[half] : accentQuad || ACCENTS[DEFAULT_ACCENT][half];
   ACCENT_NAMES.forEach((name, i) => { out[name] = quad[i].toLowerCase(); });
   return out;
 }
@@ -194,10 +195,10 @@ function rule(selector, media, decls) {
 // The color tokens for each half the theme has, under the half's selectors:
 // every OVERRIDE_NAMES token, so the art, overlay and shadow tokens too (derived
 // or inherited from Default, then the half's own overrides). The highlight
-// shades are written only for a fixed highlight: a "yours" theme leaves them to
-// the person's pick.
+// shades are written only for a fixed highlight: a theme using the person's
+// pick leaves them to it.
 export function colorRules(theme, resolvedByHalf) {
-  const fixed = theme.highlight && theme.highlight !== "yours";
+  const fixed = isFixedHighlight(theme.highlight);
   let css = "";
   for (const half of ["light", "dark"]) {
     const resolved = resolvedByHalf[half];
@@ -345,7 +346,7 @@ export function artRules(theme, resolvedByHalf) {
   const page = [at.pattern, at.background].filter(Boolean);
   if (page.length) {
     const both = page.length === 2;
-    css += rule("body::before", "", `${ART_LAYER};position:fixed;inset:0;background-image:${page.map(shown).join(",")};` +
+    css += rule("body::before", "", `${ART_LAYER};position:fixed;inset:0 0 var(--footer-h,0px) 0;background-image:${page.map(shown).join(",")};` +
       `background-size:${both ? "auto,cover" : at.pattern ? "auto" : "cover"};` +
       `background-repeat:${both ? "repeat,no-repeat" : at.pattern ? "repeat" : "no-repeat"};` +
       `background-position:${both ? "0 0,center" : at.pattern ? "0 0" : "center"}`);
@@ -367,7 +368,7 @@ export function artRules(theme, resolvedByHalf) {
     css += rule(".launching.starting .launch-stage > *", "", "display:none");
   }
   if (at.corner) {
-    css += rule("body::after", "", `${ART_LAYER};position:fixed;right:0;bottom:0;width:240px;height:160px;background:${shown(at.corner)} right bottom/contain no-repeat`);
+    css += rule("body::after", "", `${ART_LAYER};position:fixed;right:0;bottom:var(--footer-h,0px);width:240px;height:160px;background:${shown(at.corner)} right bottom/contain no-repeat`);
     css += rule("body::after", "@media (max-width: 999px)", "display:none");
   }
   return css + motionRules(pieces);

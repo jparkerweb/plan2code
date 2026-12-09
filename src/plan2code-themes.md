@@ -32,7 +32,7 @@ The FIRST thing you do, before anything else in this file: **terminal** or **web
 - Read the shape from `template` and the limits from `check`, rather than from memory. In short:
   - `format` (the newest number `template` writes), `name` (1 to 40 characters), optional `author` and `description`.
   - A `light` half, a `dark` half or both. Each has `colors` (`page`, `panel`, `ink`, `line`, `ok`, `warn`, `working`, each `#rrggbb`); the console derives the rest. Optional `overrides` set a single named token (only names `template` shows).
-  - `highlight`: `"yours"` (the person's own highlight color) or four fixed colors per half (fill, tint, label, border).
+  - `highlight`: `"yours"` (the person's own highlight color), an accent name like `"aqua"` (the same, but the theme starts the pick at that color), or four fixed colors per half (fill, tint, label, border; locked, no pick at all).
   - `fonts` (`text`, `headings`, `code`): one of the six bundled fonts (Atkinson Hyperlegible Next, Nunito, Fraunces, JetBrains Mono, Archivo, Martian Mono) or a font stack ending in a generic family such as `sans-serif`. No other font files.
   - `corners` (`sharp`, `soft`, `round`), `density` (`compact`, `normal`, `roomy`), `seeThrough` (0 to 15, percent, for cards and the side panel).
   - `art`: up to five places, each `{ "svg": "<svg ...>", "calm": false }`: `background` (covers the window), `pattern` (a tile repeated at its own size: it needs `width` and `height` on its `<svg>`), `column` (Planny's 250px column), `waiting` (centered on waiting screens, in Planny's place on a skill's starting screen, at most about 320px tall), `corner` (bottom right, at most 160px tall, hidden on narrow windows).

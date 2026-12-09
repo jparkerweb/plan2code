@@ -256,8 +256,12 @@ function checkStructure(input) {
   for (const h of halves) checkHalfShape(h, theme[h]);
 
   const highlight = theme.highlight === undefined ? DEFAULTS.highlight : theme.highlight;
-  if (highlight !== "yours") {
-    if (!isObject(highlight)) fail('The highlight must be "yours" or fixed light and dark shades');
+  if (typeof highlight === "string") {
+    if (highlight !== "yours" && !Object.hasOwn(ACCENTS, highlight)) {
+      fail(`The highlight names ${highlight}, which is not a highlight color the picker offers`);
+    }
+  } else {
+    if (!isObject(highlight)) fail('The highlight must be "yours", an accent name or fixed light and dark shades');
     onlyKeys(highlight, halves, "the highlight");
     for (const h of halves) {
       const quad = highlight[h];
@@ -312,7 +316,7 @@ export function checkTheme(input, { bytes } = {}) {
     }
     const theme = checkStructure(parsed);
     const warnings = [];
-    const yours = theme.highlight === "yours";
+    const yours = typeof theme.highlight === "string";
     const clashes = {};
     for (const half of ["light", "dark"]) {
       if (!theme[half]) continue;

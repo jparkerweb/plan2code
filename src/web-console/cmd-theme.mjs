@@ -9,7 +9,8 @@ import { LOOKS_FILE, ensureDir, nowIso, readJson, updateState, writeJsonAtomic }
 import { listHandles, pidAlive, projectRoot } from "./sessions.mjs";
 import { applyPatch, isDraftName, themeProblems } from "./patches.mjs";
 import { checkTheme } from "./themes/check.mjs";
-import { DEFAULT_THEME_ID } from "./themes/store.mjs";
+import { highlightDefault } from "./themes/names.mjs";
+import { DEFAULT_THEME_ID, readThemeById } from "./themes/store.mjs";
 
 // The CLI's own pieces, handed over by console.mjs through useCli() before
 // any command runs: console.mjs runs on import, so it cannot be imported back.
@@ -83,7 +84,9 @@ export function cmdTheme() {
   if (args._[0] !== "default" || args._.length > 1) die(USAGE, 2);
 
   ensureDir(path.dirname(LOOKS_FILE));
-  const looks = { ...(readJson(LOOKS_FILE, null)?.looks || {}), themeId: DEFAULT_THEME_ID };
+  const fallback = readThemeById(DEFAULT_THEME_ID);
+  const accent = fallback && fallback.theme ? highlightDefault(fallback.theme) : null;
+  const looks = { ...(readJson(LOOKS_FILE, null)?.looks || {}), themeId: DEFAULT_THEME_ID, ...(accent ? { accent } : {}) };
   writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
 
   const dirs = args.session || args.sid ? [mustSession()] : listHandles(projectRoot()).filter((h) => h.stateDir && pidAlive(h.pid)).map((h) => h.stateDir);
