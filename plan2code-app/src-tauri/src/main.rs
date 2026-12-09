@@ -10,7 +10,7 @@ use plan2code_app_lib::agents::{self, Agent, PermissionMode};
 use plan2code_app_lib::announce::{AnnounceServer, PageNotice};
 use plan2code_app_lib::attention::{self, Badge, Signal};
 use plan2code_app_lib::console_supervisor::{
-    app_origin, origin_of, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
+    app_origin, origin_of, session_has_ended, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
 };
 #[cfg(unix)]
 use plan2code_app_lib::console_supervisor::{
@@ -1481,14 +1481,22 @@ fn console_start_impl(state: &AppState) -> Result<serde_json::Value, String> {
     let alive = !probe.stopped() && probe.alive();
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     let sup = guard.as_mut().ok_or(NO_DASHBOARD_YET)?;
+    // An ended session is never started again: the window keeps the page it
+    // has (its finish, read-only), told so by `ended` in the answer.
     if !alive && sup.probe() == probe {
+        if sup.ended() {
+            let mut session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
+            session["ended"] = serde_json::Value::Bool(true);
+            return Ok(session);
+        }
         sup.reopen()?;
     }
     serde_json::to_value(sup.session()).map_err(|e| e.to_string())
 }
 
-/// The bar's poll: none (never started or stopped on purpose), running, or
-/// dead (started but not answering).
+/// The bar's poll: none (never started or stopped on purpose), running, dead
+/// (started but not answering) or ended (not answering, or stopped, and its
+/// session ended: a Done press or a stop after a real finish, never reopened).
 #[tauri::command(async)]
 fn console_status(state: State<'_, AppState>) -> serde_json::Value {
     console_status_impl(&state)
@@ -1498,16 +1506,31 @@ fn console_status(state: State<'_, AppState>) -> serde_json::Value {
 fn console_status_impl(state: &AppState) -> serde_json::Value {
     let none = serde_json::json!({ "state": "none", "url": null });
     let seen = state.console.lock().ok().and_then(|guard| {
-        guard
-            .as_ref()
-            .map(|sup| (sup.probe(), sup.session().url.clone()))
+        guard.as_ref().map(|sup| {
+            (
+                sup.probe(),
+                sup.session().url.clone(),
+                sup.session().sid.clone(),
+            )
+        })
     });
     match seen {
-        Some((probe, _)) if probe.stopped() => none,
-        Some((probe, url)) if probe.health() => {
+        // A stop (the bar's, or a restart's first half) of an ended session
+        // is still that session ending: it is never started again either.
+        Some((probe, url, sid)) if probe.stopped() => {
+            if session_has_ended(&sid) {
+                serde_json::json!({ "state": "ended", "url": url })
+            } else {
+                none
+            }
+        }
+        Some((probe, url, _)) if probe.health() => {
             serde_json::json!({ "state": "running", "url": url })
         }
-        Some((_, url)) => serde_json::json!({ "state": "dead", "url": url }),
+        Some((_, url, sid)) if session_has_ended(&sid) => {
+            serde_json::json!({ "state": "ended", "url": url })
+        }
+        Some((_, url, _)) => serde_json::json!({ "state": "dead", "url": url }),
         None => none,
     }
 }
@@ -1525,7 +1548,7 @@ fn console_stop_impl(state: &AppState) -> Result<(), String> {
     settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(sup) = guard.as_mut() {
-        sup.stop()?;
+        sup.stop_for_restart()?;
     }
     Ok(())
 }
@@ -3063,6 +3086,72 @@ mod tests {
             "the same session"
         );
         assert_eq!(console_status_impl(&state)["state"], "running");
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    #[test]
+    fn the_poll_tells_an_ended_session_from_a_crashed_one() {
+        let Some((_env, sup)) = real_console() else {
+            return;
+        };
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        let state = state_for("project-a");
+        let sid = sup.session().sid.clone();
+        let probe = sup.probe();
+        *state.console.lock().unwrap() = Some(sup);
+        let until_down = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            while probe.alive() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            assert!(!probe.alive(), "the console still answered");
+        };
+
+        // Gone with no finish (a crash, or the app's own forced stop): dead.
+        plan2code_app_lib::console_supervisor::stop_console_session(&console_dir, &project, &sid)
+            .expect("stop with no finish");
+        until_down();
+        assert_eq!(console_status_impl(&state)["state"], "dead");
+
+        // A real finish, then a stop: the session ended, and the window keeps it.
+        let mut post = std::process::Command::new("node")
+            .arg(console_dir.join("console.mjs"))
+            .args(["post", "--session", &sid, "--file", "-"])
+            .current_dir(&project)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("run console.mjs post");
+        std::io::Write::write_all(
+            post.stdin.as_mut().unwrap(),
+            br#"{"finish":{"headline":"All done","body":"Done."}}"#,
+        )
+        .unwrap();
+        drop(post.stdin.take());
+        assert!(post.wait().unwrap().success(), "the finish was posted");
+        plan2code_app_lib::console_supervisor::stop_console_session(&console_dir, &project, &sid)
+            .expect("stop after the finish");
+        let status = console_status_impl(&state);
+        assert_eq!(status["state"], "ended");
+        assert!(status["url"].is_string(), "the url still comes back");
+
+        let session = console_start_impl(&state).expect("a start keeps the ended page");
+        assert_eq!(session["sid"].as_str(), Some(sid.as_str()));
+        assert_eq!(
+            session["ended"], true,
+            "the window is told to keep its page"
+        );
+        assert!(!probe.alive(), "an ended session is not started again");
+        assert_eq!(console_status_impl(&state)["state"], "ended");
+
+        // The bar's stop, or a restart's first half: still ended, never none.
+        console_stop_impl(&state).unwrap();
+        assert_eq!(console_status_impl(&state)["state"], "ended");
+        let session = console_start_impl(&state).expect("a start after the stop");
+        assert_eq!(session["ended"], true);
+        assert!(!probe.alive(), "still not started again");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
     }
 

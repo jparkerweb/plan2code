@@ -37,6 +37,8 @@ import {
   backdate,
   readState,
   clientFor,
+  openSession,
+  waitOnce,
 } from "./web-console-test-helpers.mjs";
 
 let sid;
@@ -1233,10 +1235,193 @@ test("stop --force stops a session with no finish, and stop --all does so unchan
   assert.equal(await healthOf(one.json.url), 0);
 
   const two = cli(["open", "--file", payload("stop-all.json", BASE), "--no-open"]);
+  // A real finish on it, so the check below shows --all records no ending.
+  cli(["post", "--session", two.json.sid, "--file", payload("stop-all-finish.json", { finish: { headline: "Test done" } })]);
   const all = cli(["stop", "--all"]);
   assert.equal(all.status, 0);
   assert.ok(all.json.stopped >= 1, "--all needs no finish");
   assert.equal(await healthOf(two.json.url), 0);
+  assert.equal(readState(two.json.session).ended, undefined, "--all ends handles, not a finished session");
+  assert.equal(readState(one.json.session).ended, undefined, "--force with no finish writes no ending");
+});
+
+/* ------------------------------------------------- the ended record */
+
+// A stop after a real finish, or a Done press, ends a session for good: its
+// state.json carries `ended`, so no resume, page or app treats it as live.
+test("stop after a real finish writes ended by stop; a Paused finish does not", () => {
+  const real = cli(["open", "--file", payload("ended-real.json", BASE), "--no-open"]);
+  cli(["post", "--session", real.json.sid, "--file", payload("ended-real-finish.json", { finish: { headline: "Phase 1 is done" } })]);
+  assert.equal(cli(["stop", "--session", real.json.sid]).status, 0);
+  const ended = readState(real.json.session).ended;
+  assert.equal(ended.by, "stop");
+  assert.ok(!Number.isNaN(Date.parse(ended.at)), "ended.at is a time");
+
+  const paused = cli(["open", "--file", payload("ended-paused.json", BASE), "--no-open"]);
+  cli(["post", "--session", paused.json.sid, "--file", payload("ended-paused-finish.json", { finish: { headline: "Paused: answers saved", command: "/plan2code-1-plan" } })]);
+  assert.equal(cli(["stop", "--session", paused.json.sid]).status, 0);
+  assert.equal(readState(paused.json.session).ended, undefined, "a Paused finish is a bookmark, still live");
+
+  const forced = cli(["open", "--file", payload("ended-forced.json", BASE), "--no-open"]);
+  cli(["post", "--session", forced.json.sid, "--file", payload("ended-forced-finish.json", { finish: { headline: "Test done" } })]);
+  cli(["stop", "--session", forced.json.sid, "--force"]);
+  assert.equal(readState(forced.json.session).ended.by, "stop", "--force with a real finish writes it too");
+});
+
+test("a Done press writes ended by done and still saves the press; a later stop keeps by done", async () => {
+  const s = openSession();
+  try {
+    cli(["post", "--session", s.sid, "--file", payload("done-finish.json", { finish: { headline: "Test done" } })]);
+    const res = await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" });
+    assert.equal(res.status, 200);
+    assert.equal(readState(s.session).ended.by, "done");
+    assert.ok(fs.existsSync(path.join(s.session, "result.json")), "the waiting agent still collects Done");
+    assert.equal(waitOnce(s.sid).code, 0);
+    cli(["stop", "--session", s.sid]);
+    assert.equal(readState(s.session).ended.by, "done", "the first cause is kept");
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+test("a plain resume and a same-workflow resume keep ended; a launch into another workflow clears it", async () => {
+  const s = openSession();
+  try {
+    cli(["post", "--session", s.sid, "--file", payload("resume-ended-finish.json", { finish: { headline: "Test done" } })]);
+    assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    waitOnce(s.sid);
+    cli(["open", "--resume", s.sid, "--no-open"]);
+    assert.equal(readState(s.session).ended.by, "done", "a plain resume keeps it");
+    cli(["open", "--resume", s.sid, "--workflow", BASE.workflow]);
+    assert.equal(readState(s.session).ended.by, "done", "the same workflow again keeps it");
+    // Review is an inline switch, not a hop: switchWorkflow() never runs, so
+    // only the resume's own rule can take the record down.
+    cli(["open", "--resume", s.sid, "--workflow", "review", "--no-open"]);
+    assert.equal(readState(s.session).ended, undefined, "an inline launch into another workflow clears it");
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+test("in the app, a fresh open of the same workflow adopts an ended window session and clears ended", async () => {
+  const s = openSession();
+  try {
+    cli(["post", "--session", s.sid, "--file", payload("adopt-ended-finish.json", { finish: { headline: "Test done" } })]);
+    assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    waitOnce(s.sid);
+    assert.equal(readState(s.session).ended.by, "done");
+    const res = cli(["open", "--workflow", BASE.workflow], {
+      env: { PLAN2CODE_IN_APP: "1", PLAN2CODE_CONSOLE_SID: s.sid, PLAN2CODE_APP_ANNOUNCE: "http://127.0.0.1:1/x", PLAN2CODE_APP_TOKEN: "t" },
+    });
+    assert.equal(res.json.sid, s.sid, "the window's session was adopted");
+    assert.equal(readState(s.session).ended, undefined, "a new run of the same skill is live again");
+    assert.equal((await s.send("/submit", { actions: [{ i: "q1", type: "answer", kind: "choice", k: "A" }], reply: "a" })).status, 200);
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+test("status shows ended: true only for an ended session, single and list", async () => {
+  const done = openSession();
+  const live = openSession();
+  try {
+    cli(["post", "--session", done.sid, "--file", payload("status-ended-finish.json", { finish: { headline: "Test done" } })]);
+    assert.equal((await done.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    assert.equal(cli(["status", "--session", done.sid]).json.ended, true);
+    assert.equal("ended" in cli(["status", "--session", live.sid]).json, false, "a live session leaves the key out");
+    const rows = cli(["status", "--limit", "200"]).json.sessions;
+    assert.equal(rows.find((r) => r.sid === done.sid).ended, true);
+    assert.equal("ended" in rows.find((r) => r.sid === live.sid), false);
+  } finally {
+    cli(["stop", "--session", done.sid, "--force"]);
+    cli(["stop", "--session", live.sid, "--force"]);
+  }
+});
+
+// An idle wait under a real finish on a live session says a button is still
+// to come, so the agent keeps waiting instead of ending its turn on text.
+test("an idle wait says button: true under a real finish, and not under a pause, no finish or an ended session", async () => {
+  const s = openSession();
+  try {
+    const idle = () => {
+      const got = waitOnce(s.sid, 1);
+      assert.equal(got.code, 10, "nobody pressed anything: the wait is idle");
+      return got.out;
+    };
+    assert.equal("button" in idle(), false, "no finish, no button");
+
+    cli(["post", "--session", s.sid, "--file", payload("button-paused.json", { finish: { headline: "Paused: answers saved", command: "/plan2code-1-plan" } })]);
+    assert.equal("button" in idle(), false, "a pause waits for no button");
+
+    cli(["post", "--session", s.sid, "--file", payload("button-real.json", { finish: { headline: "Test done" } })]);
+    const real = idle();
+    assert.equal(real.button, true, "a real finish on a live session is waiting for a press");
+    assert.ok(Buffer.byteLength(JSON.stringify(real)) <= 100, "the idle wait stays within its 100-byte budget");
+
+    assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    assert.equal(waitOnce(s.sid).code, 0, "the Done press is collected");
+    assert.equal(readState(s.session).ended.by, "done");
+    assert.equal("button" in idle(), false, "an ended session has no button left to press");
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+// `ended` only stands beside a finish: taking the ending back makes the
+// session live again, or every press after it would be refused.
+test("a finish taken back clears ended: finish null, a new question past it, or a same-skill launch", async () => {
+  const doneSession = async (name) => {
+    const s = openSession();
+    cli(["post", "--session", s.sid, "--file", payload(`${name}-finish.json`, { finish: { headline: "Test done" } })]);
+    assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    waitOnce(s.sid);
+    assert.equal(readState(s.session).ended.by, "done");
+    return s;
+  };
+  const a = await doneSession("takeback-null");
+  const b = await doneSession("takeback-ask");
+  const c = await doneSession("takeback-launch");
+  try {
+    cli(["post", "--session", a.sid, "--file", payload("takeback-null.json", { finish: null })]);
+    assert.equal(readState(a.session).ended, undefined, "finish: null takes the ending back");
+
+    cli(["post", "--session", b.sid, "--file", payload("takeback-ask.json", { items: [{ id: "more", kind: "text", title: "One more thing", body: "What else?" }] })]);
+    assert.equal(readState(b.session).finish, undefined, "a new question takes the finish down");
+    assert.equal(readState(b.session).ended, undefined, "and the ending with it");
+    assert.equal((await b.send("/submit", { actions: [{ i: "more", type: "answer", kind: "text", text: "x" }], reply: "x" })).status, 200, "the press is taken again");
+
+    cli(["open", "--resume", c.sid, "--workflow", BASE.workflow, "--no-open"]);
+    assert.equal(readState(c.session).finish, undefined, "a launch of the same skill takes the finish down");
+    assert.equal(readState(c.session).ended, undefined, "and the ending with it");
+  } finally {
+    for (const s of [a, b, c]) cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+// After the agent's own stop the handle is gone; a wait (the typed-in-terminal
+// check) must not exit 20 into a resume of a session that ended.
+test("a wait on an ended session answers at once with ended: true, even after the stop", async () => {
+  const s = openSession();
+  cli(["post", "--session", s.sid, "--file", payload("wait-ended-finish.json", { finish: { headline: "Test done" } })]);
+  assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+  assert.equal(waitOnce(s.sid).code, 0, "the Done press itself is still collected");
+  const live = waitOnce(s.sid, 30);
+  assert.equal(live.code, 10);
+  assert.equal(live.out.ended, true);
+  cli(["stop", "--session", s.sid]);
+  const started = Date.now();
+  const gone = waitOnce(s.sid, 30);
+  assert.equal(gone.code, 10, "no exit 20 for a session that ended");
+  assert.equal(gone.out.ended, true);
+  assert.ok(Date.now() - started < 10000, "it answers at once, not after the slice");
+});
+
+test("stop --keep-live after a real finish writes no ended (the app's restart)", () => {
+  const s = cli(["open", "--file", payload("keep-live.json", BASE), "--no-open"]);
+  cli(["post", "--session", s.json.sid, "--file", payload("keep-live-finish.json", { finish: { headline: "Test done" } })]);
+  cli(["stop", "--session", s.json.sid, "--force", "--keep-live"]);
+  assert.equal(readState(s.json.session).ended, undefined, "a restart's stop leaves the finish live");
+  assert.ok(readState(s.json.session).finish, "the finish stays for the restarted console");
 });
 
 test("a finish posted while stopWarning is set is refused naming stopWarning, and passes once it is cleared", () => {

@@ -24,6 +24,8 @@ Keep the heredoc quoted (`<<'EOF'`). PowerShell has no heredoc: write the patch 
 
 With nothing to post, `node "<CONSOLE>" wait --session <sid> --seconds 240` waits alone (same slice sizes).
 
+**Typed in the terminal:** whenever the person types there while a session from this conversation that you have not stopped exists (**continue web console** above all, which the page asks for when a send of theirs is saved and waiting), first run `node "<CONSOLE>" wait --session <sid> --seconds 5` and handle any send it returns before their words; an exit 10 there means nothing is saved: act on their words.
+
 **Every turn ends on a `wait` (or `post --wait`), never on text.** 
 
 | Exit | Meaning | Do |

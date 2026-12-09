@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -1054,8 +1054,8 @@ function clearAttention() {
 }
 
 // What the console page may ask of this window. Each is a named request with
-// no free text, so the page can never type anything but "continue", and the
-// taskbar's two take only their fixed words and a boolean (meter.js).
+// no free text, so the page can never type anything but "continue web console",
+// and the taskbar's two take only their fixed words and a boolean (meter.js).
 window.addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
   const kind = event.data && event.data.plan2code;
@@ -1252,7 +1252,7 @@ function setGameFull(on) {
   }
 }
 
-// Its "Not running... type continue" line, pressed: the keystrokes
+// Its "Not running... type continue web console" line, pressed: the keystrokes
 // continueKeys names, each on its own a moment after the last, so an agent
 // that treats one burst of input as a paste still reads the Enter as a submit.
 const ENTER_AFTER_MS = 120;
@@ -1418,7 +1418,10 @@ async function onNoHello() {
     // The status check itself failed; treat it as a console that is not answering.
   }
   if (epoch !== consoleEpoch) return;
-  if (!status || status.state !== 'running') {
+  if (status && status.state === 'ended') {
+    // Nothing can bring an ended session back: a line, and no reconnect button.
+    showState(ENDED_SESSION_TEXT, undefined, undefined, undefined, { busy: false });
+  } else if (!status || status.state !== 'running') {
     showState('The console stopped, so the page could not show.', 'Reconnect the console', reconnectConsole);
   } else {
     // Counted per run of trouble: a hello or a new page starts it again.
@@ -1591,6 +1594,14 @@ async function reconnectConsole() {
   try {
     const info = await invoke('console_start');
     if (epoch !== consoleEpoch) return;
+    // An ended session is not started again: its URL is dead, so loading it
+    // would only swap the finish in the frame for an error. Keep the page
+    // when one is showing; with none, say so with no button.
+    if (info.ended) {
+      if (frameReady) hideState();
+      else showState(ENDED_SESSION_TEXT, undefined, undefined, undefined, { busy: false });
+      return;
+    }
     loadFrame(info.url);
   } catch (error) {
     if (epoch !== consoleEpoch) return;
@@ -1615,7 +1626,14 @@ async function pollConsole() {
       markConsoleAlive();
       return;
     }
-    const action = deadConsoleAction({ loopRunning, loopStep, frameReady, reconnects, limit: RECONNECT_LIMIT });
+    const action = deadConsoleAction({ ended: status.state === 'ended', loopRunning, loopStep, frameReady, reconnects, limit: RECONNECT_LIMIT });
+    if (action === 'ended') {
+      // The session ended for good: no Reconnecting line, no reconnect
+      // button, no reconnect call. The page in the frame stays as it is
+      // (its finish, read-only).
+      if (consoleDead) markConsoleAlive();
+      return;
+    }
     if (action === 'wait-for-phase') {
       // Covers the old phase's page and its "Lost contact" until the new one
       // says hello. Never over a question the box is already asking.

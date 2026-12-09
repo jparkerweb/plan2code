@@ -10,6 +10,7 @@
     "test-check-prompt-wording.mjs",
     "test-check-test-lanes.mjs",
     "test-check-versions.mjs",
+    "test-console-hook.mjs",
     "test-getting-started.mjs",
     "test-git-repo.mjs",
     "test-install-bench.mjs",

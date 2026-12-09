@@ -59,6 +59,8 @@ import {
   readState,
   sleep,
   until,
+  openSession,
+  waitOnce,
 } from "./web-console-test-helpers.mjs";
 
 // Every page load used to fetch /state, then /looks, then open the stream,
@@ -510,7 +512,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "themes", "mine.json"), "{}"));
     backdate(path.join(plan2code, "themes", ".previous"));
     backdate(path.join(plan2code, "themes"));
-    // Visual Overview pictures kept on this machine, however old: never offered here.
+    // Visual overview pictures kept on this machine, however old: never offered here.
     backdate(put(path.join(plan2code, "overviews", "my-app-0123456789ab", "plan.html"), "x"));
     backdate(path.join(plan2code, "overviews", "my-app-0123456789ab"));
     backdate(path.join(plan2code, "overviews"));
@@ -2200,4 +2202,45 @@ test("the last event stream closing counts as a closed tab, even with no /bye", 
   second.emit("close");
   assert.equal(ctx.browsers, 0);
   assert.equal(closedTabs, 1, "the last page gone: the deadline moves as for a /bye");
+});
+
+/* ------------------------------------------- presses on an ended session */
+
+// An ended session (here, a collected Done press) takes nothing more: a press
+// or a chat message is answered 409 "ended" and not one byte lands on disk.
+test("a press or a chat message on an ended session is refused 409 ended, and nothing is written", async () => {
+  const s = openSession();
+  try {
+    cli(["post", "--session", s.sid, "--file", payload("ended-press-finish.json", { finish: { headline: "Test done" } })]);
+    assert.equal((await s.send("/submit", { actions: [{ i: "__done", type: "done" }], reply: "Done" })).status, 200);
+    assert.equal(waitOnce(s.sid).code, 0, "the agent collects the Done press");
+    const files = ["result.json", "state.json", "events.ndjson", "chat.ndjson"].map((f) => path.join(s.session, f));
+    const snap = () => files.map((f) => (fs.existsSync(f) ? fs.readFileSync(f) : null));
+    const before = snap();
+
+    const press = await s.send("/submit", { actions: [{ i: "__review", type: "review" }], reply: "Review it" });
+    assert.equal(press.status, 409);
+    assert.equal((await press.json()).error, "ended");
+    const chat = await s.send("/chat", { text: "Anyone there?", conversation: 1 });
+    assert.equal(chat.status, 409);
+    assert.equal((await chat.json()).error, "ended");
+
+    const after = snap();
+    files.forEach((f, n) => assert.deepEqual(after[n], before[n], `${path.basename(f)} is unchanged`));
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+test("a second press while the first is uncollected still answers 409 pending, not ended", async () => {
+  const s = openSession();
+  try {
+    assert.equal((await s.send("/submit", { actions: [{ i: "q1", type: "answer", kind: "choice", k: "A" }], reply: "a" })).status, 200);
+    const again = await s.send("/submit", { actions: [{ i: "q1", type: "answer", kind: "choice", k: "B" }], reply: "b" });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).error, "pending");
+    assert.equal(readState(s.session).ended, undefined);
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
 });

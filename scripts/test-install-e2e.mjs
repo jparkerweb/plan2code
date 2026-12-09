@@ -141,7 +141,9 @@ test("e2e: a launcher-style first install through #release installs the newest s
   const record = installE2EJson(run, ".plan2code", "install.json");
   assert.equal(record.version, "3.1.2");
   assert.equal(record.scope, "global");
-  assert.deepEqual(record.pieces, ["launcher", "skills"]);
+  // The web console prompt hook rides with the skills step (installConsoleHooks()), and is
+  // recorded even with no agent folder here, so uninstall still sweeps any entry added later.
+  assert.deepEqual(record.pieces, ["hooks", "launcher", "skills"]);
   assert.equal(installE2EJson(run, ".plan2code", "bin", "version.json").version, "3.1.2");
   assert.ok(!installE2EExists(run, ".plan2code", "app", process.platform === "win32" ? "plan2code-app.exe" : "plan2code-app"), "the deliberately unreachable app asset did not stop the required pieces");
 

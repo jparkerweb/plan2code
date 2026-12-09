@@ -1693,6 +1693,9 @@ async function install({ unattended = false, outcome = {}, consoleOps, canonical
   }
   outcome.launcher = !failed && !launcherFailed;
 
+  // The prompt hooks run the script the command step just copied, so they come right after it.
+  if (!failed && !launcherFailed) outcome.hooks = installConsoleHooks() === 0;
+
   // The desktop app comes last and is an extra: its failure leaves the install a success.
   const appMark = performance.now();
   if (!failed && !launcherFailed) await offerDesktopApp({ unattended, outcome });
@@ -2952,12 +2955,16 @@ const AGENTS_SRC = path.join(__dirname, 'src', 'launcher', 'agents.json');
 const AGENTS_DEST = path.join(path.dirname(LAUNCHER_DEST), 'agents.json');
 const AGENT_LOOKUP_SRC = path.join(__dirname, 'src', 'web-console', 'agent-lookup.mjs');
 const AGENT_LOOKUP_DEST = path.join(path.dirname(LAUNCHER_DEST), 'agent-lookup.mjs');
+// The prompt hook Claude Code, Codex, Gemini CLI and Devin run (installConsoleHooks()): it lives
+// beside the launcher, away from the versioned console folder, so the hook entries never move.
+const CONSOLE_HOOK_SRC = path.join(__dirname, 'src', 'web-console', 'console-hook.mjs');
+const CONSOLE_HOOK_DEST = path.join(path.dirname(LAUNCHER_DEST), 'console-hook.mjs');
 // The person's own agent CLIs, written by User Preferences, Agents & models (read, never written, here).
 const USER_AGENTS_FILE = path.join(os.homedir(), '.plan2code', 'agents.json');
 const LAUNCHER_VERSION_DEST = path.join(path.dirname(LAUNCHER_DEST), 'version.json');
 // What a global install put on this machine, so `plan2code update` reinstalls exactly that.
 const INSTALL_RECORD = path.join(os.homedir(), '.plan2code', 'install.json');
-const INSTALL_PIECES = ['skills', 'launcher', 'app', 'statusline', 'metrics', 'bot'];
+const INSTALL_PIECES = ['skills', 'launcher', 'hooks', 'app', 'statusline', 'metrics', 'bot'];
 const LAUNCHER_PICK_FOLDER_FLAG = '--pick-folder';
 
 /**
@@ -3368,6 +3375,7 @@ async function installLauncher({ quiet = false, unattended = false, outcome = {}
     fs.copyFileSync(UPDATE_CHECK_SRC, UPDATE_CHECK_DEST);
     fs.copyFileSync(AGENTS_SRC, AGENTS_DEST);
     fs.copyFileSync(AGENT_LOOKUP_SRC, AGENT_LOOKUP_DEST);
+    fs.copyFileSync(CONSOLE_HOOK_SRC, CONSOLE_HOOK_DEST);
     fs.writeFileSync(LAUNCHER_VERSION_DEST, JSON.stringify(projectVersion, null, 2) + '\n');
     if (process.platform !== 'win32') fs.chmodSync(LAUNCHER_DEST, 0o755);
     console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Installed: ${LAUNCHER_DEST}`);
@@ -3441,7 +3449,7 @@ function uninstallLauncher() {
   const shortcut = getShortcutFile();
   if (isOurShortcut(shortcut)) remove(shortcut);
   forgetInstalled('launcher');
-  for (const file of [LAUNCHER_DEST, MODELS_DEST, UPDATE_CHECK_DEST, LAUNCHER_VERSION_DEST, SHORTCUT_ICON_DEST, SHORTCUT_PNG_DEST, LAUNCHER_STATE, INSTALL_RECORD, AGENTS_DEST, AGENT_LOOKUP_DEST]) {
+  for (const file of [LAUNCHER_DEST, MODELS_DEST, UPDATE_CHECK_DEST, LAUNCHER_VERSION_DEST, SHORTCUT_ICON_DEST, SHORTCUT_PNG_DEST, LAUNCHER_STATE, INSTALL_RECORD, AGENTS_DEST, AGENT_LOOKUP_DEST, CONSOLE_HOOK_DEST]) {
     if (fs.existsSync(file)) remove(file);
   }
   try {
@@ -3453,6 +3461,199 @@ function uninstallLauncher() {
   }
   console.log('');
 
+  return 0;
+}
+
+// ============================================================================
+// PROMPT HOOKS (the web console's "a send is waiting" line, console-hook.mjs)
+// ============================================================================
+
+/**
+ * The agents that get the prompt hook, each with its settings file, event and timeout (in the
+ * agent's own unit). Every one keeps its hooks under a top-level `hooks` object, event name to
+ * a list of `{ hooks: [ ... ] }` groups. Devin also reads ~/.claude/settings.json, so it gets its
+ * own entry only when that file does not exist (`unless`), or the hook would run twice.
+ */
+function consoleHookTargets({ home = os.homedir(), env = process.env, platform = process.platform } = {}) {
+  const claudeSettings = path.join(home, '.claude', 'settings.json');
+  const devinDir = platform === 'win32' ? path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'devin') : path.join(home, '.config', 'devin');
+  return [
+    { agent: 'Claude Code', file: claudeSettings, event: 'UserPromptSubmit', timeout: 5 },
+    { agent: 'Codex', file: path.join(home, '.codex', 'hooks.json'), event: 'UserPromptSubmit', timeout: 5 },
+    { agent: 'Gemini CLI', file: path.join(home, '.gemini', 'settings.json'), event: 'BeforeAgent', timeout: 5000, name: 'plan2code-console-hook' },
+    { agent: 'Devin', file: path.join(devinDir, 'config.json'), event: 'UserPromptSubmit', timeout: 5, unless: claudeSettings },
+  ];
+}
+
+/**
+ * Whether one hook entry is Plan2Code's: its command (or args) names `.plan2code/bin/console-hook.mjs`,
+ * where installLauncher() puts it. Another tool's `console-hook.mjs` elsewhere (or a
+ * `my-console-hook.mjs`) is never taken for ours, so install and uninstall leave it alone.
+ */
+function isConsoleHook(hook) {
+  if (!hook || typeof hook !== 'object') return false;
+  const parts = [hook.command, ...(Array.isArray(hook.args) ? hook.args : [])];
+  return parts.some((part) => typeof part === 'string' && /[\\/]\.plan2code[\\/]bin[\\/]console-hook\.mjs(["'\s]|$)/.test(part));
+}
+
+/** Whether an event's list of groups holds a Plan2Code entry. */
+function holdsConsoleHook(groups) {
+  return Array.isArray(groups) && groups.some((group) => group && typeof group === 'object' && Array.isArray(group.hooks) && group.hooks.some(isConsoleHook));
+}
+
+/** An event's groups without Plan2Code's entries; a group left with no hooks by that goes too. */
+function withoutConsoleHooks(groups) {
+  const out = [];
+  for (const group of groups) {
+    if (group && typeof group === 'object' && Array.isArray(group.hooks) && group.hooks.some(isConsoleHook)) {
+      const kept = group.hooks.filter((hook) => !isConsoleHook(hook));
+      if (kept.length > 0) out.push({ ...group, hooks: kept });
+    } else {
+      out.push(group);
+    }
+  }
+  return out;
+}
+
+/** An agent's settings as an object, or `{ error }` when the file does not parse into one. A missing file is `{}`. */
+function readHookSettings(file) {
+  if (!fs.existsSync(file)) return { settings: {}, text: null };
+  const text = fs.readFileSync(file, 'utf8');
+  let settings;
+  try {
+    settings = JSON.parse(text);
+  } catch {
+    return { error: 'it is not valid JSON' };
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return { error: 'it is not a JSON object' };
+  if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
+    return { error: 'its hooks are not an object' };
+  }
+  return { settings, text };
+}
+
+/** Temp file, then rename, so a crash never leaves an agent's settings half written. */
+function writeHookSettings(file, settings) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
+
+/** A path under the home folder written as `~/...`, the way the installer names agents' files. */
+function shortHome(file, home = os.homedir()) {
+  const rel = path.relative(home, file);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.replace(/\\/g, '/')}` : file;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function joinNames(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Add the prompt hook to every agent whose config folder exists, then print one line naming
+ * them. Only Plan2Code's entry is changed (an old one is replaced, so a second run leaves one),
+ * every other hook and setting stays, and a file that does not parse is left exactly as it is
+ * and named in the line. Returns 0, or 1 when a file could not be written or the script is missing.
+ */
+function installConsoleHooks({ home, env, platform, hookFile = CONSOLE_HOOK_DEST } = {}) {
+  if (!fs.existsSync(hookFile)) {
+    console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} Web console prompt hook: ${hookFile} is missing (install the ${LAUNCHER_COMMAND} command first)`);
+    return 1;
+  }
+  const script = hookFile.replace(/\\/g, '/');
+  const added = [];
+  const leftAlone = [];
+  const failed = [];
+  for (const target of consoleHookTargets({ home, env, platform })) {
+    if (!fs.existsSync(path.dirname(target.file))) continue;
+    if (target.unless && fs.existsSync(target.unless)) {
+      // Devin reads the hook from ~/.claude/settings.json now: an entry of ours written before
+      // Claude Code was installed would make it run twice, so it goes.
+      try {
+        dropConsoleHooks(target.file);
+      } catch {}
+      continue;
+    }
+    try {
+      const read = readHookSettings(target.file);
+      if (read.error) {
+        leftAlone.push(`${shortHome(target.file, home)} (${read.error})`);
+        continue;
+      }
+      const { settings } = read;
+      const hook = { type: 'command', command: `node "${script}" --event ${target.event}`, timeout: target.timeout };
+      if (target.name) hook.name = target.name;
+      const hooks = settings.hooks || {};
+      const groups = Array.isArray(hooks[target.event]) ? hooks[target.event] : [];
+      const next = { ...settings, hooks: { ...hooks, [target.event]: [...withoutConsoleHooks(groups), { hooks: [hook] }] } };
+      if (read.text === null || JSON.stringify(next) !== JSON.stringify(settings)) writeHookSettings(target.file, next);
+      added.push(target.agent);
+    } catch (error) {
+      failed.push(`${target.agent} (${error.message})`);
+    }
+  }
+  const parts = [];
+  if (added.length > 0) parts.push(`Added the web console prompt hook for ${joinNames(added)}.`);
+  if (added.includes('Codex')) parts.push('Codex asks once to trust a new hook.');
+  if (leftAlone.length > 0) parts.push(`Left ${joinNames(leftAlone)} as it was.`);
+  if (failed.length > 0) parts.push(`Could not write the hook for ${joinNames(failed)}.`);
+  if (parts.length === 0) {
+    console.log(`  ${COLORS.DIM}No agent for the web console prompt hook here (Claude Code, Codex, Gemini CLI, Devin)${COLORS.RESET}`);
+  } else {
+    const mark = failed.length > 0 ? `${COLORS.RED}${MARKS.FAIL}` : leftAlone.length > 0 ? `${COLORS.YELLOW}${MARKS.WARN}` : `${COLORS.GREEN}${MARKS.DONE}`;
+    console.log(`  ${mark}${COLORS.RESET} ${parts.join(' ')}`);
+  }
+  if (failed.length > 0) return 1;
+  recordInstalled('hooks');
+  return 0;
+}
+
+/** Where Plan2Code's hook entries are now: the targets whose file holds one (Devin's rule aside). */
+function consoleHookFiles(options = {}) {
+  return consoleHookTargets(options).filter((target) => {
+    try {
+      const read = readHookSettings(target.file);
+      return !read.error && Boolean(read.settings.hooks) && Object.values(read.settings.hooks).some(holdsConsoleHook);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Take Plan2Code's entries out of one agent's settings file, and nothing else: an event list or
+ * `hooks` object that removal leaves empty goes too. Returns whether the file changed; a missing
+ * or unparseable file, or one with no entry of ours, is left as it is.
+ */
+function dropConsoleHooks(file) {
+  const read = readHookSettings(file);
+  if (read.error || read.text === null || !read.settings.hooks || !Object.values(read.settings.hooks).some(holdsConsoleHook)) return false;
+  const { settings } = read;
+  const hooks = { ...settings.hooks };
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!holdsConsoleHook(groups)) continue;
+    const kept = withoutConsoleHooks(groups);
+    if (kept.length > 0) hooks[event] = kept;
+    else delete hooks[event];
+  }
+  const next = { ...settings, hooks };
+  if (Object.keys(hooks).length === 0) delete next.hooks;
+  writeHookSettings(file, next);
+  return true;
+}
+
+/** Remove Plan2Code's prompt hook entries from the four agents' files, and nothing else. */
+function uninstallConsoleHooks({ home, env, platform } = {}) {
+  for (const target of consoleHookFiles({ home, env, platform })) {
+    try {
+      dropConsoleHooks(target.file);
+      console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Removed the web console prompt hook from ${target.agent}`);
+    } catch (error) {
+      console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} ${target.agent}: ${error.message}`);
+    }
+  }
+  forgetInstalled('hooks');
   return 0;
 }
 
@@ -3854,6 +4055,7 @@ function removeConsoleFolders(report, { stop = stopConsoleServers } = {}) {
 const UNINSTALL_STEPS = {
   skills: (report) => uninstallSkillsPiece(report),
   launcher: () => tallyCaptured(captureSync(removeLegacyLoopShims), captureSync(uninstallLauncher)),
+  hooks: () => tallyCaptured(captureSync(uninstallConsoleHooks)),
   app: () => tallyCaptured(captureSync(uninstallDesktopApp)),
   statusline: () => tallyCaptured(captureSync(uninstallStatusLine)),
   metrics: () => tallyCaptured(captureSync(uninstallPlan2CodeMetrics)),
@@ -3869,6 +4071,7 @@ const UNINSTALL_PROBES = {
   launcher: () =>
     fs.existsSync(LAUNCHER_DEST) ||
     getLauncherBinCandidates().some((dir) => getLauncherShims(dir).some(({ file }) => isOurLauncherShim(file))),
+  hooks: () => consoleHookFiles().length > 0,
   app: () => fs.existsSync(APP_DEST) || fs.existsSync(`${APP_DEST}.old`),
   statusline: () => fs.existsSync(path.join(os.homedir(), '.claude', 'plan2code-statusline.js')),
 };
@@ -4128,6 +4331,7 @@ async function uninstall({ yes = false, purge = false, ask = askYesNo, remove = 
 const UPDATE_STEPS = {
   skills: install,
   launcher: installLauncher,
+  hooks: installConsoleHooks,
   app: installDesktopApp,
   statusline: installStatusLine,
   metrics: installPlan2CodeMetrics,
@@ -4138,7 +4342,7 @@ const UPDATE_STEPS = {
 const PIECE_PROGRESS = { launcher: 'Installing plan2code command…', app: 'Installing desktop app…', statusline: 'Installing status line…' };
 
 /** The name of each installed piece as the update and uninstall summaries print it. */
-const PIECE_LABELS = { skills: 'Skills', launcher: 'plan2code command', app: 'Desktop app', statusline: 'Status line', metrics: 'Metrics', bot: 'Bot' };
+const PIECE_LABELS = { skills: 'Skills', launcher: 'plan2code command', hooks: 'Prompt hooks', app: 'Desktop app', statusline: 'Status line', metrics: 'Metrics', bot: 'Bot' };
 
 /**
  * Where an unattended update's coarse progress lines go while it runs, or null (an interactive
@@ -4283,6 +4487,7 @@ async function updatePieces({ steps, cleanShims, pieces, before, version, devToo
       results.skills = outcome.skills ? 'updated' : 'failed: see the messages above';
     }
     if (piece === 'skills' && outcome.launcher === true) results.launcher = 'updated';
+    if (piece === 'skills' && outcome.hooks === true) results.hooks = 'updated';
     // The same for the app, when install() brought it in for the first time.
     if (piece === 'skills' && outcome.app === true) results.app = 'updated';
     if (piece !== 'skills') {
@@ -4501,4 +4706,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
+module.exports = { installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };

@@ -629,7 +629,7 @@ function openPrototypeRoute(req, res, ctx) {
   });
 }
 
-// The Visual Overview pictures: the spec's overviews/ files, then this
+// The Visual overview pictures: the spec's overviews/ files, then this
 // project's files on this machine (listOverviews() keeps each inside its
 // folder), as { files: [{ name, where, picture, saved }] }, or a 204 when there
 // are none. A missing or foreign spec lists the machine files only.
@@ -1935,6 +1935,18 @@ function openLinkRoute(req, res) {
   });
 }
 
+// A session marked ended (a Done press, or a stop after a real finish) takes
+// no more presses or chat messages. Read fresh from disk, never from the
+// cache: the stop that wrote it may have landed a moment ago.
+const ENDED_REPLY = { error: "ended", message: "This session has ended. Start a new conversation to carry on." };
+function stateEnded(ctx) {
+  try {
+    return Boolean(JSON.parse(fs.readFileSync(ctx.files.state, "utf8")).ended);
+  } catch {
+    return false;
+  }
+}
+
 function submit(req, res, ctx) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
@@ -1969,6 +1981,13 @@ function submit(req, res, ctx) {
         // One send is one agent turn. Writing over a result the agent has not
         // collected yet destroys everything in it, and the loss is silent: two
         // tabs, or one impatient second press, and an approval disappears.
+        // An ended session has no agent to collect a press, ever: refuse it
+        // and write nothing, so no answer is saved where nobody will look.
+        // Checked first: a press left uncollected there is never "on its way".
+        if (stateEnded(ctx)) {
+          refused = "ended";
+          return null;
+        }
         if (ctx.resultFlags().pending) {
           refused = "pending";
           return null;
@@ -1987,6 +2006,11 @@ function submit(req, res, ctx) {
           const state = JSON.parse(text);
           agentWrote = text !== ctx.stateText();
           state.phase = "submitted";
+          // Done on a finish ends the session: the agent still collects this
+          // press, and nothing after it may be saved.
+          if (!state.ended && body.actions.some((a) => a && a.i === "__done")) {
+            state.ended = { at: result.at, by: "done" };
+          }
           recordSubmitted(state, body.actions);
           return { state, text: writeJsonAtomic(ctx.files.state, state) };
         } catch {
@@ -1997,6 +2021,7 @@ function submit(req, res, ctx) {
     } catch (e) {
       refused = String(e.message);
     }
+    if (refused === "ended") return json(res, 409, ENDED_REPLY);
     if (refused === "pending") {
       return json(res, 409, {
         error: "pending",
@@ -2046,6 +2071,8 @@ function chat(req, res, ctx) {
     if (err && err.tooBig) return json(res, 413, { error: "too large" });
     if (err || !body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "bad" });
     const state = ctx.readState() || {};
+    // No agent will ever read a message on an ended session.
+    if (state.ended || stateEnded(ctx)) return json(res, 409, ENDED_REPLY);
     const current = currentConversation(ctx.chatEntries()).conversation;
 
     if (body.reset === true) {

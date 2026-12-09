@@ -527,6 +527,23 @@ session ended, so nothing after it slides. On a stopped screen, or once the
 session has closed or lost its connection, Dashboard is grayed, and pressing it
 says why and what to do instead.
 
+If the agent stops listening while something you sent is waiting (it ended
+its turn, or you answered after it went quiet), type `continue web console` in
+its terminal, or press the desktop app's **continue web console** button, which
+types it for you. Those words tell the agent to collect what is waiting before
+anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
+their own: the installer adds a small prompt hook to each one it finds (Codex
+asks you once to trust it), which tells the agent, out of sight, that a send is
+waiting. The hook only reads Plan2Code's own session files and stays silent
+otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
+your other hooks and settings alone.
+
+A session that has ended stays ended: its finish shows read only, with no
+buttons to press, and the desktop app does not reopen it. Start a new
+conversation to carry on. Only your **Done** press or Plan2Code's own stop
+ends a session: the desktop app's restarts (after Update skills, or
+Reconnect) keep a finish's buttons.
+
 ### Attachments in notes and questions
 
 Any note, any quick question on the Ask tab, and the fresh-idea box on
@@ -713,7 +730,7 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 | You closed the tab | Open the link again. Everything is where you left it. After about two minutes with no tab open the link stops working: ask the agent to resume the session for a new one. |
 | The link stopped working | Tell the agent. It restarts the session and gives you a new link. |
 | Your agent session died while you were mid-answer | Press Send anyway. Your answers are written to disk and are never discarded, including when the session is restarted. The next session picks them up. |
-| The page says Plan2Code is not running | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type `continue` in the terminal and it picks your answers up (in the desktop app, the **continue** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
+| The page says Plan2Code is not running | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type `continue web console` in the terminal and it picks your answers up (in the desktop app, the **continue web console** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
 | You are not sure anything is connected | The **?** at the top right opens Help. Its *What this page is* tab says what keeps the page alive and whether both halves are talking at that moment, and *When something looks stuck* covers what to check. |
 | You would rather use the terminal after all | Say so. Nothing is lost. |
 

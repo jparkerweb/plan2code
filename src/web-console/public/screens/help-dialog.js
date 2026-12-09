@@ -91,8 +91,8 @@ function renderAbout() {
   } else if (agentAdrift()) {
     line.classList.add("is-bad");
     line.textContent = page.inApp
-      ? "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal panel; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, press continue in the line beside Planny to wake it."
-      : "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type continue there to wake it.";
+      ? "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal panel; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, press continue web console in the line beside Planny to wake it."
+      : "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type continue web console there to wake it.";
   } else {
     line.classList.add("is-good");
     line.textContent = "Right now: both halves are talking to each other.";

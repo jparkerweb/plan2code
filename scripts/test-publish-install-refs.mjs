@@ -83,6 +83,7 @@ function runtimeTree(version) {
     "src/launcher/models.json": { content: "{}\n" },
     "src/launcher/agents.json": { content: "{}\n" },
     "src/web-console/agent-lookup.mjs": { content: "// agent-lookup\n" },
+    "src/web-console/console-hook.mjs": { content: "// console-hook\n" },
     "src/launcher/plan2code.ico": { content: BINARY },
     "src/web-console/public/favicon.png": { content: BINARY },
     "src/plan2code.md": { content: "# Dashboard\n" },
@@ -428,6 +429,7 @@ test("missing required runtime files: the diff-like report names each one and no
       delete files["src/web-console/update-check.mjs"];
       delete files["src/web-console/public/logo.png"];
       delete files["src/web-console/agent-lookup.mjs"];
+      delete files["src/web-console/console-hook.mjs"];
       delete files["src/web-console/public/favicon.png"];
     },
   });
@@ -441,6 +443,7 @@ test("missing required runtime files: the diff-like report names each one and no
     "src/skill-scripts/specs.mjs",
     "src/web-console",
     "src/web-console/agent-lookup.mjs",
+    "src/web-console/console-hook.mjs",
     "src/web-console/console.mjs",
     "src/web-console/public/favicon.png",
     "src/web-console/update-check.mjs",

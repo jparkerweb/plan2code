@@ -713,6 +713,10 @@ export function applyPatch(state, patch) {
   if (next.finish && !Object.hasOwn(patch, "finish") && asksSomething(patch.items, state.items)) {
     delete next.finish;
   }
+  // `ended` is only ever written while a finish is up, so a finish coming
+  // down (a "finish": null, or the removal above) means the ending was taken
+  // back: the session is live again, or every press would be refused.
+  if (next.ended && next.finish == null) delete next.ended;
   refuseQuestionPastNote(state, next);
   refuseQuestionPastAnswers(state, next, patch);
   return stampTimes(state, settleAgent(next, patch, state));
@@ -1283,7 +1287,7 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
-  // The Visual Overview's state, answering the page's `__overview` send.
+  // The Visual overview's state, answering the page's `__overview` send.
   if (state.overview !== undefined) problems.push(...overviewProblems(state.overview));
   // The `theme` console command's reset signal (state.theme = { reset }).
   if (state.theme !== undefined) problems.push(...themeProblems(state.theme));
@@ -1746,7 +1750,7 @@ export function loopSuggestProblems(v) {
 }
 
 /**
- * Problems with an `overview`: the Visual Overview's state, answering the
+ * Problems with an `overview`: the Visual overview's state, answering the
  * page's `__overview` send (console-overview.md). `drawing` at once, then
  * `done` with the saved `file`, `where` (spec or machine), `drawn` (an ISO
  * time) and `gaps` (the check's count), or `failed` with a one-line `reason`.

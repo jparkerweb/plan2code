@@ -60,7 +60,7 @@ import { FOOTER_TIERS, footerLabel } from "../workspace.js";
 import {
   activity, agentAdrift, agentWorking, askBusy, loopDriving, loopWaiting, loopWaitingKey, asked, awaitingReply, byId, dashboardLive, docs, doingNow,
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
-  finishKey, overviewSpec, patience, pressStranded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded,
+  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
@@ -1307,11 +1307,11 @@ let moodVar = 0;
 
 // Sent answers that nothing is collecting (stranded() in selectors.js).
 const STRANDED_LINE =
-  "Plan2Code is not running. Your answers are saved and waiting for it. If the terminal is idle, type **continue** there and it will pick them up; it may also be waiting for your permission approval.";
+  "Plan2Code is not running. Your answers are saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick them up; it may also be waiting for your permission approval.";
 
 // The dashboard's quiet lines: the pick or the way home is saved, and typing
-// **continue** in the terminal (a button under the app) wakes the agent.
-const WAKE_TAIL = "If the terminal is idle, type **continue** there to wake it.";
+// **continue web console** in the terminal (a button under the app) wakes the agent.
+const WAKE_TAIL = "If the terminal is idle, type **continue web console** there to wake it.";
 const DASH_QUIET_LINE = `Plan2Code has gone quiet. A pick still waits here for it. ${WAKE_TAIL}`;
 const HOMEWARD_QUIET_LINE = `Your way back to the dashboard is saved and waiting for Plan2Code. ${WAKE_TAIL}`;
 
@@ -1321,7 +1321,7 @@ const ASK_BUSY_LINE = "Plan2Code is answering your Ask message. Your answers are
 
 // A finished screen's press that nothing is collecting (pressStranded()).
 const PRESS_STRANDED_LINE =
-  "Plan2Code is not running. Your choice is saved and waiting for it. If the terminal is idle, type **continue** there and it will pick it up; it may also be waiting for your permission approval.";
+  "Plan2Code is not running. Your choice is saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick it up; it may also be waiting for your permission approval.";
 
 // Under the app with its terminal panel collapsed (the app's `terminal-state`),
 // "terminal" in a What to check line is a button asking the app to expand it.
@@ -1381,7 +1381,7 @@ export function renderStatus() {
         }
         // Under the app the terminal is in the same window, so the word to
         // type is a button that types it there instead.
-        if (page.inApp && part === "continue") return continueButton();
+        if (page.inApp && part === "continue web console") return continueButton();
         const key = document.createElement("strong");
         key.className = "agent-key";
         key.textContent = part;
@@ -1420,9 +1420,18 @@ export function renderStatus() {
   // expected state, and Planny shutting his eye over it reads as a breakage.
   if (finish()) {
     // A press the agent never came back for: its turn ended while the screen
-    // waited. The press is saved, and **continue** in the terminal collects
-    // it (a button that types it there, under the app).
+    // waited. The press is saved, and **continue web console** in the
+    // terminal collects it (a button that types it there, under the app).
     if (pressStranded()) return say("adrift", PRESS_STRANDED_LINE, "", false, true);
+    // An ended session has nothing left to press, wherever it is opened.
+    if (sessionEnded()) {
+      return say(
+        "done",
+        page.inApp
+          ? "This session has ended. Paste the command above into the terminal panel to carry on."
+          : "This session has ended. The command above carries on in a new conversation."
+      );
+    }
     // A finish with the review or the way back to the dashboard still on
     // offer has something left to press here, and only while the server is
     // there to take the press.
@@ -1524,7 +1533,7 @@ export function renderStatus() {
   if (agentAdrift()) {
     return say(
       "adrift",
-      "Plan2Code is not running right now. Anything you answer here is saved. If the terminal is idle, type **continue** there to wake it; it may also be waiting for your permission approval.",
+      "Plan2Code is not running right now. Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
       "",
       false,
       true
@@ -1559,7 +1568,7 @@ export function renderStatus() {
 
 function renderViews() {
   const nav = $("views");
-  // Only the tabs are redrawn. The Visual Overview slot stays put between
+  // Only the tabs are redrawn. The Visual overview slot stays put between
   // them and Ask, so its open popover keeps focus and a typed note.
   for (const old of nav.querySelectorAll(":scope > .view-tab")) old.remove();
   const slot = nav.querySelector(":scope > .overview-slot");
@@ -2309,6 +2318,13 @@ export async function send() {
       body: JSON.stringify({ actions, reply: replyLines.join("\n") }),
     });
     if (res.status === 409) {
+      // The session ended while this was on its way: nothing was written, and
+      // nobody is left to take it, so the page turns read-only.
+      const body = await res.json().catch(() => null);
+      if (body && body.error === "ended") {
+        markEnded();
+        return;
+      }
       const e = new Error("pending");
       e.pending = true;
       throw e;

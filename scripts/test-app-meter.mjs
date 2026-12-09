@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
@@ -157,11 +157,11 @@ test("app.js draws the bar's right end through barNextSteps, not a hand-rolled c
 
 // Claude Code holds typed text as a queued message while its turn is busy,
 // and the continue button only shows once the agent stopped checking in, so
-// by then the turn is stuck and the queued word would never send by itself.
-test("continueKeys types continue and Enter, and under Claude Code also its send-now chord (ctrl+x ctrl+s)", () => {
-  assert.deepEqual(continueKeys("claude"), ["continue", "\r", "\x18\x13"]);
+// by then the turn is stuck and the queued phrase would never send by itself.
+test("continueKeys types continue web console and Enter, and under Claude Code also its send-now chord (ctrl+x ctrl+s)", () => {
+  assert.deepEqual(continueKeys("claude"), ["continue web console", "\r", "\x18\x13"]);
   for (const kind of ["devin", "codex", null, undefined, "something-new"]) {
-    assert.deepEqual(continueKeys(kind), ["continue", "\r"], `${kind} gets the plain word and Enter`);
+    assert.deepEqual(continueKeys(kind), ["continue web console", "\r"], `${kind} gets the plain phrase and Enter`);
   }
 });
 
@@ -357,8 +357,31 @@ test("toggling the tired Planny <svg>'s hidden attribute the way app.js does act
   }
 });
 
-test("continueKeys gives a custom agent id the plain word and Enter", () => {
-  assert.deepEqual(continueKeys("my-aider"), ["continue", "\r"]);
+test("continueKeys gives a custom agent id the plain phrase and Enter", () => {
+  assert.deepEqual(continueKeys("my-aider"), ["continue web console", "\r"]);
+});
+
+// The page tells the person what to type, the app's button types it, and
+// console.md tells the agent what it means: all three must name the same
+// phrase, or a press is typed as words no agent acts on.
+test("every page continue line, continueKeys() and console.md name continue web console", () => {
+  const PUBLIC = path.join(HERE, "../src/web-console/public");
+  for (const file of ["screens/core.js", "answers.js", "continue-button.js", "screens/help-dialog.js"]) {
+    const text = fs.readFileSync(path.join(PUBLIC, file), "utf8");
+    const stale = [...text.matchAll(/type (?:\*\*)?continue(?! web console)/gi)].map((m) => m[0]);
+    assert.deepEqual(stale, [], `${file} still asks for a bare continue`);
+  }
+  // The button's default label, reconnectOffer()'s browser key and the status
+  // line's button match are bare literals, which the lines above never see.
+  for (const file of ["continue-button.js", "screens/core.js"]) {
+    const text = fs.readFileSync(path.join(PUBLIC, file), "utf8");
+    assert.doesNotMatch(text, /["']continue["']/, `${file} holds a bare "continue" literal`);
+  }
+  for (const kind of ["claude", "devin", "codex", null, undefined, "something-new", "my-aider"]) {
+    assert.equal(continueKeys(kind)[0], "continue web console", `${kind} types the phrase the page names`);
+  }
+  const card = fs.readFileSync(path.join(HERE, "../src/web-console/console.md"), "utf8");
+  assert.match(card, /continue web console/, "console.md names the phrase");
 });
 
 const AVAIL = (spec) =>
@@ -507,6 +530,41 @@ test("a console dead between a loop's phases waits for the next phase; any other
   assert.equal(deadConsoleAction(base), "reconnect");
   assert.equal(deadConsoleAction({ ...base, reconnects: 3 }), "offer-button");
   assert.equal(deadConsoleAction({ ...base, frameReady: false }), "no-hello");
+});
+
+test("a console whose session ended is left alone, whatever else holds", () => {
+  for (const loopRunning of [false, true]) {
+    for (const loopStep of ["", "Starting", "Build"]) {
+      for (const frameReady of [false, true]) {
+        for (const reconnects of [0, 3]) {
+          assert.equal(deadConsoleAction({ ended: true, loopRunning, loopStep, frameReady, reconnects, limit: 3 }), "ended");
+        }
+      }
+    }
+  }
+  assert.equal(deadConsoleAction({ ended: false, loopRunning: false, loopStep: "", frameReady: true, reconnects: 0, limit: 3 }), "reconnect", "a crash still reconnects");
+});
+
+test("app.js stops reconnecting a console whose session ended", () => {
+  const poll = APP_JS.slice(APP_JS.indexOf("async function pollConsole"), APP_JS.indexOf("async function checkVersions"));
+  assert.match(poll, /ended: status\.state === 'ended'/, "the poll passes the ended state through");
+  const ended = poll.slice(poll.indexOf("if (action === 'ended')"), poll.indexOf("if (action === 'wait-for-phase')"));
+  assert.ok(ended.includes("return;"), "the ended branch returns before any reconnect");
+  assert.ok(!/reconnectConsole\(|showState\(|markConsoleDead\(/.test(ended), "no reconnect, no Reconnecting line, no reconnect button");
+});
+
+test("app.js keeps an ended session's page on a start and offers no reconnect when its page cannot show", () => {
+  const reconnect = APP_JS.slice(APP_JS.indexOf("async function reconnectConsole"), APP_JS.indexOf("const RECONNECT_LIMIT"));
+  const keep = reconnect.indexOf("if (info.ended)");
+  assert.ok(keep > 0 && keep < reconnect.indexOf("loadFrame(info.url)"), "an ended start returns before the frame loads the dead URL");
+  const keepBranch = reconnect.slice(keep, reconnect.indexOf("loadFrame(info.url)"));
+  assert.match(keepBranch, /if \(frameReady\) hideState\(\);/, "the page is kept only when one is showing");
+  assert.match(keepBranch, /else showState\(ENDED_SESSION_TEXT/, "with no page, the ended line shows instead of a blank pane");
+  const noHello = APP_JS.slice(APP_JS.indexOf("async function onNoHello"), APP_JS.indexOf("function showState"));
+  const ended = noHello.slice(noHello.indexOf("status.state === 'ended'"), noHello.indexOf("} else if"));
+  assert.ok(ended.includes("showState(ENDED_SESSION_TEXT"), "the ended line is shown");
+  assert.ok(!ended.includes("reconnectConsole") && !ended.includes("stopAndReconnect"), "with no reconnect button");
+  assert.match(ENDED_SESSION_TEXT, /new conversation/);
 });
 
 test("a page that said no hello is looked at again while a loop starts a phase, and the retry button counts down", () => {

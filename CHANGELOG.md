@@ -26,6 +26,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: a **Visual overview** button right before the Ask tab, shown only where it can draw (Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved), takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
 - **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
 - **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
+- **Installer**: a small prompt hook for Claude Code, Codex, Gemini CLI and Devin tells the agent, out of sight, when something you sent from the web console is waiting for it (Codex asks once to trust it). It only reads Plan2Code's own session files, and uninstall removes only Plan2Code's entry.
 
 ### 🔧 Changed
 
@@ -38,10 +39,12 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: on a finished screen **Dashboard** stays where it was and a quiet Finished or Stopped takes Stop's place, so the other buttons no longer slide; when Dashboard cannot be used it is grayed, and pressing it says why.
 - **Desktop app**: New Session no longer leaves a "Restart of ..." handoff on its own. When a skill is part way through, it asks first, with **With a handoff** and **Without a handoff** side by side and neither suggested, even when the agent has already ended. Its dialogs now say your work so far stays as it is.
 - **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
+- **Web console**: every line that asks you to wake Plan2Code now says **continue web console**, and the desktop app's button types those words; Plan2Code checks the console for a saved answer first whenever you type in its terminal.
 
 ### 🐛 Fixed
 
 - **For contributors**: `npm test` run from the desktop app's own terminal no longer fails console tests: the test helpers drop the app's variables (`PLAN2CODE_IN_APP`, `PLAN2CODE_EMBED_ORIGIN` and the rest) from the test process as well as the servers it starts, and the smoke agent test's cleanup retries while Windows releases its folder.
+- **Web console**: a session that has ended (your Done press, or Plan2Code's stop after its finish) now stays ended: its finish shows read only with the command to run in a new conversation, presses and Ask messages on it are refused instead of being saved where no agent will collect them, and the desktop app no longer reopens it. A console that crashed still reconnects, and the app's own restarts (after Update skills, or Reconnect) keep a finish's buttons.
 
 ## v3.2.7 (2026-12-05)
 

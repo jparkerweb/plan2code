@@ -292,13 +292,13 @@
             <svg viewBox="0 0 10 16" focusable="false"><path d="M2 2l6 6-6 6" /></svg>
           </span>
           <nav class="views" id="views" aria-label="Views">
-            <!-- Visual Overview: shown only where a picture can be drawn
+            <!-- Visual overview: shown only where a picture can be drawn
                  (screens/overview.js), right before the Ask tab. renderViews()
                  in screens/core.js redraws the tabs around this slot and never
                  moves it, so the popover keeps focus and a typed note. -->
             <span class="overview-slot">
-              <button type="button" class="btn ghost sm overview-btn" id="btn-overview" aria-haspopup="dialog" aria-expanded="false" hidden>Visual Overview</button>
-              <div class="overview-pop" id="overview-pop" role="dialog" aria-label="Visual Overview" hidden>
+              <button type="button" class="btn ghost sm overview-btn" id="btn-overview" aria-haspopup="dialog" aria-expanded="false" hidden>Visual overview</button>
+              <div class="overview-pop" id="overview-pop" role="dialog" aria-label="Visual overview" hidden>
                 <label class="overview-label" for="overview-note">A note for the picture</label>
                 <textarea id="overview-note" maxlength="400" rows="3" placeholder="What should it stress? (optional)"></textarea>
                 <p class="overview-drawing" id="overview-drawing" hidden></p>
@@ -1361,7 +1361,7 @@
               <dl>
                 <dt>You see</dt><dd><strong>Not running</strong> (Planny gray and still).</dd>
                 <dt>Likely cause</dt><dd>Plan2Code has not checked in for a few minutes.</dd>
-                <dt>Do this</dt><dd class="for-browser">Look at the terminal. If it is idle, type <code>continue</code> there.</dd><dd class="for-app">Look at the terminal panel. If it is idle, press <strong>continue</strong> in the line beside Planny, which types it there for you. Panel collapsed? Press <strong>terminal</strong> in that line to expand it.</dd>
+                <dt>Do this</dt><dd class="for-browser">Look at the terminal. If it is idle, type <code>continue web console</code> there.</dd><dd class="for-app">Look at the terminal panel. If it is idle, press <strong>continue web console</strong> in the line beside Planny, which types it there for you. Panel collapsed? Press <strong>terminal</strong> in that line to expand it.</dd>
               </dl>
             </li>
             <li class="help-row">
@@ -2160,7 +2160,7 @@
         </p>
         <h4>Visual overviews</h4>
         <p>
-          <strong>Visual Overview</strong>, before <strong>Ask</strong>, and
+          <strong>Visual overview</strong>, before <strong>Ask</strong>, and
           only when there is something to draw, draws one picture of the work in
           front of you: the Pathfinder map, the plan, an X-ray answer or a
           diagnosis. It shows in Pathfinder, Plan and Revise plan, in X-ray once
@@ -4237,7 +4237,7 @@
             <span data-fact="cleanupDays">30</span> days;
           </li>
           <li>
-            Visual Overview pictures drawn before there is a spec folder, in
+            Visual overview pictures drawn before there is a spec folder, in
             <code>~/.plan2code/overviews/</code>, one folder per project, until
             they move into the spec's <code>overviews/</code> folder.
           </li>

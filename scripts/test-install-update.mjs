@@ -3028,3 +3028,153 @@ test("an npx spec that names the fetched commit pins it; a branch, a tag or anot
   assert.equal(installer.npxSpecPinsCommit(sha, copy("git+https://github.com/jparkerweb/plan2code.git#fedcba9")), false, "another commit");
   assert.equal(installer.npxSpecPinsCommit(sha, path.join(root, "not-npx")), false);
 });
+
+// ---------------------------------------------------------------------------------------------
+// The web console prompt hooks: installConsoleHooks() and uninstallConsoleHooks() merge one entry
+// into Claude Code, Codex, Gemini CLI and Devin's settings. Every test gets its own home and an
+// APPDATA inside it, so no real agent file is ever read or written.
+// ---------------------------------------------------------------------------------------------
+
+/** A home of its own with the given files (`{ relative path: object or raw string }`) and a hook script to point at. */
+function hookHome(t, files = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-hooks-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  for (const [rel, body] of Object.entries(files)) {
+    const file = path.join(home, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body, null, 2));
+  }
+  const hookFile = path.join(home, ".plan2code", "bin", "console-hook.mjs");
+  fs.mkdirSync(path.dirname(hookFile), { recursive: true });
+  fs.writeFileSync(hookFile, "// the hook");
+  const options = { home, env: { APPDATA: path.join(home, "AppData", "Roaming") }, platform: process.platform, hookFile };
+  return { home, options, read: (rel) => JSON.parse(fs.readFileSync(path.join(home, rel), "utf8")), raw: (rel) => fs.readFileSync(path.join(home, rel), "utf8") };
+}
+
+/** Run a hooks step quietly: `{ code, out }`. */
+function hookStep(fn, options) {
+  const lines = [];
+  const log = console.log;
+  console.log = (...args) => lines.push(args.join(" "));
+  try {
+    return { code: fn(options), out: lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "") };
+  } finally {
+    console.log = log;
+  }
+}
+
+// Its name ends in console-hook.mjs too, so it also proves the marker needs a path boundary.
+const OTHER_HOOK = { hooks: [{ type: "command", command: "node ~/tools/my-console-hook.mjs", timeout: 3 }] };
+const ours = (groups) => (groups || []).flatMap((g) => g.hooks || []).filter((h) => String(h.command).includes("/.plan2code/bin/console-hook.mjs"));
+const DEVIN_REL = process.platform === "win32" ? path.join("AppData", "Roaming", "devin", "config.json") : path.join(".config", "devin", "config.json");
+
+test("hooks: install, update and uninstall keep every other hook and setting, and add one entry per agent", (t) => {
+  const claude = { statusLine: { type: "command", command: "node status.js" }, model: "x", hooks: { UserPromptSubmit: [OTHER_HOOK], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "guard" }] }] } };
+  const codex = { description: "mine", hooks: { UserPromptSubmit: [OTHER_HOOK] } };
+  const gemini = { theme: "dark", hooks: { BeforeAgent: [OTHER_HOOK] } };
+  const devin = { model: "devin-x" };
+  const h = hookHome(t, { ".claude/settings.json": claude, ".codex/hooks.json": codex, ".gemini/settings.json": gemini, [DEVIN_REL]: devin });
+  const devinBefore = h.raw(DEVIN_REL);
+
+  const first = hookStep(installer.installConsoleHooks, h.options);
+  assert.equal(first.code, 0, first.out);
+  assert.match(first.out, /Added the web console prompt hook for Claude Code, Codex and Gemini CLI\. Codex asks once to trust a new hook\./);
+  // update runs the same step again: still one entry each, nothing else moved.
+  assert.equal(installer.UPDATE_STEPS.hooks, installer.installConsoleHooks);
+  hookStep(installer.UPDATE_STEPS.hooks, { quiet: true, unattended: true, outcome: {}, ...h.options });
+
+  const c = h.read(".claude/settings.json");
+  assert.deepEqual(c.statusLine, claude.statusLine);
+  assert.equal(c.model, "x");
+  assert.deepEqual(c.hooks.PreToolUse, claude.hooks.PreToolUse);
+  assert.deepEqual(c.hooks.UserPromptSubmit[0], OTHER_HOOK);
+  assert.equal(c.hooks.UserPromptSubmit.length, 2);
+  assert.deepEqual(ours(c.hooks.UserPromptSubmit), [{ type: "command", command: `node "${h.options.hookFile.replace(/\\/g, "/")}" --event UserPromptSubmit`, timeout: 5 }]);
+  const x = h.read(".codex/hooks.json");
+  assert.equal(x.description, "mine");
+  assert.deepEqual(x.hooks.UserPromptSubmit[0], OTHER_HOOK);
+  assert.equal(ours(x.hooks.UserPromptSubmit).length, 1);
+  const g = h.read(".gemini/settings.json");
+  assert.equal(g.theme, "dark");
+  assert.deepEqual(g.hooks.BeforeAgent[0], OTHER_HOOK);
+  assert.equal(ours(g.hooks.BeforeAgent).length, 1);
+  const [gemHook] = ours(g.hooks.BeforeAgent);
+  assert.equal(gemHook.timeout, 5000, "Gemini CLI counts in milliseconds");
+  assert.match(gemHook.command, /--event BeforeAgent$/);
+  assert.equal(h.raw(DEVIN_REL), devinBefore, "Devin reads ~/.claude/settings.json, so its own file is left alone");
+
+  const gone = hookStep(installer.uninstallConsoleHooks, h.options);
+  assert.equal(gone.code, 0);
+  assert.equal((gone.out.match(/Removed the web console prompt hook/g) || []).length, 3, gone.out);
+  assert.deepEqual(h.read(".claude/settings.json"), claude);
+  assert.deepEqual(h.read(".codex/hooks.json"), codex);
+  assert.deepEqual(h.read(".gemini/settings.json"), gemini);
+  assert.equal(h.raw(DEVIN_REL), devinBefore);
+});
+
+test("hooks: a file that does not parse is byte-identical afterwards and named in the line", (t) => {
+  const broken = '{ "hooks": { "BeforeAgent": [ ';
+  const h = hookHome(t, { ".gemini/settings.json": broken, ".codex/hooks.json": { hooks: {} } });
+  const r = hookStep(installer.installConsoleHooks, h.options);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /Added the web console prompt hook for Codex\./);
+  assert.match(r.out, /Left ~\/\.gemini\/settings\.json \(it is not valid JSON\) as it was\./);
+  assert.equal(h.raw(".gemini/settings.json"), broken);
+  hookStep(installer.uninstallConsoleHooks, h.options);
+  assert.equal(h.raw(".gemini/settings.json"), broken);
+  assert.deepEqual(h.read(".codex/hooks.json"), {}, "an empty hooks object left by the removal goes too");
+});
+
+test("hooks: Devin gets its own entry only when ~/.claude/settings.json is absent", (t) => {
+  const h = hookHome(t, { [DEVIN_REL]: { hooks: { UserPromptSubmit: [OTHER_HOOK] } } });
+  const r = hookStep(installer.installConsoleHooks, h.options);
+  assert.match(r.out, /Added the web console prompt hook for Devin\./);
+  const d = h.read(DEVIN_REL);
+  assert.deepEqual(d.hooks.UserPromptSubmit[0], OTHER_HOOK);
+  assert.equal(ours(d.hooks.UserPromptSubmit)[0].timeout, 5);
+  hookStep(installer.uninstallConsoleHooks, h.options);
+  assert.deepEqual(h.read(DEVIN_REL), { hooks: { UserPromptSubmit: [OTHER_HOOK] } });
+});
+
+test("hooks: once Claude Code is installed, Devin's own earlier entry is taken out so the hook runs once", (t) => {
+  const h = hookHome(t, { [DEVIN_REL]: { model: "m", hooks: { UserPromptSubmit: [OTHER_HOOK] } } });
+  hookStep(installer.installConsoleHooks, h.options);
+  assert.equal(ours(h.read(DEVIN_REL).hooks.UserPromptSubmit).length, 1, "Devin alone: its own entry");
+  fs.mkdirSync(path.join(h.home, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(h.home, ".claude", "settings.json"), "{}");
+  const r = hookStep(installer.installConsoleHooks, h.options);
+  assert.match(r.out, /Added the web console prompt hook for Claude Code\./);
+  assert.deepEqual(h.read(DEVIN_REL), { model: "m", hooks: { UserPromptSubmit: [OTHER_HOOK] } }, "only our entry left Devin's file");
+});
+
+test("hooks: another tool's console-hook.mjs outside ~/.plan2code/bin is never taken for ours", (t) => {
+  const foreign = { hooks: [{ type: "command", command: "node /opt/tools/console-hook.mjs", timeout: 2 }] };
+  const h = hookHome(t, { ".claude/settings.json": { hooks: { UserPromptSubmit: [foreign] } } });
+  hookStep(installer.installConsoleHooks, h.options);
+  const groups = h.read(".claude/settings.json").hooks.UserPromptSubmit;
+  assert.deepEqual(groups[0], foreign, "install keeps the other tool's entry");
+  assert.equal(ours(groups).length, 1);
+  hookStep(installer.uninstallConsoleHooks, h.options);
+  assert.deepEqual(h.read(".claude/settings.json"), { hooks: { UserPromptSubmit: [foreign] } }, "uninstall keeps it too");
+});
+
+test("hooks: an agent whose folder is missing gets no file, and an empty event list goes on uninstall", (t) => {
+  const h = hookHome(t, { ".claude/settings.json": { theme: "light" } });
+  const r = hookStep(installer.installConsoleHooks, h.options);
+  assert.match(r.out, /Added the web console prompt hook for Claude Code\./);
+  assert.doesNotMatch(r.out, /Codex asks/);
+  for (const rel of [".codex", ".gemini", path.dirname(DEVIN_REL)]) assert.equal(fs.existsSync(path.join(h.home, rel)), false, rel);
+  assert.equal(ours(h.read(".claude/settings.json").hooks.UserPromptSubmit).length, 1);
+  hookStep(installer.uninstallConsoleHooks, h.options);
+  assert.deepEqual(h.read(".claude/settings.json"), { theme: "light" });
+});
+
+test("hooks: with no agent here it says so and still succeeds; without the script it fails", (t) => {
+  const h = hookHome(t);
+  const r = hookStep(installer.installConsoleHooks, h.options);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /No agent for the web console prompt hook here/);
+  const missing = hookStep(installer.installConsoleHooks, { ...h.options, hookFile: path.join(h.home, "nope.mjs") });
+  assert.equal(missing.code, 1);
+  assert.match(missing.out, /is missing/);
+});

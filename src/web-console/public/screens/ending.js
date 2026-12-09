@@ -31,6 +31,8 @@ import {
   COMMIT_REPLY,
   CHANGELOG_REPLY,
   loopLessonsLine,
+  ENDED_LINE,
+  ENDED_LINE_IN_APP,
 } from "../answers.js";
 import { hooks, page, saveNow, redraw } from "../state.js";
 
@@ -42,6 +44,8 @@ import {
   finish,
   finishKey,
   pressStranded,
+  sessionEnded,
+  markEnded,
   agentAdrift,
   agentWorking,
   awaitingReply,
@@ -466,6 +470,11 @@ export function renderHandoff(fin) {
   const report = diagnosisReport(fin);
   if (report) card.appendChild(renderReport(report));
 
+  // An ended session (a Done press, or the agent's stop after a real finish)
+  // has nobody to take a press: no offers, only the command for a new
+  // conversation.
+  const ended = sessionEnded();
+
   // Every press below is waiting on an agent that is gone: the way off this
   // page must not be one of them.
   if (pressStranded()) card.appendChild(renderStrandedEscape());
@@ -473,17 +482,17 @@ export function renderHandoff(fin) {
   // A finished build offers its review first, above the next step, because it
   // is the one thing on this screen that has to happen before they leave.
   const offer = reviewOffer(fin);
-  if (offer && !["done", "dashboard", "commit", "changelog", "launch"].includes(page.local.afterBuild)) {
+  if (offer && !ended && !["done", "dashboard", "commit", "changelog", "launch"].includes(page.local.afterBuild)) {
     card.appendChild(renderReviewOffer(offer));
   }
 
   // The commit, right after the review: one press starts Git's commit flow here.
-  if (commitOffer(fin) && !page.gone && page.local.afterBuild !== "done" && page.local.afterBuild !== "dashboard") {
+  if (commitOffer(fin) && !ended && !page.gone && page.local.afterBuild !== "done" && page.local.afterBuild !== "dashboard") {
     card.appendChild(renderCommitOffer());
   }
 
   // Beside it: the CHANGELOG first, which hops into Changelog and on to Git.
-  if (changelogOffer(fin) && !page.gone && page.local.afterBuild !== "done" && page.local.afterBuild !== "dashboard") {
+  if (changelogOffer(fin) && !ended && !page.gone && page.local.afterBuild !== "done" && page.local.afterBuild !== "dashboard") {
     card.appendChild(renderChangelogOffer());
   }
 
@@ -494,7 +503,9 @@ export function renderHandoff(fin) {
   // The quiet extras of a finish (a second way to start something else, and
   // "Before you close this") fold into one closed section at the foot.
   const folded = [];
-  if (shape === "all-done") {
+  if (ended) {
+    card.appendChild(renderEndedStep(fin));
+  } else if (shape === "all-done") {
     const done = el("div", "handoff-done");
     done.appendChild(md(`${ALL_DONE_LEAD} ${page.inApp ? ALL_DONE_REST_IN_APP : ALL_DONE_REST}`, "md handoff-done-text"));
     // The command still works under the app: its terminal panel runs the
@@ -591,14 +602,15 @@ export function renderHandoff(fin) {
   // Not while a hand-off they just asked for is starting on this page: "Safe
   // to close" and "start a new one" would contradict the line above it. The
   // press re-renders the page, and so does the agent taking it up.
-  if (!closeGuideHeld()) folded.push(renderCloseGuide(shape, fin));
+  // An ended session always gets it: nothing on it is starting any more.
+  if (ended || !closeGuideHeld()) folded.push(renderCloseGuide(shape, fin));
   if (folded.length) card.appendChild(renderFoldedExtras(folded));
 
   card.appendChild(
     el(
       "p",
       "handoff-close",
-      reviewPending() === "open"
+      !ended && reviewPending() === "open"
         ? "The review is optional. Skip it and nothing else here needs you."
         : "That is everything on this page."
     )
@@ -673,6 +685,23 @@ function onePrimary(card) {
   if (keep) keep.classList.add("primary");
 }
 
+// The finish of an ended session: the one thing left is the command to run in
+// a new conversation (the finish's own, or the dashboard's when it has none),
+// with nothing on the page to press but its Copy button.
+function renderEndedStep(fin) {
+  const command = String(fin.command || "").trim() || DASHBOARD_COMMAND;
+  const step = el("div", "handoff-step");
+  step.appendChild(el("p", "handoff-label", "Next step"));
+  step.appendChild(el("p", "handoff-where handoff-ended", page.inApp ? ENDED_LINE_IN_APP : ENDED_LINE));
+  const text = handoffText({ ...fin, command });
+  const row = el("div", "handoff-command");
+  const code = el("code", "handoff-code", text);
+  row.appendChild(code);
+  row.appendChild(copyButton(text, "btn sm handoff-copy", code));
+  step.appendChild(row);
+  return step;
+}
+
 // The escape hatch of a finished screen whose press nothing collects (the
 // agent's turn ended while the page waited). Always enabled: under the app a
 // New Session, with the dashboard command copied first; in a browser the
@@ -725,7 +754,7 @@ function renderReviewOffer(offer) {
   const box = el("section", "review-offer");
   box.appendChild(el("p", "handoff-label", "Before you go"));
   box.appendChild(el("h3", "review-offer-title", offer.label));
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "review", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "review", page.pendingResult, sessionEnded());
 
   if (page.gone) {
     box.appendChild(
@@ -788,7 +817,7 @@ function renderCommitOffer() {
       "Git reads what changed, drafts the message and asks before it commits. It opens right here, on the git board."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "commit", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "commit", page.pendingResult, sessionEnded());
   const row = el("div", "btn-row");
   const go = el("button", "btn primary commit-go", asked ? "Opening Git…" : "Commit it now");
   go.type = "button";
@@ -813,7 +842,7 @@ function continueLive() {
 // conversation.
 function renderContinueOffer(next) {
   const box = el("div", "continue-offer");
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "launch", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "launch", page.pendingResult, sessionEnded());
   const go = el("button", "btn primary continue-go", asked ? "Starting the next skill…" : "Continue here");
   go.type = "button";
   go.disabled = disabled;
@@ -837,7 +866,7 @@ function renderChangelogOffer() {
       "Changelog works out the version and the entries for this change, then offers to commit. It opens right here."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "changelog", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "changelog", page.pendingResult, sessionEnded());
   const row = el("div", "btn-row");
   const go = el("button", "btn", asked ? "Opening Changelog…" : "Update CHANGELOG first");
   go.type = "button";
@@ -883,7 +912,7 @@ function renderDashboardOffer(primary) {
     box.appendChild(row);
     return box;
   }
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
   const go = el(
     "button",
     primary ? "btn primary dashboard-go" : "btn dashboard-go",
@@ -916,6 +945,13 @@ async function sendAfterBuild(kind, launch = null) {
       }),
     });
     if (res.status === 409) {
+      // The session ended just before this press: nobody is left to take it,
+      // so the finish turns read-only rather than claiming it is pending.
+      const body = await res.json().catch(() => null);
+      if (body && body.error === "ended") {
+        markEnded();
+        return;
+      }
       page.pendingResult = true;
       hooks.banner("Your last answers are still being picked up. Try again in a moment.", "info");
       return;
@@ -1081,6 +1117,7 @@ export function renderHomeButton() {
   const fin = page.S && finish();
   const st = homeButtonState({
     workflow: page.S && page.S.workflow,
+    ended: sessionEnded(),
     finished: Boolean(fin),
     offered: Boolean(fin) && dashboardLive(fin),
     paused: Boolean(fin) && finishPaused(fin),
@@ -1095,7 +1132,7 @@ export function renderHomeButton() {
   });
   b.hidden = st.hidden;
   if (fin) {
-    const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult);
+    const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
     // This page's own press also reads as a pending send, so it is named first:
     // "your last answers are still being picked up" would be about nothing.
     const answered = Boolean(page.local.afterBuild) && !page.gone && dashboardLive(fin);
@@ -1364,9 +1401,9 @@ function closeStopping() {
 export function renderFooterDashboard() {
   const b = $("btn-dashboard");
   const fin = page.S && finish();
-  b.hidden = !(fin && dashboardLive(fin) && !page.gone);
+  b.hidden = !(fin && dashboardLive(fin) && !page.gone && !sessionEnded());
   if (b.hidden) return;
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult);
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
   b.disabled = disabled;
   b.textContent = asked ? "Opening the dashboard…" : "Back to the dashboard";
 }

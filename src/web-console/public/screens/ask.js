@@ -3,7 +3,7 @@
 import { NOT_CONNECTED } from "../labels.js";
 import { page, saveNow, redraw, freshChat, hooks, scrollMemory, setDraft } from "../state.js";
 import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newestReplyId, CHAT_MAX_CHARS, nextAbout, CHAT_MAX_ATTACHMENTS, contextOptions } from "../chat.js";
-import { finish, activity, agentAdrift, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving } from "../selectors.js";
+import { finish, activity, agentAdrift, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
 import { el, icon, md, isMac, lightDismiss, shortTime } from "../render.js";
 import { startersFor } from "../starters.js";
 import { looks, saveLooks, paintAsideHeight, ASIDE_MIN_HEIGHT } from "../looks.js";
@@ -64,6 +64,11 @@ export function askState() {
   const shown = chatView(frame, { pendingSends: page.local.chat.pending, agentActivity: activity() });
   const pendingSendCount = shown.rows.filter((r) => r.pending && !r.failed).length;
   const send = chatSendState({ frameChat: frame, gone: page.gone, pendingSendCount });
+  // An ended session has nobody left to answer: Ask closes, with no offer to
+  // wake an agent (reconnectOffer() draws nothing there).
+  if (sessionEnded()) {
+    return { frame, view: shown, send: { state: "offline", text: "This session has ended.", canType: false } };
+  }
   // The Implementation Loop locks Ask like everything else it drives (FR-15),
   // unless a question waits for the person (FR-14).
   if (send.canType && loopAskLocked()) {
@@ -411,9 +416,10 @@ function askComposer(ss) {
     row.appendChild(hint);
   }
 
-  // No agent there: under the app a button that types continue in its terminal,
+  // No agent there: under the app a button that types continue web console in its terminal,
   // left of Send; in a browser, the line telling the person to.
-  if (ss.state === "offline" && !finish()) row.appendChild(reconnectOffer("ask-reconnect"));
+  const offer = ss.state === "offline" && !finish() ? reconnectOffer("ask-reconnect") : null;
+  if (offer) row.appendChild(offer);
 
   const go = el("button", "btn sm primary", "Send");
   go.type = "button";
@@ -620,6 +626,11 @@ async function postChat(pend) {
       page.local.chat.draft = "";
       page.local.chat.images = [];
     }
+  } else if (res.status === 409 && body.error === "ended") {
+    // The session ended while this was on its way: nobody will answer it, so
+    // the page turns read-only instead of showing a refusal.
+    page.local.chat.pending = page.local.chat.pending.filter((p) => p.tempId !== pend.tempId);
+    markEnded();
   } else {
     page.local.chat.pending = page.local.chat.pending.filter((p) => p.tempId !== pend.tempId);
     if (body.error === "stale" && typeof body.conversation === "number") page.local.chat.conversation = body.conversation;

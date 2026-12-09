@@ -43,16 +43,18 @@ export function releaseAfterCheck(current, result) {
 }
 
 /**
- * What the console page's **continue** button types into the agent's
- * terminal, one write each: the word, then Enter. Claude Code holds typed
- * text as a queued message while its turn is busy, and the button only shows
- * once the agent stopped checking in with the console, so by then the turn is
- * stuck and the queued word would never send by itself: for it, the send-now
+ * What the console page's **continue web console** button types into the
+ * agent's terminal, one write each: the phrase, then Enter. The console
+ * contract (console.md) tells every agent to check the console for a saved
+ * send first when it reads those words. Claude Code holds typed text as a
+ * queued message while its turn is busy, and the button only shows once the
+ * agent stopped checking in with the console, so by then the turn is stuck
+ * and the queued phrase would never send by itself: for it, the send-now
  * chord (ctrl+x ctrl+s) follows. Any id it does not know (a custom agent)
- * gets the plain word and Enter.
+ * gets the plain phrase and Enter.
  */
 export function continueKeys(kind) {
-  const keys = ['continue', '\r'];
+  const keys = ['continue web console', '\r'];
   if (kind === 'claude') keys.push('\x18\x13');
   return keys;
 }
@@ -338,14 +340,21 @@ export function loopLocks(state) {
   return { locked, reason: locked ? "A loop is running. Stop it before you change the project or agent." : "" };
 }
 
+/** What the window says over a console whose session ended: no button, since nothing can bring it back. */
+export const ENDED_SESSION_TEXT = "This session has ended. Start a new conversation to carry on.";
+
 /**
  * What the window does about a console that stopped answering. On Windows the
  * agent's console dies with the agent (the app ends the agent's whole Job
  * Object), so between a loop's phases a dead console is expected: the next
  * phase opens its own, and the loop itself stops if it never does. The budget
  * guards against a console that keeps dying, not against a long session.
+ * A console whose session ended (a Done press, or the agent's stop after a
+ * real finish) is left alone ahead of everything else: its agent is gone for
+ * good, so nothing is reconnected and the page stays as it is.
  */
-export function deadConsoleAction({ loopRunning, loopStep, frameReady, reconnects, limit }) {
+export function deadConsoleAction({ ended, loopRunning, loopStep, frameReady, reconnects, limit }) {
+  if (ended) return "ended";
   if (loopRunning && loopStep === "Starting") return "wait-for-phase";
   if (!frameReady) return "no-hello";
   return reconnects < limit ? "reconnect" : "offer-button";

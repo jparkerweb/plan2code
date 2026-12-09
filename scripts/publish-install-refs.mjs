@@ -74,6 +74,7 @@ export const RUNTIME_PAYLOAD = Object.freeze({
     "src/launcher/models.json",
     "src/launcher/agents.json",
     "src/web-console/agent-lookup.mjs",
+    "src/web-console/console-hook.mjs",
     "src/launcher/plan2code.ico",
     "src/web-console/public/favicon.png",
   ]),

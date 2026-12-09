@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { HERE, HOME_DIR, INTERFACE_FILE, INTERFACES, SESSIONS_DIR, appendEvent, ensureDir, nowIso, readJson, savedInterface, writeJsonAtomic } from "./files.mjs";
+import { HERE, HOME_DIR, INTERFACE_FILE, INTERFACES, SESSIONS_DIR, appendEvent, ensureDir, nowIso, readJson, savedInterface, updateState, writeJsonAtomic } from "./files.mjs";
 import { SERVER_MAX_LIFE_MS, attachmentName, healthOk, listHandles, pidAlive, projectRoot, repoRoots, resultWaiting, sessionDir } from "./sessions.mjs";
 import { removeSpec } from "./scan.mjs";
 import { isOpen, rule } from "./patches.mjs";
@@ -206,6 +206,7 @@ export async function cmdStatus() {
       live: handle ? pidAlive(handle.pid) : false,
       pendingResult: Boolean(result && !result.consumedAt),
       pendingChat: pendingChatCount(dir, state),
+      ...(state.ended ? { ended: true } : {}),
     });
   }
 
@@ -234,6 +235,7 @@ export async function cmdStatus() {
       url: handle ? handle.url : "",
       pendingResult: Boolean(result && !result.consumedAt),
       pendingChat: pendingChatCount(dir, state),
+      ...(state.ended ? { ended: true } : {}),
     });
   }
   print({ sessions: rows });
@@ -263,6 +265,21 @@ export async function cmdStop() {
       process.exitCode = 3;
       return;
     }
+  }
+  // A stop after a real finish ends the session for good: record it before the
+  // server goes, so the page, a resume and the app never treat it as live
+  // again. A Paused finish is a bookmark and stays live; --all ends handles,
+  // not a finished session. An earlier cause (a Done press) is kept. A failed
+  // write never blocks the stop. `--keep-live` (the desktop app's stop before
+  // it starts the same session again, after Update skills or a Reconnect)
+  // writes nothing, so a finish on screen keeps its buttons.
+  if (named && !args["keep-live"] && fs.existsSync(path.join(named, "state.json"))) {
+    try {
+      updateState(named, (s) => {
+        if (!s || !s.finish || s.ended || /^\s*paused\b/i.test(String(s.finish.headline || ""))) return null;
+        return { ...s, ended: { at: nowIso(), by: "stop" } };
+      });
+    } catch {}
   }
   const handles = listHandles(project);
   const targets = args.all
