@@ -9,6 +9,7 @@ import { defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimit
 import { isAgentless } from "./skills.js";
 import { activityLabel, workingLine } from "./labels.js";
 import { ASK_BUSY_MS, chatAnswering } from "./chat.js";
+import { fetchOverviewList } from "./overviews.js";
 
 export const WORKING_GRACE_MS = 5 * 60 * 1000;
 
@@ -111,6 +112,17 @@ export const finish = () => (page.S && page.S.finish && typeof page.S.finish ===
 // clearing the old) is a new offer, not the old press's answer.
 export const finishKey = (fin) => (fin ? JSON.stringify([fin.headline, fin.command, fin.body]) : null);
 
+// A session that ended (a Done press, or the agent's stop after a real
+// finish): the server's state says so, so every origin, reload and resume
+// reads the same thing. Nothing on its page can reach an agent any more.
+export const sessionEnded = () => Boolean(page.S && page.S.ended);
+
+// A press refused with 409 {"error":"ended"}: it raced the end, so the page
+// takes the end as heard and draws the finish read-only.
+export function markEnded() {
+  if (page.S && !page.S.ended) page.S.ended = { by: "server" };
+}
+
 // The dashboard is the one workflow that is not a conversation: a menu of the
 // skills, rendered from the page's own catalog, where a click IS the answer.
 export const isDashboard = () => page.S && page.S.workflow === "dashboard";
@@ -177,14 +189,14 @@ export const selHandoff = () => {
 // the finish goes away, which is the agent taking the review up.
 export function reviewPending() {
   const fin = finish();
-  if (!fin || !reviewOffer(fin) || ["done", "dashboard", "commit", "changelog", "launch"].includes(page.local.afterBuild)) return null;
+  if (!fin || sessionEnded() || !reviewOffer(fin) || ["done", "dashboard", "commit", "changelog", "launch"].includes(page.local.afterBuild)) return null;
   if (page.local.afterBuild === "review") return page.gone ? null : "asked";
   return page.gone ? null : "open";
 }
 
 // The dashboard offer on a finish, unless the person already said they are
 // done: that send closes the session, so a button after it would go nowhere.
-export const dashboardLive = (fin) => dashboardOffer(fin) && page.local.afterBuild !== "done";
+export const dashboardLive = (fin) => dashboardOffer(fin) && page.local.afterBuild !== "done" && !sessionEnded();
 
 // Whether the agent has collected this card's send: carried by the last
 // collected send (state.collected), or sent before that collection.
@@ -299,7 +311,7 @@ function uncollectedLimit() {
 // Answers that went nowhere: pressed Send, and nothing has collected them.
 // They are safe -- the server wrote them to disk and the next session picks
 // them up -- but "Sent. Waiting for Plan2Code." forever does not say that.
-export const stranded = () => page.pendingResult && agentAdrift();
+export const stranded = () => !sessionEnded() && page.pendingResult && agentAdrift();
 
 // A press on a finished screen (Commit it now, Update CHANGELOG first, the way
 // back to the dashboard, Continue here, a review) that nothing has collected.
@@ -309,6 +321,7 @@ export const stranded = () => page.pendingResult && agentAdrift();
 // turn ended while the person was away) and the press sits saved until it
 // is woken.
 export function pressStranded() {
+  if (sessionEnded()) return false;
   if (isAgentless(page.S && page.S.workflow)) return false;
   if (!finish() || page.gone || !page.pendingResult || !page.agentLastSeen) return false;
   if (!page.local.afterBuild || page.local.afterBuild === "done") return false;
@@ -376,9 +389,12 @@ export async function loadOverview() {
 }
 
 // The Prototypes tab: present while the spec in view has .md or .html files
-// in its prototypes/ folder, on the dashboard and in a session alike.
+// in its prototypes/ folder, or there are Visual overview pictures to list
+// (the spec's, or this project's on this machine before a spec folder
+// exists), on the dashboard and in a session alike.
 export const PROTOTYPES_VIEW = "prototypes";
-export const prototypesTabShown = () => page.prototypes.key === overviewSpec() && page.prototypes.files.length > 0;
+export const prototypesTabShown = () =>
+  page.prototypes.key === overviewSpec() && (page.prototypes.files.length > 0 || (page.prototypes.overviews || []).length > 0);
 
 async function fetchPrototypeList(spec) {
   try {
@@ -406,11 +422,11 @@ async function fetchPrototypeDoc(spec, name) {
 export async function loadPrototypes() {
   const spec = overviewSpec();
   const open = page.prototypes.key === spec ? page.prototypes.open : null;
-  const files = spec ? await fetchPrototypeList(spec) : [];
+  const [files, overviews] = await Promise.all([spec ? fetchPrototypeList(spec) : [], fetchOverviewList(spec)]);
   const text = spec && open && files.some((f) => f.name === open) ? await fetchPrototypeDoc(spec, open) : null;
   // The selection or the open file moved on while this was in flight.
   if (spec !== overviewSpec() || (page.prototypes.key === spec && page.prototypes.open !== open)) return;
-  const next = { key: spec, files, open: typeof text === "string" ? open : null, texts: typeof text === "string" ? { [open]: text } : {} };
+  const next = { key: spec, files, overviews, open: typeof text === "string" ? open : null, texts: typeof text === "string" ? { [open]: text } : {} };
   const changed = JSON.stringify(next) !== JSON.stringify(page.prototypes);
   page.prototypes = next;
   if (changed) redraw();

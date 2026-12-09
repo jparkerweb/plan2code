@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "name": "Deep Sea",
+  "author": "Plan2Code",
+  "description": "Down where it is quiet: deep ocean blues with coral and sea-glass accents, kelp on the seabed, bubbles rising and a jellyfish that swims while the agent works.",
+  "light": {
+    "colors": {
+      "page": "#f1f9fa",
+      "panel": "#ffffff",
+      "ink": "#0f3a4a",
+      "line": "#cde2e8",
+      "ok": "#0c7557",
+      "warn": "#b4352d",
+      "working": "#855b00"
+    },
+    "overrides": {
+      "ink-2": "#33586a",
+      "ink-3": "#4d6e7d",
+      "lvl-0": "#4b6b79",
+      "lvl-1": "#0b7090",
+      "lvl-1-soft": "#dcedf3",
+      "lvl-3": "#6b4fc0",
+      "lvl-3-soft": "#e9e6f7",
+      "focus": "#0b7696",
+      "bg-image": "linear-gradient(180deg, #f6fcfd, #e3f2f6)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0a1d2a",
+      "panel": "#0d2331",
+      "ink": "#d8f1f5",
+      "line": "#1f4558",
+      "ok": "#5fe0b0",
+      "warn": "#ff9d95",
+      "working": "#ffd27a"
+    },
+    "overrides": {
+      "ink-2": "#a9cbd4",
+      "ink-3": "#86aab5",
+      "lvl-0": "#86aab5",
+      "lvl-1": "#6fd3ff",
+      "lvl-1-soft": "#123448",
+      "lvl-3": "#c6a5ff",
+      "lvl-3-soft": "#262a50",
+      "focus": "#6fd3ff",
+      "bg-image": "linear-gradient(180deg, #0c2333, #07151f)"
+    }
+  },
+  "highlight": {
+    "light": [
+      "#0e74a7",
+      "#ebf5fa",
+      "#ffffff",
+      "#85b9d3"
+    ],
+    "dark": [
+      "#21a9ed",
+      "#182b35",
+      "#0c1417",
+      "#325c71"
+    ]
+  },
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Nunito",
+    "code": "Martian Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M300 0L420 0L180 900L-60 900ZM760 0L840 0L700 900L560 900ZM1180 0L1320 0L1300 900L1060 900Z' fill='{{panel}}' fill-opacity='0.28'/><path d='M0 0C6 -6 16 -6 22 0C16 6 6 6 0 0ZM22 0L30 -5V5Z' fill='{{ink-3}}' fill-opacity='0.3' transform='translate(250 610) scale(1)'/><path d='M0 0C6 -6 16 -6 22 0C16 6 6 6 0 0ZM22 0L30 -5V5Z' fill='{{ink-3}}' fill-opacity='0.26' transform='translate(292 632) scale(0.8)'/><path d='M0 0C6 -6 16 -6 22 0C16 6 6 6 0 0ZM22 0L30 -5V5Z' fill='{{ink-3}}' fill-opacity='0.22' transform='translate(222 640) scale(0.7)'/><path d='M0 0C6 -6 16 -6 22 0C16 6 6 6 0 0ZM22 0L30 -5V5Z' fill='{{ink-3}}' fill-opacity='0.26' transform='translate(1320 560) scale(-1.1)'/><path d='M0 0C6 -6 16 -6 22 0C16 6 6 6 0 0ZM22 0L30 -5V5Z' fill='{{ink-3}}' fill-opacity='0.2' transform='translate(1368 584) scale(-0.8)'/><path d='M90 900C56 825 124 750 76.4 650' fill='none' stroke='{{ok}}' stroke-width='12' stroke-linecap='round' stroke-opacity='0.3'/><path d='M130 900C156 846 104 792 140.4 720' fill='none' stroke='{{ok}}' stroke-width='10' stroke-linecap='round' stroke-opacity='0.24'/><path d='M60 900C38 855 82 810 51.2 750' fill='none' stroke='{{ok}}' stroke-width='9' stroke-linecap='round' stroke-opacity='0.2'/><path d='M1480 900C1516 819 1444 738 1494.4 630' fill='none' stroke='{{ok}}' stroke-width='12' stroke-linecap='round' stroke-opacity='0.3'/><path d='M1530 900C1504 843 1556 786 1519.6 710' fill='none' stroke='{{ok}}' stroke-width='10' stroke-linecap='round' stroke-opacity='0.24'/><path d='M1440 900C1460 855 1420 810 1448 750' fill='none' stroke='{{ok}}' stroke-width='9' stroke-linecap='round' stroke-opacity='0.2'/><path d='M820 900C800 861 840 822 812 770' fill='none' stroke='{{ok}}' stroke-width='9' stroke-linecap='round' stroke-opacity='0.18'/><g fill='none' stroke='{{warn}}' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='0.32'><path d='M420 900V790M420 840L384 800M420 820L452 784M384 800V772M452 784V756'/><path d='M1140 900V806M1140 850L1110 818M1140 836L1172 806M1172 806V784'/></g><path d='M0 836C240 800 460 820 700 838C980 858 1280 812 1600 826L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.7'/><path d='M0 866C300 842 600 858 860 866C1140 874 1400 852 1600 846L1600 900L0 900Z' fill='{{panel}}' fill-opacity='0.9'/></svg>"
+    },
+    "waiting": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320' width='320' height='320'><g fill='none' stroke='{{highlight}}' stroke-width='2'><circle cx='160' cy='160' r='100' stroke-opacity='0.12'><animate attributeName='r' values='24;152' dur='4.5s' begin='0s' repeatCount='indefinite'/><animate attributeName='stroke-opacity' values='0.34;0' dur='4.5s' begin='0s' repeatCount='indefinite'/></circle><circle cx='160' cy='160' r='100' stroke-opacity='0.12'><animate attributeName='r' values='24;152' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/><animate attributeName='stroke-opacity' values='0.34;0' dur='4.5s' begin='-1.5s' repeatCount='indefinite'/></circle><circle cx='160' cy='160' r='100' stroke-opacity='0.12'><animate attributeName='r' values='24;152' dur='4.5s' begin='-3s' repeatCount='indefinite'/><animate attributeName='stroke-opacity' values='0.34;0' dur='4.5s' begin='-3s' repeatCount='indefinite'/></circle></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g fill='none' stroke='{{ink-3}}' stroke-width='1.3' stroke-opacity='0.6'><circle cx='118' cy='40' r='4'/><circle cx='128' cy='20' r='2.500'/><circle cx='222' cy='18' r='3'/></g><g><g fill='none' stroke='{{highlight}}' stroke-width='2.400' stroke-linecap='round' stroke-opacity='0.75'><path d='M156 62C150 76 162 84 156 98'><animate attributeName='d' values='M156 62C150 76 162 84 156 98;M156 62C162 76 150 84 156 96;M156 62C150 76 162 84 156 98' dur='3s' repeatCount='indefinite'/></path><path d='M170 64C164 80 176 90 170 106'><animate attributeName='d' values='M170 64C164 80 176 90 170 106;M170 64C176 80 164 90 170 104;M170 64C164 80 176 90 170 106' dur='3s' begin='-0.5s' repeatCount='indefinite'/></path><path d='M184 64C178 80 190 90 184 106'><animate attributeName='d' values='M184 64C178 80 190 90 184 106;M184 64C190 80 178 90 184 104;M184 64C178 80 190 90 184 106' dur='3s' begin='-1s' repeatCount='indefinite'/></path><path d='M198 62C192 76 204 84 198 98'><animate attributeName='d' values='M198 62C192 76 204 84 198 98;M198 62C204 76 192 84 198 96;M198 62C192 76 204 84 198 98' dur='3s' begin='-1.5s' repeatCount='indefinite'/></path></g><path d='M144 62C144 22 210 22 210 62C202 68 194 60 186 66C180 70 174 70 168 66C160 60 152 68 144 62Z' fill='{{highlight}}' fill-opacity='0.85'/><path d='M158 46C162 36 172 32 182 34' fill='none' stroke='#ffffff' stroke-width='3' stroke-linecap='round' stroke-opacity='0.5'/><animateTransform attributeName='transform' type='translate' values='0 6;0 -6;0 6' dur='5s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "bubbles",
+    "idle": "moving",
+    "calm": true
+  }
+}

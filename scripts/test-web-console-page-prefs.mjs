@@ -11,8 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf } from "./page-test-helpers.mjs";
-import { HOME, MODELS_DIR, backdate, until } from "./web-console-test-helpers.mjs";
+import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake } from "./page-test-helpers.mjs";
+import { HOME, MODELS_DIR, backdate, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
 
 const suite = pageSuite(test);
@@ -930,8 +930,8 @@ test("with the Narrow card width in a wide window, no Appearance choice overflow
   // The other widths stay clean too.
   for (const width of ["comfortable", "wide", "ultrawide"]) {
     await s.page.locator(`input[name="looks-width"][value="${width}"]`).check();
-    // The default width leaves no attribute on the page.
-    await s.page.waitForFunction((w) => (document.documentElement.getAttribute("data-width") ?? "comfortable") === w, width);
+    // The default width (Ultra wide) leaves no attribute on the page.
+    await s.page.waitForFunction((w) => (document.documentElement.getAttribute("data-width") ?? "ultrawide") === w, width);
     assert.deepEqual(await crampedChoices(s), [], width);
   }
   // A small window still stacks the choices in one column.
@@ -941,7 +941,7 @@ test("with the Narrow card width in a wide window, no Appearance choice overflow
 
 test("Set your role on the dashboard opens on Appearance with agents and models loaded", async (t) => {
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, skillLaunched: true } }));
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, skillLaunched: true } }));
   t.after(() => fs.rmSync(LOOKS_FILE, { force: true }));
   const file = path.join(MODELS_DIR, "agents.json");
   fs.mkdirSync(MODELS_DIR, { recursive: true });
@@ -952,9 +952,7 @@ test("Set your role on the dashboard opens on Appearance with agents and models 
     workflow: "dashboard",
     payload: { menu: { note: "Nothing yet." }, agent: { status: "waiting" } },
   });
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await s.page.getByRole("button", { name: "set your role" }).click();
   await s.page.locator("#looks-modal[open]").waitFor();
   assert.equal(await selectedTab(s), "prefs-tab-appearance");
@@ -1002,18 +1000,18 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
   });
 });
 
-test("a theme change shows Saved level with the Theme legend, outside the fieldset's grid", async (t) => {
+test("a mode change shows Saved level with the Mode legend, outside the fieldset's grid", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
   await s.page.locator('input[name="looks-theme"][value="light"]').check();
-  const mark = s.page.locator('fieldset[data-section="theme"] .prefs-saved');
+  const mark = s.page.locator('fieldset[data-section="mode"] .prefs-saved');
   await mark.filter({ hasText: "Saved" }).waitFor();
   assert.equal(await mark.getAttribute("role"), "status");
   // Out of the fieldset's grid: the three choices still share one row.
   assert.equal(await styleOf(mark, "position"), "absolute");
-  const tops = await s.page.locator('fieldset[data-section="theme"] label').evaluateAll((ls) => ls.map((l) => l.offsetTop));
-  assert.equal(new Set(tops).size, 1, `the theme choices sit on one row: ${tops}`);
+  const tops = await s.page.locator('fieldset[data-section="mode"] label').evaluateAll((ls) => ls.map((l) => l.offsetTop));
+  assert.equal(new Set(tops).size, 1, `the mode choices sit on one row: ${tops}`);
 });
 
 test("a save the server refuses shows its error in the Saved mark's place, until a save lands", async (t) => {
@@ -1027,7 +1025,7 @@ test("a save the server refuses shows its error in the Saved mark's place, until
   );
   await s.page.click("#btn-looks");
   await s.page.locator('input[name="looks-theme"][value="dark"]').check();
-  const mark = s.page.locator('fieldset[data-section="theme"] .prefs-saved');
+  const mark = s.page.locator('fieldset[data-section="mode"] .prefs-saved');
   await mark.filter({ hasText: "Disk is full." }).waitFor();
   assert.equal(await mark.evaluate((m) => m.classList.contains("error")), true);
   refuse = false;

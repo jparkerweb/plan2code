@@ -174,13 +174,19 @@ export async function cmdOpen() {
   // console serves the whole window. A session that is gone is simply not
   // reused: the open below makes a new one and announces its address.
   const inApp = inAppSignal();
+  // A fresh open the app turned into a resume of its window's session: a new
+  // run, even of the same skill, so an ended record comes down with it.
+  let adopted = false;
   if (inApp) {
     args["no-open"] = true;
     const named = args.resume || args.session;
     if (!named) {
       // The window knows its current session; the environment's is only a fallback.
       const sid = path.basename((await currentSession(inApp)) || inApp.sid || "");
-      if (sid && fs.existsSync(sessionDir(sid))) args.resume = sid;
+      if (sid && fs.existsSync(sessionDir(sid))) {
+        args.resume = sid;
+        adopted = true;
+      }
     }
   }
   // The launcher's setup flow hands this open's page back to the console that
@@ -271,6 +277,13 @@ export async function cmdOpen() {
         delete s.stopWarning;
         s.agent = { status: "working", since: nowIso() };
       }
+      // An ended session stays ended on a plain resume (a re-shared link, an
+      // agent's resume of its own workflow), so it never takes presses no
+      // agent will collect. A launch into another workflow, or a fresh open
+      // the app adopted into its window's session, is a new run. So is a
+      // launch of the same skill that took the finish down above: `ended`
+      // only stands beside a finish.
+      if (switching || adopted || !s.finish) delete s.ended;
       if (hop) {
         s = switchWorkflow(s, {
           workflow: args.workflow,

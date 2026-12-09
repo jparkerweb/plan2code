@@ -1,0 +1,12 @@
+{
+  "picture": "diagnose",
+  "args": ["draw", "--picture", "diagnose", "--data", "{fixture}/data.json", "--spec", "specs/csv-drops-rows", "--source", "specs/csv-drops-rows/DIAGNOSIS-20261206.md"],
+  "spec": "specs/csv-drops-rows",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 2,
+    "tags": { "card": 4, "gap-banner": 1 },
+    "contains": ["No faulty step names the cause, src/parse.mjs readRow()", "The fix card says Big, the diagnosis sizes the fix Small"]
+  }
+}

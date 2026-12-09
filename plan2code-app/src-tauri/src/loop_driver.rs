@@ -7957,7 +7957,7 @@ second line"
         start_with(&agent, &fake_agent_launch(), "phase two prompt".into()).unwrap();
         wait_for_generations(&seen, 2);
         // New Session starts on the placeholder brief, not the last prompt.
-        agent.restart().unwrap();
+        agent.restart(false).unwrap();
         wait_for_generations(&seen, 3);
         assert_eq!(
             launched_prompts(&seen),
@@ -7988,7 +7988,7 @@ second line"
         wait_for_generations(&seen, 1);
         agent.start_fresh("a phase prompt".into()).unwrap();
         wait_for_generations(&seen, 2);
-        agent.restart().unwrap();
+        agent.restart(false).unwrap();
         wait_for_generations(&seen, 3);
         assert_eq!(
             launched_prompts(&seen),

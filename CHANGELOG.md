@@ -4,6 +4,50 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.3.0 (2026-12-09)
+
+### Highlights
+
+- The web console and the desktop app's window can wear a theme: colors, fonts, corners, density, a background, SVG art and the sky behind Planny, picked from twenty-three built-ins or your own, with a short first-run setup that helps a new person choose one.
+- A new Themes skill makes a theme from words or a picture, previews it live on the page, and saves, exports, imports and fixes themes.
+- Every theme is checked before it is used (SVG allow list, size caps, readability); a broken one is never applied, and Use Default, Ctrl+Shift+D and `console.mjs theme default` always bring Default back.
+- A **Visual overview** button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work in front of you as one self-contained HTML picture — the map, the plan, an X-ray answer or a diagnosis — saved with the work and opened in your browser.
+
+### ✨ Added
+
+- **Web console**: a Theme section in User Preferences, Appearance, below Highlight color, with twenty-three built-in themes (Default, Campfire, Arcade, Pixel Garden and nineteen more) and your own from `~/.plan2code/themes/`; a pick applies at once with Undo, and Make a copy and Delete manage your own.
+- **Web console**: each theme's card, in User Preferences, Appearance and in the Welcome, is a large preview of the theme: its page color, art and corner figure, its heading and body fonts, a small question card titled with the theme's name and its status colors, tagged Light only or Dark only when it has one mode, with a check in its corner for the theme in use.
+- **Web console**: a first-run setup in the Welcome dialog for a person who has never picked a theme: Light or dark, then a theme tried on live as it is clicked (on To start, Quiet and Lively shelves, with Surprise me), then the card width, then the highlight color, Moving art, sounds and Skip the wake-up intro (the wake-up shows no Skip button until the Welcome has been seen; Escape still ends it). Each choice saves at once; Skip keeps Default, and Help's Show the welcome again walks through it again.
+- **Web console**: What's New. After an update, the first dashboard shows a few lines on each release since the version you last saw, once per version, with a link to every release note and Pick a theme for this release; Help's first topic brings it back. A first Welcome stands in for it, and a release with nothing to tell shows nothing.
+- **Web console**: three ways back to Default that work even under an unreadable theme: the Use Default button, Ctrl+Shift+D, and `console.mjs theme default`.
+- **Web console**: a Moving art switch in Appearance; a theme's moving art holds still on your turn and under reduce motion.
+- **Desktop app**: the window's bar, menus, terminal and title bar follow the theme, with the app's own way back to Default (Ctrl+Shift+D or Cmd+Shift+D, the ... menu, and Use Default Theme in the macOS menu).
+- **Skills**: the Themes skill (`/plan2code-themes`, the last card on the dashboard) makes, previews, saves, exports, imports and fixes themes.
+- **Web console**: a **Visual overview** button right before the Ask tab, shown only where it can draw (Pathfinder, Plan, Revise plan, X-ray once an answer is up and Diagnose once the diagnosis is saved), takes an optional note on what to stress, draws the picture, then opens it in your browser once by itself; when nothing can open it (SSH, `NO_BROWSER`), a notice says why with the path and a Copy button.
+- **Web console**: every overview is saved with the work — `specs/<spec>/overviews/`, or `~/.plan2code/overviews/` before a spec exists — and the Prototypes tab lists them in an **Overviews** group.
+- **Skills**: Pathfinder, Plan, Revise plan, X-ray and Diagnose can draw a Visual overview on request, through the shared `overview.mjs` skill script — a short JSON data file in, a page checked against the source files out.
+- **Installer**: a small prompt hook for Claude Code, Codex, Gemini CLI and Devin tells the agent, out of sight, when something you sent from the web console is waiting for it (Codex asks once to trust it). It only reads Plan2Code's own session files, and uninstall removes only Plan2Code's entry.
+- **Web console**: a theme can name its own highlight — picking it starts your highlight color at the theme's accent (Undo covers the switch, the card previews it, your own pick still wins after), or the theme locks the highlight entirely, as Deep Sea does.
+
+### 🔧 Changed
+
+- **Web console**: the light and dark choice in Appearance is now called Mode.
+- **Web console**: Ultra wide (1,440 px) is now the default card width; on a smaller window it fills the space there is. A width already saved in your preferences stays.
+- **For contributors**: `scripts/css-snapshot.mjs` records every element's computed style on every console screen, for a before-and-after check of a stylesheet change; the theme core is covered by `test-web-console-themes.mjs`, `test-web-console-page-themes.mjs` and `test-script-themes.mjs`.
+- **Web console**: the Quick task card now offers Start with a note from your Notebook with a spec picked too, not only on Start fresh; only a folder of saved prototypes, which opens on a recap instead of an idea box, leaves it out.
+- **Web console**: a theme's loose page text sits on a solid plate over page art, so it stays readable.
+- **Web console**: shorter top bar buttons: Stop session now reads **Stop**, and the way home reads **Dashboard** in place of the triangle.
+- **Web console**: on a finished screen **Dashboard** stays where it was and a quiet Finished or Stopped takes Stop's place, so the other buttons no longer slide; when Dashboard cannot be used it is grayed, and pressing it says why.
+- **Desktop app**: New Session no longer leaves a "Restart of ..." handoff on its own. When a skill is part way through, it asks first, with **With a handoff** and **Without a handoff** side by side and neither suggested, even when the agent has already ended. Its dialogs now say your work so far stays as it is.
+- **For contributors**: the overview script, its picture modules and the console routes are covered by `test-script-overview.mjs` (fixture-driven), `test-overview-page.mjs`, `test-web-console-overviews.mjs` and `test-web-console-page-overview.mjs`.
+- **Web console**: every line that asks you to wake Plan2Code now says **continue web console**, and the desktop app's button types those words; Plan2Code checks the console for a saved answer first whenever you type in its terminal.
+
+### 🐛 Fixed
+
+- **For contributors**: `npm test` run from the desktop app's own terminal no longer fails console tests: the test helpers drop the app's variables (`PLAN2CODE_IN_APP`, `PLAN2CODE_EMBED_ORIGIN` and the rest) from the test process as well as the servers it starts, and the smoke agent test's cleanup retries while Windows releases its folder.
+- **Web console**: a session that has ended (your Done press, or Plan2Code's stop after its finish) now stays ended: its finish shows read only with the command to run in a new conversation, presses and Ask messages on it are refused instead of being saved where no agent will collect them, and the desktop app no longer reopens it. A console that crashed still reconnects, and the app's own restarts (after Update skills, or Reconnect) keep a finish's buttons.
+- **Web console**: a finished Refresh AGENTS.md no longer offers to run it again as the next step.
+
 ## v3.2.7 (2026-12-05)
 
 ### 🔧 Changed

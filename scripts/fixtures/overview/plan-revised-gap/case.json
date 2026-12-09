@@ -1,0 +1,26 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/lunch-vote",
+    "--source",
+    "specs/lunch-vote/overview.md"
+  ],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 1,
+    "tags": {
+      "gap-banner": 1
+    },
+    "contains": [
+      "Phase 1&#39;s card says 2 done, the phase file has 3"
+    ]
+  }
+}

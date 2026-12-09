@@ -1,0 +1,35 @@
+{
+  "picture": "plan",
+  "title": "Generic overview",
+  "note": "the blocked step",
+  "banner": { "kind": "summary", "text": "Every block kind, drawn once.", "detail": "A fixture for the overview script." },
+  "progress": { "phase": 2, "of": 4, "name": "Build" },
+  "gauges": [
+    { "label": "Confidence", "score": 78, "of": 100, "bar": 90 },
+    { "label": "Requirements", "score": 19, "of": 25, "bar": 22.5 },
+    { "label": "Feasibility", "score": 15, "of": 25, "bar": 22.5 },
+    { "label": "Integration", "score": 23, "of": 25, "bar": 22.5 },
+    { "label": "Risk", "score": 21, "of": 25, "bar": 22.5 }
+  ],
+  "cards": [
+    { "id": "alpha", "src": "step-1", "state": "decided", "title": "Alpha, a title that runs onto two lines", "who": "You decided", "badge": "Kept", "gist": "The first card, with a gist long enough to need the four-line clamp on a card of this fixed size, so the hover text matters.", "fold": { "title": "Rejected", "items": ["Option one", "Option two"] } },
+    { "id": "beta", "src": "step-2", "state": "open", "title": "Beta", "gist": "Still open.", "badge": "Reader" },
+    { "id": "gamma", "src": "step-3", "state": "blocked", "title": "Gamma", "rank": 1, "badge": "Writer" },
+    { "id": "delta", "src": "step-4", "state": "warn", "title": "Delta", "badge": "High" },
+    { "id": "epsilon", "src": "step-5", "state": "in-progress", "title": "Epsilon", "outlined": true, "badge": "Checker" }
+  ],
+  "links": [
+    { "from": "alpha", "to": "gamma", "step": 1 },
+    { "from": "beta", "to": "gamma", "kind": "unblocks" },
+    { "from": "gamma", "to": "delta", "kind": "fails-to", "dashed": true, "label": "when the token is stale" }
+  ],
+  "warnings": [{ "text": "Delta is worth a look.", "on": "delta" }, { "text": "Two gauges disagree." }],
+  "rail": ["Editing from the picture", "Live updates"],
+  "sections": [{ "id": "risks", "state": "filled" }, { "id": "criteria", "state": "not-reached", "fillsIn": "Phase 3" }],
+  "freehand": {
+    "svg": "<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect data-ov=\"step\" data-ov-src=\"step-1\" x=\"4\" y=\"4\" width=\"40\" height=\"30\" rx=\"4\"/></svg>",
+    "title": "One extra step",
+    "desc": "A single box standing for step one.",
+    "tags": [{ "kind": "step", "src": "step-1" }]
+  }
+}

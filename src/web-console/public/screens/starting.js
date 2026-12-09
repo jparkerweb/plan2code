@@ -6,6 +6,7 @@ import { startPose, startingHint, staleLaunchFeedback, workflowTitle } from "../
 import { continueButton } from "../continue-button.js";
 import { skillByName } from "../skills.js";
 import { agentAdrift, doingNow, docs, loopDriving } from "../selectors.js";
+import { skyStars } from "../art.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,17 +52,7 @@ let launchTicker = null;
 function flightStage() {
   const stage = el("div", "launch-stage");
   const sky = el("div", "sky launch-sky");
-  const r = (a, b) => a + Math.random() * (b - a);
-  for (let i = 0; i < 30; i++) {
-    const star = el("i", "star" + (i % 6 === 0 ? " hot" : ""));
-    const dur = r(3, 9);
-    star.style.setProperty("--y", r(2, 98).toFixed(1) + "%");
-    star.style.setProperty("--p", r(0, 1).toFixed(3));
-    star.style.setProperty("--s", r(1.2, 2.6).toFixed(2) + "px");
-    star.style.setProperty("--dur", dur.toFixed(2) + "s");
-    star.style.setProperty("--delay", (-r(0, dur)).toFixed(2) + "s");
-    sky.appendChild(star);
-  }
+  sky.append(...skyStars({ count: 30, hotEvery: 6, dur: [3, 9], y: [2, 98], size: [1.2, 2.6] }));
   stage.appendChild(sky);
   const bot = $("planny").cloneNode(true);
   bot.removeAttribute("id");
@@ -309,23 +300,14 @@ export function renderWaiting(main) {
   pane.appendChild(p);
 }
 
-// The stars for Planny's flight, made once. Each gets its place and pace as
-// custom properties set through the CSSOM: the CSP forbids style attributes
-// in markup, and the stylesheet cannot roll dice. They sit still, invisible,
-// until the dock is `is-flying`.
-export function fillSky() {
-  const sky = $("dock-sky");
-  const r = (a, b) => a + Math.random() * (b - a);
-  for (let i = 0; i < 34; i++) {
-    const star = document.createElement("i");
-    star.className = "star" + (i % 7 === 0 ? " hot" : "");
-    const dur = r(4, 12);
-    star.style.setProperty("--y", r(3, 97).toFixed(1) + "%");
-    star.style.setProperty("--p", r(0, 1).toFixed(3));
-    star.style.setProperty("--s", r(1, 2.2).toFixed(2) + "px");
-    star.style.setProperty("--dur", dur.toFixed(2) + "s");
-    // Negative, so the field starts full rather than every star at the edge.
-    star.style.setProperty("--delay", (-r(0, dur)).toFixed(2) + "s");
-    sky.appendChild(star);
-  }
+// The stars for Planny's flight, made at start-up and again when the theme
+// changes. Each gets its place and pace as custom properties set through the
+// CSSOM (art.js skyStars()): the CSP forbids style attributes in markup, and
+// the stylesheet cannot roll dice. `sky` is the theme's sky description from
+// the page's boot `theme` field ({ shapes, calm }): each star takes a shape
+// class s1 to s3 in turn, and a calm sky's cycle runs 8 seconds or more.
+// Without one, the theme in use as last described. Unless the theme keeps its
+// sky up when idle, they sit still, invisible, until the dock is `is-flying`.
+export function fillSky(sky) {
+  $("dock-sky").replaceChildren(...skyStars({ count: 34, hotEvery: 7, dur: [4, 12], y: [3, 97], size: [1, 2.2] }, sky));
 }

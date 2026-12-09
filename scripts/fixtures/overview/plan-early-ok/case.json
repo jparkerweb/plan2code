@@ -1,0 +1,33 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json"
+  ],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 0,
+    "tags": {
+      "card": 4,
+      "link": 1,
+      "placeholder": 2,
+      "progress": 1,
+      "banner": 1,
+      "rail": 1,
+      "coverage": 2
+    },
+    "contains": [
+      "Drawn from the conversation",
+      "Risks: comes in Phase 6",
+      "Phases: comes in Phase 7",
+      "Phase 5 of 7: Architecture"
+    ],
+    "absent": [
+      "Nothing delivers this"
+    ]
+  }
+}

@@ -5,7 +5,7 @@
 - [New here? A two-minute tour](#new-here-a-two-minute-tour)
 - [Quick start](#quick-start)
 - [What you get](#what-you-get)
-- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, keyboard
+- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, themes, keyboard
 - [User Preferences](#user-preferences)
 - [Troubleshooting](#troubleshooting)
 - [Is it safe?](#is-it-safe)
@@ -27,6 +27,13 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
 - **Sign-off** asks for your approval at the end of a phase. You can run the code review first from
   the same card, or press **Show me it working** to have the agent start the app and show you
   screenshots of the change right on the page.
+
+**The first time.** Planny's wake-up plays with no Skip button (Escape still ends it); later ones have one. Your first dashboard then opens a Welcome. Press **Choose my look** for four short
+steps: Light or dark, a theme (each click tries it on live, sorted into To start, Quiet and Lively,
+with a **Surprise me**), how wide the page should be (Ultra wide unless you pick another), then your
+highlight color, Moving art, sounds and whether to skip the wake-up intro. Every choice saves as you
+make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** brings the
+steps back.
 
 **Where next.** [walkthrough.md](walkthrough.md) follows one feature from the first idea to the
 last phase. The rest of this file is the reference: every card, button and rule. Prefer the terminal?
@@ -85,12 +92,13 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 
 - **The document taking shape**, in a tab, with the parts that are still guesses marked as guesses. A spec's **Overview**, **Map**, **Plan draft** and **Prototypes** tabs appear when the files exist: read-only, and read fresh from disk each time you open one.
 - **A brief, on demand** (Pathfinder). *Write a brief*, choose how far back, and a plain-English report of what is decided, open and next opens in its own tab with Print and Save. It is the thing you take to a meeting.
+- **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose). *Visual overview*, right before the *Ask* tab and only when there is something to draw, draws one picture of the work in front of you: the Pathfinder map, the plan, an X-ray answer or its rough spots, or a diagnosis. It shows in Pathfinder, Plan and Revise plan, in X-ray once an answer is up and in Diagnose once the diagnosis is saved, until the session ends; anywhere else it is not shown. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec). On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
 - **It tells you when the other half stops listening.** The terminal and the page fail separately, so the page says so and what to do; answering anyway still works, because what you send is held on disk until something comes for it.
 - **Whose turn it is, at a glance.** A chime plays when new questions arrive or a tab joins (a *Play sounds* switch and a box per moment are in User Preferences, with a menu of 19 sounds for seven of them). The tab icon's bar is dashed amber while Plan2Code works, solid green on your move and solid red when it has gone quiet or the connection is lost. After about 30 silent seconds, Planny asks whether it is still working or waiting on an approval in your terminal.
-- **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px, the default), Wide (1080px) or Ultra wide (1440px), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
+- **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px), Wide (1080px) or Ultra wide (1440px, the default; on a smaller window it simply fills the space), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
 - **Files in your notes, and a notebook of your own.** Attach a screenshot or a document to any note or quick question (see *Attachments in notes and questions*), and keep a private notebook per folder (see *Your notebook*).
 - **Where you are, at the bottom.** The footer names the folder and its git branch; click it to open the Workspace dialog (see *Your workspace*).
-- **Help.** The **?** at the top right opens a Help dialog with 24 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
+- **Help.** The **?** at the top right opens a Help dialog with 25 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
 - Works offline, on your own machine only. No account, no install, no network.
 
 An Implement phase ends on a sign-off card: read the completion report, then review the code first, approve the phase, or ask for changes. Implement + Review has already reviewed the code, so its card has no review button. Finalize always offers one last review of the whole feature after its checks, before the summary is written and the spec is archived.
@@ -112,7 +120,7 @@ The **Ask** tab is a chat beside the cards, for a quick question at any point. W
 The easy way in is the dashboard: type `/plan2code` in your agent, or run `plan2code` in your project. A page opens with every skill as a card (the setup pair, the pipeline in order, the utilities alongside), a note about what it made of your project, and a *Suggested* flag on the card it would pick. Click a card and the same page becomes that skill's console, already running.
 
 - **Specs and their states.** The picker at the top chooses the spec. A diagnosed bug reads *Bug diagnosed* (Quick task suggested, Plan lit), then *Bug fixed* once Quick task has fixed it; a held-back upgrade from Update dependencies reads *Upgrade ready*, then *Upgrade done*. A finished one can be archived, or deleted from its chip.
-- **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below) and by the Handoff skill.
+- **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below), by the Handoff skill, and by the desktop app's **New Session** when you pick **With a handoff** in its confirm.
 - **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete; outside a repository it offers to start one. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
 - **Learning.** A row shows *Not set up*, *Off*, *On* or *Paused for you*; **Pause for me** pauses it for you alone. A banner offers **Review** while lessons are waiting. Before you see them, each waiting lesson is checked against the code by a separate reader, and the card shows any Doubt or Fail with its reason (and, where it helps, a better wording to use); you still decide. The lessons reader shows how often each lesson was followed. **More, Tidy up lessons** (and a banner nudge once general lessons reach 22 of 25, or an area file 30) has the agent propose merges, rewords, retires and moves, one change each, checked like any lesson and applied only on your **Apply**. Kept lessons go to `.plan2code/lessons/` in the project; waiting lessons and your pause stay on this machine, and nothing is committed for you.
 - **Planny wakes up.** A fresh dashboard starts with him asleep; click to wake him (**Skip** or Escape skips it, and reduced motion shows the awake dashboard at once).
@@ -158,7 +166,7 @@ that the page found an agent, closes the page and picks it on the launch card.
 
 ### Your role
 
-The last control on *User Preferences*' Appearance tab (the gear button) is **Role**:
+Near the bottom of *User Preferences*' Appearance tab (the gear button) is **Role**:
 Engineer, Product lead / PM, Architect / tech lead, Designer (UX), QA / test
 engineer, Engineering manager, or **Not set / none of these**, the default.
 It only reorders things: the starter templates on an idea card and the starter
@@ -262,7 +270,7 @@ the agent can
 hand independent pieces of work to subagents
 while it keeps the conversation with you.
 
-- **The button.** An icon in the top bar, after Stop session (and Write a
+- **The button.** An icon in the top bar, after Stop (and Write a
   brief on Pathfinder): one larger node linked to three smaller ones, lit in
   your highlight color while subagents are on. It shows only on those skills,
   and only when the skill's copy of the console can pass the setting on.
@@ -334,9 +342,11 @@ working in.
   bullet). It stays on this machine. A box filled from a tab is an ordinary
   draft from then on: like anything you type, its text is kept with the
   session's draft and its pictures with its uploads, unread until you send it.
-- **Sent from the dashboard.** On a lit Pathfinder, Plan, Quick task or UI
-  Prototype card with *Start fresh*, on a lit Diagnose card whatever is
-  picked, and on a lit Revise plan card with a spec picked that has
+- **Sent from the dashboard.** On a lit Pathfinder, Plan or UI Prototype card
+  with *Start fresh*, on a lit Diagnose card whatever is picked, on a lit
+  Quick task card whatever is picked except a folder of saved prototypes
+  (that launch opens on a recap of the prototype, not an idea box), and on a
+  lit Revise plan card with a spec picked that has
   no plan change waiting, the confirm pane offers **Start with a note from your
   Notebook**. Turn it on and pick a tab: empty tabs are grayed, a tab you have
   sent shows a small **sent** badge, and a preview shows the whole tab, its text
@@ -446,10 +456,10 @@ A finished session says so, and ends in one of three shapes:
 - **All done.** Nothing is left to run, so there is no command to copy:
   *"All done, nothing left to run."* Init, Init update and Handoff end this
   way, and so do Review and Finalize when nothing landed that needs committing.
-- **Stopped.** You pressed *Stop session*. The card names what was saved and
+- **Stopped.** You pressed *Stop*. The card names what was saved and
   gives the command that picks it up later. Nothing else is offered.
 
-*Stop session* offers two ways to stop (on the dashboard, where nothing has
+*Stop* offers two ways to stop (on the dashboard, where nothing has
 started, it is a plain Stop). **Stop with a handoff**, the suggested one,
 saves your place as usual and also has the agent write a handoff: where the
 work stands and the next task, kept in `~/.plan2code/handoffs/` rather than in
@@ -502,13 +512,37 @@ stop: **Continue building** after a crash, a silence or your own stop, **Fix
 together with an agent** after a failed check, a blocked task, a refused commit
 or a question. The phases and uncommitted files sit under **Details**.
 
-You don't have to finish first. On every skill but the dashboard itself, a
-small **triangle** pointing left, in your highlight color, sits beside *Stop
-session*. Press it, confirm, and the agent saves your place exactly as a stop
-would, with any answers you have ready going along. Then the page turns into
+You don't have to finish first. On every skill but the dashboard itself,
+**Dashboard** sits left of *Stop* in the top bar. Press it, confirm, and the
+agent saves your place exactly as a stop would, with any answers you have ready going along. Then the page turns into
 the dashboard instead of showing a finish card. Pick the same skill again to
 carry on, or pick another one. Like Stop, it only works on your turn, and where
 nothing is saved yet (early in a plan) the confirm says what would be lost.
+
+When a session ends, the top bar keeps still. **Dashboard** stays where it
+was, and on a finished screen that offers the way home it goes there at once,
+like the card's *Back to the dashboard*; a press of any of those buttons grays
+all of them. Where Stop was, a quiet **Finished** or **Stopped** says how the
+session ended, so nothing after it slides. On a stopped screen, or once the
+session has closed or lost its connection, Dashboard is grayed, and pressing it
+says why and what to do instead.
+
+If the agent stops listening while something you sent is waiting (it ended
+its turn, or you answered after it went quiet), type `continue web console` in
+its terminal, or press the desktop app's **continue web console** button, which
+types it for you. Those words tell the agent to collect what is waiting before
+anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
+their own: the installer adds a small prompt hook to each one it finds (Codex
+asks you once to trust it), which tells the agent, out of sight, that a send is
+waiting. The hook only reads Plan2Code's own session files and stays silent
+otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
+your other hooks and settings alone.
+
+A session that has ended stays ended: its finish shows read only, with no
+buttons to press, and the desktop app does not reopen it. Start a new
+conversation to carry on. Only your **Done** press or Plan2Code's own stop
+ends a session: the desktop app's restarts (after Update skills, or
+Reconnect) keep a finish's buttons.
 
 ### Attachments in notes and questions
 
@@ -623,16 +657,30 @@ one line, `Plan2Code v<latest> is out (you have v<installed>). Run: plan2code up
 It reads the same saved check, so it never waits on the network; when that
 check is missing or old, it refreshes it in the background for next time.
 
+After you update, the first dashboard you open shows **What's new**: a few
+lines on each release since the version you last saw, with a link to every
+release note. It shows once per version (**Got it**, `Esc` or a click outside
+all count), never in the middle of a skill, and never right after your first
+Welcome. A release with nothing to tell shows nothing. Help's first topic has
+**See what's new** to read it again.
+
 The check uses your own git login to read the repo's release tags, once an
 hour at most. If git cannot reach the repo (no git, no access, offline), you
 simply see no banner, and nothing waits on it. The version in Help always
 links to the Releases page.
+
+### Themes
+
+The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
+
+The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme on shelves of cards, for a person still on Default.
 
 ### Keyboard
 
 | Key | Does |
 | --- | --- |
 | `Ctrl` + `Enter` (`⌘` + `Enter` on a Mac) | Send |
+| `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) | Back to the Default theme |
 | `Tab` / `Space` | Move between options and pick one |
 | In the Ask box: `Enter` / `Ctrl` + `Enter` (`⌘` + `Enter`) | `Enter` is a new line; `Ctrl` + `Enter` sends the quick question, never the cards |
 | `Esc` | Closes whichever dialog is open; on the dashboard, backs out of a pick |
@@ -648,12 +696,12 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 
 | Tab | What it holds |
 | --- | --- |
-| **Appearance** | Theme, Card width, Highlight color and Role |
+| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
 | **System** | Cleanup, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |
 
-On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: Appearance's four settings (Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System, which have nothing to reset.
+On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System, which have nothing to reset.
 
 ### Agents & models
 
@@ -689,7 +737,7 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 | You closed the tab | Open the link again. Everything is where you left it. After about two minutes with no tab open the link stops working: ask the agent to resume the session for a new one. |
 | The link stopped working | Tell the agent. It restarts the session and gives you a new link. |
 | Your agent session died while you were mid-answer | Press Send anyway. Your answers are written to disk and are never discarded, including when the session is restarted. The next session picks them up. |
-| The page says Plan2Code is not running | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type `continue` in the terminal and it picks your answers up (in the desktop app, the **continue** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
+| The page says Plan2Code is not running | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type `continue web console` in the terminal and it picks your answers up (in the desktop app, the **continue web console** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
 | You are not sure anything is connected | The **?** at the top right opens Help. Its *What this page is* tab says what keeps the page alive and whether both halves are talking at that moment, and *When something looks stuck* covers what to check. |
 | You would rather use the terminal after all | Say so. Nothing is lost. |
 

@@ -153,7 +153,16 @@ export const page = {
   // .md and .html in its prototypes/ folder) was read for, `open` the .md in
   // view (null for the list), `texts` the .md texts read so far. The tab
   // exists while `files` has any. See loadPrototypes().
-  prototypes: { key: null, files: [], open: null, texts: {} },
+  // `overviews` ([{ name, where, picture, saved }]) is the Visual overview
+  // pictures listed for the same spec (and this project's on this machine),
+  // shown as the tab's Overviews group; the tab also exists while it has any.
+  prototypes: { key: null, files: [], overviews: [], open: null, texts: {} },
+  // The Visual overview (screens/overview.js): `overviewAsked` is
+  // `{ picture, at }` from a Draw until the agent's done or failed patch, so
+  // the button reads Drawing at once; `overviewOpened` is the `drawn` time of
+  // the last finished picture this page opened, so it opens once by itself.
+  overviewAsked: null,
+  overviewOpened: null,
   // The Dashboard's AGENTS.md tab: `texts` maps each agent-guide file read so
   // far (AGENTS.md, .agents-docs/<name>.md) to its text, `open` is the one in
   // view. The tab exists while texts["AGENTS.md"] does. See loadAgentsDoc().

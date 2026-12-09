@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -118,6 +118,7 @@ const confirmBodyEl = document.getElementById('confirm-body');
 const confirmActionsEl = document.getElementById('confirm-actions');
 const confirmCancelBtn = document.getElementById('confirm-cancel');
 const confirmPrimaryBtn = document.getElementById('confirm-primary');
+const confirmSecondaryBtn = document.getElementById('confirm-secondary');
 
 // Cmd on a Mac, Ctrl elsewhere: for the shortcuts and the tooltips that name them.
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
@@ -465,23 +466,56 @@ new MutationObserver(scheduleFitBar).observe(barRowEl, { childList: true, subtre
 // before anything can show.
 let restarting = false;
 
+// New Session never leaves a handoff unasked: when the session it replaces has
+// one on offer (restart_brief_offer: a skill mid-way, not the dashboard and not
+// finished), the confirm asks, even for an agent that already ended. Neither
+// answer is pushed: both buttons look the same and Cancel keeps the focus, since
+// a handoff nobody wanted is one more chip to delete. Nothing is lost either
+// way, so the words never say otherwise. `onYes` gets the answer, true for a
+// handoff.
 async function confirmRestart(onYes) {
-  if (agent.state !== 'running') {
-    onYes();
+  const running = agent.state === 'running';
+  let offer = null;
+  try {
+    offer = await invoke('restart_brief_offer');
+  } catch {
+    offer = null;
+  }
+  const ask = newSessionAsk({ running, offer });
+  let leave = false;
+  if (ask === 'handoff') {
+    const what = (offer.label || offer.skill) + (offer.spec ? ` on ${offer.spec}` : '');
+    const answer = await confirmModal({
+      title: 'Start a New Session?',
+      lines: [
+        { kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' },
+        { kind: 'text', text: `A handoff also notes where ${what} stands and what was next, as a Handoff chip on the dashboard to pick up later. Leave one to carry on from here, or skip it when you already know your next step.` },
+      ],
+      secondary: 'Without a handoff',
+      primary: 'With a handoff',
+      plain: true,
+    });
+    const choice = handoffChoice(answer);
+    if (choice === null) return;
+    leave = choice;
+  } else if (ask === 'plain') {
+    const yes = await confirmModal({
+      title: 'Start a New Session?',
+      lines: [{ kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' }],
+      primary: 'New Session',
+      danger: true,
+    });
+    if (!yes) return;
+  }
+  if (!running) {
+    onYes(leave);
     return;
   }
-  const yes = await confirmModal({
-    title: 'Restart the agent on a fresh context window?',
-    lines: [{ kind: 'text', text: 'What the agent was doing is not saved.' }],
-    primary: 'New Session',
-    danger: true,
-  });
-  if (!yes) return;
   restarting = true;
   currentUrl = null;
   frameReady = false;
   showState('The agent is restarting on a fresh context window. Please wait for the dashboard to load.');
-  onYes();
+  onYes(leave);
 }
 
 // Shows the agent's terminal: expands a collapsed pane (its own button, so
@@ -795,9 +829,9 @@ async function startAgent(event) {
   }
 }
 
-async function agentAction(command) {
+async function agentAction(command, args) {
   try {
-    await invoke(command);
+    await invoke(command, args);
     terminal.focus();
   } catch (error) {
     setAgentError(error, 'do that');
@@ -806,7 +840,7 @@ async function agentAction(command) {
 
 launchCard.addEventListener('submit', startAgent);
 setupCloseBtn.onclick = () => finishSetup();
-restartBtn.onclick = () => confirmRestart(() => agentAction('agent_restart'));
+restartBtn.onclick = () => confirmRestart((leaveBrief) => agentAction('agent_restart', { leaveBrief }));
 // Only ever enabled once the agent has ended: nothing active to lose, so no confirm.
 changeAgentBtn.onclick = () => {
   closeBarMenus();
@@ -1020,8 +1054,8 @@ function clearAttention() {
 }
 
 // What the console page may ask of this window. Each is a named request with
-// no free text, so the page can never type anything but "continue", and the
-// taskbar's two take only their fixed words and a boolean (meter.js).
+// no free text, so the page can never type anything but "continue web console",
+// and the taskbar's two take only their fixed words and a boolean (meter.js).
 window.addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
   const kind = event.data && event.data.plan2code;
@@ -1051,7 +1085,10 @@ window.addEventListener('message', (event) => {
   } else if (kind === 'shortcut') {
     // A key the page swallowed (the console's frame has the keyboard): only an id from the table.
     const id = shortcutFromMessage(event.data);
-    if (id) runShortcut(id);
+    // Ctrl+Shift+D typed in the page: the page already switched itself, so
+    // the shell only paints Default and tells it nothing back.
+    if (id === 'use-default-theme') useDefaultTheme({ tellPage: false });
+    else if (id) runShortcut(id);
   } else if (kind === 'agent-continue') {
     typeContinue();
   } else if (kind === 'terminal-open') {
@@ -1215,7 +1252,7 @@ function setGameFull(on) {
   }
 }
 
-// Its "Not running... type continue" line, pressed: the keystrokes
+// Its "Not running... type continue web console" line, pressed: the keystrokes
 // continueKeys names, each on its own a moment after the last, so an agent
 // that treats one burst of input as a paste still reads the Enter as a submit.
 const ENTER_AFTER_MS = 120;
@@ -1245,16 +1282,66 @@ const THEME_KEY = 'p2c-app:theme';
 const ACCENT_KEY = 'p2c-app:accent';
 const ACCENT_VARS = ['--accent', '--accent-soft', '--accent-ink', '--accent-line'];
 
-function applyLooks({ theme, light, dark }, { save = false } = {}) {
+// The theme's own values (its colors per half, three fonts and corner step), as
+// the console last sent them, or null under Default. Saved for the next launch,
+// which theme-early.js paints before the first frame. The app never reads the
+// theme format: only these checked values (meter.js themeValuesFrom).
+const THEME_VALUES_KEY = 'p2c-app:theme-values';
+const FONT_VARS = { text: '--sans', headings: '--serif', code: '--mono' };
+const RADIUS_VARS = [...new Set(Object.values(CORNER_RADII).flatMap((step) => Object.keys(step)))].map((name) => `--${name}`);
+const VALUE_COLOR_VARS = THEME_VALUE_NAMES.filter((name) => !ACCENT_VARS.includes(`--${name}`)).map((name) => `--${name}`);
+
+// What theme-early.js painted, read back once so a message without values (an
+// older page) keeps it, as the saved key does.
+let themeValues = (() => {
+  try {
+    const saved = themeValuesFrom(JSON.parse(localStorage.getItem(THEME_VALUES_KEY)));
+    return saved === undefined ? null : saved;
+  } catch {
+    return null;
+  }
+})();
+
+// Paint the theme's values on <html>, or take every one of them away (null):
+// the colors of the half in use (the theme's only half when it has one), the
+// three font stacks, the corner step's radii and one @font-face per bundled
+// font, loaded from the app's own vendor/fonts/ copy.
+function paintThemeValues(values, theme) {
+  const root = document.documentElement;
+  for (const name of [...VALUE_COLOR_VARS, ...Object.values(FONT_VARS), ...RADIUS_VARS]) root.style.removeProperty(name);
+  document.getElementById('theme-fonts')?.remove();
+  if (!values) return;
+  const colors = values.halves[theme] || values.halves.light || values.halves.dark;
+  for (const name of THEME_VALUE_NAMES) root.style.setProperty(`--${name}`, colors[name]);
+  for (const [slot, name] of Object.entries(FONT_VARS)) root.style.setProperty(name, values.fonts[slot]);
+  for (const [name, value] of Object.entries(CORNER_RADII[values.corners])) root.style.setProperty(`--${name}`, value);
+  if (values.fontFaces.length) {
+    const style = document.createElement('style');
+    style.id = 'theme-fonts';
+    style.textContent = values.fontFaces
+      .map((f) => `@font-face{font-family:"${f.family}";src:url("vendor/${f.file}") format("woff2");font-weight:${f.weight};font-style:normal;font-display:swap}`)
+      .join('\n');
+    document.head.appendChild(style);
+  }
+}
+
+// `values` is present only when the console sent it: absent keeps the saved
+// ones, null clears them (Default), an object replaces them.
+function applyLooks({ theme, light, dark, values }, { save = false } = {}) {
   const root = document.documentElement;
   root.setAttribute('data-theme', theme);
   root.style.colorScheme = theme;
   const shades = theme === 'light' && light ? light : dark;
   ACCENT_VARS.forEach((name, i) => root.style.setProperty(name, shades[i]));
+  if (values !== undefined) themeValues = values;
+  // After the person's highlight, so a theme with its own highlight wins.
+  paintThemeValues(themeValues, theme);
   if (save) {
     try {
       localStorage.setItem(THEME_KEY, theme);
       localStorage.setItem(ACCENT_KEY, JSON.stringify({ light, dark }));
+      if (values === null) localStorage.removeItem(THEME_VALUES_KEY);
+      else if (values) localStorage.setItem(THEME_VALUES_KEY, JSON.stringify(values));
     } catch {
       // Not remembered is fine: the stylesheet's defaults show until a page loads.
     }
@@ -1262,6 +1349,38 @@ function applyLooks({ theme, light, dark }, { save = false } = {}) {
   // The terminal reads the tokens, so it goes last.
   terminal.applyTheme();
   setWindowTheme(theme);
+}
+
+// The app's own way back to Default (Ctrl+Shift+D, Cmd+Shift+D, and the "..."
+// menu's and the macOS menu's Use Default theme): clears the saved theme
+// values and paints Default at once, the person's highlight back, with no
+// console running. With a console page up, it is told to do what its Use
+// Default does, so looks.json and the page follow (and send the shell their
+// own looks message after).
+function useDefaultTheme({ tellPage = true } = {}) {
+  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(ACCENT_KEY));
+  } catch {
+    // Nothing saved: tokens.css's own highlight.
+  }
+  const looks = saved && typeof saved === 'object' ? looksFromMessage({ theme, light: saved.light, dark: saved.dark, values: null }) : null;
+  if (looks) {
+    applyLooks(looks, { save: true });
+  } else {
+    themeValues = null;
+    try {
+      localStorage.removeItem(THEME_VALUES_KEY);
+    } catch {
+      // Blocked storage: nothing was saved to clear.
+    }
+    paintThemeValues(null, theme);
+    for (const name of ACCENT_VARS) document.documentElement.style.removeProperty(name);
+    terminal.applyTheme();
+    setWindowTheme(theme);
+  }
+  if (tellPage && frameReady && frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'use-default-theme' }, '*');
 }
 
 // The OS title bar follows the shell's theme (Tauri's window theme). A platform
@@ -1299,7 +1418,10 @@ async function onNoHello() {
     // The status check itself failed; treat it as a console that is not answering.
   }
   if (epoch !== consoleEpoch) return;
-  if (!status || status.state !== 'running') {
+  if (status && status.state === 'ended') {
+    // Nothing can bring an ended session back: a line, and no reconnect button.
+    showState(ENDED_SESSION_TEXT, undefined, undefined, undefined, { busy: false });
+  } else if (!status || status.state !== 'running') {
     showState('The console stopped, so the page could not show.', 'Reconnect the console', reconnectConsole);
   } else {
     // Counted per run of trouble: a hello or a new page starts it again.
@@ -1472,6 +1594,14 @@ async function reconnectConsole() {
   try {
     const info = await invoke('console_start');
     if (epoch !== consoleEpoch) return;
+    // An ended session is not started again: its URL is dead, so loading it
+    // would only swap the finish in the frame for an error. Keep the page
+    // when one is showing; with none, say so with no button.
+    if (info.ended) {
+      if (frameReady) hideState();
+      else showState(ENDED_SESSION_TEXT, undefined, undefined, undefined, { busy: false });
+      return;
+    }
     loadFrame(info.url);
   } catch (error) {
     if (epoch !== consoleEpoch) return;
@@ -1496,7 +1626,14 @@ async function pollConsole() {
       markConsoleAlive();
       return;
     }
-    const action = deadConsoleAction({ loopRunning, loopStep, frameReady, reconnects, limit: RECONNECT_LIMIT });
+    const action = deadConsoleAction({ ended: status.state === 'ended', loopRunning, loopStep, frameReady, reconnects, limit: RECONNECT_LIMIT });
+    if (action === 'ended') {
+      // The session ended for good: no Reconnecting line, no reconnect
+      // button, no reconnect call. The page in the frame stays as it is
+      // (its finish, read-only).
+      if (consoleDead) markConsoleAlive();
+      return;
+    }
     if (action === 'wait-for-phase') {
       // Covers the old phase's page and its "Lost contact" until the new one
       // says hello. Never over a question the box is already asking.
@@ -2268,7 +2405,10 @@ let confirmReturnFocus = null;
 let confirmShownId = '';
 const shellParts = () => ['bar', 'loop-banner', 'workspace'].map((id) => document.getElementById(id)).filter(Boolean);
 
-function confirmModal({ title, lines = [], primary = 'OK', cancel = 'Cancel', danger = false, safeFirst = true, id = '' }) {
+// Resolves true for the primary button, 'secondary' for the optional middle
+// one, false for Cancel, Escape or a request taken back. `plain` draws the
+// primary button like the others, for a choice that must not be steered.
+function confirmModal({ title, lines = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, plain = false, safeFirst = true, id = '' }) {
   if (confirmResolve) closeConfirm(false);
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -2293,8 +2433,13 @@ function confirmModal({ title, lines = [], primary = 'OK', cancel = 'Cancel', da
     confirmPrimaryBtn.hidden = !primary;
     confirmPrimaryBtn.textContent = primary || '';
     confirmPrimaryBtn.classList.toggle('is-danger', Boolean(danger));
-    const layout = confirmButtons({ safeFirst: primary ? safeFirst : true });
-    confirmActionsEl.replaceChildren(...layout.order.map((which) => (which === 'cancel' ? confirmCancelBtn : confirmPrimaryBtn)));
+    confirmPrimaryBtn.classList.toggle('is-primary', !plain);
+    confirmSecondaryBtn.hidden = !secondary;
+    confirmSecondaryBtn.textContent = secondary || '';
+    // The middle choice always sits just before the primary button; a hidden one stays in place.
+    const layout = confirmButtons({ safeFirst: primary ? safeFirst : true, secondary: true });
+    const buttons = { cancel: confirmCancelBtn, secondary: confirmSecondaryBtn, primary: confirmPrimaryBtn };
+    confirmActionsEl.replaceChildren(...layout.order.map((which) => buttons[which]));
     // The rest of the shell is out of reach while it asks.
     for (const part of shellParts()) part.inert = true;
     confirmModalEl.hidden = false;
@@ -2316,6 +2461,7 @@ function closeConfirm(answer) {
 
 confirmCancelBtn.onclick = () => closeConfirm(false);
 confirmPrimaryBtn.onclick = () => closeConfirm(true);
+confirmSecondaryBtn.onclick = () => closeConfirm('secondary');
 // Escape is heard on the document, in the capture phase, while the modal is up: a click on the scrim
 // leaves focus on the page, where a listener on the modal never sees it, and nothing behind the modal
 // (the folder picker, a bar menu) may take the same key.
@@ -2366,6 +2512,11 @@ window.__TAURI__.event
 
 // --- Shortcuts and the bar's "..." menu (A11) -----------------------------------------------
 function runShortcut(id) {
+  // The way back to Default works whatever is open.
+  if (id === 'use-default-theme') {
+    useDefaultTheme();
+    return;
+  }
   if (!confirmModalEl.hidden) return;
   closeBarMenus();
   if (id === 'toggle-terminal') {
@@ -2414,11 +2565,16 @@ document.getElementById('app-help').onclick = () => {
   closeBarMenus();
   openHelp();
 };
+document.getElementById('app-default-theme').onclick = () => {
+  closeBarMenus();
+  useDefaultTheme();
+};
 // The macOS menu bar's own items (main.rs build_mac_menu) do the same as the "..." menu.
 window.__TAURI__.event.listen('app-menu', (event) => {
   if (event.payload === 'about') void showAbout();
   else if (event.payload === 'check-updates') void checkUpdatesNow();
   else if (event.payload === 'help') openHelp();
+  else if (event.payload === 'use-default-theme') useDefaultTheme();
 });
 document.getElementById('app-quit').onclick = () => {
   closeBarMenus();

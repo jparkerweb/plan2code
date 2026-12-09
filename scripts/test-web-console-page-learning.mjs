@@ -11,7 +11,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, styleOf, stylesOf, itemCard, sendAndCollect, settled, scrollCard } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, stylesOf, itemCard, sendAndCollect, settled, scrollCard, skipWake } from "./page-test-helpers.mjs";
 import { cli, until } from "./web-console-test-helpers.mjs";
 import { recordFollow, writePause, writeWaiting } from "../src/web-console/learning.mjs";
 
@@ -24,9 +24,7 @@ const MENU = { menu: { note: "Nothing on disk yet." }, agent: { status: "waiting
 
 // The dashboard as a person first sees it, past the intro and the Welcome.
 async function toTheMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   const main = s.page.locator("#main");
   await main.getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
@@ -184,9 +182,11 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
     "Remove all lessons…",
   ]);
   // Keyboard reachable: the first item has focus, and the arrows move it.
-  await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 2000);
+  // Each step waits for the focus it needs: on a busy machine the menu's own focus call can
+  // land after a 2 second budget, and the arrow key then moved nothing.
+  assert.equal(await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 10000), true, "the first item takes focus");
   await s.page.keyboard.press("ArrowDown");
-  assert.equal(await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement), true);
+  assert.equal(await until(async () => (await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement)), 10000), true, "the arrow moves focus down");
   await s.page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   await more.click();

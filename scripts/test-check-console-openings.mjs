@@ -58,7 +58,7 @@ test("a wrong workflow name or a missing notes file is reported", () => {
 test("a skill that loses its opening is caught by the count", () => {
   const dir = copySrc();
   fs.rmSync(path.join(dir, "plan2code-pr-prep.md"));
-  assert.match(check(dir).join("\n"), /expected 21 skills with a console opening, found 20/);
+  assert.match(check(dir).join("\n"), /expected 22 skills with a console opening, found 21/);
 });
 
 test("helpers", () => {

@@ -60,7 +60,7 @@ import { FOOTER_TIERS, footerLabel } from "../workspace.js";
 import {
   activity, agentAdrift, agentWorking, askBusy, loopDriving, loopWaiting, loopWaitingKey, asked, awaitingReply, byId, dashboardLive, docs, doingNow,
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
-  finishKey, overviewSpec, patience, pressStranded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded,
+  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
@@ -76,11 +76,14 @@ import { destroyFields } from "../md-field.js";
 import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
 import { sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
+import { renderOverviewButton } from "./overview.js";
 import { board, renderGitBoard, resetBoard } from "./git-host.js";
 import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
 import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, tellApp } from "../app-bridge.js";
 import { openPrefs as openPrefsDialog } from "./prefs-dialog.js";
+import { noticeThemeDraft, noticeThemeReset, useDefault } from "./theme-picker.js";
+import { isDefaultThemeKey } from "../themes.js";
 import { continueButton } from "../continue-button.js";
 import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
 import { forgetReviewEnd } from "../review-loop-end.js";
@@ -98,12 +101,25 @@ import { renderLessonsDialog } from "./learning-row.js";
 export { fillSky } from "./starting.js";
 export { fitGrowBox, wireCards, renderCard } from "./cards.js";
 export { wireDocs } from "./docs.js";
+export { wireOverview } from "./overview.js";
 export { wireAsk } from "./ask.js";
 export { syncWorkspaceScope, wireWorkspace } from "./workspace.js";
-export { maybeWelcome, openHelpOn, wireHelp } from "./help-dialog.js";
+export { maybeWelcome, openHelpOn, openWelcome, wireHelp } from "./help-dialog.js";
+export { markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp, wireWhatsNew } from "./whats-new.js";
 export { wireCleanup } from "./cleanup.js";
 export { startLooks, wireLooks } from "./looks.js";
 export { confirmUnsaved, markSaved, openPrefs, wirePrefs } from "./prefs-dialog.js";
+export { loadThemePicker, wireThemePicker } from "./theme-picker.js";
+import { themeChanged as pickerThemeChanged } from "./theme-picker.js";
+import { welcomeThemeChanged } from "./welcome-setup.js";
+export { startWelcome, wireWelcomeSetup } from "./welcome-setup.js";
+
+// A theme, mode or highlight change: the Preferences picker and the first-run
+// setup's step on screen both follow it.
+export function themeChanged() {
+  pickerThemeChanged();
+  welcomeThemeChanged();
+}
 export { discardOpen, focusOpen, hasUnsaved, loadAgentsView, saveOpen, unsavedName, wireAgentsView } from "./agents-view.js";
 export { wireEnding } from "./ending.js";
 export { wireNotepad } from "./notepad.js";
@@ -314,6 +330,10 @@ export function adopt(body) {
   rev = body.rev;
   lastHave = body.have || null;
   page.S = body.state;
+  // The console's `theme default`: a new reset switches the page to Default.
+  noticeThemeReset(body.state && body.state.theme, firstLoad);
+  // A Themes skill draft going up or coming down swaps the theme link.
+  noticeThemeDraft(body.state && body.state.theme, firstLoad);
   page.agentLastSeen = body.agentLastSeen || null;
   page.pendingResult = Boolean(body.pendingResult);
   // A "still being picked up" banner is over once the send is: it said a
@@ -890,6 +910,7 @@ export function render() {
     renderChrome();
     renderStatus();
     renderBriefButton();
+    renderOverviewButton();
     renderSubagentsButton();
     renderStopButton();
     renderNotepadButton();
@@ -920,7 +941,7 @@ export function render() {
 // An agent-less session's top bar is down to Help: every button listed here
 // either sends to the agent or reports on it, and there is no agent to reach.
 // Runs after the other renders, which may re-show their button each pass.
-const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "btn-brief"];
+const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "stop-slot", "btn-brief", "btn-overview"];
 
 function agentlessChrome() {
   if (!isAgentless(page.S && page.S.workflow)) return;
@@ -1286,11 +1307,11 @@ let moodVar = 0;
 
 // Sent answers that nothing is collecting (stranded() in selectors.js).
 const STRANDED_LINE =
-  "Plan2Code is not running. Your answers are saved and waiting for it. If the terminal is idle, type **continue** there and it will pick them up; it may also be waiting for your permission approval.";
+  "Plan2Code is not running. Your answers are saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick them up; it may also be waiting for your permission approval.";
 
 // The dashboard's quiet lines: the pick or the way home is saved, and typing
-// **continue** in the terminal (a button under the app) wakes the agent.
-const WAKE_TAIL = "If the terminal is idle, type **continue** there to wake it.";
+// **continue web console** in the terminal (a button under the app) wakes the agent.
+const WAKE_TAIL = "If the terminal is idle, type **continue web console** there to wake it.";
 const DASH_QUIET_LINE = `Plan2Code has gone quiet. A pick still waits here for it. ${WAKE_TAIL}`;
 const HOMEWARD_QUIET_LINE = `Your way back to the dashboard is saved and waiting for Plan2Code. ${WAKE_TAIL}`;
 
@@ -1300,7 +1321,7 @@ const ASK_BUSY_LINE = "Plan2Code is answering your Ask message. Your answers are
 
 // A finished screen's press that nothing is collecting (pressStranded()).
 const PRESS_STRANDED_LINE =
-  "Plan2Code is not running. Your choice is saved and waiting for it. If the terminal is idle, type **continue** there and it will pick it up; it may also be waiting for your permission approval.";
+  "Plan2Code is not running. Your choice is saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick it up; it may also be waiting for your permission approval.";
 
 // Under the app with its terminal panel collapsed (the app's `terminal-state`),
 // "terminal" in a What to check line is a button asking the app to expand it.
@@ -1360,7 +1381,7 @@ export function renderStatus() {
         }
         // Under the app the terminal is in the same window, so the word to
         // type is a button that types it there instead.
-        if (page.inApp && part === "continue") return continueButton();
+        if (page.inApp && part === "continue web console") return continueButton();
         const key = document.createElement("strong");
         key.className = "agent-key";
         key.textContent = part;
@@ -1379,6 +1400,9 @@ export function renderStatus() {
     tick.textContent = count || "";
     $("agent-spin").hidden = !spin;
     $("dock").classList.toggle("is-flying", Boolean(spin));
+    // The person's turn whenever Planny is not flying: a theme's lively art and
+    // sky hold still under it (/theme.css), and calm pieces keep moving.
+    document.documentElement.classList.toggle("art-turn", !spin);
     // The tab icon's bar says the same thing from another tab (favicon.js),
     // and the app's taskbar entry from another window.
     const icon = faviconState({ mood, spin });
@@ -1396,9 +1420,18 @@ export function renderStatus() {
   // expected state, and Planny shutting his eye over it reads as a breakage.
   if (finish()) {
     // A press the agent never came back for: its turn ended while the screen
-    // waited. The press is saved, and **continue** in the terminal collects
-    // it (a button that types it there, under the app).
+    // waited. The press is saved, and **continue web console** in the
+    // terminal collects it (a button that types it there, under the app).
     if (pressStranded()) return say("adrift", PRESS_STRANDED_LINE, "", false, true);
+    // An ended session has nothing left to press, wherever it is opened.
+    if (sessionEnded()) {
+      return say(
+        "done",
+        page.inApp
+          ? "This session has ended. Paste the command above into the terminal panel to carry on."
+          : "This session has ended. The command above carries on in a new conversation."
+      );
+    }
     // A finish with the review or the way back to the dashboard still on
     // offer has something left to press here, and only while the server is
     // there to take the press.
@@ -1500,7 +1533,7 @@ export function renderStatus() {
   if (agentAdrift()) {
     return say(
       "adrift",
-      "Plan2Code is not running right now. Anything you answer here is saved. If the terminal is idle, type **continue** there to wake it; it may also be waiting for your permission approval.",
+      "Plan2Code is not running right now. Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
       "",
       false,
       true
@@ -1535,7 +1568,10 @@ export function renderStatus() {
 
 function renderViews() {
   const nav = $("views");
-  nav.replaceChildren();
+  // Only the tabs are redrawn. The Visual overview slot stays put between
+  // them and Ask, so its open popover keeps focus and a typed note.
+  for (const old of nav.querySelectorAll(":scope > .view-tab")) old.remove();
+  const slot = nav.querySelector(":scope > .overview-slot");
   // Sent and not yet picked up: the same ring as Ask, until Plan2Code moves on
   // or goes quiet (a turning ring would pass a dead session for a slow one).
   const sentBusy = page.pendingResult && !page.gone && !agentAdrift();
@@ -1626,7 +1662,8 @@ function renderViews() {
         loadAgentsDoc();
       }
     });
-    nav.appendChild(b);
+    if (slot && t.id !== "ask") nav.insertBefore(b, slot);
+    else nav.appendChild(b);
   }
   // Reports whether a tab appeared that the last draw did not have.
   const ids = new Set(tabs.map((t) => t.id));
@@ -2281,6 +2318,13 @@ export async function send() {
       body: JSON.stringify({ actions, reply: replyLines.join("\n") }),
     });
     if (res.status === 409) {
+      // The session ended while this was on its way: nothing was written, and
+      // nobody is left to take it, so the page turns read-only.
+      const body = await res.json().catch(() => null);
+      if (body && body.error === "ended") {
+        markEnded();
+        return;
+      }
       const e = new Error("pending");
       e.pending = true;
       throw e;
@@ -2488,17 +2532,20 @@ let whereResizeTimer = null;
 // pop-over, the footer's label on a resize, Send, Clear, and the page-wide keys.
 // A link the console could not hand to a browser is shown, with a Copy
 // button, for the person to paste into one.
+// The server's honest answer names why nothing opened (no browser here, an
+// opener that failed); a route that refused keeps the plain sentence.
 async function openOutside(href) {
-  const ok = await fetch("open-link", {
+  const answer = await fetch("open-link", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: href }),
   })
-    .then((res) => res.ok)
-    .catch(() => false);
-  if (ok) return;
+    .then((res) => (res.ok ? res.json().catch(() => ({ ok: true })) : null))
+    .catch(() => null);
+  if (answer && answer.ok !== false) return;
   const link = el("code", "banner-link", href);
-  banner("That link could not open from here. Copy it and paste it into your browser: ", "warn", [link, document.createTextNode(" "), copyButton(href, "btn sm", link)]);
+  const text = answer && answer.reason ? `${answer.reason} Copy the link and paste it into your browser: ` : "That link could not open from here. Copy it and paste it into your browser: ";
+  banner(text, "warn", [link, document.createTextNode(" "), copyButton(href, "btn sm", link)]);
 }
 
 export function wireChrome() {
@@ -2520,9 +2567,22 @@ export function wireChrome() {
     renderStatus();
   });
 
-  // The app's shortcuts (Ctrl or Cmd with a backtick, 1, 2, Shift+N, O and a comma) are also typed
-  // here, inside its frame, where the shell never hears them: the page forwards the id and nothing
-  // else. And its Preferences shortcut asks this page to open User Preferences.
+  // The app's shortcuts (Ctrl or Cmd with a backtick, 1, 2, Shift+N, O, a comma and Shift+D) are
+  // also typed here, inside its frame, where the shell never hears them: the page forwards the id
+  // and nothing else. And its Preferences shortcut asks this page to open User Preferences.
+  //
+  // The way back to Default, Ctrl+Shift+D (Cmd+Shift+D on a Mac), works
+  // everywhere on the page, while typing too, and ahead of anything else.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!isDefaultThemeKey(e, isMac())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) useDefault();
+    },
+    true
+  );
   if (framed()) {
     document.addEventListener(
       "keydown",
@@ -2543,6 +2603,9 @@ export function wireChrome() {
     if (document.querySelector("dialog[open]")) return;
     openPrefsDialog();
   });
+  // The app's own way back (its Ctrl+Shift+D outside this frame, or its Use
+  // Default theme menu item): the same as the Use Default button, whatever is open.
+  onAppMessage("use-default-theme", () => useDefault());
 
   // Under the app, a link off the page goes to the default browser through
   // the console: the app's window opens no new ones, so the click alone would

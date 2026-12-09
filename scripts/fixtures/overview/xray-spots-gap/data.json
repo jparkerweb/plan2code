@@ -1,0 +1,19 @@
+{
+  "picture": "xray-spots",
+  "title": "Rough spots in the exporter",
+  "banner": { "kind": "summary", "text": "Three spots across five files; csv.mjs changes often and has no tests." },
+  "cards": [
+    { "id": "route", "src": "file:src/export/route.mjs", "state": "info", "title": "route.mjs", "badge": "Spot 1", "rank": 1, "outlined": true },
+    { "id": "build", "src": "file:src/export/build.mjs", "state": "info", "title": "build.mjs", "badge": "Spot 1", "rank": 1, "outlined": true },
+    { "id": "csv", "src": "file:src/export/csv.mjs", "state": "warn", "title": "csv.mjs", "gist": "No tests: 11 changes in 90 days.", "badge": "Spot 1 · Spot 3", "rank": 1, "outlined": true },
+    { "id": "reports", "src": "file:src/db/reports.mjs", "state": "info", "title": "reports.mjs", "badge": "Spot 2", "rank": 2, "outlined": true },
+    { "id": "list", "src": "file:src/page/list.js", "state": "info", "title": "list.js", "badge": "Spot 2", "rank": 2, "outlined": true },
+    { "id": "spot-1", "src": "spot-1", "state": "warn", "title": "Export split across three files", "gist": "Changed together in 14 of 16 commits.", "rank": 1, "fold": { "title": "Today", "items": ["To change a column you must touch route.mjs, build.mjs and csv.mjs."] } },
+    { "id": "spot-3", "src": "spot-3", "state": "warn", "title": "Untested quoting", "gist": "11 changes in 90 days and no test touches it.", "rank": 3, "fold": { "title": "Today", "items": ["To change quoting you must touch csv.mjs, with nothing to catch a break."] } }
+  ],
+  "links": [
+    { "from": "route", "to": "build", "kind": "changes-with", "label": "14 of 16 commits" },
+    { "from": "build", "to": "csv", "kind": "changes-with", "label": "14 of 16 commits" },
+    { "from": "reports", "to": "list", "kind": "changes-with", "label": "9 commits" }
+  ]
+}

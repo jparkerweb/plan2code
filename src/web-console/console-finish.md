@@ -24,7 +24,9 @@ Every helper or background job you started must have reported back first. While 
 
 A finish whose `command` starts with a Plan2Code skill and is not a pause gets a **Continue here** button (unless the meter is red). You only handle the `__launch` it sends.
 
-Settle whatever the session ends on in the same post (`"settle":true`): an item still `open` freezes as it stands. Post the finish even when you also print the footer in the terminal. Answer any chat `wait` delivers while you wait for a button (`console-chat.md`).
+Settle whatever the session ends on in the same post (`"settle":true`): an item still `open` freezes as it stands. Post the finish even when you also print the footer in the terminal.
+
+Order: print the terminal summary first, then post the finish with `--wait`, so the turn's last act is the wait, never text. An idle `wait` (exit 10) carrying `"button":true` means the finish is up and no button was pressed yet: keep waiting in the usual slices. Answer any chat `wait` delivers while you wait for a button (`console-chat.md`).
 
 ## 2. The buttons
 

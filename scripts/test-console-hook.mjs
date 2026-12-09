@@ -1,0 +1,161 @@
+// Tests for src/web-console/console-hook.mjs, the prompt hook that tells an agent a web console
+// send is waiting. Run with: node --test scripts/test-console-hook.mjs
+//
+// Every run points PLAN2CODE_CONSOLE_HOME at a temp folder, so the sessions, the runtime handles
+// and console-dir the script reads are the test's own, never the real ~/.plan2code/console/.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { cwdHash } from "../src/web-console/sessions.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HOOK = path.join(ROOT, "src", "web-console", "console-hook.mjs");
+
+function scratch(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-console-hook-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const project = path.join(home, "project");
+  fs.mkdirSync(path.join(project, "src"), { recursive: true });
+  return { home, project };
+}
+
+// cwdHash() (imported from sessions.mjs, the console's own rule) names where a session's handle
+// lives under runtime/, so the hook's copy of that rule is checked against the real one.
+
+/** One session folder: its state.json, a handle unless `stopped`, and a result.json when `send` is given. */
+function makeSession(home, sid, { project, worktree, ended = false, stopped = false, send = "waiting" } = {}) {
+  const dir = path.join(home, "sessions", sid);
+  fs.mkdirSync(dir, { recursive: true });
+  const state = { schema: 1, sid, workflow: "plan", project };
+  if (worktree) state.worktree = worktree;
+  if (ended) state.ended = { at: new Date().toISOString(), by: "done" };
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
+  if (send === "waiting") fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify({ reply: "A" }));
+  if (send === "collected") fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify({ reply: "A", consumedAt: new Date().toISOString() }));
+  if (!stopped) {
+    const handles = path.join(home, "runtime", cwdHash(project));
+    fs.mkdirSync(handles, { recursive: true });
+    fs.writeFileSync(path.join(handles, sid + ".json"), JSON.stringify({ sid, pid: 1, port: 1 }));
+  }
+}
+
+/** Run the hook with `input` on stdin (an object is sent as JSON, a string as it is). */
+function runHook(home, input, args = [], { cwd = home } = {}) {
+  const env = { ...process.env, PLAN2CODE_CONSOLE_HOME: home };
+  const started = performance.now();
+  const r = spawnSync(process.execPath, [HOOK, ...args], {
+    input: typeof input === "string" ? input : JSON.stringify(input),
+    encoding: "utf8",
+    env,
+    cwd,
+  });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, ms: performance.now() - started };
+}
+
+const SID = "20261208-101010-abcdef";
+
+test("hook: nothing on disk prints nothing and exits 0", (t) => {
+  const { home, project } = scratch(t);
+  const r = runHook(home, { cwd: project, prompt: "hello" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "");
+});
+
+test("hook: a live session of this project with a send nobody collected prints one context object", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project });
+  fs.writeFileSync(path.join(home, "console-dir"), path.join(home, "3.3.0") + "\n");
+  const r = runHook(home, { cwd: path.join(project, "src"), prompt: "continue web console" }, ["--event", "UserPromptSubmit"]);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(out), ["hookSpecificOutput"]);
+  assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  const context = out.hookSpecificOutput.additionalContext;
+  assert.match(context, new RegExp(`waiting in session ${SID}\\.`));
+  assert.ok(context.includes(`node "${path.join(home, "3.3.0", "console.mjs")}" wait --session ${SID} --seconds 5`), context);
+  assert.ok(!r.stdout.includes("continue web console"), "the prompt is never printed");
+});
+
+test("hook: --event BeforeAgent names that event, and without console-dir the command says console.mjs", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project });
+  const r = runHook(home, { cwd: project }, ["--event", "BeforeAgent"]);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.hookSpecificOutput.hookEventName, "BeforeAgent");
+  assert.ok(out.hookSpecificOutput.additionalContext.includes(`node "console.mjs" wait --session ${SID}`));
+});
+
+test("hook: no --event means UserPromptSubmit", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project });
+  assert.equal(JSON.parse(runHook(home, { cwd: project }).stdout).hookSpecificOutput.hookEventName, "UserPromptSubmit");
+});
+
+test("hook: an ended session prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project, ended: true });
+  assert.equal(runHook(home, { cwd: project }).stdout, "");
+});
+
+test("hook: a stopped session (no handle file) prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project, stopped: true });
+  assert.equal(runHook(home, { cwd: project }).stdout, "");
+});
+
+test("hook: a collected send, or no send at all, prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project, send: "collected" });
+  makeSession(home, "20261208-090000-000000", { project, send: null });
+  assert.equal(runHook(home, { cwd: project }).stdout, "");
+});
+
+test("hook: a session of another project prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  const other = path.join(home, "project-two");
+  fs.mkdirSync(other);
+  makeSession(home, SID, { project: other });
+  assert.equal(runHook(home, { cwd: project }).stdout, "");
+});
+
+test("hook: broken JSON on stdin prints nothing and exits 0", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project });
+  // Run inside the project, so a fallback to the hook's own folder would print: silence is the parse error.
+  const r = runHook(home, "{not json", [], { cwd: project });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "");
+});
+
+test("hook: with 20 sessions on disk it finishes in under 500 ms", (t) => {
+  const { home, project } = scratch(t);
+  const other = path.join(home, "elsewhere");
+  for (let i = 0; i < 19; i++) makeSession(home, `20261208-1000${String(i).padStart(2, "0")}-aaaaaa`, { project: other });
+  makeSession(home, "20261208-090000-bbbbbb", { project });
+  runHook(home, { cwd: project }); // a first run warms the disk cache and node's start
+  const r = runHook(home, { cwd: project });
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.additionalContext.includes("20261208-090000-bbbbbb"), true);
+  assert.ok(r.ms < 500, `took ${Math.round(r.ms)} ms`);
+});
+
+test("hook: prompt JSON without cwd (Devin) falls back to the folder the hook runs in", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project });
+  const r = runHook(home, {}, [], { cwd: path.join(project, "src") });
+  assert.ok(JSON.parse(r.stdout).hookSpecificOutput.additionalContext.includes(SID));
+  assert.equal(runHook(home, {}, [], { cwd: home }).stdout, "", "outside the project it stays silent");
+});
+
+test("hook: a session in a sibling worktree is matched by its checkout, not the main repo root", (t) => {
+  const { home, project } = scratch(t);
+  const sibling = path.join(home, "project-feature");
+  fs.mkdirSync(sibling);
+  makeSession(home, SID, { project, worktree: sibling });
+  assert.ok(runHook(home, { cwd: sibling }).stdout.includes(SID), "the worktree's agent is told");
+  assert.equal(runHook(home, { cwd: project }).stdout, "", "the main checkout's agent is not told to take it");
+});

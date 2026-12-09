@@ -1,0 +1,5 @@
+{
+  "picture": "map",
+  "args": ["draw", "--picture", "map", "--data", "{fixture}/data.json"],
+  "expect": { "exit": 3, "error": "needs-spec" }
+}

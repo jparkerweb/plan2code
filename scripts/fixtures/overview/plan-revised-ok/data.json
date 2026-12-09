@@ -1,0 +1,86 @@
+{
+  "picture": "plan",
+  "title": "Lunch Vote: the revised plan",
+  "banner": {
+    "kind": "change",
+    "text": "Skip people who have voted when reminding, and settle how a tie is broken."
+  },
+  "cards": [
+    {
+      "id": "s1",
+      "src": "step-1",
+      "state": "info",
+      "title": "The tally counts the votes",
+      "badge": "Tally",
+      "gist": "FR-1"
+    },
+    {
+      "id": "s2",
+      "src": "step-2",
+      "state": "info",
+      "title": "The winner shows at noon",
+      "badge": "Page",
+      "gist": "FR-2"
+    },
+    {
+      "id": "fr1",
+      "src": "FR-1",
+      "state": "open",
+      "title": "One vote per day"
+    },
+    {
+      "id": "fr2",
+      "src": "FR-2",
+      "state": "open",
+      "title": "The winner at noon"
+    },
+    {
+      "id": "p1",
+      "src": "phase-1",
+      "state": "done",
+      "title": "Phase 1: Votes",
+      "gist": "3 of 3 tasks done"
+    },
+    {
+      "id": "p2",
+      "src": "phase-2",
+      "state": "added",
+      "title": "Phase 2: The winner",
+      "gist": "2 of 3 tasks done",
+      "badge": "Re-opened",
+      "dashed": true,
+      "fold": {
+        "title": "Tasks",
+        "items": [
+          "Count the votes",
+          "Show the winner at noon",
+          "Break a tie by the earliest first vote"
+        ]
+      }
+    },
+    {
+      "id": "p3",
+      "src": "phase-3",
+      "state": "revised",
+      "title": "Phase 3: Reminders",
+      "gist": "1 of 4 tasks done",
+      "dashed": true,
+      "fold": {
+        "title": "Tasks",
+        "items": [
+          "Send a reminder at 11:30",
+          "Skip people who have voted",
+          "Name the leading place in the reminder",
+          "Let a person turn reminders off"
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": "s1",
+      "to": "s2",
+      "kind": "unblocks"
+    }
+  ]
+}

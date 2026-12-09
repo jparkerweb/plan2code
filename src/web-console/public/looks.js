@@ -25,7 +25,11 @@ const LOOKS_KEY = "p2c-console:looks";
 
 // The per-event sound switches (SOUND_EVENTS) live in palette.js too.
 export const DEFAULT_LOOKS = {
+  // Mode: follow the system, light or dark (the key keeps its old name).
   theme: "system",
+  // The theme in use, by id (themes/store.mjs isThemeId()), and whether its art may move.
+  themeId: "builtin/default",
+  movingArt: true,
   accent: DEFAULT_ACCENT,
   sound: true,
   ...soundPrefs(null),
@@ -80,10 +84,101 @@ let syncedLooks = null;
 
 export let looksReady = false;
 
+// The theme in use as the server described it ({ id, name, halves,
+// fixedHighlight, values }), or null before it has: then the page behaves as
+// under Default, with both halves and the person's own highlight.
+export let activeThemeInfo = null;
+
+export function adoptThemeInfo(info) {
+  if (info && typeof info === "object" && Array.isArray(info.halves)) activeThemeInfo = info;
+}
+
+// The theme id and accent the theme link was last addressed for, so a save
+// that changes neither leaves the link alone.
+let linkedFor = null;
+const linkKey = () => `${looks.themeId}|${looks.accent}`;
+
+// The theme link still loading, if any. Only the latest request may take over:
+// an older one that finishes first must never paint over a newer pick.
+let pendingLink = null;
+
+// Swap the theme stylesheet for the one at `href`. The new link loads beside
+// the old one and takes over its id once it has, so the page never shows a
+// moment of no theme in between. A newer call drops the link an older call left
+// loading, so two quick picks (or a pick and its Undo) always end on the last.
+export function setThemeLink(href) {
+  if (typeof href !== "string" || !href.startsWith("theme.css")) return;
+  const old = document.getElementById("theme-css");
+  if (!old) return;
+  const dropped = Boolean(pendingLink);
+  if (pendingLink) {
+    pendingLink.remove();
+    pendingLink = null;
+  }
+  const sky = () => hooks.fillSky(activeThemeInfo && activeThemeInfo.sky ? activeThemeInfo.sky : null);
+  if (old.getAttribute("href") === href) {
+    // Back to the sheet already showing: the dropped pick may have dealt its sky.
+    if (dropped) sky();
+    return;
+  }
+  const next = document.createElement("link");
+  next.rel = "stylesheet";
+  next.href = href;
+  pendingLink = next;
+  const swap = () => {
+    // A newer call has dropped this one.
+    if (next !== pendingLink) return;
+    pendingLink = null;
+    document.getElementById("theme-css")?.remove();
+    next.id = "theme-css";
+  };
+  next.addEventListener("load", swap, { once: true });
+  next.addEventListener("error", swap, { once: true });
+  old.after(next);
+  // A new theme may bring a new sky: Planny's dock deals its stars again.
+  sky();
+}
+
+// A theme can hide Mode or add the highlight note, both above Preferences'
+// theme cards. Redraw with the cards staying where they are: space that went
+// is held as a margin over the Theme section (--theme-hold, which
+// openPrefs() clears), and
+// space that came uses that margin up, then scrolls.
+function holdingThemeSection(redraw) {
+  const section = $("looks-theme-section");
+  // No boxes while the dialog or its Appearance tab is not showing.
+  if (!section || !section.getClientRects().length) return redraw();
+  const top = () => section.getBoundingClientRect().top;
+  const before = top();
+  redraw();
+  const moved = top() - before;
+  if (!moved) return;
+  const held = parseFloat(section.style.getPropertyValue("--theme-hold")) || 0;
+  section.style.setProperty("--theme-hold", `${Math.max(0, held - moved)}px`);
+  section.closest(".prefs-body").scrollTop += top() - before;
+}
+
+// What a GET or POST /looks answer says of the theme: adopt it, swap the link
+// and repaint when it changed anything.
+export function followThemeAnswer(reply) {
+  if (!reply || typeof reply !== "object") return;
+  if (reply.theme) adoptThemeInfo(reply.theme);
+  if (reply.themeCss) setThemeLink(reply.themeCss);
+  linkedFor = linkKey();
+  holdingThemeSection(() => {
+    applyLooks();
+    renderSwatches();
+    hooks.themeChanged();
+  });
+}
+
 export function adoptLooks(saved) {
   looks = { ...DEFAULT_LOOKS, ...saved };
   looks.accent = accentId(looks.accent);
   if (!["system", "light", "dark"].includes(looks.theme)) looks.theme = DEFAULT_LOOKS.theme;
+  // The server checks an id against the themes it has; here only its shape.
+  if (typeof looks.themeId !== "string" || !looks.themeId) looks.themeId = DEFAULT_LOOKS.themeId;
+  if (typeof looks.movingArt !== "boolean") looks.movingArt = DEFAULT_LOOKS.movingArt;
   if (typeof looks.sound !== "boolean") looks.sound = DEFAULT_LOOKS.sound;
   Object.assign(looks, soundPrefs(looks));
   Object.assign(looks, soundFilePrefs(looks));
@@ -94,6 +189,9 @@ export function adoptLooks(saved) {
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
+  // The version whose What's New was last seen (screens/whats-new.js); kept
+  // only as text, like welcomeSeen kept outside DEFAULT_LOOKS.
+  if (Object.hasOwn(looks, "whatsNewSeen") && typeof looks.whatsNewSeen !== "string") delete looks.whatsNewSeen;
   if (typeof looks.hideActivities !== "boolean") looks.hideActivities = DEFAULT_LOOKS.hideActivities;
   if (typeof looks.activitySounds !== "boolean") looks.activitySounds = DEFAULT_LOOKS.activitySounds;
   if (typeof looks.gameMusic !== "boolean") looks.gameMusic = DEFAULT_LOOKS.gameMusic;
@@ -136,8 +234,10 @@ export async function syncLooks() {
   // The server already put its copy in the page: no request, and no second
   // repaint a moment after the first. `looks: null` there is the 404 case.
   const boot = bootData();
-  if (boot && "looks" in boot) saved = boot.looks ? { looks: boot.looks } : null;
-  else {
+  if (boot && "looks" in boot) {
+    saved = boot.looks ? { looks: boot.looks } : null;
+    adoptThemeInfo(boot.theme);
+  } else {
     try {
       const res = await fetch("looks");
       if (res.ok) saved = await res.json();
@@ -145,6 +245,9 @@ export async function syncLooks() {
   }
   if (saved && saved.looks && typeof saved.looks === "object") {
     adoptLooks(saved.looks);
+    adoptThemeInfo(saved.theme);
+    if (saved.themeCss) setThemeLink(saved.themeCss);
+    linkedFor = linkKey();
     syncedLooks = { ...looks };
     try {
       localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
@@ -162,6 +265,25 @@ export async function syncLooks() {
   looksReady = true;
   // Not inline: with the server's copy in the page this runs before `S` exists.
   setTimeout(hooks.maybeWelcome, 0);
+}
+
+// Read looks.json again and follow it: the server's copy wins over this
+// tab's, as at start-up. For a change made outside the page (the console's
+// `theme default` command). Resolves true when it read one.
+export async function reloadLooks() {
+  let saved = null;
+  try {
+    const res = await fetch("looks");
+    if (res.ok) saved = await res.json();
+  } catch {}
+  if (!saved || !saved.looks || typeof saved.looks !== "object") return false;
+  adoptLooks(saved.looks);
+  syncedLooks = { ...looks };
+  try {
+    localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
+  } catch {}
+  followThemeAnswer(saved);
+  return true;
 }
 
 // The mirror on the server. A failed POST costs nothing the next session would
@@ -190,8 +312,8 @@ function pushLooks() {
       body: JSON.stringify(body),
     })
       .then(async (res) => {
-        if (res.ok) return { ok: true };
         const reply = await res.json().catch(() => ({}));
+        if (res.ok) return { ok: true, theme: reply.theme, themeCss: reply.themeCss };
         return failed(reply.error);
       })
       .catch(() => failed());
@@ -202,7 +324,13 @@ function pushLooks() {
 
 const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 
-const effectiveTheme = () => (looks.theme === "system" ? (systemDark() ? "dark" : "light") : looks.theme);
+// The theme's only half when it has one; otherwise what Mode says.
+const onlyHalf = () => (activeThemeInfo && activeThemeInfo.halves.length === 1 ? activeThemeInfo.halves[0] : null);
+
+export const effectiveTheme = () => onlyHalf() || (looks.theme === "system" ? (systemDark() ? "dark" : "light") : looks.theme);
+
+// Whether the theme in use sets its own highlight color.
+export const themeFixesHighlight = () => Boolean(activeThemeInfo && activeThemeInfo.fixedHighlight);
 
 // The top bar's text size control: the label says the size, and a button at an end of the range is spent.
 function paintTextSize() {
@@ -233,17 +361,25 @@ export function applyLooks() {
   const root = document.documentElement;
   // The desktop app's shell wears this page's theme and highlight: the resolved
   // theme and both shade sets, so a theme change restyles it at once. `accent`
-  // stays the dark shades for an older shell.
-  tellApp("looks", { accent: ACCENTS[looks.accent].dark, theme: effectiveTheme(), light: ACCENTS[looks.accent].light, dark: ACCENTS[looks.accent].dark });
+  // stays the dark shades for an older shell. `values` is the theme's own
+  // colors, fonts and corners for the shell (null under Default), sent once the
+  // server has described the theme (boot or the latest /looks answer); before
+  // that it is left out, so the shell keeps what it saved. A theme change runs
+  // this again through followThemeAnswer().
+  tellApp("looks", { accent: ACCENTS[looks.accent].dark, theme: effectiveTheme(), light: ACCENTS[looks.accent].light, dark: ACCENTS[looks.accent].dark, ...(activeThemeInfo ? { values: activeThemeInfo.values ?? null } : {}) });
   // The server's stand-in for the saved accent, which only has to last until
   // this runs. From here on the colors are set below, and a stale rule left
   // switched on would win over "Back to default".
   root.removeAttribute("data-looks-accent");
-  if (looks.theme === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", looks.theme);
+  // A one-half theme forces its half; otherwise Mode decides.
+  const forced = onlyHalf() || (looks.theme === "system" ? null : looks.theme);
+  if (!forced) root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", forced);
   // Tell the browser too, so form controls, scrollbars and the date picker
   // follow the choice rather than staying on the system's idea of it.
-  root.style.colorScheme = looks.theme === "system" ? "light dark" : looks.theme;
+  root.style.colorScheme = forced || "light dark";
+  // Moving art off: the theme's art and sky show their still copies (/theme.css).
+  root.classList.toggle("art-still", !looks.movingArt);
   // Before the accent's early return, so a default accent never skips it.
   if (looks.width === DEFAULT_CARD_WIDTH) root.removeAttribute("data-width");
   else root.dataset.width = looks.width;
@@ -253,8 +389,10 @@ export function applyLooks() {
   paintAsideHeight();
 
   // The default lives in the stylesheet, where it is written once per theme.
-  // Clearing the override is how it gets its own values back.
-  if (looks.accent === DEFAULT_LOOKS.accent) {
+  // Clearing the override is how it gets its own values back. A theme with its
+  // own highlight carries it in its rules, so the person's pick (kept, untouched)
+  // is not painted over them.
+  if (looks.accent === DEFAULT_LOOKS.accent || themeFixesHighlight()) {
     for (const name of ACCENT_VARS) root.style.removeProperty(name);
     return;
   }
@@ -268,7 +406,12 @@ export function saveLooks() {
   try {
     localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
   } catch {}
-  const pushed = pushLooks();
+  const relink = linkedFor !== linkKey();
+  const pushed = pushLooks().then((result) => {
+    // A new theme or accent: the server built its stylesheet; follow it.
+    if (relink && result && result.ok && result.themeCss) followThemeAnswer(result);
+    return result;
+  });
   applyLooks();
   // A width change reflows the card without resizing the column, so the
   // column's observer never hears of it: refit the growing box here.
@@ -304,16 +447,32 @@ export function renderSwatches() {
       box.appendChild(b);
     }
   }
+  // A theme with its own highlight grays the row out (still saved, not
+  // painted); a theme using the person's marks the colors that read poorly in
+  // it, which stay choosable.
+  const fixed = themeFixesHighlight();
+  const clashing = new Set((!fixed && activeThemeInfo && activeThemeInfo.clashes && activeThemeInfo.clashes[effectiveTheme()]) || []);
+  box.classList.toggle("is-fixed", fixed);
   for (const b of box.children) {
     const id = b.dataset.accent;
     const [fill, , , line] = ACCENTS[id][effectiveTheme()];
     b.setAttribute("aria-pressed", String(looks.accent === id));
+    b.disabled = fixed;
+    b.classList.toggle("is-clash", clashing.has(id));
+    b.title = clashing.has(id) ? "Reads poorly in this theme" : ACCENTS[id].name;
     // Fill and ring, so the swatch shows the pair the choice actually sets
     // rather than half of it. The chosen one is still told apart by its
     // double ring, which is drawn in ink and owes nothing to the accent.
     b.style.background = fill;
     b.style.borderColor = line;
   }
+  const note = $("looks-accent-note");
+  if (fixed) note.textContent = "This theme sets its own highlight color.";
+  else if (clashing.has(looks.accent)) note.textContent = `Your highlight, ${ACCENTS[looks.accent].name}, reads poorly in this theme.`;
+  else note.textContent = "";
+  note.hidden = !note.textContent;
+  // Mode has nothing to choose while the theme has only one half.
+  $("looks-mode").hidden = Boolean(onlyHalf());
   for (const radio of document.querySelectorAll('input[name="looks-theme"]')) {
     radio.checked = radio.value === looks.theme;
   }
@@ -336,6 +495,7 @@ export function renderSwatches() {
   for (const button of document.querySelectorAll("button[data-sound-play]")) button.disabled = !looks.sound;
   $("looks-role").value = looks.role ?? ROLE_NOT_SET;
   $("looks-skip-intro").checked = looks.skipIntro;
+  $("looks-moving-art").checked = looks.movingArt;
   $("looks-activities").checked = !looks.hideActivities;
   // Like a cue, the game sounds keep their tick while Play sounds is off.
   $("looks-activity-sounds").checked = looks.activitySounds;
@@ -362,5 +522,5 @@ export function resetLooks(keys) {
     kept[memoKey(a.id)] = looks[memoKey(a.id)];
     kept[playedKey(a.id)] = looks[playedKey(a.id)];
   }
-  looks = { ...DEFAULT_LOOKS, ...kept, role: ROLE_NOT_SET, welcomeSeen: looks.welcomeSeen, skillLaunched: looks.skillLaunched, meterTipSeen: looks.meterTipSeen };
+  looks = { ...DEFAULT_LOOKS, ...kept, role: ROLE_NOT_SET, welcomeSeen: looks.welcomeSeen, whatsNewSeen: looks.whatsNewSeen, skillLaunched: looks.skillLaunched, meterTipSeen: looks.meterTipSeen };
 }

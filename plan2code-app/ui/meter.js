@@ -43,16 +43,18 @@ export function releaseAfterCheck(current, result) {
 }
 
 /**
- * What the console page's **continue** button types into the agent's
- * terminal, one write each: the word, then Enter. Claude Code holds typed
- * text as a queued message while its turn is busy, and the button only shows
- * once the agent stopped checking in with the console, so by then the turn is
- * stuck and the queued word would never send by itself: for it, the send-now
+ * What the console page's **continue web console** button types into the
+ * agent's terminal, one write each: the phrase, then Enter. The console
+ * contract (console.md) tells every agent to check the console for a saved
+ * send first when it reads those words. Claude Code holds typed text as a
+ * queued message while its turn is busy, and the button only shows once the
+ * agent stopped checking in with the console, so by then the turn is stuck
+ * and the queued phrase would never send by itself: for it, the send-now
  * chord (ctrl+x ctrl+s) follows. Any id it does not know (a custom agent)
- * gets the plain word and Enter.
+ * gets the plain phrase and Enter.
  */
 export function continueKeys(kind) {
-  const keys = ['continue', '\r'];
+  const keys = ['continue web console', '\r'];
   if (kind === 'claude') keys.push('\x18\x13');
   return keys;
 }
@@ -338,14 +340,21 @@ export function loopLocks(state) {
   return { locked, reason: locked ? "A loop is running. Stop it before you change the project or agent." : "" };
 }
 
+/** What the window says over a console whose session ended: no button, since nothing can bring it back. */
+export const ENDED_SESSION_TEXT = "This session has ended. Start a new conversation to carry on.";
+
 /**
  * What the window does about a console that stopped answering. On Windows the
  * agent's console dies with the agent (the app ends the agent's whole Job
  * Object), so between a loop's phases a dead console is expected: the next
  * phase opens its own, and the loop itself stops if it never does. The budget
  * guards against a console that keeps dying, not against a long session.
+ * A console whose session ended (a Done press, or the agent's stop after a
+ * real finish) is left alone ahead of everything else: its agent is gone for
+ * good, so nothing is reconnected and the page stays as it is.
  */
-export function deadConsoleAction({ loopRunning, loopStep, frameReady, reconnects, limit }) {
+export function deadConsoleAction({ ended, loopRunning, loopStep, frameReady, reconnects, limit }) {
+  if (ended) return "ended";
   if (loopRunning && loopStep === "Starting") return "wait-for-phase";
   if (!frameReady) return "no-hello";
   return reconnects < limit ? "reconnect" : "offer-button";
@@ -513,21 +522,93 @@ export function taskbarSwitch(data) {
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const isShadeSet = (shades) => Array.isArray(shades) && shades.length === 4 && shades.every((c) => typeof c === 'string' && HEX_COLOR.test(c));
 
+// The colors a theme's `values` may carry per half, as custom property names
+// without the "--" (src/web-console/themes/build.mjs APP_VALUE_NAMES).
+export const THEME_VALUE_NAMES = Object.freeze(['bg', 'panel', 'panel-2', 'ink', 'ink-2', 'ink-3', 'rule', 'rule-2', 'ok', 'warn', 'stage', 'focus', 'scrim', 'accent', 'accent-soft', 'accent-ink', 'accent-line']);
+
+// Each corner step's radii, the same table as build.mjs's CORNER_STEPS (which
+// shapeRules() writes): soft is tokens.css's own, so it sets nothing.
+export const CORNER_RADII = Object.freeze({
+  sharp: Object.freeze({ 'radius-2xs': '0', 'radius-xs': '0', 'radius-sm': '2px', 'radius-md': '2px', radius: '2px', 'radius-lg': '2px' }),
+  soft: Object.freeze({}),
+  round: Object.freeze({ 'radius-2xs': '4px', 'radius-xs': '7px', 'radius-sm': '11px', 'radius-md': '14px', radius: '18px', 'radius-lg': '28px' }),
+});
+
+// A font stack: family names of letters, digits, spaces and hyphens (quoted or
+// bare), comma-separated, the last a generic family; at most 200 characters.
+const FONT_FAMILY = /^(?:"[A-Za-z0-9 -]+"|'[A-Za-z0-9 -]+'|[A-Za-z0-9-][A-Za-z0-9 -]*)$/;
+const GENERIC_FAMILIES = ['serif', 'sans-serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded'];
+const isFontStack = (stack) => {
+  if (typeof stack !== 'string' || stack.length > 200) return false;
+  const items = stack.split(',').map((s) => s.trim());
+  return items.every((i) => FONT_FAMILY.test(i)) && GENERIC_FAMILIES.includes(items[items.length - 1]);
+};
+// The scrim is see-through: a #rrggbb or the builder's rgba() of whole channels.
+const SCRIM_COLOR = /^rgba\((?:25[0-5]|2[0-4]\d|1?\d?\d), (?:25[0-5]|2[0-4]\d|1?\d?\d), (?:25[0-5]|2[0-4]\d|1?\d?\d), (?:0|1|0?\.\d{1,3})\)$/;
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const onlyKeys = (obj, keys) => Object.keys(obj).every((k) => keys.includes(k));
+
+/**
+ * A theme's `values` as the shell takes them, checked: null stays null (Default:
+ * the shell's own tokens.css), a well formed object comes back as a fresh copy,
+ * and anything else is undefined (a reject). `halves` holds only `light` and
+ * `dark` (at least one), each every THEME_VALUE_NAMES color; `fonts` the text,
+ * headings and code stacks; `fontFaces` at most six bundled font files under
+ * fonts/; `corners` a CORNER_RADII step. theme-early.js keeps a small copy of
+ * these rules for the saved values.
+ */
+export function themeValuesFrom(values) {
+  if (values === null) return null;
+  if (!isPlainObject(values) || !onlyKeys(values, ['halves', 'fonts', 'fontFaces', 'corners'])) return undefined;
+  const { halves, fonts, fontFaces, corners } = values;
+  if (!isPlainObject(halves) || !onlyKeys(halves, ['light', 'dark']) || !Object.keys(halves).length) return undefined;
+  const outHalves = {};
+  for (const [half, colors] of Object.entries(halves)) {
+    if (!isPlainObject(colors) || !onlyKeys(colors, THEME_VALUE_NAMES)) return undefined;
+    for (const name of THEME_VALUE_NAMES) {
+      const c = colors[name];
+      if (typeof c !== 'string' || !(HEX_COLOR.test(c) || (name === 'scrim' && SCRIM_COLOR.test(c)))) return undefined;
+    }
+    outHalves[half] = Object.fromEntries(THEME_VALUE_NAMES.map((n) => [n, colors[n]]));
+  }
+  if (!isPlainObject(fonts) || !onlyKeys(fonts, ['text', 'headings', 'code'])) return undefined;
+  if (!['text', 'headings', 'code'].every((slot) => isFontStack(fonts[slot]))) return undefined;
+  if (!Array.isArray(fontFaces) || fontFaces.length > 6) return undefined;
+  const outFaces = [];
+  for (const face of fontFaces) {
+    if (!isPlainObject(face) || !onlyKeys(face, ['family', 'file', 'weight'])) return undefined;
+    if (typeof face.family !== 'string' || !/^[A-Za-z0-9 -]{1,60}$/.test(face.family)) return undefined;
+    if (typeof face.file !== 'string' || !/^fonts\/[a-z0-9-]+\.woff2$/.test(face.file)) return undefined;
+    if (typeof face.weight !== 'string' || !/^\d{3} \d{3,4}$/.test(face.weight)) return undefined;
+    outFaces.push({ family: face.family, file: face.file, weight: face.weight });
+  }
+  if (!Object.hasOwn(CORNER_RADII, corners)) return undefined;
+  return { halves: outHalves, fonts: { text: fonts.text, headings: fonts.headings, code: fonts.code }, fontFaces: outFaces, corners };
+}
+
 /**
  * What the shell takes from a `looks` message: `{ theme, light, dark }`, the
- * resolved theme ("light" or "dark") with both shade sets, or null for
- * anything that does not match those shapes (nothing is applied then). The
- * page's own sends carry them; a page that predates the theme sends only
- * `accent` (the dark shades), which keeps the shell dark with that highlight.
+ * resolved theme ("light" or "dark") with both shade sets, plus `values` when
+ * the message carries them (the theme's colors, fonts and corners, or null for
+ * Default); null for anything that does not match those shapes (nothing is
+ * applied then). The page's own sends carry them; a page that predates the
+ * theme sends only `accent` (the dark shades), which keeps the shell dark with
+ * that highlight. A message without `values` leaves the saved ones alone.
  */
 export function looksFromMessage(data) {
   if (!data || typeof data !== 'object') return null;
   if (data.theme === undefined && data.light === undefined && data.dark === undefined) {
-    return isShadeSet(data.accent) ? { theme: 'dark', light: null, dark: data.accent } : null;
+    return isShadeSet(data.accent) && data.values === undefined ? { theme: 'dark', light: null, dark: data.accent } : null;
   }
   if (data.theme !== 'light' && data.theme !== 'dark') return null;
   if (!isShadeSet(data.light) || !isShadeSet(data.dark)) return null;
-  return { theme: data.theme, light: [...data.light], dark: [...data.dark] };
+  const looks = { theme: data.theme, light: [...data.light], dark: [...data.dark] };
+  if (data.values !== undefined) {
+    const values = themeValuesFrom(data.values);
+    if (values === undefined) return null;
+    looks.values = values;
+  }
+  return looks;
 }
 
 // The terminal font's size steps, in px (Ctrl or Cmd with plus, minus, 0).
@@ -706,8 +787,29 @@ export function endedView(reason) {
  * and takes focus, the named danger verb comes last. `safeFirst: false` is for a confirm whose
  * primary is the harmless one.
  */
-export function confirmButtons({ safeFirst = true } = {}) {
-  return safeFirst ? { order: ['cancel', 'primary'], focus: 'cancel' } : { order: ['primary', 'cancel'], focus: 'primary' };
+export function confirmButtons({ safeFirst = true, secondary = false } = {}) {
+  const primary = secondary ? ['secondary', 'primary'] : ['primary'];
+  return safeFirst ? { order: ['cancel', ...primary], focus: 'cancel' } : { order: [...primary, 'cancel'], focus: 'primary' };
+}
+
+/**
+ * What New Session's confirm asks. `offer` is restart_brief_offer's answer (null when the session
+ * has nothing to hand off): with one it is 'handoff', asked even when the agent already ended;
+ * without one it is 'plain' for a running agent and 'none' (no dialog at all) for an ended one.
+ */
+export function newSessionAsk({ running, offer }) {
+  if (offer) return 'handoff';
+  return running ? 'plain' : 'none';
+}
+
+/**
+ * The handoff question's answer from confirmModal: true for With a handoff (the primary), false
+ * for Without a handoff (the middle button), null for Cancel or Escape, which starts nothing.
+ */
+export function handoffChoice(answer) {
+  if (answer === true) return true;
+  if (answer === 'secondary') return false;
+  return null;
 }
 
 /** Where Tab goes inside the modal: it wraps, so focus never leaves it. `at` is -1 when focus is outside. */
@@ -727,6 +829,7 @@ export const SHORTCUTS = Object.freeze([
   { id: 'new-session', key: 'n', shift: true, tip: 'New Session' },
   { id: 'change-project', key: 'o', shift: false, tip: 'Change project' },
   { id: 'preferences', key: ',', shift: false, tip: 'Open User Preferences' },
+  { id: 'use-default-theme', key: 'd', shift: true, tip: 'Use the Default theme' },
 ]);
 
 /**

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { gitInit } from "./skill-script-helpers.mjs";
-import { pageSuite, openSession, tempProject, sendAndCollect, drawn, itemCard, scrollTopOf, scrollCard, stylesOf, styleOf , fillBox, boxValue, settled } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, sendAndCollect, drawn, itemCard, scrollTopOf, scrollCard, stylesOf, styleOf , fillBox, boxValue, settled, skipWake } from "./page-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -373,7 +373,7 @@ test("a redraw keeps the place of the dashboard, the waiting screen and the fini
   // The dashboard's menu scrolls itself.
   let s = await openSession(await suite.browser(), { t, workflow: "dashboard" });
   await s.page.setViewportSize({ width: 1280, height: 420 });
-  await s.page.getByRole("button", { name: "Skip the intro" }).click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
   if (await welcomeDone.isVisible()) await welcomeDone.click();
@@ -507,6 +507,30 @@ test("Skip this one and a comment box's quick answer are the same small accent b
   const [size, , , color] = await look(skip);
   assert.equal(size, "12px", "small, not a full-size button");
   assert.equal(color, await accentOf(s.page), "in the accent");
+});
+
+// What a person sees break: on an optional choice card the sticky Clear answer
+// row paints over the top of Skip this one, so the chip looks cut off.
+test("Skip this one on an optional choice card is not covered by the Clear answer row", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan" });
+  const options = [{ k: "A", text: "Review now" }, { k: "B", text: "Later" }];
+  const card = await ask(s, { id: "c7", kind: "choice", title: "Waiting lesson", body: "Review now or Later.", required: false, allowOther: false, options });
+  await card.getByRole("button", { name: "Skip this one" }).waitFor();
+  // The "Plan2Code is back" notice lies over the whole page at first: let it go.
+  await s.page.locator(".arrival").waitFor({ state: "detached" });
+  await settled(s.page, "#main");
+  // Hit-test just inside each edge of the chip: whatever is on top there is
+  // what the person sees.
+  const covered = await s.page.evaluate(() => {
+    const skip = [...document.querySelectorAll('[data-item="c7"] button')].find((b) => b.textContent === "Skip this one");
+    const r = skip.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return [r.top + 2, r.bottom - 2]
+      .map((y) => document.elementFromPoint(x, y))
+      .filter((hit) => !(hit && hit.closest("button") === skip))
+      .map((hit) => (hit ? hit.className || hit.tagName : "nothing"));
+  });
+  assert.deepEqual(covered, [], "nothing sits on top of Skip this one");
 });
 
 // What a person sees break: Combine phases is missing from a plan's breakdown,

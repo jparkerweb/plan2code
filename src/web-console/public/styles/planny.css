@@ -41,10 +41,41 @@
   background: var(--ink-2);
 }
 .sky .star.hot::before { background: var(--accent); }
-.dock.is-flying .sky .star { animation: star-fly var(--dur) linear var(--delay) infinite; }
+/* A theme with a sky of its own names its motion and timing (--sky-motion,
+   --sky-ease, from /theme.css); Default keeps star-fly. */
+.dock.is-flying .sky .star { animation: var(--sky-motion, star-fly) var(--dur) var(--sky-ease, linear) var(--delay) infinite; }
 @keyframes star-fly {
   from { transform: translateX(10px); }
   to { transform: translateX(calc(-100% - 20px)); }
+}
+
+/* The five sky motions a theme picks from (themes/skies.mjs), driven by the
+   same --y, --p, --s, --dur and --delay fillSky() sets. Stream is star-fly's
+   own frames. Rise and fall move a full-height track (laid out by the theme's
+   rules) by the sky's height from the particle's own --y; twinkle and drift
+   stay at the particle's place. Each is held still under reduce motion by the
+   .sky .star rule in responsive.css. */
+@keyframes sky-stream {
+  from { transform: translateX(10px); }
+  to { transform: translateX(calc(-100% - 20px)); }
+}
+@keyframes sky-rise {
+  from { transform: translateY(calc(100% - var(--y) + 10px)); }
+  to { transform: translateY(calc(0% - var(--y) - 20px)); }
+}
+@keyframes sky-fall {
+  from { transform: translateY(calc(0% - var(--y) - 20px)); }
+  to { transform: translateY(calc(100% - var(--y) + 10px)); }
+}
+@keyframes sky-twinkle {
+  0%, 100% { opacity: 0.2; transform: translateX(calc(var(--p) * -100%)) scale(0.6); }
+  50% { opacity: 1; transform: translateX(calc(var(--p) * -100%)) scale(1); }
+}
+@keyframes sky-drift {
+  0%, 100% { transform: translate(calc(var(--p) * -100%), 0); }
+  25% { transform: translate(calc(var(--p) * -100% - 14px), -5px); }
+  50% { transform: translate(calc(var(--p) * -100% - 6px), 4px); }
+  75% { transform: translate(calc(var(--p) * -100% + 10px), -3px); }
 }
 
 .pilot { display: block; flex: none; line-height: 0; }
@@ -483,7 +514,10 @@
   color: var(--accent);
   pointer-events: none;
 }
-.views-arrow:has(+ .views:empty) { visibility: hidden; }
+/* No tabs, no arrows. The Visual overview slot always sits in the strip, so
+   the test is for a tab, not for an empty strip. One :has() at the top level:
+   a :has() nested inside another is invalid and drops the whole rule. */
+.views-arrow:not(:has(+ .views > .view-tab)) { visibility: hidden; }
 .views-arrow svg {
   width: 10px;
   height: 16px;

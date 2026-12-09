@@ -83,6 +83,15 @@ pub fn load(console_home: &Path, sid: &str) -> Result<Session, ReadError> {
     Ok(Session { dir, state })
 }
 
+/// Whether the session `sid` ended: its `state.json` carries an `ended` object
+/// (a Done press, or the agent's stop after a real finish). Anything else, a
+/// missing folder, an unreadable or unparseable file, another schema or no
+/// `ended` key, counts as not ended, so an older console or a crash is never
+/// mistaken for an ended session.
+pub fn session_ended(console_home: &Path, sid: &str) -> bool {
+    load(console_home, sid).is_ok_and(|session| session.state["ended"].is_object())
+}
+
 /// Read `file` through `read`. A locked file (a sharing or permission error) is
 /// tried again up to `LOCKED_RETRIES` times, `RETRY_EVERY` apart; then the
 /// session is reported busy. `read` is a parameter so a test can stand in a
@@ -175,6 +184,49 @@ mod tests {
         let session = load(&home, "s1").unwrap();
         assert_eq!(session.state["workflow"], "implement");
         assert_eq!(session.dir, dir);
+    }
+
+    #[test]
+    fn a_session_with_an_ended_record_has_ended() {
+        let home = fixture("ended");
+        let dir = session_dir(&home, "s1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"schema": 1, "sid": "s1", "ended": {"at": "2026-12-08T10:00:00Z", "by": "stop"}}"#,
+        )
+        .unwrap();
+        assert!(session_ended(&home, "s1"));
+    }
+
+    #[test]
+    fn a_session_without_an_ended_record_has_not_ended() {
+        let home = fixture("not-ended");
+        let dir = session_dir(&home, "s1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.json"), STATE).unwrap();
+        assert!(!session_ended(&home, "s1"));
+        std::fs::write(dir.join("state.json"), r#"{"schema": 1, "ended": true}"#).unwrap();
+        assert!(
+            !session_ended(&home, "s1"),
+            "only an object counts as ended"
+        );
+    }
+
+    #[test]
+    fn a_missing_or_broken_session_has_not_ended() {
+        let home = fixture("ended-broken");
+        assert!(!session_ended(&home, "nope"));
+        let dir = session_dir(&home, "s1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.json"), "{\"schema\": 1, \"ended\": {").unwrap();
+        assert!(!session_ended(&home, "s1"));
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"schema": 2, "ended": {"by": "done"}}"#,
+        )
+        .unwrap();
+        assert!(!session_ended(&home, "s1"), "another schema is not read");
     }
 
     #[test]

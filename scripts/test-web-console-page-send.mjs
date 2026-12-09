@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, drawn, sendAndCollect, itemCard , fillBox, boxValue} from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, drawn, sendAndCollect, itemCard , fillBox, boxValue, skipWake } from "./page-test-helpers.mjs";
 import { cli, until, CONSOLE_CLI } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, listTabs, readNotepad, removeImage, saveNote } from "../src/web-console/notepads.mjs";
 
@@ -62,9 +62,7 @@ async function noteTab(s, name, text, pictures) {
 // Past Planny's wake-up and, on this console home's first run, the Welcome,
 // to the menu.
 async function toTheMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   const main = s.page.locator("#main");
   await main.getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });

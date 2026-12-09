@@ -1,0 +1,14 @@
+{
+  "picture": "diagnose",
+  "args": ["draw", "--picture", "diagnose", "--data", "{fixture}/data.json", "--spec", "specs/csv-drops-rows", "--source", "specs/csv-drops-rows/DIAGNOSIS-20261206.md"],
+  "spec": "specs/csv-drops-rows",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "columns": 3,
+    "tags": { "card": 4, "link": 3, "banner": 1, "gap-banner": 0, "stamp": 1 },
+    "contains": ["The code path", "Suggested fix", "Faulty step", "node scripts/repro-export.mjs fixtures/quoted.csv", "Changes Parses one row (src/parse.mjs readRow())", "Check:</b> passed"],
+    "absent": ["<script", "Not proven"]
+  }
+}

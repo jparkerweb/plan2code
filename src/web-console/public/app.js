@@ -21,10 +21,11 @@ import { page, onRedraw, onSave, useHooks, bootData } from "./state.js";
 import {
   adopt, askSuggestions, banner, clearBanner, connect, fillSky, fitGrowBox, loadState, markSent, maybeWelcome, render, renderFooter,
   renderSidebar, renderWhere, save, startClock, startLooks, stagedPayload, syncWorkspaceScope,
-  wakeHoldsChime, wireAsk, wireCards, wireChrome, wireCleanup, wireDashboard, wireDocs, wireEnding,
+  wakeHoldsChime, wireAsk, wireCards, wireChrome, wireCleanup, wireDashboard, wireDocs, wireOverview, wireEnding,
   wireActivities, wireLoopSetup, wireHelp, launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, wireLooks, wireNotepad, wirePrefs, wireWorkspace,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, wireThemePicker, startWelcome, wireWelcomeSetup,
+  openWelcome, markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp, wireWhatsNew,
 } from "./screens/core.js";
 import { sound } from "./sound.js";
 
@@ -39,28 +40,50 @@ onSave(save);
 useHooks({
   launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, askSuggestions, banner, clearBanner, fitGrowBox, markSent, maybeWelcome, renderFooter, renderSidebar, renderWhere, stagedPayload, syncWorkspaceScope,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
-  renderCard, send, refreshLessonsSend,
+  renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, fillSky, startWelcome,
+  openWelcome, markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp,
 });
 
 const boot = bootData();
 startLooks(boot);
-fillSky();
+fillSky(boot && boot.theme ? boot.theme.sky : undefined);
 
 wireCards();
 wireWorkspace();
 wireHelp();
+wireWelcomeSetup();
+wireWhatsNew();
 wireDashboard();
 wireEnding();
 wireLooks();
 wirePrefs();
+wireThemePicker();
 wireCleanup();
 wireDocs();
+wireOverview();
 wireAsk();
 wireNotepad();
 wireActivities();
 wireLoopSetup();
 wireChrome();
 startClock();
+
+// The theme's page art ends where the footer begins, so its bottom edge is not
+// hidden behind the footer, and where the right panel begins (0 while that
+// panel is not drawn or sits stacked under the page, as at responsive.css's
+// 1080px breakpoint), so its right edge is not hidden behind it: themes/build.mjs
+// insets body::before and body::after by these.
+{
+  const stacked = matchMedia("(max-width: 1080px)");
+  const watch = (selector, property, side) => {
+    const el = document.querySelector(selector);
+    if (el && typeof ResizeObserver === "function") {
+      new ResizeObserver(() => document.documentElement.style.setProperty(property, `${side(el)}px`)).observe(el);
+    }
+  };
+  watch(".footer", "--footer-h", (el) => el.offsetHeight);
+  watch(".aside", "--aside-w", (el) => (stacked.matches ? 0 : el.offsetWidth));
+}
 
 // Screens draw again through state.js's redraw(); the render loop answers it.
 onRedraw(render);

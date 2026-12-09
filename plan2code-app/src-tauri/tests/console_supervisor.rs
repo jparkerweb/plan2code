@@ -3,11 +3,14 @@
 //! source and `PLAN2CODE_CONSOLE_HOME` keeps the sessions out of the user's
 //! real console folder. Skipped entirely when node is not on PATH.
 
-use std::path::PathBuf;
-use std::process::Command;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use plan2code_app_lib::console_supervisor::{app_origin, stop_console_session, ConsoleSupervisor};
+use plan2code_app_lib::console_supervisor::{
+    app_origin, stop_console_session, ConsoleSupervisor, SESSION_ENDED,
+};
 
 fn have_node() -> bool {
     Command::new("node")
@@ -63,6 +66,32 @@ fn kill_pid(pid: u32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
 }
 
+/// Runs `console.mjs <args>` in `project`, with `stdin` piped in; panics on a
+/// non-zero exit, so a refused post or stop fails the test where it happened.
+fn console(project: &Path, args: &[&str], stdin: &str) {
+    let mut child = Command::new("node")
+        .arg(repo_console_dir().join("console.mjs"))
+        .args(args)
+        .current_dir(project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run console.mjs");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "console.mjs {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// The detached server can take a beat to bind or die; ask until `want` holds.
 fn until_health(sup: &ConsoleSupervisor, want: bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -103,6 +132,7 @@ fn a_killed_console_is_dead_and_restarts() {
         until_health(&sup, false),
         "a killed console still looked alive"
     );
+    assert!(!sup.ended(), "a crash with no finish is not an ending");
 
     assert!(
         sup.restart_if_dead().expect("restart"),
@@ -159,4 +189,40 @@ fn a_live_console_is_not_restarted() {
     assert!(until_health(&sup, true), "the console URL never answered");
     assert!(!sup.restart_if_dead().expect("restart check"));
     sup.stop().expect("stop");
+}
+
+#[test]
+fn an_ended_session_is_never_started_again() {
+    let Some(project) = setup() else { return };
+    let mut sup =
+        ConsoleSupervisor::start(project.clone(), app_origin().to_string()).expect("start");
+    assert!(until_health(&sup, true), "the console URL never answered");
+    let sid = sup.session().sid.clone();
+    assert!(!sup.ended(), "a live session has not ended");
+
+    // The agent's ending: a real finish, then its own stop (no --force).
+    console(
+        &project,
+        &["post", "--session", &sid, "--file", "-"],
+        r#"{"finish":{"headline":"All done","body":"Done."}}"#,
+    );
+    console(&project, &["stop", "--session", &sid], "");
+    assert!(
+        until_health(&sup, false),
+        "the console still answered after the agent's stop"
+    );
+    assert!(sup.ended(), "a stop after a real finish ends the session");
+
+    assert!(
+        !sup.restart_if_dead().expect("restart check"),
+        "an ended session is not started again"
+    );
+    assert_eq!(
+        sup.reopen()
+            .expect_err("reopen leaves an ended session alone"),
+        SESSION_ENDED
+    );
+    assert_eq!(sup.session().sid, sid, "the supervisor keeps the session");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!sup.health(), "the ended session's server stays down");
 }

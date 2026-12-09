@@ -304,7 +304,8 @@ test("git: the Git card's copy, place and availability are pinned (FR-58, FR-59)
   // The card order is skills.js's order.
   const order = SKILLS.filter((s) => s.card).map((s) => s.skill);
   assert.equal(order.indexOf("plan2code-git") + 1, order.indexOf("plan2code-handoff"), "the Git card comes right before Handoff");
-  assert.equal(order.at(-1), "plan2code-handoff", "the Handoff card is last");
+  assert.equal(order.at(-2), "plan2code-handoff", "the Handoff card is second to last");
+  assert.equal(order.at(-1), "plan2code-themes", "the Themes card is last");
   assert.deepEqual(SKILL_CATALOG.map((e) => e.skill), order, "the catalog draws in that order");
   for (const isGit of [true, false, undefined]) {
     for (const pending of [0, 3, null]) {

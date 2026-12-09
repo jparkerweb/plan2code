@@ -14,6 +14,7 @@
 //
 // Node built-ins only. No build step.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -46,6 +47,36 @@ export const USER_MODELS_FILE = path.join(PLAN2CODE_DIR, "models.json");
 // The person's custom agent CLIs (agents.mjs has the rules). The console is its only
 // writer, from User Preferences; the launcher and the desktop app read it.
 export const USER_AGENTS_FILE = path.join(PLAN2CODE_DIR, "agents.json");
+// The person's own themes (themes/store.mjs), one JSON file each, plus the
+// .previous/ folder Delete moves files into. PLAN2CODE_THEMES_DIR moves it, for tests.
+export const THEMES_DIR = process.env.PLAN2CODE_THEMES_DIR || path.join(PLAN2CODE_DIR, "themes");
+// Visual overview pictures kept on this machine (a plan before its spec
+// exists, an X-ray answer), one folder per project under its projectKey().
+// PLAN2CODE_OVERVIEWS_DIR moves it, for tests.
+export const OVERVIEWS_DIR = process.env.PLAN2CODE_OVERVIEWS_DIR || path.join(PLAN2CODE_DIR, "overviews");
+
+// A copy of ui-prototype-drafts.mjs fold() and projectKey(): a built skill has
+// no console source beside it to import, so the two must stay the same (a test
+// holds them to it). A resolved path, lowercased where the file system ignores case.
+const FOLDS_CASE = process.platform === "win32" || process.platform === "darwin";
+const fold = (p) => {
+  const resolved = path.resolve(String(p || ""));
+  return FOLDS_CASE ? resolved.toLowerCase() : resolved;
+};
+
+/** A project's folder name on this machine: `<slug>-<12 hex>` (the folder's base name, then a hash of its path). */
+export function projectKey(root) {
+  const slug =
+    path
+      .basename(path.resolve(String(root || "")))
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40)
+      .replace(/-+$/, "") || "folder";
+  const hash = crypto.createHash("sha256").update(fold(root)).digest("hex").slice(0, 12);
+  return `${slug}-${hash}`;
+}
 
 export const LOOKS_FILE = path.join(HOME_DIR, "looks.json");
 

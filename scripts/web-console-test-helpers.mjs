@@ -25,6 +25,10 @@ import { readChat } from "../src/web-console/inbox.mjs";
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const CONSOLE_CLI = path.join(ROOT, "src", "web-console", "console.mjs");
+// The version the test consoles run (the repo's version.json), for saved
+// looks that have seen this version's What's New (whatsNewSeen), so the
+// dialog never opens over a dashboard a test is driving.
+export const CONSOLE_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
 
 // Canonicalized the same way server.mjs canonicalizes a session dir (DIR,
 // server.mjs): on a machine whose %TEMP% itself resolves through an 8.3
@@ -59,6 +63,9 @@ process.env.PLAN2CODE_NOTEPADS_DIR = NOTEPADS_DIR;
 // this process too so a test importing learning.mjs never reaches the real one.
 export const LEARNING_DIR = path.join(HOME, "learning");
 process.env.PLAN2CODE_LEARNING_DIR = LEARNING_DIR;
+// Yours (~/.plan2code/themes/) under HOME too, so no test lists or writes the real one.
+export const THEMES_DIR = path.join(HOME, "themes");
+process.env.PLAN2CODE_THEMES_DIR = THEMES_DIR;
 // A spawned console server or CLI must not inherit relocation vars (an
 // exported GIT_DIR would redirect the board's reads), SSH markers (they set
 // `remote` in open output) or leftover PLAN2CODE_* knobs.
@@ -75,20 +82,20 @@ const AMBIENT_ENV_KEYS = [
   "SSH_CONNECTION",
   "PLAN2CODE_PICKER_ECHO",
   "PLAN2CODE_NOW",
-  // Set by the desktop app for its own terminal: a run from inside the app
-  // would otherwise frame every plain-browser test as in the app.
-  "PLAN2CODE_IN_APP",
-  "PLAN2CODE_CONSOLE_SID",
-  "PLAN2CODE_APP_ANNOUNCE",
-  "PLAN2CODE_APP_TOKEN",
 ];
+// Set by the desktop app for its own terminal: a run from inside the app
+// would otherwise frame every plain-browser test as in the app. Dropped from
+// this process too, so what a test works out in-process (terminalLine(), the
+// cookie a server would set) matches the servers and CLIs it starts.
+const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN"];
+for (const k of APP_ENV_KEYS) delete process.env[k];
 const scrubbed = { ...process.env };
 for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];
 // GIT_CONFIG_GLOBAL wants a real path: os.devNull is `\\.\nul` here, which git
 // cannot open. An empty file is the portable "no global config".
 const EMPTY_GITCONFIG = path.join(HOME, "empty-gitconfig");
 fs.writeFileSync(EMPTY_GITCONFIG, "");
-export const ENV = { ...scrubbed, PLAN2CODE_CONSOLE_HOME: HOME, PLAN2CODE_MODELS_DIR: MODELS_DIR, PLAN2CODE_HANDOFFS_DIR: HANDOFFS_DIR, PLAN2CODE_NOTEPADS_DIR: NOTEPADS_DIR, PLAN2CODE_LEARNING_DIR: LEARNING_DIR, PLAN2CODE_NO_BROWSER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: EMPTY_GITCONFIG };
+export const ENV = { ...scrubbed, PLAN2CODE_CONSOLE_HOME: HOME, PLAN2CODE_MODELS_DIR: MODELS_DIR, PLAN2CODE_HANDOFFS_DIR: HANDOFFS_DIR, PLAN2CODE_NOTEPADS_DIR: NOTEPADS_DIR, PLAN2CODE_LEARNING_DIR: LEARNING_DIR, PLAN2CODE_THEMES_DIR: THEMES_DIR, PLAN2CODE_NO_BROWSER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: EMPTY_GITCONFIG };
 // Every server these tests start runs the release check at boot. A fresh
 // cached failure keeps the whole suite off the network and bannerless.
 fs.writeFileSync(path.join(HOME, "update-check.json"), JSON.stringify({ checkedAt: Date.now(), latest: null }));

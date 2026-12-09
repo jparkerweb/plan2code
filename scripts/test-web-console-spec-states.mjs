@@ -420,6 +420,20 @@ const CARDS = {
     built: { on: true },
     unrecognized: { on: true },
   },
+  "plan2code-themes": {
+    "none": { on: true },
+    diagnosed: { on: true },
+    upgrade: { on: true },
+    fixed: { on: true },
+    upgraded: { on: true },
+    exploring: { on: true },
+    mapped: { on: true },
+    planned: { on: true },
+    documented: { on: true },
+    building: { on: true },
+    built: { on: true },
+    unrecognized: { on: true },
+  },
 };
 
 // Implement's card also launches Implement + Review, which has the same rules.

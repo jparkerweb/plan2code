@@ -10,6 +10,8 @@
 //   stop    shut a session's server down
 //   interface  the person's saved terminal / web console default, and the rule
 //              every skill follows to pick one; --set changes it
+//   theme   `theme default [--session <sid>]`: save the Default look and tell open pages;
+//           `theme --session <sid> --draft <file>` / `--clear-draft`: a Themes skill preview
 //
 // This file is the command table and what every command shares (the parsed
 // flags, print, die and the session lookups). The commands live beside it:
@@ -47,6 +49,7 @@ import {
   cmdStop,
   useCli as useSmall,
 } from "./cmd-small.mjs";
+import { cmdTheme, useCli as useTheme } from "./cmd-theme.mjs";
 
 function print(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
@@ -94,6 +97,7 @@ const COMMANDS = {
   status: cmdStatus,
   stop: cmdStop,
   interface: cmdInterface,
+  theme: cmdTheme,
   help: cmdHelp,
 };
 
@@ -111,7 +115,7 @@ if (Number.isFinite(nodeMajor) && nodeMajor < 18) {
 
 if (!cmd || !Object.hasOwn(COMMANDS, cmd)) {
   process.stderr.write(
-    "console: usage: console.mjs <open|post|wait|chat|keep|forget|delete-spec|handoff|delete-handoff|status|stop|interface|help> [--session <id>] [--file <patch.json>] [--seconds N]\n"
+    "console: usage: console.mjs <open|post|wait|chat|keep|forget|delete-spec|handoff|delete-handoff|status|stop|interface|theme|help> [--session <id>] [--file <patch.json>] [--seconds N]\n"
   );
   process.exit(2);
 }
@@ -126,6 +130,6 @@ for (const flag of VALUE_FLAGS) {
 
 // Every command file gets the same pieces before any of them runs.
 const cli = { args, print, die, mustSession, sessionProject };
-for (const use of [useOpen, usePostWait, useChat, useHelp, useSmall]) use(cli);
+for (const use of [useOpen, usePostWait, useChat, useHelp, useSmall, useTheme]) use(cli);
 
 await COMMANDS[cmd]();

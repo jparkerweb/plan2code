@@ -26,9 +26,10 @@ pub enum AgentState {
 }
 
 /// Runs just before a Restart starts the fresh agent, and returns the line the
-/// bar shows about it (`None` for no line). It must not call back into the
+/// bar shows about it (`None` for no line). Its argument is whether the person
+/// asked New Session's confirm for a handoff. It must not call back into the
 /// manager: it runs with the manager's state locked.
-pub type BeforeFresh = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+pub type BeforeFresh = Arc<dyn Fn(bool) -> Option<String> + Send + Sync>;
 
 /// Runs when the Implementation Loop starts a phase's fresh agent: the app
 /// forgets the console session it was showing, so the new agent's `open`
@@ -467,13 +468,15 @@ impl AgentManager {
     /// calling this: there is no in-between "waiting" state here, because the
     /// agent's own output (status lines, a spinner) never truly goes quiet, so
     /// a "wait for it to finish" rule would wait forever in practice. Restart
-    /// also answers an ended agent, where nothing is lost by it.
-    pub fn restart(&self) -> Result<(), String> {
+    /// also answers an ended agent, where nothing is lost by it. `leave_brief`
+    /// is the person's answer to whether a handoff is left for the dashboard;
+    /// it reaches the before-fresh hook.
+    pub fn restart(&self, leave_brief: bool) -> Result<(), String> {
         let mut inner = lock(&self.shared.inner);
         if inner.state == AgentState::Idle {
             return Err("no agent has been started".to_string());
         }
-        self.shared.replace(&mut inner)
+        self.shared.replace(&mut inner, leave_brief)
     }
 
     /// End the agent for good (quitting). Nothing starts afterwards, and the
@@ -689,7 +692,7 @@ impl Shared {
 
     /// Kill the running agent (if any) and start a fresh one on the same
     /// brief. A fresh agent that cannot start leaves the state `Ended`.
-    fn replace(self: &Arc<Self>, inner: &mut Inner) -> Result<(), String> {
+    fn replace(self: &Arc<Self>, inner: &mut Inner, leave_brief: bool) -> Result<(), String> {
         // Bumping the generation first drops whatever the old agent still says.
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(old) = inner.running.take() {
@@ -697,7 +700,7 @@ impl Shared {
             self.ended();
         }
         let hook = self.before_fresh.lock().ok().and_then(|slot| slot.clone());
-        inner.brief_note = hook.and_then(|run| run());
+        inner.brief_note = hook.and_then(|run| run(leave_brief));
         let prompt = inner
             .last_start
             .as_ref()

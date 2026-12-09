@@ -11,8 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp } from "./page-test-helpers.mjs";
-import { cli, until, CONSOLE_CLI, HOME, JPEG } from "./web-console-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { cli, until, CONSOLE_CLI, HOME, JPEG, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, markTabSent, saveNote } from "../src/web-console/notepads.mjs";
 import { steadyColumns } from "../src/web-console/public/card-rows.js";
 
@@ -112,9 +112,7 @@ function fixedProject() {
 // Past Planny's wake-up and, on this console home's first run, the Welcome,
 // to the menu.
 async function toTheMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   const main = s.page.locator("#main");
   const heading = main.getByRole("heading", { name: "What are we doing today?" });
   await heading.waitFor();
@@ -414,14 +412,33 @@ test("a spec not documented yet shows its Map and Plan draft as tabs, and a docu
   assert.ok(await until(async () => (await tab("Overview").count()) === 0), "no spec, no spec tabs");
 });
 
+test("the first-ever wake-up offers no Skip button, and Escape still ends it", async (t) => {
+  fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  await s.page.locator("#wake").waitFor();
+  assert.equal(await s.page.getByRole("button", { name: "Skip the intro" }).isVisible(), false);
+  await skipWake(s.page);
+  // The same press must not close the Welcome that opens behind it.
+  await s.page.locator("#welcome-modal").waitFor();
+});
+
+test("Escape after the waking click ends the first wake-up and leaves the Welcome open", async (t) => {
+  fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  await s.page.locator("#wake").click();
+  await skipWake(s.page);
+  await s.page.locator("#welcome-modal").waitFor();
+});
+
 // What a person would see break: the intro cannot be skipped, or it replays
 // on every reload of the same tab.
 test("Skip the intro ends the first-open wake-up at once, and a reload of the tab does not play it again", async (t) => {
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.waitFor();
-  await toTheMenu(s);
-  assert.equal(await skip.isVisible(), false);
+  await skip.click();
+  await skip.waitFor({ state: "hidden" });
+  await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
 
   await s.page.reload({ waitUntil: "domcontentloaded" });
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
@@ -692,6 +709,9 @@ const NOTE_PROJECT = {
   "specs/paused/overview.md": "# Overview\n\n## Phase Checklist\n\n- [/] Phase 1: One\n",
   "specs/paused/phase-1.md":
     "# Phase 1\n\n- [x] **Task 1.1:** One\n- [ ] **Task 1.2:** Two\n\n## Notes\n\n### Paused 2026-10-27\n**Plan change:** add a phase first\n",
+  // A folder of only saved prototypes: Quick Task opens it on a recap, not an idea box.
+  "specs/protos/prototypes/board.html": "<!doctype html><title>Board</title>\n",
+  "specs/protos/prototypes/board.md": "# Board\n\nThe chosen variant.\n",
 };
 
 const noteSwitch = (main) => main.getByRole("checkbox", { name: "Start with a note from your Notebook" });
@@ -711,7 +731,7 @@ async function offersNote(main, chip, command) {
   return shows;
 }
 
-test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Task, and on Revise plan only with no brief waiting", async (t) => {
+test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Task, on Quick Task with a spec picked, and on Revise plan only with no brief waiting", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(NOTE_PROJECT) });
   const main = await toTheMenu(s);
   await hideUnavailable(main, false);
@@ -719,6 +739,8 @@ test("the Notebook switch shows on Start fresh for Pathfinder, Plan and Quick Ta
     assert.equal(await offersNote(main, "Start from scratch", command), true, `${command} on Start fresh`);
   }
   assert.equal(await offersNote(main, "demo", "/plan2code-1-plan"), false, "Plan on a picked spec");
+  assert.equal(await offersNote(main, "ready", "/plan2code-quick-task"), true, "Quick Task on a picked spec it launches untargeted");
+  assert.equal(await offersNote(main, "protos", "/plan2code-quick-task"), false, "Quick Task on a folder of saved prototypes opens on a recap");
   assert.equal(await offersNote(main, "ready", "/plan2code-1b-revise-plan"), true, "Revise plan with no brief waiting");
   assert.equal(await offersNote(main, "paused", "/plan2code-1b-revise-plan"), false, "Revise plan with a brief waiting");
   assert.equal(await offersNote(main, "ready", "/plan2code-3-implement"), false, "Implement never");
@@ -856,13 +878,20 @@ test("every group keeps one card width and leaves no card alone on a row, at eac
     await s.page.evaluate((w) => (document.documentElement.dataset.width = w), width);
     // What card-rows.js picks for this many cards at the grid's width: the
     // first row holds that many, so a new utility card never breaks this.
+    // When no column count avoids a short last row (13 cards two across),
+    // a lone last card passes only then, sitting at the left edge.
     let rows, want;
     const settled = await until(async () => {
       const box = await utilities.boundingBox();
       rows = box && (await cardRows(utilities));
       if (!rows) return false;
-      want = steadyColumns(rows.flat().length, Math.round(box.width)).cols;
-      return rows.length > 1 && rows[0].length === want && rows.every((r) => r.length >= 2) && new Set(rows.flat().map((c) => c.w)).size === 1;
+      const pick = steadyColumns(rows.flat().length, Math.round(box.width));
+      want = pick.cols;
+      const last = rows[rows.length - 1];
+      const lastOk = last.length >= 2 || (pick.center && last.length === 1 && Math.abs(last[0].x - box.x) <= 2);
+      // Every row, the short last one too, starts at the grid's left edge.
+      const leftOk = rows.every((r) => Math.abs(r[0].x - box.x) <= 2);
+      return rows.length > 1 && leftOk && rows[0].length === want && rows.slice(0, -1).every((r) => r.length >= 2) && lastOk && new Set(rows.flat().map((c) => c.w)).size === 1;
     });
     assert.ok(settled, `at ${width}, ${want} across, every row holding two cards or more, all one width: ${JSON.stringify(rows)}`);
   }
@@ -879,7 +908,7 @@ function savedLooksFile(t, looks) {
 }
 
 test("before the first launch the dashboard holds the role line and draws Learning at the bottom", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);
@@ -892,7 +921,7 @@ test("before the first launch the dashboard holds the role line and draws Learni
 });
 
 test("after the first launch one quiet line offers the role and Learning, and a launch sets the flag", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);
@@ -914,7 +943,7 @@ test("after the first launch one quiet line offers the role and Learning, and a 
 });
 
 test("with the flag set the dashboard shows the quiet extras line", async (t) => {
-  savedLooksFile(t, { welcomeSeen: true, skillLaunched: true });
+  savedLooksFile(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, skillLaunched: true });
   const project = tempProject(DRAFT_PROJECT);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);

@@ -25,6 +25,14 @@ export function pageSuite(test) {
   };
 }
 
+// Past the dashboard's wake-up by Escape, which works on a first run too, when
+// there is no Skip button to click. `page` may be a frame.
+export async function skipWake(page) {
+  await page.locator("#wake").waitFor();
+  await page.locator("body").press("Escape");
+  await page.locator("#wake").waitFor({ state: "hidden" });
+}
+
 let projects = 0;
 let payloads = 0;
 

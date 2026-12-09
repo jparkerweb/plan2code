@@ -1,0 +1,13 @@
+{
+  "picture": "xray-spots",
+  "args": ["draw", "--picture", "xray-spots", "--data", "{fixture}/data.json", "--source", "{machine}/xray-rough-spots.answer.md"],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 0,
+    "columns": 2,
+    "tags": { "card": 8, "link": 3, "banner": 1, "gap-banner": 0, "stamp": 1 },
+    "contains": ["Rough spots, worst first", "Files that change together", "The spots, worst first", "Spot 1 · Spot 3", "No tests", "Check:</b> passed"],
+    "absent": ["<script", "How it connects"]
+  }
+}

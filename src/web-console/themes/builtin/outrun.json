@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "name": "Outrun",
+  "author": "Plan2Code",
+  "description": "Retro-future neon: hot pink and electric cyan over deep purple, a striped sun sinking into a glowing grid, palms in the breeze and sparkles in the air.",
+  "light": {
+    "colors": {
+      "page": "#fff5fb",
+      "panel": "#ffffff",
+      "ink": "#2b1a4f",
+      "line": "#f0cfe6",
+      "ok": "#007268",
+      "warn": "#be1a4d",
+      "working": "#8a5600"
+    },
+    "overrides": {
+      "ink-2": "#4b3a70",
+      "ink-3": "#66568a",
+      "lvl-0": "#66568a",
+      "lvl-1": "#0c6f8f",
+      "lvl-1-soft": "#e0f0f6",
+      "lvl-3": "#8a3fd0",
+      "lvl-3-soft": "#f1e6fb",
+      "focus": "#0b7fa6",
+      "bg-image": "linear-gradient(180deg, #fff5fb 0%, #fff5fb 55%, #ffeede 100%)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#1b1230",
+      "panel": "#241a3f",
+      "ink": "#f4eeff",
+      "line": "#46366f",
+      "ok": "#72f1b8",
+      "warn": "#ff8a98",
+      "working": "#fede5d"
+    },
+    "overrides": {
+      "ink-2": "#cdc2e8",
+      "ink-3": "#a99bd0",
+      "lvl-0": "#a99bd0",
+      "lvl-1": "#36f9f6",
+      "lvl-1-soft": "#1c3350",
+      "lvl-3": "#ff9ee2",
+      "lvl-3-soft": "#45224f",
+      "focus": "#36f9f6",
+      "bg-image": "linear-gradient(180deg, #1b1230 0%, #1b1230 55%, #2d1245 100%)"
+    }
+  },
+  "highlight": {
+    "light": [
+      "#c2188f",
+      "#fde4f4",
+      "#ffffff",
+      "#e69fd0"
+    ],
+    "dark": [
+      "#ff7edb",
+      "#44204f",
+      "#2a0a2a",
+      "#a8408f"
+    ]
+  },
+  "fonts": {
+    "text": "Archivo",
+    "headings": "Archivo",
+    "code": "Martian Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><defs><linearGradient id='s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffd319'/><stop offset='1' stop-color='#ff2975'/></linearGradient><mask id='k'><rect x='1000' y='560' width='360' height='200' fill='#ffffff'/><rect x='1000' y='668' width='360' height='3' fill='#000000'/><rect x='1000' y='684' width='360' height='4.6' fill='#000000'/><rect x='1000' y='700' width='360' height='6.2' fill='#000000'/><rect x='1000' y='716' width='360' height='7.8' fill='#000000'/><rect x='1000' y='732' width='360' height='9.4' fill='#000000'/><rect x='1000' y='748' width='360' height='11' fill='#000000'/></mask></defs><circle cx='1180' cy='760' r='150' fill='url(#s)' fill-opacity='0.5' mask='url(#k)'/><path d='M0 760L120 700L210 740L330 660L450 760M1380 760L1470 706L1540 740L1600 712V760Z' fill='{{line}}' fill-opacity='0.7'/><path d='M0 760H1600M0 762.2H1600M0 768.8H1600M0 779.7H1600M0 795H1600M0 814.7H1600M0 838.8H1600M0 867.2H1600M0 900H1600M368 760L-2080 900M404 760L-1840 900M440 760L-1600 900M476 760L-1360 900M512 760L-1120 900M548 760L-880 900M584 760L-640 900M620 760L-400 900M656 760L-160 900M692 760L80 900M728 760L320 900M764 760L560 900M800 760L800 900M836 760L1040 900M872 760L1280 900M908 760L1520 900M944 760L1760 900M980 760L2000 900M1016 760L2240 900M1052 760L2480 900M1088 760L2720 900M1124 760L2960 900M1160 760L3200 900M1196 760L3440 900M1232 760L3680 900' fill='none' stroke='{{highlight}}' stroke-width='1.5' stroke-opacity='0.24'/><path d='M0 760H1600' stroke='{{highlight}}' stroke-width='2' stroke-opacity='0.5'/></svg>"
+    },
+    "waiting": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320' width='320' height='320'><defs><linearGradient id='w' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffd319'/><stop offset='1' stop-color='#ff2975'/></linearGradient><mask id='v'><rect x='0' y='0' width='320' height='320' fill='#ffffff'/><rect x='0' y='176' width='320' height='3' fill='#000000'/><rect x='0' y='198' width='320' height='5.2' fill='#000000'/><rect x='0' y='220' width='320' height='7.4' fill='#000000'/><rect x='0' y='242' width='320' height='9.6' fill='#000000'/><rect x='0' y='264' width='320' height='11.8' fill='#000000'/><rect x='0' y='286' width='320' height='14' fill='#000000'/></mask></defs><circle cx='160' cy='160' r='140' fill='url(#w)' fill-opacity='0.16' mask='url(#v)'><animate attributeName='fill-opacity' values='0.12;0.2;0.12' dur='5s' repeatCount='indefinite'/></circle></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(196 66) scale(1.25 1.25)'><path d='M0 70C2 40 0 18 -6 0' fill='none' stroke='{{ink-3}}' stroke-opacity='0.75' stroke-width='5' stroke-linecap='round'/><g fill='none' stroke='{{ink-3}}' stroke-opacity='0.75' stroke-width='4.500' stroke-linecap='round'><path d='M-6 0C-18 -12 -34 -12 -44 -2'/><path d='M-6 0C-14 -20 -30 -28 -42 -24'/><path d='M-6 0C-4 -20 6 -32 20 -32'/><path d='M-6 0C8 -14 24 -16 36 -8'/><path d='M-6 0C6 -4 18 4 24 16'/><path d='M-6 0C-16 -2 -26 6 -30 18'/><animateTransform attributeName='transform' type='rotate' values='-2 -6 0;3 -6 0;-2 -6 0' dur='5s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g></g><g transform='translate(138 96) scale(-0.85 0.85)'><path d='M0 70C2 40 0 18 -6 0' fill='none' stroke='{{ink-3}}' stroke-opacity='0.75' stroke-width='5' stroke-linecap='round'/><g fill='none' stroke='{{ink-3}}' stroke-opacity='0.75' stroke-width='4.500' stroke-linecap='round'><path d='M-6 0C-18 -12 -34 -12 -44 -2'/><path d='M-6 0C-14 -20 -30 -28 -42 -24'/><path d='M-6 0C-4 -20 6 -32 20 -32'/><path d='M-6 0C8 -14 24 -16 36 -8'/><path d='M-6 0C6 -4 18 4 24 16'/><path d='M-6 0C-16 -2 -26 6 -30 18'/><animateTransform attributeName='transform' type='rotate' values='-2 -6 0;3 -6 0;-2 -6 0' dur='5s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0.5L6.100 3.900L9.500 5L6.100 6.100L5 9.500L3.900 6.100L0.500 5L3.900 3.900Z' fill='{{highlight}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='2' fill='{{highlight}}'/></svg>"
+    ],
+    "colors": [
+      "highlight",
+      "ok"
+    ],
+    "motion": "twinkle",
+    "idle": "moving",
+    "calm": true
+  }
+}

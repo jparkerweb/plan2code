@@ -1,0 +1,23 @@
+{
+  "picture": "map",
+  "args": [
+    "draw",
+    "--picture",
+    "map",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/demo"
+  ],
+  "spec": "specs/demo",
+  "expect": {
+    "exit": 4,
+    "error": "invalid-data",
+    "problems": [
+      "cards[2].shade",
+      "cards[1].id",
+      "links[1].to",
+      "links"
+    ]
+  }
+}

@@ -18,8 +18,8 @@
 }
 .ask-head {
   flex: none;
-  display: flex; align-items: center; gap: 12px;
-  padding: 16px 22px 14px;
+  display: flex; align-items: center; gap: calc(12px * var(--density));
+  padding: calc(16px * var(--density)) calc(22px * var(--density)) calc(14px * var(--density));
   border-bottom: 1px solid var(--rule);
 }
 .ask-head h2 { font: 600 var(--fs-h2)/1.2 var(--serif); margin: 0; flex: 1; }
@@ -30,19 +30,19 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 18px 22px;
-  display: flex; flex-direction: column; gap: 10px;
+  padding: calc(18px * var(--density)) calc(22px * var(--density));
+  display: flex; flex-direction: column; gap: calc(10px * var(--density));
 }
 /* An empty conversation's starter questions, centered where the list is empty. */
-.ask-starters { display: flex; flex-direction: column; gap: 6px; margin: auto 0; width: 100%; max-width: 520px; align-self: center; }
-.ask-starters-lead { color: var(--ink-3); font-size: var(--fs-md); margin: 0 0 4px; text-align: center; }
+.ask-starters { display: flex; flex-direction: column; gap: calc(6px * var(--density)); margin: auto 0; width: 100%; max-width: 520px; align-self: center; }
+.ask-starters-lead { color: var(--ink-3); font-size: var(--fs-md); margin: 0 0 calc(4px * var(--density)); text-align: center; }
 .ask-starter { width: 100%; font-weight: 400; color: var(--ink-2); text-align: left; }
 .ask-starter:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
 
 .ask-row {
   max-width: 86%;
   border-radius: var(--radius);
-  padding: 10px 14px;
+  padding: calc(10px * var(--density)) calc(14px * var(--density));
   font-size: var(--fs-md);
   border: 1px solid var(--rule);
 }
@@ -53,27 +53,27 @@
 .ask-row .md { max-width: none; }
 .ask-row .md > :first-child { margin-top: 0; }
 .ask-row .md > :last-child { margin-bottom: 0; }
-.ask-row .attach-tray { margin: 8px 0 0; }
+.ask-row .attach-tray { margin: calc(8px * var(--density)) 0 0; }
 .ask-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ask-about { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
+.ask-about { margin: 0 0 calc(4px * var(--density)); font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
 .ask-decision { margin: 0; font-weight: 600; }
-.ask-decision.working { display: flex; align-items: center; gap: 8px; }
-.ask-waiting { margin: 6px 0 0; font-size: var(--fs-xs); color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
+.ask-decision.working { display: flex; align-items: center; gap: calc(8px * var(--density)); }
+.ask-waiting { margin: calc(6px * var(--density)) 0 0; font-size: var(--fs-xs); color: var(--ink-3); display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .ask-failed { color: var(--warn); }
 
-.ask-proposal { margin-top: 10px; padding: 10px 12px; }
-.ask-proposal .note-kicker { margin-bottom: 4px; }
-.ask-proposal-files, .ask-changed { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-sm); }
-.ask-proposal-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-.ask-proposal-actions input[type="text"] { flex: 1 1 200px; width: auto; padding: 7px 10px; }
-.ask-decided { margin: 8px 0 0; font-weight: 700; font-size: var(--fs-sm); }
+.ask-proposal { margin-top: calc(10px * var(--density)); padding: calc(10px * var(--density)) calc(12px * var(--density)); }
+.ask-proposal .note-kicker { margin-bottom: calc(4px * var(--density)); }
+.ask-proposal-files, .ask-changed { margin: calc(6px * var(--density)) 0 0; padding-left: calc(18px * var(--density)); font-size: var(--fs-sm); }
+.ask-proposal-actions { display: flex; gap: calc(8px * var(--density)); align-items: center; margin-top: calc(10px * var(--density)); flex-wrap: wrap; }
+.ask-proposal-actions input[type="text"] { flex: 1 1 200px; width: auto; padding: calc(7px * var(--density)) calc(10px * var(--density)); }
+.ask-decided { margin: calc(8px * var(--density)) 0 0; font-weight: 700; font-size: var(--fs-sm); }
 .ask-decided.approve { color: var(--ok); }
 .ask-decided.decline { color: var(--ink-2); }
 .ask-changed-count { font: var(--fs-xs)/1 var(--mono); color: var(--ink-3); }
 
 .ask-composer {
   flex: none;
-  padding: 12px 22px 16px;
+  padding: calc(12px * var(--density)) calc(22px * var(--density)) calc(16px * var(--density));
   border-top: 1px solid var(--rule);
   background: var(--panel);
 }
@@ -81,8 +81,8 @@
 .ask-composer .md-host { min-height: 64px; max-height: 40vh; }
 .ask-composer .md-host.is-disabled { opacity: 0.6; cursor: not-allowed; }
 .ask-about-chip {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin-bottom: 8px; padding: 3px 4px 3px 11px;
+  display: inline-flex; align-items: center; gap: calc(8px * var(--density));
+  margin-bottom: calc(8px * var(--density)); padding: calc(3px * var(--density)) calc(4px * var(--density)) calc(3px * var(--density)) calc(11px * var(--density));
   border: 1px solid var(--accent-line); border-radius: var(--radius-pill);
   background: var(--accent-soft); color: var(--accent);
   font-size: var(--fs-xs); font-weight: 600;
@@ -90,7 +90,7 @@
 }
 .ask-about-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-about-chip .attach-remove { position: static; flex: none; }
-.ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(10px * var(--density)); margin-top: calc(8px * var(--density)); }
 /* + Add context and its menu. It opens upward, over the list: the composer
    sits at the bottom of a pane that clips anything hanging below it. */
 .ask-context { position: relative; }
@@ -105,7 +105,7 @@
   max-width: 340px;
   max-height: 240px;
   overflow-y: auto;
-  padding: 4px;
+  padding: calc(4px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius);
   background: var(--panel);
@@ -114,8 +114,8 @@
 .ask-context-item {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: calc(10px * var(--density));
+  padding: calc(7px * var(--density)) calc(10px * var(--density));
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -139,11 +139,11 @@
 p.ask-reconnect { margin-top: 0; margin-bottom: 0; font-size: var(--fs-sm); }
 .ask-count { font: var(--fs-xs)/1 var(--mono); color: var(--ink-3); }
 .ask-count.is-over { color: var(--warn); font-weight: 700; }
-.ask-error { color: var(--warn); font-size: var(--fs-sm); margin: 8px 0 0; }
+.ask-error { color: var(--warn); font-size: var(--fs-sm); margin: calc(8px * var(--density)) 0 0; }
 
 /* The two reasons Send is off read differently, as their wording does: the
    limit is a plain fact, the missing agent is something to fix. */
-.ask-disabled-note { margin: 0; font-size: var(--fs-sm); line-height: 1.35; padding: 6px 10px; border-radius: var(--radius-md); }
+.ask-disabled-note { margin: 0; font-size: var(--fs-sm); line-height: 1.35; padding: calc(6px * var(--density)) calc(10px * var(--density)); border-radius: var(--radius-md); }
 .ask-disabled-note.is-limit, .ask-disabled-note.is-waiting { color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--rule); }
 
 /* Waiting on Plan2Code (an Ask answer, or answers sent from Questions):
@@ -151,7 +151,7 @@ p.ask-reconnect { margin-top: 0; margin-bottom: 0; font-size: var(--fs-sm); }
    .spinner.tiny comes later and zeroes the margin otherwise. */
 .view-tab .spinner.tab-spin {
   display: inline-block;
-  margin-right: 7px;
+  margin-right: calc(7px * var(--density));
   vertical-align: -1px;
 }
 
@@ -159,7 +159,7 @@ p.ask-reconnect { margin-top: 0; margin-bottom: 0; font-size: var(--fs-sm); }
 .view-tab .tab-dot {
   display: inline-block;
   width: 7px; height: 7px;
-  margin-left: 6px;
+  margin-left: calc(6px * var(--density));
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;

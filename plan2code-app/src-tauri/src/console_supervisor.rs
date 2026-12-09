@@ -38,6 +38,11 @@ pub struct ConsoleSession {
 pub const OLD_CONSOLE: &str =
     "The installed Plan2Code console is too old to show inside the app. Press Update skills, then try again.";
 
+/// What `reopen` answers for a session that ended (a Done press, or the agent's
+/// stop after a real finish): nothing is started, and callers keep the page.
+pub const SESSION_ENDED: &str =
+    "This console session has ended. Start a new conversation to carry on.";
+
 /// A supervisor's health check, copied out of it (`ConsoleSupervisor::probe`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleProbe {
@@ -322,7 +327,7 @@ impl ConsoleSupervisor {
         if !session.embed {
             // Do not leave an old console running that the frame cannot show.
             let _ = node_command(console_dir)
-                .args(stop_args(&session.sid))
+                .args(stop_args(&session.sid, false))
                 .current_dir(project_dir)
                 .output();
             return Err(OLD_CONSOLE.to_string());
@@ -378,18 +383,29 @@ impl ConsoleSupervisor {
     /// when a new session was started. Never loops: the caller (the bar) asks
     /// and shows the outcome.
     pub fn restart_if_dead(&mut self) -> Result<bool, String> {
-        if self.stopped || self.probe().alive() {
+        if self.stopped || self.probe().alive() || self.ended() {
             return Ok(false);
         }
         self.reopen()?;
         Ok(true)
     }
 
+    /// Did the current session end (`state.json` carries `ended`). An ended
+    /// session is never started again: its agent is gone for good, and a
+    /// revived page would offer presses no one will collect.
+    pub fn ended(&self) -> bool {
+        session_has_ended(&self.session.sid)
+    }
+
     /// A fresh `open` on the same session (a new one only when it is gone from
     /// disk), with no health check: for a console the caller already found
     /// dead, or one the person stopped and now starts again. Clears `stopped`.
+    /// An ended session is left alone: `SESSION_ENDED`, nothing started.
     pub fn reopen(&mut self) -> Result<(), String> {
         let sid = self.session.sid.clone();
+        if session_has_ended(&sid) {
+            return Err(SESSION_ENDED.to_string());
+        }
         let on_disk = session_on_disk(&sid);
         let (console_dir, project_dir, embed_origin, workflow) = (
             &self.console_dir,
@@ -408,10 +424,26 @@ impl ConsoleSupervisor {
     /// shutdown. `--force` because the app's shutdown is not the agent's ending:
     /// the session may be unfinished, and `stop` refuses a session with no finish.
     pub fn stop(&mut self) -> Result<(), String> {
+        self.stop_with(false)
+    }
+
+    /// A stop the app starts the same session again from (Update skills,
+    /// Reconnect): `--keep-live` as well, so a finish still on screen is not
+    /// recorded as ended and its buttons come back with the new console.
+    pub fn stop_for_restart(&mut self) -> Result<(), String> {
+        self.stop_with(true)
+    }
+
+    fn stop_with(&mut self, keep_live: bool) -> Result<(), String> {
         if self.stopped {
             return Ok(());
         }
-        let result = run_stop(&self.console_dir, &self.project_dir, &self.session.sid);
+        let result = run_stop(
+            &self.console_dir,
+            &self.project_dir,
+            &self.session.sid,
+            keep_live,
+        );
         // Only a stop that could not run at all leaves the flag clear.
         if !matches!(result, Err(StopError::NotRun(_))) {
             self.stopped = true;
@@ -427,7 +459,7 @@ pub fn stop_console_session(
     project_dir: &Path,
     sid: &str,
 ) -> Result<(), String> {
-    run_stop(console_dir, project_dir, sid).map_err(StopError::into_message)
+    run_stop(console_dir, project_dir, sid, false).map_err(StopError::into_message)
 }
 
 /// One console an agent announced. `left` once that agent has ended while the
@@ -629,18 +661,24 @@ impl StopError {
 /// reported, so a quit never hangs on one console.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn run_stop(console_dir: &Path, project_dir: &Path, sid: &str) -> Result<(), StopError> {
-    run_stop_within(console_dir, project_dir, sid, STOP_TIMEOUT)
+fn run_stop(
+    console_dir: &Path,
+    project_dir: &Path,
+    sid: &str,
+    keep_live: bool,
+) -> Result<(), StopError> {
+    run_stop_within(console_dir, project_dir, sid, keep_live, STOP_TIMEOUT)
 }
 
 fn run_stop_within(
     console_dir: &Path,
     project_dir: &Path,
     sid: &str,
+    keep_live: bool,
     timeout: Duration,
 ) -> Result<(), StopError> {
     let mut child = node_command(console_dir)
-        .args(stop_args(sid))
+        .args(stop_args(sid, keep_live))
         .current_dir(project_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -693,6 +731,12 @@ pub fn session_on_disk(sid: &str) -> bool {
         .is_none_or(|home| session_reader::session_dir(&home, sid).is_dir())
 }
 
+/// Did the session `sid` end, read from its `state.json` in the console's home.
+/// No home directory, or anything unreadable, counts as not ended.
+pub fn session_has_ended(sid: &str) -> bool {
+    session_reader::console_home().is_some_and(|home| session_reader::session_ended(&home, sid))
+}
+
 /// The same session, so the page and a skill's place in it survive, tried
 /// twice. Only a session gone from disk starts a new one: falling back to a
 /// fresh dashboard while the folder is still there once swapped a build's page
@@ -718,8 +762,14 @@ impl Drop for ConsoleSupervisor {
 
 /// The arguments of the app's own `stop`: always `--force`, since the app's
 /// shutdown is not the agent's ending and `stop` refuses a session with no finish.
-fn stop_args(sid: &str) -> [&str; 4] {
-    ["stop", "--session", sid, "--force"]
+/// `keep_live` adds `--keep-live` for a stop the app restarts from, so a real
+/// finish on screen is not recorded as ended.
+fn stop_args(sid: &str, keep_live: bool) -> Vec<&str> {
+    let mut args = vec!["stop", "--session", sid, "--force"];
+    if keep_live {
+        args.push("--keep-live");
+    }
+    args
 }
 
 #[cfg(test)]
@@ -950,7 +1000,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("console.mjs"), "setInterval(() => {}, 1000);\n").unwrap();
         let started = Instant::now();
-        let result = run_stop_within(&dir, &dir, "s1", Duration::from_millis(800));
+        let result = run_stop_within(&dir, &dir, "s1", false, Duration::from_millis(800));
         let took = started.elapsed();
         let _ = std::fs::remove_dir_all(&dir);
         match result {
@@ -980,10 +1030,22 @@ mod tests {
 
     #[test]
     fn the_apps_stop_calls_pass_force() {
-        let args = stop_args("20261101-120000-abcdef");
+        let args = stop_args("20261101-120000-abcdef", false);
         assert_eq!(
             args,
             ["stop", "--session", "20261101-120000-abcdef", "--force"]
+        );
+        let restart = stop_args("20261101-120000-abcdef", true);
+        assert_eq!(
+            restart,
+            [
+                "stop",
+                "--session",
+                "20261101-120000-abcdef",
+                "--force",
+                "--keep-live"
+            ],
+            "a restart's stop keeps a live finish live"
         );
     }
 

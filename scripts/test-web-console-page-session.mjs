@@ -11,9 +11,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet } from "./page-test-helpers.mjs";
-import { cli, until, HOME } from "./web-console-test-helpers.mjs";
-import { STOP_HANDOFF_REPLY, HOME_REPLY } from "../src/web-console/public/answers.js";
+import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet, skipWake } from "./page-test-helpers.mjs";
+import { cli, until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
+import { STOP_HANDOFF_REPLY, HOME_REPLY, HOME_OFF_TITLES } from "../src/web-console/public/answers.js";
 import { CHAT_OFFLINE_TEXT } from "../src/web-console/public/chat.js";
 // How long the page waits without contact before it calls itself offline:
 // the page's own constant, so this file never drifts from it.
@@ -37,6 +37,14 @@ const PLAN_QUESTION = {
 async function stopServer(s) {
   cli(["stop", "--session", s.sid, "--force"], { cwd: s.project });
   assert.ok(await until(async () => !(await s.answers()), 5000), "the server still answers after stop");
+}
+
+// A server that dies without the agent's stop (a crash): `stop --all` kills
+// this project's servers without ending a finished session, which a named
+// stop after a real finish would.
+async function crashServer(s) {
+  cli(["stop", "--all"], { cwd: s.project });
+  assert.ok(await until(async () => !(await s.answers()), 5000), "the server still answers after the crash");
 }
 
 // The one send `wait` hands the agent; fails the test when nothing arrived.
@@ -286,7 +294,7 @@ test("a finished screen's press that nothing collects says Plan2Code is not runn
   await lineSays(s, /^Plan2Code is not running\. Your choice is saved/);
   assert.match(await s.page.locator("#planny").getAttribute("class"), /\bis-adrift\b/);
   const press = s.page.locator("#agent-text .agent-key-btn");
-  assert.equal(await press.textContent(), "continue");
+  assert.equal(await press.textContent(), "continue web console");
   await press.click();
   await until(async () => (await toApp(s, "agent-continue")).length === 1, 5000);
 });
@@ -306,16 +314,14 @@ test("a quiet dashboard agent shows a continue button under the app, which asks 
     init: FAKE_APP_FRAME,
   });
   // The dashboard's wake-up intro covers the page until it is skipped.
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await dismissWelcome(s);
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code has gone quiet\./);
   assert.match(await s.page.locator("#planny").getAttribute("class"), /\bis-adrift\b/);
   assert.equal(await whatToCheck(s).count(), 1, "the quiet line carries What to check");
   const press = s.page.locator("#agent-text .agent-key-btn");
-  assert.equal(await press.textContent(), "continue");
+  assert.equal(await press.textContent(), "continue web console");
   await press.click();
   await until(async () => (await toApp(s, "agent-continue")).length === 1, 5000);
 });
@@ -324,7 +330,7 @@ test("a quiet dashboard agent in a browser says to type continue in the terminal
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", clock: true, payload: DASH_MENU });
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code has gone quiet\./);
-  assert.match(await textOf(statusLine(s)), /type continue there/);
+  assert.match(await textOf(statusLine(s)), /type continue web console there/);
   assert.equal(await s.page.locator("#agent-text .agent-key-btn").count(), 0, "a browser cannot type into a terminal");
   assert.equal(await s.page.locator("#agent-text .agent-key").count(), 1, "continue shows as a key to type");
 });
@@ -332,9 +338,7 @@ test("a quiet dashboard agent in a browser says to type continue in the terminal
 // A pick nobody collected: the saved-and-waiting screen. Under the app it holds
 // a Reconnect to agent button; in a browser its hint says to type continue.
 async function pickFromMenu(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await dismissWelcome(s);
   const main = s.page.locator("#main");
   await main.getByRole("button").filter({ has: s.page.locator("code", { hasText: /^\/plan2code-1-plan$/ }) }).click();
@@ -363,7 +367,7 @@ test("a saved pick nobody collected offers Reconnect to agent under the app, whi
 test("a saved pick nobody collected says to type continue in a browser, with no button", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", clock: true, payload: DASH_MENU });
   const main = await pickFromMenu(s);
-  assert.match(await textOf(main), /Return to the terminal and type continue\./);
+  assert.match(await textOf(main), /Return to the terminal and type continue web console\./);
   assert.equal(await main.getByRole("button", { name: "Reconnect to agent" }).count(), 0);
 });
 
@@ -402,7 +406,7 @@ test("the Ask tab in a browser says to type continue in the terminal, with no re
   await askOffline(s);
   const row = s.page.locator(".ask-composer");
   assert.equal(await row.getByRole("button", { name: "Reconnect to agent" }).count(), 0);
-  assert.match(await textOf(row), /type continue in your terminal/i);
+  assert.match(await textOf(row), /type continue web console in your terminal/i);
 });
 
 test("Continue here is hidden once the session meter is red, and the command and fresh-session advice stay", async (t) => {
@@ -556,7 +560,7 @@ test("under the app, the not running line's continue is a button that asks the a
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code is not running right now\./);
   const press = s.page.locator("#agent-text .agent-key-btn");
-  assert.equal(await press.textContent(), "continue");
+  assert.equal(await press.textContent(), "continue web console");
   await press.click();
   await until(async () => (await toApp(s, "agent-continue")).length === 1, 5000);
   assert.ok(await press.isDisabled(), "held off, so a double press does not type it twice");
@@ -617,7 +621,7 @@ test("under the app with the terminal panel collapsed, terminal in every What to
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code is not running right now\./);
   assert.equal(await press.count(), 1, "the not running line carries the button");
-  assert.equal(await s.page.locator("#agent-text .agent-key-btn").textContent(), "continue", "continue keeps its own button");
+  assert.equal(await s.page.locator("#agent-text .agent-key-btn").textContent(), "continue web console", "continue keeps its own button");
 });
 
 // The app's webview opens no new windows, so a link off the page asks the
@@ -672,10 +676,10 @@ test("outside the app, the not running line's continue stays a word to type", as
   await s.page.clock.fastForward(200_000);
   await lineSays(s, /^Plan2Code is not running right now\./);
   assert.equal(await s.page.locator("#agent-text .agent-key-btn").count(), 0);
-  assert.equal(await s.page.locator("#agent-text strong.agent-key").textContent(), "continue");
+  assert.equal(await s.page.locator("#agent-text strong.agent-key").textContent(), "continue web console");
 });
 
-test("Stop session, confirmed, sends __stop with no handoff", async (t) => {
+test("Stop, confirmed, sends __stop with no handoff", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-stop");
   await s.page.locator("#stop-go").click();
@@ -988,7 +992,7 @@ test("the footer keeps its workspace label on the dashboard, and the label opens
   const name = path.basename(project);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", project });
   // Past Planny's wake-up and, on this console home's first run, the Welcome.
-  await s.page.getByRole("button", { name: "Skip the intro" }).click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   await dismissWelcome(s);
   const foot = s.page.locator("footer.footer");
@@ -1063,8 +1067,7 @@ async function dismissWelcome(s) {
 
 // The dashboard, past Planny's wake-up and the first-run Welcome.
 async function pastTheIntro(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   await dismissWelcome(s);
 }
@@ -1257,7 +1260,80 @@ test("every finished shape shows Before you close this with its three rows, and 
   withWarning.stopWarning = "Answers since the last save will not be kept.";
   fs.writeFileSync(statePath, JSON.stringify(withWarning));
   await closeGuide(s).getByText(/The command above starts it again\./).waitFor();
-  assert.equal(await s.page.locator("#btn-home").isVisible(), false, "a finished screen carries its own way back");
+  // A paused finish keeps Dashboard in place, off, with the resume hint, and
+  // shows Stopped where Stop was.
+  const home = s.page.locator("#btn-home");
+  assert.equal(await home.isVisible(), true, "Dashboard stays in place on a finished screen");
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  assert.equal(await home.getAttribute("title"), HOME_OFF_TITLES.paused);
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Stopped");
+  assert.equal(await s.page.locator("#btn-stop").isVisible(), false, "the marker takes Stop's place");
+});
+
+// What a person sees break: Dashboard or the buttons after it jumping when the
+// session finishes, a live finish's Dashboard doing nothing, or a second press
+// going out from the card or footer after the top bar's.
+test("a live finish keeps Dashboard in place and sends __dashboard with no confirm; all three buttons lock together", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  const xOf = (id) => s.page.evaluate((i) => Math.round(document.getElementById(i).getBoundingClientRect().left), id);
+  await s.page.locator("#btn-home").waitFor();
+  const before = { home: await xOf("btn-home"), notepad: await xOf("btn-notepad") };
+  s.post({ finish: { headline: "Phase 3 is done", command: "/plan2code-4-finalize specs/x/overview.md", dashboard: true } });
+  await s.page.locator("#main").getByRole("heading", { name: "Phase 3 is done" }).waitFor();
+  await s.page.locator("#stop-mark").waitFor();
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Finished");
+  assert.equal(await s.page.locator("#stop-mark").evaluate((n) => n.tagName), "SPAN", "the marker is not a button");
+  const fit = await s.page.evaluate(() => {
+    const m = document.getElementById("stop-mark");
+    const slot = document.getElementById("stop-slot").getBoundingClientRect();
+    const r = m.getBoundingClientRect();
+    return { fits: m.scrollWidth <= m.clientWidth, inside: r.left >= slot.left - 0.5 && r.right <= slot.right + 0.5, weight: getComputedStyle(m).fontWeight };
+  });
+  assert.deepEqual(fit, { fits: true, inside: true, weight: "500" }, "the marker's text fits its own box inside Stop's slot, in its quiet weight");
+  assert.deepEqual({ home: await xOf("btn-home"), notepad: await xOf("btn-notepad") }, before, "nothing in the row slid");
+  const home = s.page.locator("#btn-home");
+  assert.equal(await home.getAttribute("aria-disabled"), null, "a live finish's Dashboard is pressable");
+  await home.click();
+  assert.equal(await s.page.locator("#home-modal").isVisible(), false, "no confirm on a finished screen");
+  const got = collect(s);
+  assert.deepEqual(got.actions.map(({ i, type }) => ({ i, type })), [{ i: "__dashboard", type: "dashboard" }]);
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  assert.equal(await home.getAttribute("title"), "Opening the dashboard…", "its own press is named, not a pending send");
+  assert.equal(await s.page.locator("#main .dashboard-go").first().isDisabled(), true, "the card's button locks too");
+  assert.equal(await s.page.locator("#btn-dashboard").isDisabled(), true, "the footer's button locks too");
+});
+
+// What a person sees break: a press on Dashboard mid-stop inviting Esc, which
+// would interrupt the very stop it waits on.
+test("during a stop, a press on Dashboard says a stop is under way, never press Esc", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await fillBox(itemCard(s.page, "q1").locator(".md-host, input[type=text]").first(), "audit-export");
+  const notepadX = () => s.page.evaluate(() => Math.round(document.getElementById("btn-notepad").getBoundingClientRect().left));
+  const before = await notepadX();
+  await s.page.click("#btn-stop");
+  await s.page.locator("#stop-go").click();
+  collect(s);
+  await s.page.waitForFunction(() => document.getElementById("btn-stop").textContent === "Stopping…");
+  assert.equal(await notepadX(), before, "the longer Stopping… label moves nothing after Stop");
+  const hide = s.page.locator("#stopping-hide");
+  if (await hide.isVisible()) await hide.click();
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  await s.page.locator("#btn-home").click({ force: true });
+  const pop = await textOf(s.page.locator(".lock-pop"));
+  assert.equal(pop, HOME_OFF_TITLES.stopping);
+  assert.doesNotMatch(pop, /Esc/);
+});
+
+// What a person sees break: a stopped screen's Dashboard ignoring a press.
+test("a paused finish shows Stopped, and a press on Dashboard says why", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: { headline: "Paused at Task 2", command: "/plan2code-3-implement specs/x/overview.md" } });
+  await s.page.locator("#stop-mark").waitFor();
+  assert.equal(await textOf(s.page.locator("#stop-mark")), "Stopped");
+  await s.page.waitForFunction(() => document.getElementById("btn-home").getAttribute("aria-disabled") === "true");
+  await s.page.locator("#btn-home").click({ force: true });
+  assert.match(await textOf(s.page.locator(".lock-pop")), /resume command/);
+  assert.equal(s.wait(1).code === 0, false, "a locked Dashboard sent something");
 });
 
 // Under the app the same three rows point at the app's own controls instead:
@@ -1314,7 +1390,9 @@ test("under the app, a gone session's review and dashboard fallbacks name the te
   await s.page.locator("#main").getByRole("heading", { name: "Quick task done" }).waitFor();
   await s.page.locator("#main").getByRole("button", { name: "Review it now" }).click();
   collect(s);
-  await stopServer(s);
+  // A crash, not the agent's stop: a stop after this real finish would end
+  // the session, and an ended page offers none of these fallbacks.
+  await crashServer(s);
   for (let i = 0; i < 20 && !(await s.page.locator("#planny.is-gone").count()); i++) {
     await s.page.clock.fastForward(GONE_AFTER_MS);
     await new Promise((r) => setTimeout(r, 250));
@@ -1326,9 +1404,9 @@ test("under the app, a gone session's review and dashboard fallbacks name the te
   assert.equal(await main.getByText(/run this in a new conversation/i).count(), 0, "no stray reconnect command under the app");
 });
 
-// What a person sees break: the triangle leaving answers behind, or sending a
+// What a person sees break: Dashboard leaving answers behind, or sending a
 // finish-style stop instead of the way home.
-test("the top bar's back triangle asks first, then sends __dashboard with the typed answers and the home reply", async (t) => {
+test("the top bar's Dashboard button asks first mid-workflow, then sends __dashboard with the typed answers and the home reply", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await fillBox(itemCard(s.page, "q1").locator(".md-host, input[type=text]").first(), "audit-export");
   await s.page.click("#btn-home");
@@ -1465,7 +1543,7 @@ test("under the app, Planny's finished line says to close the window, not the ta
 test("the meter popover shows a one-time tip the first time the pill turns yellow", async (t) => {
   const file = path.join(HOME, "looks.json");
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ looks: { welcomeSeen: true } }));
+  fs.writeFileSync(file, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
   t.after(() => fs.rmSync(file, { force: true }));
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
   const once = s.page.locator("#meter-once");
@@ -1526,7 +1604,7 @@ test("every finish shape shows exactly one primary button by the fixed rule, and
 
 // Stop and Back lock with aria-disabled while Plan2Code has the turn: a press
 // opens a small note saying why, and acts on nothing.
-test("Stop session and Back are aria-disabled mid-task, and a press explains instead of stopping", async (t) => {
+test("Stop and Back are aria-disabled mid-task, and a press explains instead of stopping", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 3" } } });
   const stop = s.page.locator("#btn-stop");
   await stop.waitFor();
@@ -1601,4 +1679,120 @@ test("a finished session draws no Send button and keeps the footer's words", asy
   await s.page.locator("#main").getByRole("heading", { name: "Quick task done" }).waitFor();
   await s.page.locator("#btn-send").waitFor({ state: "hidden" });
   assert.match(await textOf(s.page.locator("#footer-summary")), /^All done\./);
+});
+
+// An ended session (a Done press, or the agent's stop after a real finish):
+// its finish stays on show with nothing left to press, wherever it is opened.
+const ENDED_FINISH = { headline: "Quick task done", command: "/plan2code-5-git", review: true, commit: true, dashboard: true };
+const ENDED_LINE_RE = /This session has ended\. To carry on, run this in the terminal, in a new conversation:/;
+const LIVE_BUTTONS = ["Review it now", "No thanks, I am done", "Commit it now", "Continue here", "Update CHANGELOG first", "Back to the dashboard"];
+
+async function noLiveButtons(s) {
+  for (const name of LIVE_BUTTONS) {
+    assert.equal(await s.page.getByRole("button", { name, exact: true }).filter({ visible: true }).count(), 0, `${name} still shows on an ended session`);
+  }
+  assert.equal(await s.page.locator(".stranded-escape, .ask-reconnect").count(), 0, "a stranded or reconnect offer shows on an ended session");
+}
+
+test("a Done press ends the session: the finish shows the ended line and its command, and none of the buttons", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: ENDED_FINISH });
+  const main = s.page.locator("#main");
+  await main.getByRole("button", { name: "No thanks, I am done" }).click();
+  await main.locator(".handoff-ended").waitFor();
+  assert.match(await textOf(main.locator(".handoff-ended")), ENDED_LINE_RE);
+  assert.ok(await main.locator(".handoff-code").filter({ hasText: /^\/plan2code-5-git/ }).count(), "the finish's command is not shown");
+  await main.getByRole("heading", { name: "Quick task done" }).waitFor();
+  await noLiveButtons(s);
+  assert.equal(await s.page.locator("#btn-home").isHidden(), true, "Back to the dashboard stays in the top bar");
+  assert.match(await textOf(s.page.locator("#agent-text")), /^This session has ended\./);
+
+  // Ask closes too: nobody is left to answer, and nothing offers to wake an agent.
+  await s.page.locator("nav").getByRole("button", { name: "Ask", exact: true }).click();
+  const note = s.page.locator(".ask-disabled-note");
+  await note.waitFor();
+  assert.match(await textOf(note), /^This session has ended\./);
+  assert.equal(await s.page.locator(".ask-reconnect").count(), 0, "Ask offers to reconnect an ended session");
+  assert.equal(await s.page.locator("#main").getByRole("button", { name: "Send", exact: true }).isDisabled(), true, "Ask's Send is live on an ended session");
+});
+
+test("an ended session stays read-only after stop and a resume on a new port, with no stranded or continue line", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: ENDED_FINISH });
+  const main = s.page.locator("#main");
+  await main.getByRole("button", { name: "No thanks, I am done" }).click();
+  await main.locator(".handoff-ended").waitFor();
+  collect(s);
+  cli(["stop", "--session", s.sid], { cwd: s.project });
+  assert.ok(await until(async () => !(await s.answers()), 5000), "the server still answers after stop");
+
+  // A plain resume (a re-shared link) keeps the ending.
+  const resumed = cli(["open", "--resume", s.sid, "--no-open"], { cwd: s.project }).json;
+  assert.ok(resumed && resumed.url, "the resume printed no url");
+  await s.page.goto(resumed.url, { waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  await main.locator(".handoff-ended").waitFor();
+  await noLiveButtons(s);
+  assert.doesNotMatch(await textOf(s.page.locator("#agent-text")), /\bcontinue\b|not running/);
+});
+
+test("a press answered 409 ended turns the finish read-only; a 409 pending still says it is being picked up", async (t) => {
+  const browser = await suite.browser();
+  const s = await openSession(browser, { t, workflow: "quick-task", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: ENDED_FINISH });
+  const main = s.page.locator("#main");
+  await s.page.route(/\/submit$/, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "ended" }) }));
+  await main.getByRole("button", { name: "Commit it now" }).click();
+  await main.locator(".handoff-ended").waitFor();
+  await noLiveButtons(s);
+  assert.doesNotMatch(await s.page.locator("#banner").innerText(), /still being picked up/);
+
+  const p = await openSession(browser, { t, workflow: "quick-task", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  p.post({ finish: ENDED_FINISH });
+  await p.page.route(/\/submit$/, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "pending" }) }));
+  await p.page.locator("#main").getByRole("button", { name: "Commit it now" }).click();
+  assert.ok(
+    await until(async () => /still being picked up/.test(await p.page.locator("#banner").innerText()), 5000),
+    "a 409 pending no longer says it is being picked up"
+  );
+  assert.equal(await p.page.locator(".handoff-ended").count(), 0, "a pending press ended the session");
+});
+
+test("a finish on a session that has not ended still shows every button", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: { ...ENDED_FINISH, command: "/plan2code-git", changelog: true } });
+  const main = s.page.locator("#main");
+  for (const name of ["Review it now", "No thanks, I am done", "Commit it now", "Continue here", "Update CHANGELOG first", "Back to the dashboard"]) {
+    await main.getByRole("button", { name, exact: true }).first().waitFor();
+  }
+  assert.equal(await main.locator(".handoff-ended").count(), 0);
+});
+
+test("a session ended with a Review press nobody collected shows no stranded line or escape after a resume", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: ENDED_FINISH });
+  const main = s.page.locator("#main");
+  await main.getByRole("button", { name: "Review it now" }).click();
+  await main.getByRole("button", { name: "Review requested…" }).waitFor();
+  // Nothing collects it: past a minute the press reads as stranded.
+  await s.page.clock.fastForward(200_000);
+  await main.locator(".stranded-escape").waitFor();
+  // The agent stops without collecting the press: the stop after a real
+  // finish ends the session, and the stranded escape goes with it.
+  cli(["stop", "--session", s.sid], { cwd: s.project });
+  await main.locator(".handoff-ended").waitFor();
+  await noLiveButtons(s);
+  assert.doesNotMatch(await textOf(s.page.locator("#agent-text")), /not running|\bcontinue\b/);
+  assert.ok(await until(async () => !(await s.answers()), 5000), "the server still answers after stop");
+
+  const resumed = cli(["open", "--resume", s.sid, "--no-open"], { cwd: s.project }).json;
+  assert.ok(resumed && resumed.url, "the resume printed no url");
+  await s.page.goto(resumed.url, { waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  await main.locator(".handoff-ended").waitFor();
+  // Long past the minute a press waits before it reads as stranded.
+  await s.page.clock.fastForward(200_000);
+  await noLiveButtons(s);
+  assert.doesNotMatch(await textOf(s.page.locator("#agent-text")), /not running|\bcontinue\b/);
+  assert.match(await textOf(s.page.locator("#agent-text")), /^This session has ended\./);
 });

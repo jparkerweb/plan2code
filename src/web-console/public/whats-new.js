@@ -1,0 +1,92 @@
+// Plan2Code Web Console - What's New: the release notes the page shows once
+// after an update, and the rule for when it shows. PURE, no DOM: the page
+// (screens/whats-new.js) and `node --test` both import this file.
+//
+// WHATS_NEW holds a few hand-written highlights per release worth telling a
+// person about (usually a minor release), newest first. A release with no
+// entry shows nothing: its version is marked seen quietly. Keep each item to
+// a title and a sentence or two in the page's plain voice; CHANGELOG.md keeps
+// the full list. `action` names a button the dialog knows how to draw
+// (WHATS_NEW_ACTIONS); leave it out for none.
+
+export const WHATS_NEW = Object.freeze([
+  {
+    version: "3.3.0",
+    title: "Themes, and a picture of the work",
+    items: [
+      {
+        title: "Make it yours with themes",
+        text: "Twenty-three built-in themes, from quiet to lively, change the page's colors, fonts and art. Each one applies the moment you click it, and User Preferences, Appearance holds them all.",
+        action: "setup",
+      },
+      {
+        title: "Make your own theme",
+        text: "The Themes skill turns a few words or a picture into a theme, shows it live on the page, then saves, exports or imports it. It is the last card on the dashboard.",
+      },
+      {
+        title: "The desktop app wears it too",
+        text: "The app's bar, menus, terminal and title bar follow the theme. Ctrl+Shift+D (Cmd+Shift+D on a Mac) always brings Default back, in the app and in the browser.",
+      },
+      {
+        title: "See the work as one picture",
+        text: "The Visual overview button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work as one page, saved with it and opened in your browser.",
+      },
+      {
+        title: "News like this, once per update",
+        text: "From now on, the first time you open a new version, this note says what changed. Help's first topic brings it back.",
+      },
+    ],
+  },
+]);
+
+// The buttons an item may carry: its label. The dialog wires each one.
+export const WHATS_NEW_ACTIONS = Object.freeze({ setup: "Pick a theme" });
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
+
+// Whether a value is a plain x.y.z version.
+export const isVersion = (v) => typeof v === "string" && SEMVER.test(v);
+
+// -1, 0 or 1 as a is older than, the same as or newer than b (both x.y.z).
+export function compareVersions(a, b) {
+  const pa = SEMVER.exec(a).slice(1).map(Number);
+  const pb = SEMVER.exec(b).slice(1).map(Number);
+  for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  return 0;
+}
+
+// What to do on a dashboard visit, given the saved looks and the version
+// running now: { show: entries[] } to open the dialog on those releases
+// (newest first), { mark: true } to save `current` as seen without a word,
+// or {} for nothing.
+//
+// - No version known, or a malformed one: nothing.
+// - Seen this version or a newer one (a downgrade): nothing.
+// - Never seen any: a person who has not had the Welcome yet is new, and the
+//   Welcome speaks for this version (it marks it seen when closed), so
+//   nothing; a person who has had it updated from before What's New existed
+//   and gets the latest release's note only.
+// - Seen an older one: every release after it, up to this one; none of them
+//   with an entry means a quiet mark.
+export function whatsNewPlan({ seen, welcomeSeen, current, list = WHATS_NEW }) {
+  if (!isVersion(current)) return {};
+  const known = list.filter((e) => isVersion(e.version) && compareVersions(e.version, current) <= 0);
+  if (isVersion(seen)) {
+    if (compareVersions(seen, current) >= 0) return {};
+    const newer = known.filter((e) => compareVersions(e.version, seen) > 0);
+    return newer.length ? { show: sortNewest(newer) } : { mark: true };
+  }
+  if (welcomeSeen !== true) return {};
+  const latest = sortNewest(known)[0];
+  return latest ? { show: [latest] } : { mark: true };
+}
+
+// The note Help's "See what's new" opens: the latest release up to this one.
+export function latestNotes(current, list = WHATS_NEW) {
+  if (!isVersion(current)) return sortNewest(list.filter((e) => isVersion(e.version))).slice(0, 1);
+  return sortNewest(list.filter((e) => isVersion(e.version) && compareVersions(e.version, current) <= 0)).slice(0, 1);
+}
+
+function sortNewest(entries) {
+  return [...entries].sort((a, b) => compareVersions(b.version, a.version));
+}

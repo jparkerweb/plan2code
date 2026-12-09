@@ -499,6 +499,7 @@ test("every console workflow has its notes, and its skill's Interface reads them
     document: "document", implement: "implement", "implement-review": "implement", "quick-task": "quick-task",
     review: "review", finalize: "finalize", handoff: "handoff", changelog: "changelog", git: "git", xray: "xray",
     diagnose: "diagnose", "pr-prep": "pr-prep", test: "test", "dead-code": "dead-code", deps: "deps", "ui-prototype": "ui-prototype",
+    themes: "themes",
   };
   const skills = fs.readdirSync(path.join(ROOT, "src")).filter((f) => /^plan2code(-.*)?\.md$/.test(f));
   for (const f of skills) {

@@ -21,8 +21,9 @@ function badness(count, cols) {
 // `{ cols, center }` for `count` cards in a grid `width` px wide. Every card
 // keeps one width. The count is what fits, one more (while cards stay 200px
 // wide) or one fewer (never below two), whichever leaves the fewest gaps; a
-// tie keeps what fits, then takes one more. A last row still short is
-// centered, but a group that fits in one row is drawn as it is.
+// tie keeps what fits, then takes one more. `center` marks a last row still
+// short (never a group that fits in one row); the dashboard draws that row
+// from the left edge like the rest.
 export function steadyColumns(count, width) {
   const fit = Math.max(1, Math.floor((Number(width) + GAP) / (CARD + GAP)) || 1);
   if (count <= fit) return { cols: fit, center: false };

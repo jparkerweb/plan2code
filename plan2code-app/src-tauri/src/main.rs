@@ -10,7 +10,7 @@ use plan2code_app_lib::agents::{self, Agent, PermissionMode};
 use plan2code_app_lib::announce::{AnnounceServer, PageNotice};
 use plan2code_app_lib::attention::{self, Badge, Signal};
 use plan2code_app_lib::console_supervisor::{
-    app_origin, origin_of, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
+    app_origin, origin_of, session_has_ended, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
 };
 #[cfg(unix)]
 use plan2code_app_lib::console_supervisor::{
@@ -409,8 +409,9 @@ fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
     }
 }
 
-// What New Session does before the fresh agent starts. It leaves the brief for
-// the dashboard, from the console session running now, then forgets that
+// What New Session does before the fresh agent starts. When the person said
+// yes to a handoff in its confirm, it leaves the brief for the dashboard, from
+// the console session running now. Either way it then forgets that
 // session, so the fresh agent's `open` starts one of its own: a session that
 // joined the old one would carry its meter along, still red after the very
 // press the red meter asks for. The old console is left running under the
@@ -419,7 +420,7 @@ fn stop_announced_console(project_dir: &std::path::Path, sid: &str) {
 fn before_fresh_hook(state: &AppState) -> BeforeFresh {
     let console = Arc::clone(&state.console);
     let announce = Arc::clone(&state.announce);
-    Arc::new(move || {
+    Arc::new(move |leave| {
         let sid = console
             .lock()
             .ok()
@@ -427,7 +428,7 @@ fn before_fresh_hook(state: &AppState) -> BeforeFresh {
         if let (Some(sid), Some(home)) = (sid.as_deref(), session_reader::console_home()) {
             restart_brief::leave_spec(&home, sid, chrono::Utc::now().timestamp_millis());
         }
-        let note = sid.and_then(|sid| restart_brief::note_for_restart(&sid));
+        let note = sid.and_then(|sid| restart_brief::note_for_restart(&sid, leave));
         if let Ok(guard) = announce.lock() {
             if let Some(server) = guard.as_ref() {
                 server.forget_current();
@@ -609,12 +610,26 @@ fn agent_resize(state: State<'_, AppState>, cols: u16, rows: u16) -> Result<(), 
     }
 }
 
+/// New Session. `leave_brief` is the person's answer to its confirm: a
+/// handoff for the dashboard is written only on a yes.
 #[tauri::command(async)]
-fn agent_restart(state: State<'_, AppState>) -> Result<(), String> {
+fn agent_restart(state: State<'_, AppState>, leave_brief: bool) -> Result<(), String> {
     refuse_while_looping(&state, "agent")?;
     current_agent(&state)
         .ok_or("no agent has been started")?
-        .restart()
+        .restart(leave_brief)
+}
+
+/// The handoff New Session could leave for the console session the window is
+/// on, so its confirm can ask about it. `None` when there is nothing to offer.
+#[tauri::command]
+fn restart_brief_offer(state: State<'_, AppState>) -> Option<restart_brief::BriefOffer> {
+    let sid = state
+        .console
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|sup| sup.session().sid.clone()))?;
+    restart_brief::offer_for_restart(&sid)
 }
 
 fn idle_snapshot_json() -> serde_json::Value {
@@ -1466,14 +1481,22 @@ fn console_start_impl(state: &AppState) -> Result<serde_json::Value, String> {
     let alive = !probe.stopped() && probe.alive();
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     let sup = guard.as_mut().ok_or(NO_DASHBOARD_YET)?;
+    // An ended session is never started again: the window keeps the page it
+    // has (its finish, read-only), told so by `ended` in the answer.
     if !alive && sup.probe() == probe {
+        if sup.ended() {
+            let mut session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
+            session["ended"] = serde_json::Value::Bool(true);
+            return Ok(session);
+        }
         sup.reopen()?;
     }
     serde_json::to_value(sup.session()).map_err(|e| e.to_string())
 }
 
-/// The bar's poll: none (never started or stopped on purpose), running, or
-/// dead (started but not answering).
+/// The bar's poll: none (never started or stopped on purpose), running, dead
+/// (started but not answering) or ended (not answering, or stopped, and its
+/// session ended: a Done press or a stop after a real finish, never reopened).
 #[tauri::command(async)]
 fn console_status(state: State<'_, AppState>) -> serde_json::Value {
     console_status_impl(&state)
@@ -1483,16 +1506,31 @@ fn console_status(state: State<'_, AppState>) -> serde_json::Value {
 fn console_status_impl(state: &AppState) -> serde_json::Value {
     let none = serde_json::json!({ "state": "none", "url": null });
     let seen = state.console.lock().ok().and_then(|guard| {
-        guard
-            .as_ref()
-            .map(|sup| (sup.probe(), sup.session().url.clone()))
+        guard.as_ref().map(|sup| {
+            (
+                sup.probe(),
+                sup.session().url.clone(),
+                sup.session().sid.clone(),
+            )
+        })
     });
     match seen {
-        Some((probe, _)) if probe.stopped() => none,
-        Some((probe, url)) if probe.health() => {
+        // A stop (the bar's, or a restart's first half) of an ended session
+        // is still that session ending: it is never started again either.
+        Some((probe, url, sid)) if probe.stopped() => {
+            if session_has_ended(&sid) {
+                serde_json::json!({ "state": "ended", "url": url })
+            } else {
+                none
+            }
+        }
+        Some((probe, url, _)) if probe.health() => {
             serde_json::json!({ "state": "running", "url": url })
         }
-        Some((_, url)) => serde_json::json!({ "state": "dead", "url": url }),
+        Some((_, url, sid)) if session_has_ended(&sid) => {
+            serde_json::json!({ "state": "ended", "url": url })
+        }
+        Some((_, url, _)) => serde_json::json!({ "state": "dead", "url": url }),
         None => none,
     }
 }
@@ -1510,7 +1548,7 @@ fn console_stop_impl(state: &AppState) -> Result<(), String> {
     settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(sup) = guard.as_mut() {
-        sup.stop()?;
+        sup.stop_for_restart()?;
     }
     Ok(())
 }
@@ -2099,17 +2137,20 @@ fn first_launch(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-// macOS gets a real menu bar: Plan2Code (About, Check for Updates, Help, Quit) and the standard Edit
-// menu, so Copy, Paste and Select All work in the page's fields. The three custom items tell the
-// page (the same actions as the bar's "..." menu). Quit is the app's own item, id `quit` on Cmd+Q,
-// not the predefined one: that sends `terminate:`, which never raises `ExitRequested`, so it would
-// quit with no prompt while an agent works.
+// macOS gets a real menu bar: Plan2Code (About, Check for Updates, Help, Use Default Theme, Quit)
+// and the standard Edit menu, so Copy, Paste and Select All work in the page's fields. The four
+// custom items tell the page (the same actions as the bar's "..." menu; Use Default Theme resets
+// the shell's own saved theme and then tells the console). Quit is the app's own item, id `quit`
+// on Cmd+Q, not the predefined one: that sends `terminate:`, which never raises `ExitRequested`,
+// so it would quit with no prompt while an agent works.
 #[cfg(target_os = "macos")]
 fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let about = MenuItemBuilder::with_id("about", "About Plan2Code").build(app)?;
     let check = MenuItemBuilder::with_id("check-updates", "Check for Updates...").build(app)?;
     let help = MenuItemBuilder::with_id("help", "Plan2Code Help").build(app)?;
+    let default_theme =
+        MenuItemBuilder::with_id("use-default-theme", "Use Default Theme").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit Plan2Code")
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
@@ -2118,6 +2159,7 @@ fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
         .item(&check)
         .separator()
         .item(&help)
+        .item(&default_theme)
         .separator()
         .item(&quit)
         .build()?;
@@ -2134,7 +2176,7 @@ fn build_mac_menu(app: &mut tauri::App) -> tauri::Result<()> {
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
-        if matches!(id, "about" | "check-updates" | "help") {
+        if matches!(id, "about" | "check-updates" | "help" | "use-default-theme") {
             let _ = app.emit("app-menu", id);
         } else if id == "quit" {
             request_quit(app.clone());
@@ -2225,6 +2267,7 @@ fn main() {
             agent_input,
             agent_resize,
             agent_restart,
+            restart_brief_offer,
             agent_reattach,
             app_state,
             save_term_panel,
@@ -2778,7 +2821,7 @@ mod tests {
         announce_page(&state, "s1");
 
         // No console supervised here, so no brief to write: only the forgetting.
-        assert_eq!(before_fresh_hook(&state)(), None);
+        assert_eq!(before_fresh_hook(&state)(true), None);
         assert_eq!(
             state.announce.lock().unwrap().as_ref().unwrap().current(),
             None,
@@ -3043,6 +3086,72 @@ mod tests {
             "the same session"
         );
         assert_eq!(console_status_impl(&state)["state"], "running");
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    #[test]
+    fn the_poll_tells_an_ended_session_from_a_crashed_one() {
+        let Some((_env, sup)) = real_console() else {
+            return;
+        };
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        let state = state_for("project-a");
+        let sid = sup.session().sid.clone();
+        let probe = sup.probe();
+        *state.console.lock().unwrap() = Some(sup);
+        let until_down = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            while probe.alive() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            assert!(!probe.alive(), "the console still answered");
+        };
+
+        // Gone with no finish (a crash, or the app's own forced stop): dead.
+        plan2code_app_lib::console_supervisor::stop_console_session(&console_dir, &project, &sid)
+            .expect("stop with no finish");
+        until_down();
+        assert_eq!(console_status_impl(&state)["state"], "dead");
+
+        // A real finish, then a stop: the session ended, and the window keeps it.
+        let mut post = std::process::Command::new("node")
+            .arg(console_dir.join("console.mjs"))
+            .args(["post", "--session", &sid, "--file", "-"])
+            .current_dir(&project)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("run console.mjs post");
+        std::io::Write::write_all(
+            post.stdin.as_mut().unwrap(),
+            br#"{"finish":{"headline":"All done","body":"Done."}}"#,
+        )
+        .unwrap();
+        drop(post.stdin.take());
+        assert!(post.wait().unwrap().success(), "the finish was posted");
+        plan2code_app_lib::console_supervisor::stop_console_session(&console_dir, &project, &sid)
+            .expect("stop after the finish");
+        let status = console_status_impl(&state);
+        assert_eq!(status["state"], "ended");
+        assert!(status["url"].is_string(), "the url still comes back");
+
+        let session = console_start_impl(&state).expect("a start keeps the ended page");
+        assert_eq!(session["sid"].as_str(), Some(sid.as_str()));
+        assert_eq!(
+            session["ended"], true,
+            "the window is told to keep its page"
+        );
+        assert!(!probe.alive(), "an ended session is not started again");
+        assert_eq!(console_status_impl(&state)["state"], "ended");
+
+        // The bar's stop, or a restart's first half: still ended, never none.
+        console_stop_impl(&state).unwrap();
+        assert_eq!(console_status_impl(&state)["state"], "ended");
+        let session = console_start_impl(&state).expect("a start after the stop");
+        assert_eq!(session["ended"], true);
+        assert!(!probe.alive(), "still not started again");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
     }
 

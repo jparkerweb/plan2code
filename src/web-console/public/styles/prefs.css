@@ -7,22 +7,22 @@
 .prefs-layout {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
-  gap: 20px;
+  gap: calc(20px * var(--density));
   align-items: start;
 }
 .prefs-tabs {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: calc(2px * var(--density));
   min-width: 0;
 }
 .prefs-tab {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: calc(2px * var(--density));
   width: 100%;
-  padding: 8px 10px 8px 13px;
+  padding: calc(8px * var(--density)) calc(10px * var(--density)) calc(8px * var(--density)) calc(13px * var(--density));
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -63,7 +63,7 @@
 .prefs-saved.error { color: var(--warn); opacity: 1; }
 /* After Reset this tab: "Reset. Undo", held a few seconds, no fade. */
 .prefs-saved.is-reset { opacity: 1; color: var(--ink-2); }
-.prefs-saved .prefs-undo { padding: 0 2px; font: inherit; color: var(--accent); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+.prefs-saved .prefs-undo { padding: 0 calc(2px * var(--density)); font: inherit; color: var(--accent); text-decoration: underline; background: none; border: 0; cursor: pointer; }
 
 @media (prefers-reduced-motion: no-preference) {
   @keyframes prefs-saved-fade {
@@ -85,31 +85,31 @@
   z-index: var(--z-sticky);
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: calc(16px * var(--density));
   background: var(--scrim);
 }
 .prefs-unsaved[hidden] { display: none; }
 .prefs-unsaved-box {
   max-width: 380px;
-  padding: 16px 18px;
+  padding: calc(16px * var(--density)) calc(18px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow-3);
 }
-.prefs-unsaved-box h3 { margin: 0 0 6px; font-size: var(--fs-base); }
-.prefs-unsaved-box p { margin: 0 0 12px; }
-.prefs-unsaved-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.prefs-unsaved-box h3 { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-base); }
+.prefs-unsaved-box p { margin: 0 0 calc(12px * var(--density)); }
+.prefs-unsaved-actions { display: flex; flex-wrap: wrap; gap: calc(8px * var(--density)); }
 
 /* --------------------------------------------------------- narrow screens */
 
 @media (max-width: 720px) {
-  .prefs-layout { grid-template-columns: 1fr; gap: 12px; }
+  .prefs-layout { grid-template-columns: 1fr; gap: calc(12px * var(--density)); }
   .prefs-tabs {
     flex-direction: row;
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 0 0 4px;
+    padding: 0 0 calc(4px * var(--density));
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
     mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
   }
@@ -117,7 +117,7 @@
     width: auto;
     flex: none;
     white-space: nowrap;
-    padding-left: 10px;
+    padding-left: calc(10px * var(--density));
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   }
   .prefs-tab[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--accent); }
@@ -131,10 +131,10 @@
 .setup-screen {
   max-width: 640px;
   margin: 0 auto;
-  padding: 24px 16px 40px;
+  padding: calc(24px * var(--density)) calc(16px * var(--density)) calc(40px * var(--density));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8px * var(--density));
 }
 .setup-stage { display: flex; justify-content: center; }
 .setup-stage .pose { width: 150px; height: auto; }
@@ -142,11 +142,206 @@
 .setup-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 14px 0 0;
+  gap: calc(10px * var(--density));
+  margin: calc(14px * var(--density)) 0 0;
 }
-.setup-no-page { margin: 10px 0 0; }
+.setup-no-page { margin: calc(10px * var(--density)) 0 0; }
 .setup-no-page[hidden] { display: none; }
 
 /* One line under the title: what saves by itself and what does not. */
-.prefs-lead { margin: -4px 0 10px; font-size: var(--fs-sm); color: var(--ink-3); }
+.prefs-lead { margin: calc(-4px * var(--density)) 0 calc(10px * var(--density)); font-size: var(--fs-sm); color: var(--ink-3); }
+
+/* --------------------------------------------------------- the Theme section
+
+   Appearance's Theme fieldset (screens/theme-picker.js): the cards in two
+   groups, the selected card's detail, the hint and the way back. A card's
+   own colors come in as custom properties set from script (--card-bg and the
+   rest): the page's CSP refuses style attributes. */
+/* The usual gap between sections, plus any space looks.js holds so the cards
+   stay put when a section above them shrinks. */
+.prefs-panel #looks-theme-section { margin-top: calc(18px * var(--density) + var(--theme-hold, 0px)); }
+.prefs-panel fieldset[hidden],
+.theme-group[hidden] { display: none; }
+.theme-head { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
+.theme-head:not(:has(> :not([hidden]))) { display: none; }
+.theme-cards { display: grid; gap: calc(12px * var(--density)); }
+.theme-group { display: grid; gap: calc(6px * var(--density)); }
+.theme-group-label { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-3); }
+/* 180px: four cards a row in the dialog, fewer when it is narrow. */
+.theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: calc(10px * var(--density)); }
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--density));
+  min-width: 0;
+  padding: calc(6px * var(--density));
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-card:hover { border-color: var(--accent-line); }
+.theme-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The mini-page. Everything in it is sized in cqw, so it scales with the card
+   as one picture. */
+.theme-card-face {
+  container-type: inline-size;
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background-color: var(--card-bg);
+  background-image: var(--card-bg-image);
+}
+/* The art is drawn on a page four times the card and shrunk to fit, so a
+   tile or a ground band takes about the share it does on the real page. */
+.theme-mini-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+  background-image: var(--card-art-image);
+  background-size: var(--card-art-size);
+  background-repeat: var(--card-art-repeat);
+  background-position: var(--card-art-position);
+}
+.theme-mini-corner {
+  position: absolute;
+  right: 2cqw;
+  bottom: 2cqw;
+  width: 24cqw;
+  aspect-ratio: 1;
+  background: var(--card-corner) right bottom / contain no-repeat;
+}
+.theme-mini-question {
+  position: absolute;
+  left: 7cqw;
+  top: 12.5cqw;
+  display: grid;
+  gap: 2.6cqw;
+  /* Grows with a long theme name; it starts below the check in the corner. */
+  width: max-content;
+  min-width: 60cqw;
+  max-width: 86cqw;
+  padding: 4.5cqw 5cqw;
+  border: max(1px, 0.4cqw) solid var(--card-rule);
+  border-radius: min(var(--card-radius), 3.5cqw);
+  background: var(--card-panel);
+}
+.theme-mini-title,
+.theme-mini-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-mini-title { font-family: var(--card-font); font-size: 8.2cqw; font-weight: 650; line-height: 1.1; color: var(--card-ink); }
+.theme-mini-title.is-long { font-size: 7cqw; }
+.theme-mini-text { font-family: var(--card-text-font); font-size: 4.4cqw; line-height: 1.25; color: var(--card-ink-2); }
+.theme-mini-row { display: flex; align-items: center; gap: 2.5cqw; }
+.theme-mini-button,
+.theme-mini-ghost {
+  padding: 2.2cqw 3.4cqw;
+  border: max(1px, 0.3cqw) solid var(--card-rule);
+  border-radius: min(var(--card-radius), 2.4cqw);
+  font-family: var(--card-text-font);
+  font-size: 4cqw;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--card-ink-2);
+}
+.theme-mini-button { border-color: var(--card-accent); background: var(--card-accent); font-weight: 700; color: var(--card-accent-ink); }
+.theme-mini-dots { position: absolute; left: 7cqw; bottom: 5cqw; display: flex; gap: 2cqw; }
+.theme-mini-dot { width: 3.6cqw; height: 3.6cqw; border-radius: 50%; box-shadow: 0 0 0 max(1px, 0.4cqw) var(--card-panel); }
+.theme-mini-dot.is-ok { background: var(--card-ok); }
+.theme-mini-dot.is-warn { background: var(--card-warn); }
+.theme-mini-dot.is-working { background: var(--card-working); }
+.theme-card.is-broken .theme-card-face { display: grid; place-content: center; justify-items: center; gap: calc(4px * var(--density)); background: var(--panel-2); }
+.theme-card.is-broken .theme-card-name { max-width: 100%; overflow: hidden; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.theme-card-broken { font-size: var(--fs-sm); font-weight: 600; color: var(--warn); }
+/* The tag and the check are the page's own, not the theme's: they sit on the
+   mini-page in the page's colors so they read over any theme's art. */
+.theme-card-face .theme-tag {
+  position: absolute;
+  right: 3cqw;
+  bottom: 3.5cqw;
+  padding: 0 calc(6px * var(--density));
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.theme-card-mark {
+  position: absolute;
+  top: 2.5cqw;
+  right: 2.5cqw;
+  display: grid;
+  place-items: center;
+  width: max(15px, 9cqw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel);
+  font-size: max(9px, 5.4cqw);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-ink);
+}
+@media (forced-colors: active) {
+  .theme-card-face { forced-color-adjust: none; }
+}
+.theme-detail { display: grid; gap: calc(6px * var(--density)); }
+.theme-detail:empty { display: none; }
+.theme-detail-line { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.theme-detail-line.is-broken,
+.theme-detail-line.is-error { color: var(--warn); }
+.theme-warnings { margin: 0; padding-left: calc(18px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
+.theme-actions,
+.theme-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8px * var(--density)); }
+.theme-confirm .theme-detail-line { flex: 1 1 100%; }
+.theme-way-back { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* The Highlight row under a theme that sets its own color, and a color that
+   reads poorly in the theme in use (still choosable). */
+.swatches.is-fixed { opacity: 0.4; }
+.swatches.is-fixed .swatch { cursor: not-allowed; }
+.swatch.is-clash { outline: 2px dashed var(--warn); outline-offset: 2px; }
+.looks-accent-note[hidden] { display: none; }
+
+/* --------------------------------------------------------- the way back
+
+   Use Default and its "Switched to ... Undo" note: literal colors, font and
+   corners, the same in both modes and under every theme, so a theme that
+   makes the page unreadable cannot hide the button that undoes it. No
+   var(--...) in these rules on purpose. */
+.theme-fixed,
+.theme-fixed .theme-fixed-undo {
+  color: #111111;
+  background: #ffffff;
+  border: 2px solid #111111;
+  border-radius: 6px;
+  font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: none;
+  opacity: 1;
+  filter: none;
+}
+.theme-use-default { padding: 7px 14px; cursor: pointer; }
+.theme-use-default:hover { background: #f0f0f0; }
+/* Dark ring inside a white one, so it reads on a light page and a dark one. */
+.theme-use-default:focus-visible,
+.theme-fixed .theme-fixed-undo:focus-visible { outline: 3px solid #111111; outline-offset: 2px; box-shadow: 0 0 0 7px #ffffff; }
+.theme-fixed-note { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; }
+.theme-fixed-note[hidden] { display: none; }
+.theme-fixed .theme-fixed-undo { padding: 1px 8px; border-width: 1px; text-decoration: underline; cursor: pointer; }
+/* Over the page (the key, the console command), in the top layer. */
+.theme-toast { position: fixed; inset: auto auto 24px 50%; transform: translateX(-50%); margin: 0; z-index: 2147483647; }
+.theme-toast:popover-open { display: inline-flex; }

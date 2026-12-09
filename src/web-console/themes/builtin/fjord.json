@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "name": "Fjord",
+  "author": "Plan2Code",
+  "description": "Arctic and calm: frosted blue-grays, a glacier-blue highlight of its own, far mountains and snow drifting quietly behind Planny.",
+  "light": {
+    "colors": {
+      "page": "#eceff4",
+      "panel": "#f8f9fb",
+      "ink": "#2e3440",
+      "line": "#cfd6e2",
+      "ok": "#3f6a2c",
+      "warn": "#a8323e",
+      "working": "#7c5a12"
+    },
+    "overrides": {
+      "ink-2": "#434c5e",
+      "ink-3": "#56607a",
+      "lvl-0": "#56607a",
+      "lvl-1": "#2b6f7d",
+      "lvl-1-soft": "#dcebee",
+      "lvl-3": "#7a4a87",
+      "lvl-3-soft": "#ebe4ee",
+      "focus": "#35638f"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#2b303b",
+      "panel": "#323946",
+      "ink": "#eceff4",
+      "line": "#465064",
+      "ok": "#a3be8c",
+      "warn": "#f0a0a8",
+      "working": "#ebcb8b"
+    },
+    "overrides": {
+      "ink-2": "#d8dee9",
+      "ink-3": "#b4bfd2",
+      "lvl-0": "#b4bfd2",
+      "lvl-1": "#8fd0d6",
+      "lvl-1-soft": "#33474f",
+      "lvl-3": "#d0aed0",
+      "lvl-3-soft": "#40394a",
+      "focus": "#88c0d0"
+    }
+  },
+  "highlight": {
+    "light": [
+      "#35638f",
+      "#dfe8f2",
+      "#ffffff",
+      "#81a1c1"
+    ],
+    "dark": [
+      "#88c0d0",
+      "#33414d",
+      "#1d2530",
+      "#5e81ac"
+    ]
+  },
+  "fonts": {
+    "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
+    "headings": "Archivo",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M0 690L150 590L250 650L420 520L560 640L700 560L850 670L1010 530L1160 650L1300 570L1440 660L1600 600L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.45'/><path d='M420 520L462 552L436 560L410 548L386 546Z M1010 530L1052 566L1024 572L1000 560L976 560Z M700 560L730 584L708 590L690 582L672 582Z M150 590L182 611L160 618L142 610L122 609Z M1300 570L1334 594L1310 601L1292 592L1272 590Z' fill='{{panel}}' fill-opacity='0.8'/><path d='M0 770L200 680L340 750L520 650L720 760L900 690L1080 770L1280 680L1440 750L1600 700L1600 900L0 900Z' fill='{{line}}' fill-opacity='0.75'/><path d='M0 830C260 800 520 822 800 834C1100 846 1360 822 1600 808L1600 900L0 900Z' fill='{{panel}}' fill-opacity='0.92'/></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "snow",
+    "idle": "moving",
+    "calm": true
+  }
+}

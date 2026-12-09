@@ -1,0 +1,23 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json"
+  ],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 1,
+    "tags": {
+      "card": 5,
+      "placeholder": 2,
+      "gap-banner": 1
+    },
+    "contains": [
+      "The Risks section is marked not reached but the data holds 1 card for it"
+    ]
+  }
+}

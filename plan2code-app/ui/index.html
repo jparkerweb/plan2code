@@ -83,7 +83,7 @@
     #loop-detail { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
     #loop-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; color: var(--ink-3); font-size: 12px; }
     #loop-pips { display: flex; flex-wrap: wrap; gap: 3px; }
-    .loop-pip { width: 16px; height: 5px; border-radius: 3px; background: var(--rule-2); }
+    .loop-pip { width: 16px; height: 5px; border-radius: calc(var(--radius-2xs) * 1.5); background: var(--rule-2); }
     .loop-pip.done { background: var(--banner-color); }
     .loop-pip.current { background: var(--banner-color); animation: loop-pip 1.8s ease-in-out infinite; }
     @keyframes loop-pip { 50% { opacity: 0.4; } }
@@ -424,7 +424,7 @@
         <button id="next-step-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" hidden></button>
         <button id="next-step-notes" type="button" hidden>What's new</button>
       </span>
-      <!-- The compact menu at the right end: About, Check for updates, Help, Quit. -->
+      <!-- The compact menu at the right end: About, Check for updates, Help, Use Default theme, Quit. -->
       <button id="app-menu-button" class="bar-menu" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu" aria-label="Plan2Code menu" title="Plan2Code menu">&#8943;</button>
     </div>
     <div id="project-menu" class="bar-dropdown" role="menu" aria-label="Project" tabindex="-1" hidden>
@@ -440,6 +440,7 @@
       <button id="app-about" role="menuitem">About Plan2Code</button>
       <button id="app-check-updates" role="menuitem">Check for updates</button>
       <button id="app-help" role="menuitem">Help</button>
+      <button id="app-default-theme" role="menuitem">Use Default theme</button>
       <button id="app-quit" role="menuitem">Quit</button>
     </div>
     <div id="more-menu" class="bar-dropdown" role="menu" aria-label="More steps" tabindex="-1" hidden></div>
@@ -572,6 +573,7 @@
       <div id="confirm-body"></div>
       <div id="confirm-actions">
         <button id="confirm-cancel" type="button"></button>
+        <button id="confirm-secondary" type="button" hidden></button>
         <button id="confirm-primary" type="button" class="is-primary"></button>
       </div>
     </div>

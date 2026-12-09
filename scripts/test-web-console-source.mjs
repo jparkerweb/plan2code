@@ -346,12 +346,13 @@ test("update banner: built only on the dashboard, dismissed per session, and Hel
 // The Changelog card sits left of Git, which sits left of Handoff, the last
 // card. It is always clickable, and a launch from it resumes the session under
 // its own workflow.
-test("the Changelog card comes just before Git, Handoff is last, and Changelog is always on", () => {
+test("the Changelog card comes just before Git, Handoff is second to last, Themes is last, and Changelog is always on", () => {
   // The card order is skills.js's order.
   const skills = SKILLS.filter((s) => s.card).map((s) => s.skill);
   assert.equal(skills.indexOf("plan2code-changelog") + 1, skills.indexOf("plan2code-git"), "Changelog sits just before Git");
   assert.equal(skills.indexOf("plan2code-git") + 1, skills.indexOf("plan2code-handoff"), "Git sits just before Handoff");
-  assert.equal(skills.at(-1), "plan2code-handoff", "Handoff is last");
+  assert.equal(skills.at(-2), "plan2code-handoff", "Handoff is second to last");
+  assert.equal(skills.at(-1), "plan2code-themes", "Themes is last");
   const entry = SKILL_CATALOG.find((e) => e.skill === "plan2code-changelog");
   assert.equal(entry.workflow, "changelog");
   assert.equal(entry.command, "/plan2code-changelog");

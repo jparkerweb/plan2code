@@ -1,0 +1,358 @@
+{
+  "picture": "map",
+  "title": "Map: visual-overview",
+  "banner": {
+    "kind": "destination",
+    "text": "A plan, handed to Plan, for a Visual Overview button in the web console and desktop app. At any point in Pathfinder, Plan and Revise plan, at the end of an X-ray answer and once Diagnose has written a diagnosis, the agent draws one rich, self-contained HTML and SVG infographic of the map, plan, code area or bug; it opens in a new tab and is saved with the work, so the person and a teammate shown it later can both read it. The map ends at the plan plus a sample overview you have approved as the target look. Editing from the picture, live updates, PNG or PDF export and hosted share links are not on the route.",
+    "detail": "Redrawn 2026-12-05 with the person present, by First-build screens: it said \"when Pathfinder's map clears and at Plan's draft sign-off\"."
+  },
+  "gauges": [
+    {
+      "label": "Requirements",
+      "score": 21,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Feasibility",
+      "score": 19,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Integration",
+      "score": 19,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Risk",
+      "score": 19,
+      "of": 25,
+      "bar": 18
+    }
+  ],
+  "cards": [
+    {
+      "id": "q00",
+      "src": "q:00",
+      "state": "decided",
+      "title": "Codebase context",
+      "gist": "A Write-a-brief-style no-hop `__` action and the Prototypes tab's open-in-default-browser path already exist; the console page cannot show inline-styled HTML (strict CSP, no HTML or SVG doc block), the app opens no windows, and the Pathfinder and Plan notes have almost no byte headroom.",
+      "who": "Research",
+      "lane": "decided"
+    },
+    {
+      "id": "q04",
+      "src": "q:04",
+      "state": "decided",
+      "title": "Button and flow",
+      "gist": "Top-bar button beside Write a brief; a popover with an optional note, Draw, and Open for an existing one; Drawing state, then the page opens by itself; reopened from an Overviews group in the Prototypes tab; one file per picture, replaced on redraw; no off switch; a hint line on the sign-off cards.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A button on the sign-off card, or on both: gone from view once the card is answered, or two places to build, test and describe; the hint line covers discoverability instead.",
+          "Draw at once, no popover: no way to steer a drawing, and the redraw would hide behind a small arrow.",
+          "Always draw fresh: a second press would throw away minutes of drawing; reopening would mean finding the file.",
+          "Notice, then click: an extra step after the person already asked to see it.",
+          "Silent until done: minutes of nothing reads as broken.",
+          "Its own Overviews tab: one more tab, Help line and list for two files per spec.",
+          "Popover only for reopening: the button lives only on overview screens, so elsewhere the person would hunt the folder.",
+          "Keep every draw, or latest plus one: clutter, and \"the overview\" stops meaning one file.",
+          "A switch under Appearance or System: the button costs nothing until pressed, like Write a brief, which has no switch."
+        ]
+      }
+    },
+    {
+      "id": "q05",
+      "src": "q:05",
+      "state": "decided",
+      "title": "Opening the page",
+      "gist": "Both surfaces open the page through the console server, and it always works.",
+      "who": "Research",
+      "lane": "decided"
+    },
+    {
+      "id": "q06",
+      "src": "q:06",
+      "state": "decided",
+      "title": "Where the drawing instructions live",
+      "gist": "Notes are out (23 to 205 bytes of headroom); a shared reference or a shared script plus shell both cost only a pointer line per prompt; the pick waits on the style kit's size.",
+      "who": "Research",
+      "lane": "decided"
+    },
+    {
+      "id": "q07",
+      "src": "q:07",
+      "state": "decided",
+      "title": "Helper strength",
+      "gist": "A background helper draws it when Subagents is on, else the main agent; map picture standard and medium effort, plan picture standard and high effort; Thrifty never applies to drawing.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Always the main agent: the session freezes while it draws, and its one advantage (knowing what was said but never saved) does not apply to a page drawn from the saved files.",
+          "Helper only: a person who turned helpers off would lose the feature behind a grayed button.",
+          "Standard, medium effort for both pictures: the plan picture's flow is the one real judgment and deserves more thinking.",
+          "Strongest for the plan picture: costs the most; worth revisiting only if sampled plan flows come out thin.",
+          "Letting Thrifty lighten it: a light model writing a page of SVG is likely to come out broken."
+        ]
+      }
+    },
+    {
+      "id": "q11",
+      "src": "q:11",
+      "state": "decided",
+      "title": "When the page cannot open",
+      "gist": "No browser (SSH, container, `NO_BROWSER`): a notice saying why, with the file's full path and a Copy button, the console route learning the UI Prototype script's checks; archived specs get nothing.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "View it through the console (a sandboxed route serving the picture over the console's own address): would work remotely, but adds a route that must be locked down carefully, for a case the path and Copy already cover.",
+          "Treat it as an error: names what broke but does not help the person open the file.",
+          "Let Open reach archived specs: widens what the server may open, for a rare use.",
+          "Say where an archived overview is: no screen would ask, since Pathfinder, Plan and Revise plan never run on an archived spec."
+        ]
+      }
+    },
+    {
+      "id": "q13",
+      "src": "q:13",
+      "state": "decided",
+      "title": "X-ray picture",
+      "gist": "Both X-ray answers get a picture: Explain a module map with the traced path, traps and commit tags; rough spots the change-together files with ranked spots outlined; saved beside a kept answer, else on this machine; standard strength, medium effort.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Explain only: a smaller build, but no picture for the rough-spots answer, the one that most wants a picture (files that change together are easier to see than to read).",
+          "A step flow only: quicker to draw, but loses how the files hang together, usually what a newcomer is missing.",
+          "Layers (entry, logic, storage bands): reads well only for layered code; most areas here (the console page, a skill script) would be forced into the wrong band.",
+          "Always ask for a folder: always shareable, but a question and a spec folder per X-ray, breaking X-ray's habit of writing nothing into the project unless asked.",
+          "This machine only: simplest, but never shareable and never listed in the Prototypes tab.",
+          "Standard strength, high effort: slower, for little gain on an answer that is already cited."
+        ]
+      }
+    },
+    {
+      "id": "q14",
+      "src": "q:14",
+      "state": "decided",
+      "title": "Diagnose picture",
+      "gist": "Diagnose draws the code path from entry point to the faulty step (red, with evidence) and a sized fix card; unproven guesses dashed and ranked under a not-proven banner; standard strength, medium effort.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A cause chain (symptom back to root cause, each link citing evidence; the question's own recommendation): reads like an argument, but says why rather than where in the code. Better only for bugs spread across time or systems, with no single path to draw.",
+          "A set of cards (symptom, reproduction, cause, fix, risk): the quickest to draw, but mostly repeats the file's headings in boxes.",
+          "The top guess only, the rest in a fold: cleaner, but hides the other guesses and where they land relative to each other.",
+          "No picture until proven: the cheapest, but goes against the person's call that visualizing is always useful, and an unproven diagnosis is when a picture best shows what to check next.",
+          "Standard strength, high effort: slower, for little gain on a diagnosis that is already cited."
+        ]
+      }
+    },
+    {
+      "id": "q15",
+      "src": "q:15",
+      "state": "decided",
+      "title": "Half-written plan picture",
+      "gist": "One plan picture that fills in: drawn from the conversation until a draft exists, with a progress strip and gray \"comes in Phase N\" placeholders; warnings only for real gaps; kept on this machine until Plan creates the spec folder.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A different picture until the draft (Plan's seven phases as a timeline with the decisions as cards): fuller in Phases 1 to 3, but two layouts, data shapes and count sets to build. The progress strip carries \"where are we\" instead.",
+          "Grayed until a draft exists (the question's own recommendation): the cheapest, but the button would be dark for most of a small or medium plan, against the person's call to have it at any point in Plan.",
+          "Warning placeholders for every missing section: early on the page would be mostly warnings, drowning the real ones.",
+          "Leaving unreached sections out: the cleanest page, but the person cannot see what is still to come.",
+          "Asking the feature name early and creating the spec folder (as Plan does when a UI prototype is saved mid-Plan): the picture would be in the project from the start, but the dashboard would see a spec folder holding only a picture."
+        ]
+      }
+    },
+    {
+      "id": "q16",
+      "src": "q:16",
+      "state": "decided",
+      "title": "Revised plan picture",
+      "gist": "The plan picture redrawn from overview.md and the phase files, with tasks done per phase, this revision's changes marked in place (dashed until approved) and a change banner; it replaces the plan picture; standard strength, high effort.",
+      "who": "You",
+      "lane": "decided",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A build view instead (phases as columns with task cards): shows the build well, but is a new layout and loses what the plan does.",
+          "Before and after, side by side: very clear, but twice the page and twice the drawing time.",
+          "No change marks: the cheapest, but the change is the reason the person is in Revise plan.",
+          "Its own file beside the plan picture (the recommendation put to the person): it would have kept the sign-off picture as a record and given a before-and-after for free; the person chose one plan picture per spec instead, gave no further reason, and kept Button and flow's one-file-per-picture rule as it was.",
+          "Standard strength, medium effort: faster, but the flow is still a judgment and the change marks add work."
+        ]
+      }
+    },
+    {
+      "id": "q03",
+      "src": "q:03",
+      "state": "decided",
+      "title": "Plan overview content",
+      "gist": "A how-it-works flow (steps tagged with their component, failure branches) with summary banner, confidence gauges, requirement coverage, risk cards worst first, success criteria, open-question warnings, out of scope rail, folded assumptions and compact phases; no build-order timeline.",
+      "who": "You",
+      "lane": "waited-on",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Phase timeline (plain or tagged with requirements) as the main picture: the agents decide and follow the build order, so it is not what the person wants to see first. Phases survive only as compact lines.",
+          "Component flow as the main picture: shows structure, not what happens in what order.",
+          "Person's journey: clear for a UI feature, nearly empty for a backend one.",
+          "Requirement coverage grid as the main picture: strong at gaps but grows to 20 by 5 cells and says nothing about behavior; kept as a supporting section.",
+          "A separate architecture flow around the picture: each step already names its component.",
+          "Tech stack cards: in a plan2code draft it is mostly what the project already uses.",
+          "Likelihood by impact grid for risks: familiar, but a seventh block to build, print, theme and check, worth it only for plans with many risks.",
+          "Plain risks table, folded: hides risk from the person signing off."
+        ]
+      }
+    },
+    {
+      "id": "q02",
+      "src": "q:02",
+      "state": "decided",
+      "title": "Map overview content",
+      "gist": "A dependency flow (columns in take order, arrows to what each unblocks) with destination banner, out of scope rail, confidence gauges, warnings and folded rejected alternatives; undecided questions drawn in place; no file links.",
+      "who": "You",
+      "lane": "waited-on",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Tree: tidier, but bends a question with two blockers into one parent, hiding a link the ground rules want visible.",
+          "Grouped cards: easiest to read, but hides what waits on what.",
+          "Timeline of decisions: shows pace, hides structure.",
+          "Glossary on the page: often empty, and reads as reference material, not an overview.",
+          "Decided questions only, plus counts: hides which chains are stuck.",
+          "Undecided questions grouped apart: loses the arrows from decided to undecided questions.",
+          "Links to the question files: a browser shows `.md` as raw text, and the links break once the page is shared by hand."
+        ]
+      }
+    },
+    {
+      "id": "q01",
+      "src": "q:01",
+      "state": "decided",
+      "title": "Style kit",
+      "gist": "Console tokens with the standard accent, system light or dark plus a toggle, prints light; six blocks (timeline, tree, flow, card grid, gauges, warning callouts); fully self-contained; an accessibility baseline.",
+      "who": "You",
+      "lane": "waited-on",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Console look, light only: cheapest and print-friendly, but drops dark mode for people who live in it; the print-light rule covers the print case anyway.",
+          "A look of its own: would make overviews feel apart from Plan2Code and means designing a second visual system.",
+          "The drawer's personal accent: two people drawing the same project would produce differently colored overviews.",
+          "Swimlane block: neither the map nor the plan picture needs it, and it is the hardest block to lay out.",
+          "Web fonts: nicer type, but breaks offline viewing and adds an outside request.",
+          "A diagram library from a CDN (such as Mermaid): cheaper for the agent to write, but breaks offline, adds a dependency, and the check pass could not count boxes without running it in a browser.",
+          "Accessibility as its own later question, or left out: the pictures lean on color for status, so a rule was needed before any picture is designed."
+        ]
+      }
+    },
+    {
+      "id": "q08",
+      "src": "q:08",
+      "state": "decided",
+      "title": "Check pass",
+      "gist": "The drawer runs a count script on hidden tags (questions, arrows, rail, gauges; plan steps against components, every requirement and risk), fixes, re-reads for invented wording; one fix round, then opens with a gap banner; a footer stamps drawn time, sources and result.",
+      "who": "You",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A fresh read-only reader: catches more wording drift, but adds a helper and a minute or two to every draw.",
+          "Script only: invented wording slips through.",
+          "Reading only: nothing guarantees every question or requirement is on the page.",
+          "Warn at once: more pages with warnings that one fix round would have cleared.",
+          "Refuse to open: the person who pressed Draw might get nothing over a small gap.",
+          "Drawn time only, or no stamp: a teammate holding the file later cannot tell what it reflects; a file's own date changes when copied."
+        ]
+      }
+    },
+    {
+      "id": "q10",
+      "src": "q:10",
+      "state": "decided",
+      "title": "Sample overview",
+      "gist": "The hand-drawn sample in `sketch-01/map-overview.html` is the approved target look: status sub-columns in the first tier, equal four-line cards with folds, verdict sections above the flow, out of scope rail on the right.",
+      "who": "You",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "Strict take order for the first tier: a 14-card tower on a wide, flat map, with arrows starting mid-column.",
+          "The tier wrapped as a grid: open and decided questions mix, and arrows cross cards.",
+          "Full gist on every card: uneven cards, about double the height, arrows bending round tall cards.",
+          "Name and state only: a fold per card just to learn what was decided.",
+          "Flow first: the warnings sink below a tall flow, against the ground rule that the picture makes problems visible.",
+          "Gauges and warnings beside the flow: squeezes the flow and still stacks on a laptop."
+        ]
+      }
+    },
+    {
+      "id": "q12",
+      "src": "q:12",
+      "state": "decided",
+      "title": "Reference or script",
+      "gist": "A shared script draws the whole page from a data file the drawer writes (layout, style kit, tags, stamp, check), with a freehand SVG slot for diagrams the blocks cannot express; the biggest build, accepted for fast, uniform draws.",
+      "who": "You",
+      "fold": {
+        "title": "Rejected",
+        "items": [
+          "A script that writes only the frame (the UI Prototype pattern, the drawer writing the diagram's HTML and SVG into a slot): a consistent frame, but every draw is still minutes of hand-written SVG, and the check depends on the drawer placing the tags.",
+          "A shared reference only: the cheapest build, but the slowest draws, looks that drift between drawings, and a check that leans entirely on the drawer."
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": "q02",
+      "to": "q08",
+      "kind": "unblocks"
+    },
+    {
+      "from": "q03",
+      "to": "q08",
+      "kind": "unblocks"
+    },
+    {
+      "from": "q01",
+      "to": "q10",
+      "kind": "unblocks"
+    },
+    {
+      "from": "q01",
+      "to": "q12",
+      "kind": "unblocks"
+    }
+  ],
+  "warnings": [
+    {
+      "text": "Wide and flat: 14 of 17 questions wait on nothing, so the order they were taken in was a choice, not a rule."
+    },
+    {
+      "text": "The biggest of the three builds was chosen: a shared script draws the whole page, accepted for fast, uniform draws.",
+      "on": "q12"
+    }
+  ],
+  "rail": [
+    "Editing the plan from the picture: the overview is read-only; changes go through the normal questions.",
+    "Live updates: an overview is a snapshot drawn on request.",
+    "PNG or PDF export: print or screenshot from the browser.",
+    "A hosted share link: the saved HTML file is shared by hand.",
+    "Overviews on Document, Implement and Finalize screens: left for a later effort.",
+    "A spec-journey picture on the dashboard: overlaps the spec picker's state and detail.",
+    "Overviews in terminal-only sessions: the feature is for the web console and desktop app."
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/demo"
+  ],
+  "spec": "specs/demo",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 1,
+    "tags": {
+      "gap-banner": 1,
+      "card": 2,
+      "step": 1,
+      "stamp": 1
+    },
+    "contains": [
+      "This picture has 1 gap the check found:",
+      "step step-2",
+      "Check:</b> 1 gap",
+      "Drawn from the conversation"
+    ]
+  }
+}

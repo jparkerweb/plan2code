@@ -20,6 +20,7 @@ import {
   DASHBOARD_REPLY,
   HOME_REPLY,
   homeButtonState,
+  HOME_OFF_TITLES,
   noteAction,
   noteReplyLines,
   staleLaunchFeedback,
@@ -328,7 +329,7 @@ test("a stale dashboard launch says the pick is saved and how to wake the agent"
     kicker: "Saved",
     title: "Pathfinder is saved and waiting",
     quip: "Plan2Code is not running right now.",
-    hint: "Return to the terminal and type continue. Plan2Code will collect this launch and continue here.",
+    hint: "Return to the terminal and type continue web console. Plan2Code will collect this launch and continue here.",
   });
   // Under the desktop app the Reconnect to agent button is on the screen, so
   // the hint points at it instead of the terminal.
@@ -415,7 +416,7 @@ test("the heartbeat reports agent liveness and whether a send is still uncollect
   assert.equal((await ping()).pendingResult, false, "collecting it must show on the heartbeat too");
 });
 
-// Stop session rides the ordinary submit, so the last staged answers go with
+// Stop rides the ordinary submit, so the last staged answers go with
 // it in one piece, and reaches the agent as an ordinary send (exit 0), not as
 // a cancel. The server also reports it, because the page's own memory of it
 // does not survive a resume on a new port.
@@ -456,7 +457,7 @@ test("a handoff stop keeps its flag, reports as a stop until collected, and name
   assert.equal((await ping()).pendingStop, false);
 });
 
-// The top bar's triangle is a stop that lands on the menu: the staged answers
+// The top bar's Dashboard button is a stop that lands on the menu: the staged answers
 // and `__dashboard` go as one send with no finish on the page, the agent gets
 // both at once, and the resume through the dashboard blanks the skill's page.
 test("a mid-workflow way home carries the staged answers and resumes as the dashboard", async () => {
@@ -489,21 +490,19 @@ test("a mid-workflow way home carries the staged answers and resumes as the dash
   fs.writeFileSync(stateFile, snapshot);
 });
 
-test("the way home follows Stop's turn rules and hides where it has no job", () => {
+test("the way home follows Stop's turn rules and hides only on the dashboard", () => {
   const turn = { gone: false, pendingResult: false, waiting: false };
   assert.equal(turnGate(turn), null);
   assert.equal(turnGate({ ...turn, waiting: true }), "waiting");
   assert.equal(turnGate({ ...turn, pendingResult: true, waiting: true }), "pending");
   assert.equal(turnGate({ gone: true, pendingResult: true, waiting: true }), "gone");
 
-  for (const hidden of [
-    { workflow: "dashboard" },
-    { workflow: undefined },
-    { workflow: "plan", finished: true },
-    { workflow: "plan", stopping: true },
-  ]) {
+  for (const hidden of [{ workflow: "dashboard" }, { workflow: undefined }]) {
     assert.equal(homeButtonState({ ...turn, ...hidden }).hidden, true, JSON.stringify(hidden));
   }
+  // Mid-stop it stays in place, off, and says why.
+  const stopping = homeButtonState({ ...turn, workflow: "plan", stopping: true });
+  assert.deepEqual([stopping.hidden, stopping.disabled, stopping.title], [false, true, HOME_OFF_TITLES.stopping]);
   for (const workflow of ["plan", "pathfinder", "implement", "quick-task", "review", "init"]) {
     const st = homeButtonState({ ...turn, workflow });
     assert.equal(st.hidden, false, workflow);
@@ -522,17 +521,50 @@ test("the way home follows Stop's turn rules and hides where it has no job", () 
   assert.equal(homeButtonState({ ...turn, workflow: "plan", homeward: true, adrift: true, pendingResult: true }).disabled, true, "still one send at a time");
 });
 
-test("the page carries the way home: the triangle, its confirm, and the wiring", () => {
+// A finished screen keeps Dashboard in its place: live when the finish offers
+// the way home, otherwise off with a title that says why and what to do.
+test("on a finished screen Dashboard stays put: live when offered, off with a reason otherwise", () => {
+  const base = { workflow: "implement", finished: true, gone: false, pendingResult: false, waiting: false };
+  const live = homeButtonState({ ...base, offered: true });
+  assert.deepEqual([live.hidden, live.disabled], [false, false], "finished and offered: pressable");
+  assert.match(live.title, /dashboard/i);
+  assert.equal(homeButtonState({ ...base, offered: true, waiting: true }).disabled, false, "the agent's turn does not gate a finish's offer");
+  const pending = homeButtonState({ ...base, offered: true, pendingResult: true });
+  assert.deepEqual([pending.hidden, pending.disabled], [false, true], "a send still being picked up locks it");
+  const cases = [
+    [{ offered: false, paused: true }, HOME_OFF_TITLES.paused, /resume command/],
+    [{ offered: true, gone: true }, HOME_OFF_TITLES.gone, /\/plan2code in a new conversation/],
+    [{ offered: true, gone: true, inApp: true }, HOME_OFF_TITLES.goneApp, /Reconnect the console from the app's bar/],
+    [{ offered: false, inApp: true }, HOME_OFF_TITLES.closedApp, /terminal panel/],
+    [{ offered: false }, HOME_OFF_TITLES.closed, /\/plan2code in a new conversation/],
+  ];
+  for (const [extra, title, says] of cases) {
+    const st = homeButtonState({ ...base, ...extra });
+    assert.deepEqual([st.hidden, st.disabled, st.title], [false, true, title], JSON.stringify(extra));
+    assert.match(st.title, says);
+    assert.doesNotMatch(st.title, /—|`/, "plain text: no em dash, no backticks in a tooltip");
+  }
+  // After Done the page's dashboardLive() is false, so the caller passes offered: false.
+  assert.equal(homeButtonState({ ...base, offered: false }).title, HOME_OFF_TITLES.closed, "after Done: run /plan2code");
+  assert.equal(homeButtonState({ ...base, offered: true, paused: true }).title, HOME_OFF_TITLES.paused, "a pause never offers the way home");
+});
+
+test("the page carries the way home: the Dashboard button, its confirm, and the wiring", () => {
   const dir = path.join(ROOT, "src", "web-console", "public");
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   const css = joinedCss();
-  assert.ok(html.indexOf('id="btn-home"') < html.indexOf('id="btn-stop"'), "the triangle sits left of Stop session");
-  assert.match(html, /id="btn-home"[\s\S]{0,200}aria-label="Back to the dashboard"/, "the icon button has a name");
+  assert.ok(html.indexOf('id="btn-home"') < html.indexOf('id="btn-stop"'), "Dashboard sits left of Stop");
+  assert.match(html, /id="btn-home"[\s\S]{0,200}aria-label="Back to the dashboard"/, "the button has a name");
+  const home = html.match(/<button[^>]*id="btn-home"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(home, "index.html has #btn-home");
+  assert.equal(home[1].trim(), "Dashboard", "plain text: no icon, and no topbar-label that narrow widths hide");
+  assert.match(html, /<button[^>]*id="btn-stop"[^>]*>Stop<\/button>/, "the stop button reads Stop");
+  assert.match(html, /id="btn-stop"[^>]*>Stop<\/button>\s*<span class="stop-marker" id="stop-mark"[^>]*role="status"[^>]*hidden>Finished<\/span>/, "the quiet marker sits right after Stop, not a button");
   for (const id of ["home-modal", "home-blurb", "home-warn", "home-cancel", "home-go"]) {
     assert.ok(html.includes(`id="${id}"`), `index.html must carry #${id}`);
   }
   assert.ok(html.includes("Leave this skill?"));
-  assert.match(css, /\.home-btn path\s*\{\s*fill:\s*var\(--accent\)/, "the triangle is filled with the highlight color");
+  assert.doesNotMatch(css, /\.home-btn (path|svg)\b/, "no triangle styles are left");
 });
 
 test("the way home cannot be mistaken for a brief request", () => {
@@ -548,7 +580,7 @@ test("console-stop.md, building.md and the dashboard prompt teach the mid-workfl
   for (const word of ["handoff new", "--from-stop", "handoffSkill"]) assert.ok(stopMd.includes(word), `console-stop.md names ${word}`);
   assert.match(read("src", "web-console", "console.md"), /`__stop`, `__dashboard`[^\n]*covered by the topic file `read` names/, "the card hands a stop and a dashboard press to the topic file its pointer names");
   assert.ok(read("src", "web-console", "building.md").includes("mid-build `__dashboard`"));
-  assert.ok(read("src", "plan2code.md").includes("mid-workflow from the top bar's triangle"));
+  assert.ok(read("src", "plan2code.md").includes("mid-workflow from the top bar's Dashboard button"));
 });
 
 test("console-launches.md and the dashboard prompt teach the handoff pick-up and delete", () => {
@@ -693,9 +725,9 @@ test("the favicon is served as an SVG with a PNG fallback and the page points at
 /* ---------------------------------------------------------------- help */
 
 
-test("help: 24 tabs with unique ids", () => {
-  assert.equal(HELP_TABS.length, 24);
-  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 24);
+test("help: 25 tabs with unique ids", () => {
+  assert.equal(HELP_TABS.length, 25);
+  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 25);
   assert.ok(Object.isFrozen(HELP_TABS) && HELP_TABS.every((t) => Object.isFrozen(t)), "the tab list is frozen");
   const ids = HELP_TABS.map((t) => t.id);
   assert.equal(ids.indexOf("learning"), ids.indexOf("dashboard") + 1, "Learning comes right after The dashboard");
@@ -860,7 +892,7 @@ test("prefs: four tabs in order, each section in exactly one", () => {
   for (const t of PREFS_TABS) assert.ok(t.hint, `${t.id} has a hint`);
   const sections = PREFS_TABS.flatMap((t) => t.sections);
   assert.equal(new Set(sections).size, sections.length, "no section sits in two tabs");
-  assert.deepEqual(PREFS_TABS[0].sections, ["theme", "width", "accent", "role", "intro"], "Appearance in its order");
+  assert.deepEqual(PREFS_TABS[0].sections, ["mode", "width", "accent", "theme", "role", "intro"], "Appearance in its order");
 });
 
 test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
@@ -869,7 +901,7 @@ test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
 });
 
 test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other two", () => {
-  assert.deepEqual(prefsResetScope("appearance"), ["theme", "width", "textSize", "accent", "role", "skipIntro"]);
+  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "width", "textSize", "accent", "role", "skipIntro"]);
   const sounds = prefsResetScope("sounds");
   assert.deepEqual(sounds, ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"]);
   for (const key of [...prefsResetScope("appearance"), ...sounds]) {

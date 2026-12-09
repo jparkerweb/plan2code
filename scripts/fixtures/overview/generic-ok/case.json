@@ -1,0 +1,44 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/demo"
+  ],
+  "spec": "specs/demo",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "columns": 3,
+    "tags": {
+      "card": 5,
+      "link": 3,
+      "gauge": 5,
+      "warning": 2,
+      "rail": 2,
+      "banner": 1,
+      "progress": 1,
+      "placeholder": 1,
+      "stamp": 1,
+      "freehand": 1,
+      "step": 1,
+      "gap-banner": 0
+    },
+    "contains": [
+      "Asked to stress: the blocked step",
+      "Drawn from the conversation",
+      "Check:</b> passed",
+      "Success criteria: comes in Phase 3",
+      "Switch light or dark"
+    ],
+    "absent": [
+      "<script",
+      "<link"
+    ]
+  }
+}

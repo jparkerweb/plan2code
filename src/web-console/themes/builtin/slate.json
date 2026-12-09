@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "name": "Slate",
+  "author": "Plan2Code",
+  "description": "Clean and neutral: cool grays with crisp type and nothing in the way, in the spirit of the code hosts you work in all day.",
+  "light": {
+    "colors": {
+      "page": "#f6f8fa",
+      "panel": "#ffffff",
+      "ink": "#1f2328",
+      "line": "#d1d9e0",
+      "ok": "#187733",
+      "warn": "#c3202c",
+      "working": "#8d5e00"
+    },
+    "overrides": {
+      "ink-2": "#4b5560",
+      "ink-3": "#59636e",
+      "lvl-0": "#59636e",
+      "lvl-1": "#0f6f80",
+      "lvl-1-soft": "#e0f0f3",
+      "lvl-3": "#7a44b8",
+      "lvl-3-soft": "#efe8f8",
+      "focus": "#0969da",
+      "bg-image": "linear-gradient(180deg, #f9fafb, #f2f4f7)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0d1117",
+      "panel": "#151b23",
+      "ink": "#e6edf3",
+      "line": "#2a313c",
+      "ok": "#5fcf80",
+      "warn": "#ff8a80",
+      "working": "#e3b341"
+    },
+    "overrides": {
+      "ink-2": "#aab3c0",
+      "ink-3": "#8b95a3",
+      "lvl-0": "#8b95a3",
+      "lvl-1": "#5cc8d8",
+      "lvl-1-soft": "#13282d",
+      "lvl-3": "#c59cf0",
+      "lvl-3-soft": "#261d33",
+      "focus": "#58a6ff",
+      "bg-image": "linear-gradient(180deg, #10141a, #0b0e12)"
+    }
+  },
+  "highlight": "slate",
+  "fonts": {
+    "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
+    "headings": "Archivo",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "sky": "dust"
+}

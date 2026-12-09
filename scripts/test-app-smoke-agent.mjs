@@ -76,8 +76,11 @@ test("smoke agent: opens a live dashboard session, then ends when its input clos
     if (agent && agent.exitCode === null) agent.kill("SIGKILL");
     // --all stops this folder's sessions, so it runs from the project, under the same home.
     spawnSync(process.execPath, [path.join(CONSOLE_DIR, "console.mjs"), "stop", "--all"], { cwd: project, env, timeout: 15000 });
-    fs.rmSync(consoleHome, { recursive: true, force: true });
-    fs.rmSync(project, { recursive: true, force: true });
+    // Windows lets go of a folder a moment after the server that ran in it
+    // exits, so a first try can meet EPERM: retry for up to five seconds.
+    const retry = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 };
+    fs.rmSync(consoleHome, retry);
+    fs.rmSync(project, retry);
   });
 
   agent = spawn(process.execPath, [AGENT, "--some-agent-flag"], { cwd: project, env, stdio: ["pipe", "pipe", "pipe"] });

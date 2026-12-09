@@ -73,6 +73,7 @@ export function compactRuntimeFiles(version) {
     "console-docs.md",
     "update-check.mjs",
     "agent-lookup.mjs",
+    "console-hook.mjs",
   ]) {
     files[`src/web-console/${rel}`] = fs.readFileSync(path.join(ROOT, "src", "web-console", rel));
   }

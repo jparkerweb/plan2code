@@ -1,0 +1,1 @@
+{ "picture": "plan", "title": "A plan before its spec folder", "cards": [{ "id": "a", "src": "FR-1", "state": "open", "title": "First requirement" }] }

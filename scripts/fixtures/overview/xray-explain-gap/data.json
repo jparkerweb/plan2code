@@ -1,0 +1,19 @@
+{
+  "picture": "xray-explain",
+  "title": "How the exporter works",
+  "banner": { "kind": "summary", "text": "The exporter turns a saved report into a CSV file: a route takes the request, a builder reads the rows and a writer quotes and streams them." },
+  "cards": [
+    { "id": "route", "src": "file:src/export/route.mjs", "state": "info", "title": "route.mjs", "gist": "Checks the request and calls build()." },
+    { "id": "build", "src": "file:src/export/build.mjs", "state": "info", "title": "build.mjs", "gist": "Reads the report's rows and streams them on.", "badge": "a1b2c3d" },
+    { "id": "csv", "src": "file:src/export/csv.mjs", "state": "info", "title": "csv.mjs", "gist": "Quotes each row and streams the file back.", "badge": "9f8e7d6c" },
+    { "id": "reports", "src": "file:src/db/reports.mjs", "state": "info", "title": "reports.mjs", "gist": "Returns a report's rows, newest first.", "outside": true }
+  ],
+  "links": [
+    { "from": "route", "to": "build", "kind": "calls", "step": 1 },
+    { "from": "build", "to": "reports", "kind": "calls", "step": 2 },
+    { "from": "build", "to": "csv", "kind": "calls", "step": 4 }
+  ],
+  "warnings": [
+    { "text": "csv.mjs quotes commas but not newlines.", "on": "csv" }
+  ]
+}

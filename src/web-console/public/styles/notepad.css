@@ -2,10 +2,10 @@
    The editor's own look is notepad-editor.css, inside its shadow root. */
 
 /* The top bar's Notebook button: drawn and lit like the Subagents button. */
-.notepad-btn { border-color: var(--rule-2); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.notepad-btn { border-color: var(--rule-2); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: calc(6px * var(--density)); }
 /* `hidden` loses to the display above without this (agent-less sessions hide it). */
 .notepad-btn[hidden] { display: none; }
-.btn.notepad-btn { padding: 0 8px; align-self: stretch; }
+.btn.notepad-btn { padding: 0 calc(8px * var(--density)); align-self: stretch; }
 .notepad-btn .notepad-label { font-size: var(--fs-sm); line-height: 1; }
 .notepad-btn .np-band { fill: var(--ink-2); stroke: none; }
 .notepad-btn:hover:not(:disabled) .np-band { fill: var(--accent); }
@@ -32,7 +32,7 @@
 }
 .modal.notepad[open] { display: flex; }
 .modal.notepad h2 { flex: none; }
-.modal.notepad .modal-blurb { flex: none; margin-bottom: 12px; }
+.modal.notepad .modal-blurb { flex: none; margin-bottom: calc(12px * var(--density)); }
 .modal.notepad .modal-blurb .private-note { font-weight: 700; color: var(--accent); }
 .notepad-editor {
   flex: 1 1 auto;
@@ -44,7 +44,7 @@
 }
 .notepad-editor:focus-within { border-color: var(--accent-line); }
 /* The open tab's last send from the dashboard, muted under the editor. */
-.notepad-sent { flex: none; margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.notepad-sent { flex: none; margin: calc(6px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
 .notepad-sent[hidden] { display: none; }
 /* Add image, then wrapping thumbnails. Capped at two rows so many pictures
    never squeeze the editor; the strip scrolls. Lights up on drag-over. */
@@ -52,9 +52,9 @@
   flex: none;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 6px;
+  gap: calc(10px * var(--density));
+  margin-top: calc(12px * var(--density));
+  padding: calc(6px * var(--density));
   border: 1px dashed transparent;
   border-radius: var(--radius-md);
 }
@@ -64,7 +64,7 @@
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: calc(8px * var(--density));
   max-height: 176px;
   overflow-y: auto;
   margin: 0;
@@ -79,22 +79,22 @@
 /* A thumbnail: a button opening the picview (shared .attach-open), with a
    round X, and the delete question or upload state overlaid. */
 .notepad-thumb.attach-thumb { width: 88px; height: 88px; }
-.notepad-thumb .attach-overlay p { margin: 0; padding: 0 4px; }
-.notepad-thumb .attach-overlay .btn.xs { padding: 1px 6px; font-size: var(--fs-2xs); }
+.notepad-thumb .attach-overlay p { margin: 0; padding: 0 calc(4px * var(--density)); }
+.notepad-thumb .attach-overlay .btn.xs { padding: calc(1px * var(--density)) calc(6px * var(--density)); font-size: var(--fs-2xs); }
 .notepad-ask {
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   color: var(--ink); font-size: var(--fs-2xs); font-weight: 600; text-align: center;
 }
-.notepad-ask-row { display: flex; gap: 4px; }
+.notepad-ask-row { display: flex; gap: calc(4px * var(--density)); }
 
-.modal.notepad .modal-actions { flex: none; align-items: center; margin-top: 14px; }
+.modal.notepad .modal-actions { flex: none; align-items: center; margin-top: calc(14px * var(--density)); }
 .notepad-status { margin: 0 auto 0 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--ink-3); }
 .notepad-status.is-problem { color: var(--warn); }
 
 /* Scrolling tab row, then New tab. Double-click renames, x deletes, drag
    moves; questions open in the small dialogs below. */
-.notepad-tabbar { flex: none; display: flex; align-items: flex-end; gap: 8px; margin-bottom: -1px; position: relative; z-index: 1; }
-.notepad-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 0; }
+.notepad-tabbar { flex: none; display: flex; align-items: flex-end; gap: calc(8px * var(--density)); margin-bottom: -1px; /* overlaps the 1px border, not scaled */ position: relative; z-index: 1; }
+.notepad-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: calc(4px * var(--density)); overflow-x: auto; padding-bottom: 0; }
 .notepad-tabwrap {
   flex: none;
   max-width: 240px;
@@ -115,7 +115,7 @@
 .notepad-tab {
   flex: 0 1 auto;
   min-width: 0;
-  padding: 6px 4px 6px 12px;
+  padding: calc(6px * var(--density)) calc(4px * var(--density)) calc(6px * var(--density)) calc(12px * var(--density));
   border: 0;
   background: none;
   color: inherit;
@@ -128,12 +128,12 @@
   white-space: nowrap;
 }
 .notepad-tab[aria-selected="true"] { font-weight: 600; }
-.notepad-sent-badge { flex: none; margin: 0 2px; }
+.notepad-sent-badge { flex: none; margin: 0 calc(2px * var(--density)); }
 .notepad-tab-x {
   flex: none;
   width: 20px;
   height: 20px;
-  margin-right: 6px;
+  margin-right: calc(6px * var(--density));
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
@@ -155,29 +155,29 @@
 .notepad-tabwrap:has(.is-dragging) { opacity: 0.5; }
 .notepad-tabwrap:has(.is-drop-before) { box-shadow: -3px 0 0 0 var(--accent); }
 .notepad-tabs.is-drop-end { box-shadow: inset -3px 0 0 0 var(--accent); }
-.notepad-tab-new { flex: none; margin-bottom: 4px; }
+.notepad-tab-new { flex: none; margin-bottom: calc(4px * var(--density)); }
 
 /* Name and delete questions: small dialogs, never a browser prompt. */
 .notepad-empty {
   flex: none;
-  margin: 0 0 10px;
-  padding: 10px 12px;
+  margin: 0 0 calc(10px * var(--density));
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-md);
   background: var(--panel-2);
 }
 .notepad-empty[hidden] { display: none; }
 .modal.notepad-sub { width: min(420px, calc(100vw - 32px)); }
-.modal.notepad-sub h2 { margin: 0 0 10px; }
+.modal.notepad-sub h2 { margin: 0 0 calc(10px * var(--density)); }
 .notepad-name-form input { display: block; }
-.notepad-name-count { margin: 4px 0 0; text-align: right; font-variant-numeric: tabular-nums; }
+.notepad-name-count { margin: calc(4px * var(--density)) 0 0; text-align: right; font-variant-numeric: tabular-nums; }
 .notepad-name-count.over { color: var(--warn); }
-.notepad-name-error { min-height: 1.2em; margin: 6px 0 0; }
+.notepad-name-error { min-height: 1.2em; margin: calc(6px * var(--density)) 0 0; }
 .notepad-name-error:not(:empty) { color: var(--warn); }
 .modal.notepad-delete { border-color: var(--warn); }
-.notepad-delete p { margin: 0 0 8px; }
-.notepad-empty { text-align: center; padding: 28px 12px; }
-.notepad-empty p { margin: 0 0 12px; color: var(--ink-2); }
+.notepad-delete p { margin: 0 0 calc(8px * var(--density)); }
+.notepad-empty { text-align: center; padding: calc(28px * var(--density)) calc(12px * var(--density)); }
+.notepad-empty p { margin: 0 0 calc(12px * var(--density)); color: var(--ink-2); }
 /* Editor and pictures together, so the empty state hides both at once. */
 .notepad-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .notepad-body[hidden] { display: none; }

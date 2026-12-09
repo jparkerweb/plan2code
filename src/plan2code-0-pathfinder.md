@@ -53,6 +53,7 @@ Load `./AGENTS.md` if it exists — its conventions govern; never re-ask what it
 - **Never emit completion tokens under `specs/`** — `TASK_COMPLETE`, `PHASE_COMPLETE`, `ALL_TASKS_COMPLETE`, `IMPLEMENTATION_COMPLETE`, `SPEC_COMPLETE`, `WORK_COMPLETE`. They are reserved; a stray one would read as a finished run.
 - **No `- [ ]` checkboxes inside question files**, and no `METRICS_JSON` anywhere.
 - **Lint before every Session End** (on `github`, once a brief or PLAN-DRAFT is on local disk; it checks those): `lint` checks the rules above, the schema lines, `Blocked by:` targets and cycles, and metrics-scraper bait. Fix every error it lists (exit 4) before you stop.
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md`; the map-cleared card ends with the line `See it as a picture: Visual overview, top bar`.
 
 ## Auto-Discovery and Mode Selection
 

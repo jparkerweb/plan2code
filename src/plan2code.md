@@ -76,6 +76,7 @@ Ground truth for menu notes and Ask-tab answers. For anything beyond this table,
 | dead-code | the project's source, its own dead-code tool's output, the `AGENTS.md` test map, `.plan2code/dead-code/keep.md` | code removals the person picks; `.plan2code/dead-code/keep.md`; `.plan2code/dead-code/reports/DEAD-CODE-<date>.md` and the `.gitignore` line on a yes; no commits, no staging |
 | deps | the project's manifests and lockfiles, each package manager's outdated and audit output, release notes, the `AGENTS.md` test map | manifests and lockfiles for the updates the person picks (anything that breaks put back); `specs/<package>-upgrade/UPGRADE-<date>.md` for a ticked hand-off; no source changes, no commits, no staging |
 | ui-prototype | the request, the project's style and component source files, attached images | draft pages under ~/.plan2code/prototypes/; `prototypes/<name>.html` and its `.md` on a yes; no code changes |
+| themes | the request, a picture, `~/.plan2code/themes/`, a file to import | themes in `~/.plan2code/themes/` (old ones to `.previous/`); session drafts; exports in Downloads; no project files |
 
 Learning (the dashboard's own row, not a skill; "A Learning action arrives") reads `.plan2code/lessons/` and the waiting lessons on this machine, and writes `.plan2code/settings.json`, lesson files and `AGENTS.md` wording on a yes; no commits.
 
@@ -83,7 +84,7 @@ Learning (the dashboard's own row, not a skill; "A Learning action arrives") rea
 
 A card click is a send whose action is `__launch`, carrying `skill`, `workflow` and, when a spec was picked, `spec`; the send also names `resume` (the command to run) and `skillFile`.
 
-`__launch` names no question; like `__stop` it is about the session. `spec` is the picker's selected spec dir — present only when the launched skill takes a spec (or is Quick Task on a `diagnosed` or `upgrade` spec or a folder of only saved prototypes) and the person picked one; absent means "start from scratch".
+`__launch` names no question; like `__stop` it is about the session. `spec` is the picker's selected spec dir — present only when the launched skill takes a spec (or is Quick Task on a `diagnosed` or `upgrade` spec or a folder of only saved prototypes) and the person picked one; absent means "start from scratch". A picker's Themes launch adds `task` (and `theme`, an id): the skill starts on it.
 
 > **Never hand this to a skill-invocation tool. Open its `SKILL.md` with your own file-read tool instead.** Every Plan2Code skill below the dashboard ships `disable-model-invocation: true` on purpose — it exists to be read and followed inline, not launched as a sub-skill — and calling one through a skill-invocation tool errors out and strands the hand-off mid-launch.
 
@@ -115,7 +116,7 @@ If `skill` is not in the table below, say so on the page and stay the dashboard.
 | plan2code-xray | xray | | plan2code-diagnose | diagnose |
 | plan2code-pr-prep | pr-prep | | plan2code-test | test |
 | plan2code-dead-code | dead-code | | plan2code-ui-prototype | ui-prototype |
-| plan2code-deps | deps | | | |
+| plan2code-deps | deps | | plan2code-themes | themes |
 
 ## A pick-up arrives
 
@@ -158,7 +159,7 @@ The loop setup's **Suggest for me** sends `__loopSuggest` with `id`, `spec`, `ph
 
 ## Coming back from another skill
 
-You arrive here mid-conversation after a `__dashboard` press — from a finished screen, or mid-workflow from the top bar's triangle once that skill saved its place — having already run `open --resume <sid> --no-open --workflow dashboard` (the send's `resume`; it cleared the last skill's page, its finish included — console-finish.md, console-stop.md). Skip Interface steps 1–2; your first job is the menu judgment, then post the menu with `--wait`: re-read `state.scan`, which the resume refreshed — the spec you just worked on is usually the most recently touched. Then the usual wait loop and launches.
+You arrive here mid-conversation after a `__dashboard` press — from a finished screen, or mid-workflow from the top bar's Dashboard button once that skill saved its place — having already run `open --resume <sid> --no-open --workflow dashboard` (the send's `resume`; it cleared the last skill's page, its finish included — console-finish.md, console-stop.md). Skip Interface steps 1–2; your first job is the menu judgment, then post the menu with `--wait`: re-read `state.scan`, which the resume refreshed — the spec you just worked on is usually the most recently touched. Then the usual wait loop and launches.
 
 ## While it waits
 

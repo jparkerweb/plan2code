@@ -1,12 +1,15 @@
-//! What a Restart leaves for the dashboard: the restart brief, written as a
+//! What a Restart can leave for the dashboard: the restart brief, written as a
 //! pick-up handoff, so the fresh agent (which starts on the plain `/plan2code`
-//! prompt and lands on the dashboard) finds the chip waiting. Nothing new is
-//! stored anywhere: the brief is built from the session's files each time.
+//! prompt and lands on the dashboard) finds the chip waiting. It is written
+//! only when the person says so: New Session's confirm asks first, from
+//! `brief_offer`. Nothing new is stored anywhere: the brief is built from the
+//! session's files each time.
 
 use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Local};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::brief;
@@ -19,15 +22,74 @@ pub const READY_NOTE: &str = "Brief ready on the dashboard";
 /// has not picked it up, so unused briefs do not pile up as chips.
 static LAST_BRIEF: Mutex<Option<String>> = Mutex::new(None);
 
+/// What New Session's confirm names when it asks whether to leave a handoff:
+/// the skill the session was running, its name as the dashboard shows it
+/// ("Git", "Quick task"), and its spec.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BriefOffer {
+    pub skill: String,
+    pub label: String,
+    pub spec: Option<String>,
+}
+
+/// The handoff a New Session on session `sid` could leave, without writing
+/// it. `None` when there is nothing worth picking up: a workflow with no
+/// mapped skill (the dashboard, or one not yet known), whose only next step
+/// would be "Open the dashboard" where the fresh agent lands anyway, a session
+/// that finished, whose finished screen already named what comes next, and
+/// one that has posted nothing yet (no spec, progress, activity or questions),
+/// whose brief would only repeat the skill's name.
+pub fn brief_offer(console_home: &Path, sid: &str) -> Result<Option<BriefOffer>, String> {
+    let session = session_reader::load(console_home, sid).map_err(|e| e.to_string())?;
+    Ok(offer_in(&session.state))
+}
+
+fn offer_in(state: &Value) -> Option<BriefOffer> {
+    let workflow = text(state, "workflow").unwrap_or("");
+    let skill = brief::skill_for_workflow(workflow)?;
+    if finished(state) || empty(state) {
+        return None;
+    }
+    Some(BriefOffer {
+        skill: skill.to_string(),
+        label: workflow_label(workflow).to_string(),
+        spec: text(state, "specDir")
+            .filter(|s| valid_spec(s))
+            .map(str::to_string),
+    })
+}
+
+/// A workflow's name as the dashboard shows it: its card's `title` in
+/// `src/web-console/public/skills.js`, or the skill's `name` for one with no
+/// card (Implement + Review). `scripts/test-app-meter.mjs` holds this table to
+/// that file. Every workflow `brief::skill_for_workflow` maps has one; anything
+/// else keeps its own word.
+fn workflow_label(workflow: &str) -> &str {
+    match workflow {
+        "init" => "Set up this project",
+        "init-update" => "Refresh AGENTS.md",
+        "pathfinder" => "Pathfinder",
+        "plan" => "Plan",
+        "revise-plan" => "Revise the plan",
+        "quick-task" => "Quick task",
+        "document" => "Document",
+        "implement" => "Implement",
+        "implement-review" => "Implement + Review",
+        "review" => "Review",
+        "finalize" => "Finalize",
+        "handoff" => "Handoff",
+        "git" => "Git",
+        "changelog" => "Changelog",
+        "xray" => "Codebase X-ray",
+        "diagnose" => "Diagnose a bug",
+        other => other,
+    }
+}
+
 /// Write the brief for session `sid` as a handoff. Returns the handoff's id,
-/// or `None` when there is nothing worth picking up: a workflow with no mapped
-/// skill (the dashboard, or one not yet known), whose only next step would be
-/// "Open the dashboard" where the fresh agent lands anyway, and a session that
-/// finished, whose finished screen already named what comes next, and one
-/// that has posted nothing yet (no spec, progress, activity or questions),
-/// whose brief would only repeat the skill's name. A session
-/// that names no worktree is an error, not a `None`, since that is a broken
-/// session rather than an empty one.
+/// or `None` when `brief_offer` has nothing to offer. A session that names no
+/// worktree is an error, not a `None`, since that is a broken session rather
+/// than an empty one.
 pub fn leave_brief(
     console_home: &Path,
     handoffs: &Path,
@@ -37,12 +99,10 @@ pub fn leave_brief(
     let session = session_reader::load(console_home, sid).map_err(|e| e.to_string())?;
     let state = &session.state;
     let workflow = text(state, "workflow").unwrap_or("");
-    let Some(skill) = brief::skill_for_workflow(workflow) else {
+    let Some(offer) = offer_in(state) else {
         return Ok(None);
     };
-    if finished(state) || empty(state) {
-        return Ok(None);
-    }
+    let skill = offer.skill.as_str();
     let worktree = text(state, "worktree").ok_or("the session names no worktree")?;
     let project = text(state, "project").unwrap_or(worktree);
     let spec = text(state, "specDir").filter(|s| valid_spec(s));
@@ -98,19 +158,40 @@ pub fn leave_spec(console_home: &Path, sid: &str, now_ms: i64) {
     let _ = std::fs::write(console_home.join("spec-carry.json"), entry.to_string());
 }
 
+/// What New Session's confirm can offer for session `sid`, read from the real
+/// console folder. `None` when there is nothing to offer or it cannot be read.
+pub fn offer_for_restart(sid: &str) -> Option<BriefOffer> {
+    let console_home = session_reader::console_home()?;
+    brief_offer(&console_home, sid).ok().flatten()
+}
+
 /// The bar's line for a Restart on session `sid`, written to the real console
-/// and handoff folders. `None` when there was nothing to leave.
-pub fn note_for_restart(sid: &str) -> Option<String> {
+/// and handoff folders. `leave` is the person's answer to New Session's
+/// confirm: without a yes nothing is written. `None` when nothing was left.
+pub fn note_for_restart(sid: &str, leave: bool) -> Option<String> {
     let console_home = session_reader::console_home()?;
     let handoffs = handoff::handoffs_dir()?;
-    match leave_brief(&console_home, &handoffs, sid, handoff::now()) {
+    note_with(&console_home, &handoffs, sid, handoff::now(), leave)
+}
+
+fn note_with(
+    console_home: &Path,
+    handoffs: &Path,
+    sid: &str,
+    when: DateTime<Local>,
+    leave: bool,
+) -> Option<String> {
+    if !leave {
+        return None;
+    }
+    match leave_brief(console_home, handoffs, sid, when) {
         Ok(Some(id)) => {
             let previous = LAST_BRIEF
                 .lock()
                 .ok()
                 .and_then(|mut last| last.replace(id.clone()));
             if let Some(previous) = previous.filter(|p| *p != id) {
-                let _ = handoff::retire_if_unused(&handoffs, &previous);
+                let _ = handoff::retire_if_unused(handoffs, &previous);
             }
             Some(READY_NOTE.to_string())
         }
@@ -323,6 +404,75 @@ mod tests {
         let doc = fs::read_to_string(handoffs.join(format!("{id}.md"))).unwrap();
         assert!(doc.contains("Doing: Spiking Claude's context signal (Task 10.1)"));
         assert!(doc.contains("## Recent activity\n\n- post (0 items)\n- consume: submit\n"));
+    }
+
+    #[test]
+    fn a_new_session_told_no_handoff_writes_none() {
+        let (home, _, handoffs) = session("declined", "git", None);
+        assert_eq!(note_with(&home, &handoffs, "s1", when(), false), None);
+        assert!(!handoffs.exists());
+    }
+
+    #[test]
+    fn a_new_session_told_with_a_handoff_writes_one() {
+        let (home, _, handoffs) = session("accepted", "git", None);
+        assert_eq!(
+            note_with(&home, &handoffs, "s1", when(), true).as_deref(),
+            Some(READY_NOTE)
+        );
+        assert!(handoffs.join("2026-10-21-1405-handoff.md").exists());
+    }
+
+    #[test]
+    fn the_offer_names_the_skill_and_spec_without_writing() {
+        let (home, _, handoffs) = session("offer", "implement-review", Some("specs/feature"));
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.skill, "plan2code-3-implement-review");
+        assert_eq!(offer.label, "Implement + Review");
+        assert_eq!(offer.spec.as_deref(), Some("specs/feature"));
+        assert!(!handoffs.exists());
+    }
+
+    #[test]
+    fn every_mapped_workflow_has_a_label_of_its_own() {
+        for workflow in [
+            "init",
+            "init-update",
+            "pathfinder",
+            "plan",
+            "revise-plan",
+            "quick-task",
+            "document",
+            "implement",
+            "implement-review",
+            "review",
+            "finalize",
+            "handoff",
+            "git",
+            "changelog",
+            "xray",
+            "diagnose",
+        ] {
+            assert!(brief::skill_for_workflow(workflow).is_some(), "{workflow}");
+            assert_ne!(
+                workflow_label(workflow),
+                workflow,
+                "{workflow} has no label"
+            );
+        }
+    }
+
+    #[test]
+    fn there_is_no_offer_where_no_brief_would_be_written() {
+        let (home, _, _) = session("offer-dash", "dashboard", None);
+        assert!(brief_offer(&home, "s1").unwrap().is_none());
+
+        let (home, _, _) = session("offer-done", "git", None);
+        let file = home.join("sessions").join("s1").join("state.json");
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        state["finish"] = serde_json::json!({ "headline": "Pushed 2 commits", "dashboard": true });
+        fs::write(&file, state.to_string()).unwrap();
+        assert!(brief_offer(&home, "s1").unwrap().is_none());
     }
 
     #[test]

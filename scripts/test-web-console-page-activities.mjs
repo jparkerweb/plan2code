@@ -22,8 +22,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox } from "./page-test-helpers.mjs";
-import { until, HOME } from "./web-console-test-helpers.mjs";
+import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake } from "./page-test-helpers.mjs";
+import { until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -141,9 +141,7 @@ async function pausedNow(s) {
 
 // Past Planny's wake-up and, on this console home's first run, the Welcome.
 async function pastTheIntro(s) {
-  const skip = s.page.getByRole("button", { name: "Skip the intro" });
-  await skip.click();
-  await skip.waitFor({ state: "hidden" });
+  await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
   if (await welcomeDone.isVisible()) {
@@ -165,7 +163,7 @@ const courseCard = (s, id) => s.page.locator(`#activities-picker .activities-cou
 const focusedCourse = (s) => s.page.evaluate(() => document.activeElement?.dataset?.course || null);
 
 test("the die sits right of the megaphone and opens on the picker, a ledger row per game with its best, and a row opens its game", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12 });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard" });
   await pastTheIntro(s);
   await iconUsable(s, "the dashboard");
@@ -198,7 +196,7 @@ test("the die sits right of the megaphone and opens on the picker, a ledger row 
 });
 
 test("the arrows walk the picker's rows by position across the Not played yet heading, and space or Enter opens the one in focus", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(s);
   const press = async (key, n = 1) => {
@@ -250,7 +248,7 @@ test("the arrows walk the picker's rows by position across the Not played yet he
 });
 
 test("the Order buttons keep their arrows, and a press redraws the picker and keeps focus on the button", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(s);
   const az = s.page.locator('#activities-picker .activities-order-pill[data-order="az"]');
@@ -295,7 +293,7 @@ test("picking Mini golf shows it, saves it as the last played, and keys reach it
 });
 
 test("one game at a time: All games keeps the round paused for its own card, and another pick lets it go", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await startGame(s);
   await s.page.click("#activities-back");
@@ -324,14 +322,14 @@ test("one game at a time: All games keeps the round paused for its own card, and
 });
 
 test("a new session's picker marks the last played and puts focus on it, and a last pick no longer listed falls back to the first row", async (t) => {
-  savedLooks(t, { welcomeSeen: true, lastActivity: "golf" });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, lastActivity: "golf" });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(s);
   assert.equal(await focusedCard(s), "golf");
   assert.match(await card(s, "golf").innerText(), /Last played/);
   assert.doesNotMatch(await card(s, "snake").innerText(), /Last played/);
 
-  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, hideActivities: false, lastActivity: "chess" } }));
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, hideActivities: false, lastActivity: "chess" } }));
   const again = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(again);
   assert.equal(await focusedCard(again), "bounce", "an unknown pick puts focus on the first row drawn, the first of A to Z");
@@ -339,7 +337,7 @@ test("a new session's picker marks the last played and puts focus on it, and a l
 });
 
 test("picking a game moves it to the top of Recently played and stamps its played time, and A to Z reorders the played rows and is still chosen after closing and reopening, and after a reload", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(s);
   const playedTitles = async (page = s) => (await cardTitles(page)).slice(0, 2);
@@ -369,14 +367,14 @@ test("picking a game moves it to the top of Recently played and stamps its playe
 });
 
 test("a best score reads with thousands separators on its row", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 51900 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 51900 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openPicker(s);
   assert.match(await card(s, "snake").innerText(), /Best 51,900/);
 });
 
 test("Light Trails plays in the real window: a wide board, the rivals ride, and an arrow steers you", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await openActivities(s, "trails");
@@ -394,7 +392,7 @@ test("Light Trails plays in the real window: a wide board, the rivals ride, and 
 });
 
 test("Bug Hunt plays in the real window: held space fires until let go, a held arrow slides the ship, and a pause lets go of both", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -426,7 +424,7 @@ test("Bug Hunt plays in the real window: held space fires until let go, a held a
 });
 
 test("Sunset Drive plays in the real window: a wide board, held up drives until let go, a held arrow steers, space burns nitro, and a pause lets go of every key", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -461,7 +459,7 @@ test("Sunset Drive plays in the real window: a wide board, held up drives until 
 });
 
 test("Stack Deploy plays in the real window: space and a click on the board drop the block, an arrow that plays on does not, and a miss saves the best and the highest floor", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -522,7 +520,7 @@ test("Stack Deploy plays in the real window: space and a click on the board drop
 });
 
 test("Bumper Ring plays in the real window: a 4:3 board, held arrows push until let go, space dashes, a pause lets go of every key, and the last fall saves the best and the furthest arena", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -589,7 +587,7 @@ test("Bumper Ring plays in the real window: a 4:3 board, held arrows push until 
 });
 
 test("Hot Potato plays in the real window: a 106 by 76 unit board, held arrows run until let go, space dashes, a pause lets go of every key, and the last blast saves the best and the furthest venue", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -664,7 +662,7 @@ test("Hot Potato plays in the real window: a 106 by 76 unit board, held arrows r
 });
 
 test("Crossing Rush plays in the real window: its board's shape, an arrow hops once a press (a held one never again), space uses a pickup, a pause drops the queued hop, and the last heat lost saves the best and the furthest zone", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -761,7 +759,7 @@ test("Crossing Rush plays in the real window: its board's shape, an arrow hops o
 });
 
 test("Bounce Road plays in the real window: its board's shape and cars big enough to read, held keys drive and steer until let go, space jumps once a press (never on its repeat, never with the press that plays on), a pause lets go of every key and holds a jump mid-air, and the last life lost saves the best and the furthest stage", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -914,7 +912,7 @@ test("Esc closes the window with the game paused, and P toggles pause", async (t
 });
 
 test("the endless-lives code typed on the board gives the round endless lives, from the start screen or mid-round, and a new round, a wrong key or closing the window takes it away", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -950,7 +948,7 @@ test("the endless-lives code typed on the board gives the round endless lives, f
 });
 
 test("the stage code typed on Ghoul Rush's board opens its stage select, the arrows pick a stage and room there, and space goes straight into that room", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -986,7 +984,7 @@ test("the stage code typed on Ghoul Rush's board opens its stage select, the arr
 });
 
 test("Ghoul Rush's secondary weapon, with real keys in the window: a double tap of space uses it, a held key's repeats and a long hold never do, and held after the second tap the bolts carry on", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await s.page.evaluate(async () => {
@@ -1669,7 +1667,7 @@ async function playToTheEnd(s) {
 }
 
 test("a best score saved in one session is shown in a new session on a new port", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const first = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(first);
   await listScoringSnake(first, 7);
@@ -1691,7 +1689,7 @@ test("a best score saved in one session is shown in a new session on a new port"
 });
 
 test("the score line is chips with a meter toward the best, glows on reaching it, and sparks once on passing it", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 7 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 7 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listScoringSnake(s, 7);
@@ -1709,7 +1707,7 @@ test("the score line is chips with a meter toward the best, glows on reaching it
 });
 
 test("passing the best mid-round turns the line to a rainbow with sparks, once, and the end screen says New best", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 5 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 5 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listScoringSnake(s, 9);
@@ -1734,7 +1732,7 @@ test("passing the best mid-round turns the line to a rainbow with sparks, once, 
 });
 
 test("a half-played round saves nothing, and a round below the best keeps it", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 9 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 9 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listScoringSnake(s, 4);
@@ -1754,7 +1752,7 @@ test("a half-played round saves nothing, and a round below the best keeps it", a
 });
 
 test("the header shows the game's best: none at first, then the saved one, and none again after Reset", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listScoringSnake(s, 7);
@@ -1815,7 +1813,7 @@ async function listPointerGame(s, score) {
 }
 
 test("a lowerIsBetter game's first round is its best", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listPointerGame(s, 14);
@@ -1827,7 +1825,7 @@ test("a lowerIsBetter game's first round is its best", async (t) => {
 });
 
 test("a lowerIsBetter game saves a lower round over a higher best, and keeps the best on a higher one", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listPointerGame(s, 5);
@@ -1945,7 +1943,7 @@ async function swingAt(s, dx, dy, ms = 600) {
 }
 
 test("Mini golf: the aim follows the mouse, a click starts the meter, and a second click putts toward the mouse", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openGolf(s);
   await s.page.keyboard.press(" ");
@@ -1986,7 +1984,7 @@ async function finishGolf(s) {
 }
 
 test("Mini golf: once the round is over, space or a click goes back to the course dashboard rather than replaying the course, and the course picked there starts fresh", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openGolf(s);
   await finishGolf(s);
@@ -2007,7 +2005,7 @@ test("Mini golf: once the round is over, space or a click goes back to the cours
 });
 
 test("Mini golf: a held arrow turns the aim until it is let go, and holding space fast-forwards a roll until it is let go", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openGolf(s);
   await s.page.keyboard.press(" ");
@@ -2039,7 +2037,7 @@ test("Mini golf: a held arrow turns the aim until it is let go, and holding spac
 });
 
 test("Mini golf: a question mid-swing holds the meter with no stroke, one mid-roll stops the ball, and only Unpause game plays on", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openGolf(s);
   await s.page.keyboard.press(" ");
@@ -2090,7 +2088,7 @@ test("Mini golf: a question mid-swing holds the meter with no stroke, one mid-ro
 });
 
 test("Mini golf: a full round saves its total as its course's best, a lower one replaces it, a higher one does not, each course keeps its own, and Reset clears them all", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 9 });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 9 });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await openGolf(s);
   const title = s.page.locator("#activities-title");
@@ -2156,7 +2154,7 @@ test("Mini golf: a full round saves its total as its course's best, a lower one 
 });
 
 test("Mini golf running breaks no content-security rule and logs no error", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   const consoleErrors = [];
   s.page.on("console", (m) => {
@@ -2179,7 +2177,7 @@ test("Mini golf running breaks no content-security rule and logs no error", asyn
 });
 
 test("saved Activities values that do not hold up fall back to their defaults", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: -5, hideActivities: "yes", lastActivity: 5, activityPlayedSnake: -5, activityPlayedGolf: 1.9, activityPlayedBugs: "soon", activityOrder: "bogus" });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: -5, hideActivities: "yes", lastActivity: 5, activityPlayedSnake: -5, activityPlayedGolf: 1.9, activityPlayedBugs: "soon", activityOrder: "bogus" });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   const looks = await pageLooks(s);
   assert.equal(looks.activityBestSnake, 0, "a negative best is none");
@@ -2191,13 +2189,13 @@ test("saved Activities values that do not hold up fall back to their defaults", 
   assert.equal(looks.lastActivity, "", "a last pick that is not a string is none");
   assert.ok(await s.page.locator("#btn-activities").isHidden(), "and the die stays hidden");
 
-  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, activityBestSnake: 3.7 } }));
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 3.7 } }));
   const again = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   assert.equal((await pageLooks(again)).activityBestSnake, 3, "a best is a whole number");
 });
 
 test("Back to default turns Show Activities back off and keeps the best scores", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12, lastActivity: "snake", hideActivities: false });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12, lastActivity: "snake", hideActivities: false });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await iconUsable(s, "a skill screen with the switch saved on");
   await s.page.click("#btn-looks");
@@ -2213,7 +2211,7 @@ test("Back to default turns Show Activities back off and keeps the best scores",
 });
 
 test("Reset best scores asks once inside the window, then writes 0", async (t) => {
-  savedLooks(t, { welcomeSeen: true, activityBestSnake: 12, activityPlayedBugs: 1700000000000, activityOrder: "az" });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, activityBestSnake: 12, activityPlayedBugs: 1700000000000, activityOrder: "az" });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   await listScoringSnake(s, 3);
@@ -2236,7 +2234,7 @@ test("Reset best scores asks once inside the window, then writes 0", async (t) =
 });
 
 test("Show Activities in User Preferences hides the die on the dashboard and on a skill screen", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const dash = await openSession(await suite.browser(), { t, workflow: "dashboard" });
   await pastTheIntro(dash);
   await iconUsable(dash, "the dashboard");
@@ -2262,7 +2260,7 @@ test("Show Activities in User Preferences hides the die on the dashboard and on 
 });
 
 test("switching Show Activities off mid-game closes the window, paused", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await startGame(s);
   // The open window makes the gear unreachable by pointer, so the switch is
@@ -2319,7 +2317,7 @@ test("a running game breaks no content-security rule and logs no error", async (
 });
 
 test("Rapids Run plays in the real window: its board's shape and Planny's skimmer big enough to read, Enter starts a round without leaving fire on, held arrows steer until let go and held up or down change the speed, held space fires until let go, a pause lets go of every key and holds the river still, space plays on, and the last life lost saves the best and the furthest dam", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   // The foes, bolts, buoys and crates are cleared before every tick and the
@@ -2463,7 +2461,7 @@ test("Rapids Run plays in the real window: its board's shape and Planny's skimme
 });
 
 test("Ghoul Rush plays in the real window: its board's shape and Planny big enough to read, Enter starts a round without leaving fire on, held arrows run until let go, up jumps once a press (never on its repeat, never with the press that plays on), held space fires until let go, a pause lets go of every key and holds a jump mid-air, a click on the paused board plays on, a stage is picked with space, and the last life lost saves the best and the most stages cleared", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   // Every spawner spent and the monsters, bones and shockwaves cleared
@@ -2619,7 +2617,7 @@ test("Ghoul Rush plays in the real window: its board's shape and Planny big enou
 });
 
 test("Flock Dash plays in the real window: its board's shape, Enter starts a round, a held up arrow raises the leader until let go, a stray in front of the leader joins the flock, F goes full screen and back, and the last life lost saves the best and the furthest stage", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
   await handTicks(s);
   // The hazards and crates are cleared before every tick and the leader kept

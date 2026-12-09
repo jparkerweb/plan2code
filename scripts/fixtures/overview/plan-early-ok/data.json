@@ -1,0 +1,73 @@
+{
+  "picture": "plan",
+  "title": "Lunch Vote: the plan so far",
+  "progress": {
+    "phase": 5,
+    "of": 7,
+    "name": "Architecture"
+  },
+  "banner": {
+    "kind": "summary",
+    "text": "A small lunch vote, settled through the components."
+  },
+  "cards": [
+    {
+      "id": "s1",
+      "src": "step-1",
+      "state": "info",
+      "title": "A person votes",
+      "badge": "vote.js (route)",
+      "gist": "FR-1"
+    },
+    {
+      "id": "s2",
+      "src": "step-2",
+      "state": "info",
+      "title": "The winner shows",
+      "badge": "Page",
+      "gist": "FR-2"
+    },
+    {
+      "id": "fr1",
+      "src": "FR-1",
+      "state": "decided",
+      "title": "One vote per day"
+    },
+    {
+      "id": "fr2",
+      "src": "FR-2",
+      "state": "decided",
+      "title": "The winner at noon"
+    }
+  ],
+  "links": [
+    {
+      "from": "s1",
+      "to": "s2",
+      "kind": "unblocks"
+    }
+  ],
+  "rail": [
+    "Accounts"
+  ],
+  "sections": [
+    {
+      "id": "requirements",
+      "state": "filled"
+    },
+    {
+      "id": "architecture",
+      "state": "filled"
+    },
+    {
+      "id": "risks",
+      "state": "not-reached",
+      "fillsIn": "Phase 6"
+    },
+    {
+      "id": "phases",
+      "state": "not-reached",
+      "fillsIn": "Phase 7"
+    }
+  ]
+}

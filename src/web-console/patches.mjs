@@ -6,6 +6,7 @@ import path from "node:path";
 import { checkHelpers } from "./public/subagents.js";
 import { nowIso, SCHEMA } from "./files.mjs";
 import { TASK_LINE_RE } from "./spec-files.mjs";
+import { OVERVIEW_NAME_RE } from "./sessions.mjs";
 
 /* ----------------------------------------------------------- patch merge */
 
@@ -712,6 +713,10 @@ export function applyPatch(state, patch) {
   if (next.finish && !Object.hasOwn(patch, "finish") && asksSomething(patch.items, state.items)) {
     delete next.finish;
   }
+  // `ended` is only ever written while a finish is up, so a finish coming
+  // down (a "finish": null, or the removal above) means the ending was taken
+  // back: the session is live again, or every press would be refused.
+  if (next.ended && next.finish == null) delete next.ended;
   refuseQuestionPastNote(state, next);
   refuseQuestionPastAnswers(state, next, patch);
   return stampTimes(state, settleAgent(next, patch, state));
@@ -1241,6 +1246,13 @@ export function validate(state) {
     if (item.fill != null && (item.kind !== "text" || item.fill !== "note")) {
       problems.push(rule(at, "fill", 'only a text item can carry it, and its only value is "note"', { kind: "text", fill: "note" }));
     }
+    // A box that takes files beside its text (Themes' picture card), like the idea box.
+    if (item.attach != null && (item.kind !== "text" || item.attach !== true)) {
+      problems.push(rule(at, "attach", "only a text item can carry it, and its only value is true", { kind: "text", attach: true }));
+    } else if (item.attach === true && item.pattern != null) {
+      // A pattern makes the box one line, and a one-line box takes no files.
+      problems.push(rule(at, "attach", "cannot be combined with pattern: a pattern makes the box a single line, which takes no files", { kind: "text", attach: true }));
+    }
     // The page compiles it as the person types, and a pattern that does not
     // compile throws there, on every keystroke, with nothing on screen to say why.
     if (item.pattern != null) {
@@ -1275,6 +1287,10 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
+  // The Visual overview's state, answering the page's `__overview` send.
+  if (state.overview !== undefined) problems.push(...overviewProblems(state.overview));
+  // The `theme` console command's reset signal (state.theme = { reset }).
+  if (state.theme !== undefined) problems.push(...themeProblems(state.theme));
 
   // A note on a card is unanswered the moment no agent words follow it in its
   // thread. Once that is true, no patch may move past it except one that
@@ -1730,6 +1746,85 @@ export function loopSuggestProblems(v) {
       else p.push(...proseProblems(pick.why, `loopSuggest.picks[${i}].why`));
     }
   });
+  return p;
+}
+
+/**
+ * Problems with an `overview`: the Visual overview's state, answering the
+ * page's `__overview` send (console-overview.md). `drawing` at once, then
+ * `done` with the saved `file`, `where` (spec or machine), `drawn` (an ISO
+ * time) and `gaps` (the check's count), or `failed` with a one-line `reason`.
+ * `null` deletes it, through applyPatch()'s default case.
+ */
+export const OVERVIEW_STATES = ["drawing", "done", "failed"];
+export const OVERVIEW_PICTURES = ["map", "plan", "xray-explain", "xray-spots", "diagnose"];
+const OVERVIEW_KEYS = {
+  drawing: ["state", "picture"],
+  done: ["state", "picture", "file", "where", "drawn", "gaps"],
+  failed: ["state", "picture", "reason"],
+};
+const ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export function overviewProblems(v) {
+  const p = [];
+  const like = {
+    drawing: ' Like this: {"overview":{"state":"drawing","picture":"plan"}}',
+    done: ' Like this: {"overview":{"state":"done","picture":"plan","file":"plan.html","where":"spec","drawn":"2026-12-07T10:00:00.000Z","gaps":0}}',
+    failed: ' Like this: {"overview":{"state":"failed","picture":"plan","reason":"The plan has no phases yet."}}',
+  };
+  const right = like[isPlainObject(v) && OVERVIEW_STATES.includes(v.state) ? v.state : "done"];
+  const bad = (field, rule) => p.push(`overview.${field} ${rule}.${right}`);
+  if (!isPlainObject(v)) return ["overview must be an object." + right];
+  if (!OVERVIEW_STATES.includes(v.state)) {
+    bad("state", 'must be "drawing", "done" or "failed"');
+    return p;
+  }
+  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "xray-explain", "xray-spots" or "diagnose"');
+  for (const k of Object.keys(v)) {
+    if (!OVERVIEW_KEYS[v.state].includes(k)) bad(k, `is not a field of a ${v.state} overview; leave it out`);
+  }
+  if (v.state === "done") {
+    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, diagnosis.html or xray-<name>.html");
+    if (v.where !== "spec" && v.where !== "machine") bad("where", `must be "spec" (the spec's overviews/ folder) or "machine" (this project's folder on this machine)`);
+    if (typeof v.drawn !== "string" || !ISO_TIME_RE.test(v.drawn) || !Number.isFinite(Date.parse(v.drawn))) bad("drawn", "must be an ISO time, the moment the picture was saved");
+    if (!Number.isInteger(v.gaps) || v.gaps < 0) bad("gaps", "must be an integer of 0 or more, the check's count");
+  }
+  if (v.state === "failed") {
+    if (!oneLine(v.reason, 200)) bad("reason", "must be one line of 1 to 200 characters");
+    else p.push(...proseProblems(v.reason, "overview.reason"));
+  }
+  return p;
+}
+
+/**
+ * A Themes skill draft's file name: a bare name in the session folder (no
+ * separator), "draft-" then letters, digits, ".", "_" or "-", ending .json.
+ * The prefix keeps a draft off the session's own files (draft.json holds the
+ * page's unsent text, state.json the session).
+ */
+export function isDraftName(v) {
+  return typeof v === "string" && v.length <= 100 && /^draft-[A-Za-z0-9._-]*\.json$/.test(v) && !v.includes("..");
+}
+
+/**
+ * Problems with a `theme`: the signal the `console.mjs theme` command writes.
+ * `reset` (an ISO time) is `theme default`: an open page switches to Default.
+ * `draft` is a preview: null, or the file name of a Themes skill draft in the
+ * session folder, which /theme.css serves until the person picks a theme. At
+ * least one of the two.
+ */
+export function themeProblems(v) {
+  const right = ' Like this: {"theme":{"reset":"2026-12-06T10:00:00.000Z"}} or {"theme":{"draft":"draft-1.json"}}';
+  if (!isPlainObject(v)) return ["theme must be an object." + right];
+  const p = [];
+  for (const key of Object.keys(v)) if (key !== "reset" && key !== "draft") p.push(`theme.${key} is not a known field; only "reset" and "draft" are taken.` + right);
+  if (!("reset" in v) && !("draft" in v)) p.push("theme needs a reset or a draft." + right);
+  const r = v.reset;
+  if ("reset" in v && (typeof r !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(r) || !Number.isFinite(Date.parse(r)))) {
+    p.push("theme.reset must be an ISO time string." + right);
+  }
+  if ("draft" in v && v.draft !== null && !isDraftName(v.draft)) {
+    p.push("theme.draft must be null or a bare file name in the session folder, draft-<name>.json." + right);
+  }
   return p;
 }
 

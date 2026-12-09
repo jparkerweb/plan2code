@@ -1,0 +1,49 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/lunch-vote",
+    "--source",
+    "specs/lunch-vote/PLAN-DRAFT-20261206.md"
+  ],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "columns": 4,
+    "tags": {
+      "card": 19,
+      "link": 4,
+      "gauge": 5,
+      "warning": 2,
+      "rail": 2,
+      "banner": 1,
+      "coverage": 6,
+      "progress": 0,
+      "placeholder": 0,
+      "gap-banner": 0,
+      "stamp": 1
+    },
+    "contains": [
+      "How it works",
+      "Requirement coverage",
+      "Risks, worst first",
+      "No mitigation",
+      "Open questions",
+      "Assumptions (2)",
+      "specs/lunch-vote/PLAN-DRAFT-20261206.md, last saved",
+      "Check:</b> passed"
+    ],
+    "absent": [
+      "Nothing delivers this",
+      "Drawn from the conversation",
+      "<script"
+    ]
+  }
+}

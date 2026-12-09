@@ -5,9 +5,9 @@
 See AGENTS.md for complete project documentation including:
 - Development commands and setup
 - Architecture overview
-- Workflow prompt reference
-- Plan2Code Loop CLI details
-- Code style and gotchas
+- Environment variables
+- Testing patterns
+- Deployment guides
 - Keeping this file current / Failure log
 - Section details in .agents-docs/
 

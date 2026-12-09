@@ -1,0 +1,6 @@
+{
+  "picture": "map",
+  "args": ["draw", "--picture", "map", "--data", "{fixture}/data.json", "--spec", "specs/visual-overview", "--source", "docs/map.md"],
+  "spec": "specs/visual-overview",
+  "expect": { "exit": 5, "error": "refused" }
+}
