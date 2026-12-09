@@ -7,7 +7,7 @@ Paths: src/skill-scripts/**, scripts/test-skill-scripts.mjs, scripts/skill-scrip
 - Why: The Themes script's help said Exit codes: and test-skill-scripts.mjs failed once the prompt named the script.
 - Noted: 2026-12-06, implement-review
 
-### A Visual Overview picture that needs a card field beyond the envelope lists it in its fields.cardFields (read by checkData in overview-data.mjs) and type-checks it in its own cards rule.
+### A Visual overview picture that needs a card field beyond the envelope lists it in its fields.cardFields (read by checkData in overview-data.mjs) and type-checks it in its own cards rule.
 - Kind: convention
 - About: src/skill-scripts/overview-data.mjs, src/skill-scripts/overview-xray.mjs
 - Why: checkData refuses any card field not in the envelope list as unknown, so a picture's own field (the Explain picture's outside) is refused before its rule runs.

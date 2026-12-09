@@ -1,0 +1,36 @@
+# Web console page
+Paths: src/web-console/public/**
+
+### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
+- Kind: how-it-works
+- About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
+- Noted: 2026-11-17, implement-review
+
+### A keydown handler that dismisses an overlay with Escape calls preventDefault(), or the same press also closes a dialog that opens as the overlay goes.
+- Kind: correction
+- About: src/web-console/public/boot.js
+- Why: Escape on the wake-up also closed the Welcome, so a first-time person would never see it.
+- Noted: 2026-12-08, quick-task
+
+### A new dialog wider than 440px needs max-width: none next to its width, sized like the Notebook dialog (min(1200px, 90vw)); the base .modal caps every dialog at 440px, so a width alone has no effect.
+- Kind: correction
+- About: src/web-console/public/styles/learning.css, src/web-console/public/styles/pieces.css
+- Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
+- Noted: 2026-11-15, quick-task
+
+### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
+- Kind: correction
+- About: src/web-console/public/styles
+- Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
+- Noted: 2026-12-08, implement-review
+
+### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
+- Kind: convention
+- About: src/web-console/public/screens/cards.js
+- Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
+- Noted: 2026-12-07, quick-task
+
+### The tab strip nav#views also holds the persistent Visual Overview slot: renderViews() removes only .view-tab buttons and inserts tabs around the slot, so never call replaceChildren() on #views.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js
+- Noted: 2026-12-08, implement-review
