@@ -290,4 +290,4 @@ Work summary — tell user: sections updated, entries added/changed, files modif
 
 Suggested commit: the `command` from `commit-msg.mjs --subject "docs: update AGENTS.md with new learnings"`.
 
-Returning context: Run `/plan2code-init-update` again to make additional updates.
+Returning context (terminal only): Run `/plan2code-init-update` again to make more updates. On the web console this is never the `finish` `command` — a completed run's finish carries none (`notes/init.md`); the bare `/plan2code-init-update` is a stop's command, not a finished run's.

@@ -6,30 +6,30 @@
 .footer[hidden] { display: none; }
 
 /* Follows the Card width setting. */
-.dash { max-width: min(var(--card-width), 100%); padding-top: 8px; }
-.dash-title { margin: 6px 0 8px; font: 600 clamp(26px, 4vw, 36px)/1.1 var(--serif); }
-.dash-note { margin: 0 0 26px; font-size: var(--fs-base); color: var(--ink-2); }
+.dash { max-width: min(var(--card-width), 100%); padding-top: calc(8px * var(--density)); }
+.dash-title { margin: calc(6px * var(--density)) 0 calc(8px * var(--density)); font: 600 clamp(26px, 4vw, 36px)/1.1 var(--serif); }
+.dash-note { margin: 0 0 calc(26px * var(--density)); font-size: var(--fs-base); color: var(--ink-2); }
 /* First-run role nudge, shown until looks.json carries a role. */
 .dash-nudge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  margin: 0 0 18px;
+  gap: calc(10px * var(--density)) calc(14px * var(--density));
+  margin: 0 0 calc(18px * var(--density));
   font-size: var(--fs-md);
 }
 .dash-nudge-text { flex: 1 1 16em; }
 /* After the first launch: the two optional extras as one quiet line. */
-.dash-extras { margin: 0 0 14px; font-size: var(--fs-sm); color: var(--ink-3); }
-.dash-extras .btn { margin-left: 10px; }
+.dash-extras { margin: 0 0 calc(14px * var(--density)); font-size: var(--fs-sm); color: var(--ink-3); }
+.dash-extras .btn { margin-left: calc(10px * var(--density)); }
 .dash-extras-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .dash-extras-link:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
 /* Session meter at red: same slot, warn color. */
 /* Newer release: same slot, accent; the label opens the update modal, the x hides it for the session. */
 .dash-nudge.update-banner {
   position: relative;
-  padding-left: 40px;
-  padding-right: 40px;
+  padding-left: calc(40px * var(--density));
+  padding-right: calc(40px * var(--density));
   box-shadow: var(--glow);
 }
 .update-banner-open {
@@ -51,7 +51,7 @@
   top: 50%;
   right: 10px;
   transform: translateY(-50%);
-  padding: 0 6px;
+  padding: 0 calc(6px * var(--density));
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -64,19 +64,19 @@
 .update-banner-dismiss:hover { background: var(--accent-line); }
 /* Wide enough for the command on one line beside Copy; wraps when narrow. */
 #update-modal { max-width: 720px; }
-.update-steps { margin: 0 0 12px; padding-left: 1.4em; color: var(--ink); }
-.update-steps li { margin: 4px 0; }
+.update-steps { margin: 0 0 calc(12px * var(--density)); padding-left: 1.4em; color: var(--ink); }
+.update-steps li { margin: calc(4px * var(--density)) 0; }
 /* Closed until the one command did not work. */
-.update-more { margin: 10px 0 0; }
+.update-more { margin: calc(10px * var(--density)) 0 0; }
 .update-more summary { cursor: pointer; color: var(--ink-2); }
 .update-more summary:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-.update-more p { margin: 8px 0 4px; color: var(--ink-2); }
+.update-more p { margin: calc(8px * var(--density)) 0 calc(4px * var(--density)); color: var(--ink-2); }
 /* The command and its Copy side by side. */
 .update-command {
-  margin: 6px 0 4px;
+  margin: calc(6px * var(--density)) 0 calc(4px * var(--density));
   display: flex;
   align-items: stretch;
-  gap: 10px;
+  gap: calc(10px * var(--density));
   flex-wrap: wrap;
 }
 .update-command code {
@@ -87,18 +87,18 @@
   background: var(--panel);
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dash-nudge-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.dash-nudge-actions { display: flex; align-items: center; gap: calc(8px * var(--density)); margin-left: auto; }
 .dash-working {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--density));
   width: fit-content;
-  margin-top: 10px;
-  padding: 7px 14px;
+  margin-top: calc(10px * var(--density));
+  padding: calc(7px * var(--density)) calc(14px * var(--density));
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
@@ -106,7 +106,7 @@
   font-weight: 600;
 }
 
-.dash-group { margin-bottom: 30px; }
+.dash-group { margin-bottom: calc(30px * var(--density)); }
 
 /* A switch: it filters live, not an answer. The real checkbox stays (visually
    hidden) so keyboard, focus ring and screen readers work. */
@@ -114,8 +114,8 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin: -12px 0 26px;
+  gap: calc(10px * var(--density));
+  margin: calc(-12px * var(--density)) 0 calc(26px * var(--density));
   font-size: var(--fs-sm);
   color: var(--ink-2);
   cursor: pointer;
@@ -149,28 +149,28 @@
 .dash-toggle:hover .dash-toggle-track { border-color: var(--accent-line); }
 
 .dash-group-title {
-  margin: 0 0 12px;
+  margin: 0 0 calc(12px * var(--density));
   border-bottom: 1px solid var(--rule);
-  padding-bottom: 8px;
+  padding-bottom: calc(8px * var(--density));
 }
 
 /* One card width, `--dash-cols` per row: card-rows.js picks the count so no
-   card sits alone, and centers a short last row. The 3 is a first-paint guess. */
+   card sits alone; a short last row starts at the left edge like the others.
+   The 3 is a first-paint guess. */
 .dash-grid {
   --dash-cols: 3;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: calc(12px * var(--density));
 }
 .dash-grid > .dash-card { flex: 0 0 calc((100% - (var(--dash-cols) - 1) * 12px) / var(--dash-cols)); min-width: 0; }
-.dash-grid.is-centered { justify-content: center; }
 
 /* A card is a button, so it carries the usual reset; panel look, lifts on hover. */
 .dash-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+  gap: calc(8px * var(--density));
+  padding: calc(16px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius);
   background: var(--panel);
@@ -190,13 +190,13 @@
 .dash-card.is-suggested { border-color: var(--accent); }
 .dash-card.is-going { border-color: var(--accent); opacity: 1; }
 
-.dash-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dash-card-head { display: flex; align-items: center; justify-content: space-between; gap: calc(8px * var(--density)); }
 .dash-card.is-suggested .dash-chip { --t: var(--accent); --t-line: var(--accent-line); }
 
 /* The card icon sheet: present for <use href>, never drawn itself. */
 .card-icons { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-.dash-card-title { display: flex; align-items: center; gap: 7px; font-size: var(--fs-base); font-weight: 600; }
+.dash-card-title { display: flex; align-items: center; gap: calc(7px * var(--density)); font-size: var(--fs-base); font-weight: 600; }
 .dash-card-icon {
   width: 16px;
   height: 16px;
@@ -215,9 +215,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  padding-top: 10px;
+  gap: calc(8px * var(--density));
+  margin-top: calc(4px * var(--density));
+  padding-top: calc(10px * var(--density));
   border-top: 1px solid var(--rule);
 }
 /* Wraps at the dashes, never cut off: a truncated command is no command. */
@@ -237,13 +237,13 @@
 /* -------------------------------------------------------- spec picker */
 
 /* Chips match the rail's items: a bordered lozenge lit on the current one. */
-.spec-pick { margin-bottom: 30px; }
-.spec-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.spec-pick { margin-bottom: calc(30px * var(--density)); }
+.spec-row { display: flex; flex-wrap: wrap; gap: calc(10px * var(--density)); }
 .spec-chip {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 14px;
+  gap: calc(3px * var(--density));
+  padding: calc(10px * var(--density)) calc(14px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius);
   background: var(--panel);
@@ -270,31 +270,31 @@
 
 /* What a picked handoff shows under the picker. */
 .handoff-preview {
-  margin: 0 0 30px;
-  padding: 18px 20px;
+  margin: 0 0 calc(30px * var(--density));
+  padding: calc(18px * var(--density)) calc(20px * var(--density));
   background: var(--panel);
   border: 1px solid var(--stage);
   border-radius: var(--radius);
 }
-.handoff-preview-title { font: 600 var(--fs-h2)/1.25 var(--serif); margin: 0 0 4px; }
-.handoff-preview-meta { margin: 0 0 14px; font-size: var(--fs-sm); color: var(--ink-3); }
+.handoff-preview-title { font: 600 var(--fs-h2)/1.25 var(--serif); margin: 0 0 calc(4px * var(--density)); }
+.handoff-preview-meta { margin: 0 0 calc(14px * var(--density)); font-size: var(--fs-sm); color: var(--ink-3); }
 .handoff-preview-label {
-  margin: 0 0 3px;
+  margin: 0 0 calc(3px * var(--density));
   color: var(--stage);
 }
-.handoff-preview-next { margin: 0 0 16px; font-size: var(--fs-md); color: var(--ink); }
-.handoff-preview-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.handoff-preview-next { margin: 0 0 calc(16px * var(--density)); font-size: var(--fs-md); color: var(--ink); }
+.handoff-preview-actions { display: flex; flex-wrap: wrap; gap: calc(10px * var(--density)); }
 .handoff-preview-actions .btn.danger { margin-left: auto; }
 .modal.handoff-read { width: min(960px, calc(100vw - 32px)); max-width: none; }
 .modal.handoff-read[open] { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
-.handoff-body { flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; }
+.handoff-body { flex: 1; min-height: 0; overflow-y: auto; margin-top: calc(8px * var(--density)); }
 .handoff-body.md { max-width: none; }
 .modal.handoff-read .modal-actions { flex: none; }
 
 /* Delete sits beside its chip (a button cannot hold a button); quiet until hover or focus. */
 .spec-chip-wrap { position: relative; display: flex; }
 .spec-chip-wrap.is-fixed .spec-chip:not(.is-sel) { opacity: 0.6; }
-.spec-chip-wrap .spec-chip { padding-right: 36px; }
+.spec-chip-wrap .spec-chip { padding-right: calc(36px * var(--density)); }
 .spec-chip-del {
   position: absolute;
   top: 6px;
@@ -321,12 +321,12 @@
 .spec-chip-del:disabled { cursor: default; opacity: 0.3; }
 /* A fixed bug's Delete is always shown, a pill at the chip's bottom right with
    room below the lines. The is-fixed dimming targets .spec-chip, so the pill stays full strength. */
-.spec-chip-wrap.is-fixed .spec-chip { padding-right: 14px; padding-bottom: 36px; }
+.spec-chip-wrap.is-fixed .spec-chip { padding-right: calc(14px * var(--density)); padding-bottom: calc(36px * var(--density)); }
 .spec-chip-del-label {
   position: absolute;
   right: 8px;
   bottom: 8px;
-  padding: 2px 10px;
+  padding: calc(2px * var(--density)) calc(10px * var(--density));
   border: 1px solid var(--warn);
   border-radius: var(--radius-pill);
   background: var(--panel);
@@ -341,10 +341,10 @@
 .spec-chip-del-label:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
 .spec-chip-del-label:disabled { cursor: default; opacity: 0.4; }
 .spec-chip-wrap.is-deleting .spec-chip { opacity: 0.5; }
-.delete-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; font-size: var(--fs-md); }
+.delete-facts { display: grid; grid-template-columns: auto 1fr; gap: calc(6px * var(--density)) calc(14px * var(--density)); margin: calc(14px * var(--density)) 0 0; font-size: var(--fs-md); }
 .delete-facts dt { color: var(--ink-3); }
 .delete-facts dd { margin: 0; overflow-wrap: anywhere; }
-.delete-confirm { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-md); }
+.delete-confirm { margin-top: calc(16px * var(--density)); display: flex; flex-direction: column; gap: calc(8px * var(--density)); font-size: var(--fs-md); }
 .delete-confirm[hidden] { display: none; }
 
 /* ------------------------------------------------- dashboard confirm */
@@ -359,7 +359,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--density));
   text-align: center;
   /* Focused controls land above the pinned bar: about .confirm-tail's height, keep in step. */
   scroll-padding-bottom: 96px;
@@ -367,7 +367,7 @@
 
 /* A smaller stage than the launching hero. */
 .confirm-stage { height: 130px; }
-.confirm-stage .sky .star { animation: star-fly var(--dur, 5s) linear var(--delay, 0s) infinite; }
+.confirm-stage .sky .star { animation: var(--sky-motion, star-fly) var(--dur, 5s) var(--sky-ease, linear) var(--delay, 0s) infinite; }
 
 .confirm-planny {
   position: absolute;
@@ -376,23 +376,23 @@
   width: 58px;
   height: 80px;
   transform: translateX(-50%);
-  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 6px 12px rgba(var(--shadow-ink), 0.35));
 }
 
-.confirm-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.dash-confirm .dash-title { margin: 2px 0 0; }
+.confirm-head { display: flex; align-items: center; gap: calc(8px * var(--density)); margin-top: calc(4px * var(--density)); }
+.dash-confirm .dash-title { margin: calc(2px * var(--density)) 0 0; }
 /* Prose stops at a readable measure; the controls keep the full width. */
 .confirm-about, .confirm-detail, .confirm-spec { max-width: 70ch; }
 .confirm-about { margin: 0; font-size: var(--fs-base); line-height: 1.55; color: var(--ink-2); }
 .confirm-detail { margin: 0; font-size: var(--fs-sm); color: var(--accent); }
 .confirm-spec { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .confirm-spec code { font-family: var(--mono); font-size: var(--fs-xs); }
-.confirm-rule { width: 100%; height: 0; margin: 6px 0 2px; border: 0; border-top: 1px solid var(--accent); }
-.confirm-review { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; color: var(--ink-2); cursor: pointer; }
+.confirm-rule { width: 100%; height: 0; margin: calc(6px * var(--density)) 0 calc(2px * var(--density)); border: 0; border-top: 1px solid var(--accent); }
+.confirm-review { display: flex; gap: calc(8px * var(--density)); align-items: center; margin: calc(4px * var(--density)) 0 calc(8px * var(--density)); color: var(--ink-2); cursor: pointer; }
 .confirm-review input { accent-color: var(--accent, currentColor); }
 .confirm-loop.is-off { color: var(--ink-3); cursor: default; }
-.confirm-loop-off { margin: -6px 0 8px; font-size: var(--fs-xs); color: var(--ink-3); font-style: italic; }
-.confirm-cmd { margin: 2px 0 0; }
+.confirm-loop-off { margin: calc(-6px * var(--density)) 0 calc(8px * var(--density)); font-size: var(--fs-xs); color: var(--ink-3); font-style: italic; }
+.confirm-cmd { margin: calc(2px * var(--density)) 0 0; }
 .confirm-cmd code {
   font-family: var(--mono);
   font-size: var(--fs-sm);
@@ -400,10 +400,10 @@
   background: var(--panel-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  padding: calc(4px * var(--density)) calc(10px * var(--density));
 }
-.confirm-cmd-note { margin-left: 8px; font-family: var(--mono); font-size: var(--fs-sm); color: var(--accent); }
-.confirm-actions { display: flex; gap: 10px; margin-top: 10px; }
+.confirm-cmd-note { margin-left: calc(8px * var(--density)); font-family: var(--mono); font-size: var(--fs-sm); color: var(--accent); }
+.confirm-actions { display: flex; gap: calc(10px * var(--density)); margin-top: calc(10px * var(--density)); }
 
 /* Command line and buttons as one bar pinned to the pane's bottom: .dash-confirm
    is the scroller, so the sticky last child stays in view past the Notebook box.
@@ -415,9 +415,9 @@
   z-index: var(--z-sticky);
   align-self: stretch;
   display: grid;
-  gap: 10px;
+  gap: calc(10px * var(--density));
   justify-items: center;
-  padding: 10px 0 6px;
+  padding: calc(10px * var(--density)) 0 calc(6px * var(--density));
   background: var(--bg);
   border-top: 1px solid var(--rule);
   box-shadow: var(--shadow-up);
@@ -430,25 +430,25 @@
 /* "Start with a note from your Notebook": the switch, then tabs beside a
    preview, its pictures each with a tick. Capped and left aligned (a document
    has a measure); its own frame sets it apart, so no rule. */
-.confirm-note-box { display: grid; gap: 8px; width: min(720px, 100%); text-align: left; margin-top: 12px; }
+.confirm-note-box { display: grid; gap: calc(8px * var(--density)); width: min(720px, 100%); text-align: left; margin-top: calc(12px * var(--density)); }
 .confirm-note-head {
   display: grid;
-  gap: 2px;
-  padding: 10px 12px;
+  gap: calc(2px * var(--density));
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
 }
-.confirm-note-head.is-on { padding: 8px 12px; }
-.confirm-note-switch { display: flex; gap: 10px; align-items: center; color: var(--ink); font-weight: 600; cursor: pointer; }
+.confirm-note-head.is-on { padding: calc(8px * var(--density)) calc(12px * var(--density)); }
+.confirm-note-switch { display: flex; gap: calc(10px * var(--density)); align-items: center; color: var(--ink); font-weight: 600; cursor: pointer; }
 .confirm-note-switch input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent, currentColor); }
-.confirm-note-hint { padding-left: 28px; font-size: var(--fs-sm); color: var(--ink-2); }
-.confirm-note { display: grid; grid-template-columns: minmax(130px, 200px) minmax(0, 1fr); gap: 10px; }
+.confirm-note-hint { padding-left: calc(28px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
+.confirm-note { display: grid; grid-template-columns: minmax(130px, 200px) minmax(0, 1fr); gap: calc(10px * var(--density)); }
 .confirm-note > .confirm-note-msg { grid-column: 1 / -1; }
 .confirm-note-msg { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
-.confirm-note-tabs { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.confirm-note-tabs { display: flex; flex-direction: column; gap: calc(4px * var(--density)); max-height: 320px; overflow-y: auto; }
 .confirm-note-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: calc(6px * var(--density));
+  padding: calc(6px * var(--density)) calc(10px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-md);
   background: var(--panel-2);
@@ -465,19 +465,19 @@
 .confirm-note-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .confirm-note-preview {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--density));
   align-content: start;
   min-width: 0;
   max-height: 320px;
   overflow-y: auto;
-  padding: 8px 10px;
+  padding: calc(8px * var(--density)) calc(10px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-md);
   background: var(--panel);
 }
 .confirm-note-text { font-size: var(--fs-md); max-width: 65ch; }
 .confirm-note-long { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--warn); }
-.confirm-note-pics { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.confirm-note-pics { display: flex; flex-wrap: wrap; gap: calc(8px * var(--density)); margin: 0; padding: 0; list-style: none; }
 .confirm-note-pic label { position: relative; display: block; cursor: pointer; }
 .confirm-note-pic img { display: block; width: 72px; height: 72px; object-fit: cover; border: 1px solid var(--rule-2); border-radius: var(--radius-sm); }
 .confirm-note-pic input { position: absolute; top: 4px; left: 4px; margin: 0; accent-color: var(--accent, currentColor); }
@@ -493,7 +493,7 @@
   margin: 4vh auto 0;
   text-align: center;
   display: grid;
-  gap: 12px;
+  gap: calc(12px * var(--density));
   justify-items: center;
 }
 
@@ -508,7 +508,7 @@
 }
 .launch-sky { opacity: 0.9; }
 /* The dock animates stars only while .is-flying; here the flight always runs. */
-.launch-stage .sky .star { animation: star-fly var(--dur, 5s) linear var(--delay, 0s) infinite; }
+.launch-stage .sky .star { animation: var(--sky-motion, star-fly) var(--dur, 5s) var(--sky-ease, linear) var(--delay, 0s) infinite; }
 
 .launch-planny {
   position: absolute;
@@ -516,6 +516,7 @@
   bottom: 26px;
   width: 74px;
   height: 102px;
+  /* Half the width, so not scaled by --density: it centers the figure. */
   margin-left: -37px;
   /* The flight keyframes carry the lean; a slower bob keeps a long wait from looking like rails. */
   animation:
@@ -543,10 +544,10 @@
 }
 .launch-hint { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); max-width: 46ch; }
 /* A saved pick nobody collected: the button that types continue. */
-.launch-reconnect { margin-top: 14px; }
+.launch-reconnect { margin-top: calc(14px * var(--density)); }
 .launch-reconnect[hidden] { display: none; }
 /* A line, never a banner: no border, no background, no icon. */
-.approval-tip { max-width: 70ch; margin: 18px 0 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-3); }
+.approval-tip { max-width: 70ch; margin: calc(18px * var(--density)) 0 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-3); }
 /* Under the cards it centers on the grid. */
 .dash > .approval-tip { max-width: 140ch; margin-inline: auto; text-align: center; }
 
@@ -554,35 +555,35 @@
 /* --------------------------------------------- the Implementation Loop */
 
 /* The setup screen: the confirm pane's width, with a left-aligned form. */
-.loop-setup { display: grid; justify-items: stretch; text-align: left; gap: 14px; }
+.loop-setup { display: grid; justify-items: stretch; text-align: left; gap: calc(14px * var(--density)); }
 .loop-setup .card-kicker, .loop-setup .dash-title, .loop-setup .confirm-spec { justify-self: start; }
-.loop-lines { display: grid; gap: 4px; }
+.loop-lines { display: grid; gap: calc(4px * var(--density)); }
 .loop-line { margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--ink-2); max-width: 75ch; }
-.loop-facts { display: grid; gap: 6px; margin: 0; padding: 12px 14px; background: var(--panel-2); border: 1px solid var(--rule); border-radius: var(--radius-md); }
-.loop-fact { display: grid; grid-template-columns: minmax(130px, 200px) 1fr; gap: 10px; font-size: var(--fs-sm); }
+.loop-facts { display: grid; gap: calc(6px * var(--density)); margin: 0; padding: calc(12px * var(--density)) calc(14px * var(--density)); background: var(--panel-2); border: 1px solid var(--rule); border-radius: var(--radius-md); }
+.loop-fact { display: grid; grid-template-columns: minmax(130px, 200px) 1fr; gap: calc(10px * var(--density)); font-size: var(--fs-sm); }
 .loop-fact dt { color: var(--ink-3); }
 .loop-fact dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
-.loop-form { display: grid; gap: 16px; }
-.loop-field { display: grid; gap: 6px; }
+.loop-form { display: grid; gap: calc(16px * var(--density)); }
+.loop-field { display: grid; gap: calc(6px * var(--density)); }
 .loop-label { margin: 0; font-weight: 600; font-size: var(--fs-md); }
 .loop-hint { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
-.loop-switch, .loop-radio { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: var(--fs-md); color: var(--ink-2); }
-.loop-switch input, .loop-radio input { accent-color: var(--accent, currentColor); margin-top: 3px; }
-.loop-radios { display: grid; gap: 6px; }
-.loop-radio-body { display: grid; gap: 1px; }
+.loop-switch, .loop-radio { display: flex; gap: calc(8px * var(--density)); align-items: flex-start; cursor: pointer; font-size: var(--fs-md); color: var(--ink-2); }
+.loop-switch input, .loop-radio input { accent-color: var(--accent, currentColor); margin-top: calc(3px * var(--density)); }
+.loop-radios { display: grid; gap: calc(6px * var(--density)); }
+.loop-radio-body { display: grid; gap: calc(1px * var(--density)); }
 .loop-radio-detail { font-size: var(--fs-sm); color: var(--ink-3); }
 .loop-switch.is-gray { opacity: 0.55; cursor: default; }
 .loop-switch[hidden] { display: none; }
 .loop-strength-none .linky { font-size: inherit; }
-.loop-strength-all { display: flex; align-items: center; gap: 10px; margin-top: 4px; font-size: var(--fs-sm); color: var(--ink-2); }
-.loop-strength-suggest { padding: 6px 12px; font-size: var(--fs-sm); }
+.loop-strength-all { display: flex; align-items: center; gap: calc(10px * var(--density)); margin-top: calc(4px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
+.loop-strength-suggest { padding: calc(6px * var(--density)) calc(12px * var(--density)); font-size: var(--fs-sm); }
 /* Suggest for me, waiting on the agent: the field stays visible under a veil with a spinner. */
 .loop-field.is-suggesting { position: relative; }
 .loop-field.is-suggesting > :not(.loop-suggest-overlay) { opacity: 0.45; pointer-events: none; }
-.loop-suggest-overlay { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; font-size: var(--fs-sm); color: var(--ink); background: color-mix(in srgb, var(--bg) 55%, transparent); border-radius: 8px; cursor: progress; }
+.loop-suggest-overlay { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: calc(10px * var(--density)); padding: calc(16px * var(--density)); text-align: center; font-size: var(--fs-sm); color: var(--ink); background: color-mix(in srgb, var(--bg) 55%, transparent); border-radius: var(--radius-md); cursor: progress; }
 .loop-suggest-overlay .spinner { margin: 0; flex: none; }
-.loop-strength-why { grid-column: 1 / -2; padding: 0 8px 8px 0; font-size: var(--fs-sm); color: var(--ink-3); overflow-wrap: anywhere; }
-.loop-strength-grid { position: relative; display: grid; gap: 6px; margin-top: 6px; }
+.loop-strength-why { grid-column: 1 / -2; padding: 0 calc(8px * var(--density)) calc(8px * var(--density)) 0; font-size: var(--fs-sm); color: var(--ink-3); overflow-wrap: anywhere; }
+.loop-strength-grid { position: relative; display: grid; gap: calc(6px * var(--density)); margin-top: calc(6px * var(--density)); }
 .loop-strength-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
 .loop-strength-line .step { fill: none; stroke: var(--ink-3); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
 .loop-strength-line .col { stroke-width: 2px; stroke-dasharray: 2 5; stroke-linecap: round; stroke-opacity: 0.18; }
@@ -591,11 +592,11 @@
 .loop-strength-line .col.lvl-2 { stroke: var(--lvl-2); }
 .loop-strength-line .col.lvl-3 { stroke: var(--lvl-3); }
 .loop-strength-rows { display: grid; gap: 0; }
-.loop-strength-head, .loop-strength-row { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(130px, 1.5fr) repeat(4, minmax(0, 1fr)) 64px; align-items: center; column-gap: 4px; font-size: var(--fs-md); }
+.loop-strength-head, .loop-strength-row { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(130px, 1.5fr) repeat(4, minmax(0, 1fr)) 64px; align-items: center; column-gap: calc(4px * var(--density)); font-size: var(--fs-md); }
 .loop-strength-row { min-height: 46px; }
-.loop-strength-chip { justify-self: center; font-size: var(--fs-xs); padding: 5px 9px; white-space: normal; text-align: center; line-height: 1.15; max-width: 100%; border-radius: 16px; /* one-off: a two-line chip, taller than a pill */ }
+.loop-strength-chip { justify-self: center; font-size: var(--fs-xs); padding: calc(5px * var(--density)) calc(9px * var(--density)); white-space: normal; text-align: center; line-height: 1.15; max-width: 100%; border-radius: var(--radius-lg); /* a two-line chip, taller than a pill */ }
 .loop-strength-chip.is-unmapped { opacity: 0.5; }
-.loop-strength-phase { overflow-wrap: anywhere; color: var(--ink); padding-right: 8px; }
+.loop-strength-phase { overflow-wrap: anywhere; color: var(--ink); padding-right: calc(8px * var(--density)); }
 .loop-strength-model { font-size: var(--fs-sm); color: var(--ink-3); overflow-wrap: anywhere; text-align: right; }
 .loop-strength-cell { --b: var(--lvl-0); position: relative; display: flex; align-items: center; justify-content: center; height: 46px; cursor: pointer; }
 .loop-strength-cell.lvl-1 { --b: var(--lvl-1); }
@@ -622,53 +623,53 @@
 @media (max-width: 620px) {
   .loop-strength-head, .loop-strength-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .loop-strength-spacer, .loop-strength-model { display: none; }
-  .loop-strength-phase { grid-column: 1 / -1; padding-top: 8px; }
+  .loop-strength-phase { grid-column: 1 / -1; padding-top: calc(8px * var(--density)); }
   .loop-strength-why { grid-column: 1 / -1; }
   .loop-strength-all { flex-wrap: wrap; }
-  .loop-strength-chip { font-size: var(--fs-2xs); padding: 4px 6px; gap: 4px; flex-wrap: wrap; justify-content: center; }
+  .loop-strength-chip { font-size: var(--fs-2xs); padding: calc(4px * var(--density)) calc(6px * var(--density)); gap: calc(4px * var(--density)); flex-wrap: wrap; justify-content: center; }
 }
-.loop-ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-left: 4px; }
+.loop-ticks { display: flex; flex-wrap: wrap; gap: calc(6px * var(--density)) calc(18px * var(--density)); margin-left: calc(4px * var(--density)); }
 .loop-text { max-width: 520px; width: 100%; }
 .loop-text.loop-narrow { width: 90px; }
 .loop-text.loop-param { width: 180px; }
-.loop-test { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.loop-test { display: flex; align-items: center; flex-wrap: wrap; gap: calc(10px * var(--density)); }
 .loop-test p { margin: 0; font-size: var(--fs-sm); }
-.loop-number { display: flex; align-items: center; gap: 10px; font-size: var(--fs-md); color: var(--ink-2); }
+.loop-number { display: flex; align-items: center; gap: calc(10px * var(--density)); font-size: var(--fs-md); color: var(--ink-2); }
 .loop-warn { margin: 0; font-size: var(--fs-sm); color: var(--warn); }
-.loop-start { display: grid; gap: 8px; justify-items: start; }
+.loop-start { display: grid; gap: calc(8px * var(--density)); justify-items: start; }
 .loop-why { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .loop-error { margin: 0; font-size: var(--fs-sm); color: var(--warn); }
-.loop-problems { margin: 0; padding-left: 18px; font-size: var(--fs-sm); color: var(--warn); }
+.loop-problems { margin: 0; padding-left: calc(18px * var(--density)); font-size: var(--fs-sm); color: var(--warn); }
 .loop-help { margin-left: auto; }
 
 /* A card the loop holds: a record with a tag, no inputs. */
-.card.is-loop-handled .loop-tag { margin: 0 0 4px; font-weight: 600; color: var(--accent); }
+.card.is-loop-handled .loop-tag { margin: 0 0 calc(4px * var(--density)); font-weight: 600; color: var(--accent); }
 .card.is-loop-locked .answered { opacity: 0.85; }
 
 /* The stop and finish screens the loop's end draws. */
-.loop-end { display: grid; gap: 14px; }
+.loop-end { display: grid; gap: calc(14px * var(--density)); }
 .loop-end-phases { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
-.loop-end-phases th, .loop-end-phases td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.loop-end-phases th, .loop-end-phases td { text-align: left; padding: calc(5px * var(--density)) calc(10px * var(--density)) calc(5px * var(--density)) 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .loop-end-phases code { font-family: var(--mono); font-size: var(--fs-xs); }
-.loop-end-files { margin: 0; padding-left: 18px; font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); }
+.loop-end-files { margin: 0; padding-left: calc(18px * var(--density)); font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); }
 .loop-end-heading, .loop-end .loop-line { overflow-wrap: anywhere; }
 .loop-end .loop-why, .loop-end .loop-advice { font-size: var(--fs-md); line-height: 1.5; max-width: 75ch; margin: 0; }
 /* Each button has a line under it saying what it does. */
-.loop-end-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-.loop-end-choice { display: grid; gap: 6px; align-content: start; justify-items: start; }
+.loop-end-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: calc(12px * var(--density)); }
+.loop-end-choice { display: grid; gap: calc(6px * var(--density)); align-content: start; justify-items: start; }
 .loop-end-choice .btn { max-width: 100%; }
 .loop-end-hint { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-2); }
 .loop-end-safe { margin: 0; font-size: var(--fs-md); color: var(--ink-2); }
-.loop-end-details { display: grid; gap: 10px; }
+.loop-end-details { display: grid; gap: calc(10px * var(--density)); }
 .loop-end-details > summary { cursor: pointer; font-size: var(--fs-md); color: var(--ink-2); }
-.loop-end-details[open] > summary { margin-bottom: 8px; }
+.loop-end-details[open] > summary { margin-bottom: calc(8px * var(--density)); }
 /* The Review Loop's end: the partial diff, the Suggestions pick and the finished screen. */
-.review-end-partial { display: grid; gap: 10px; }
+.review-end-partial { display: grid; gap: calc(10px * var(--density)); }
 .review-end-partial h3 { margin: 0; }
 .review-end-stats { margin: 0; }
-.review-end-diff { max-height: 420px; overflow: auto; border: 1px solid var(--rule); border-radius: 8px; }
-.review-end-suggestions { display: grid; gap: 6px; }
-.review-end-pick span { display: grid; gap: 2px; }
+.review-end-diff { max-height: 420px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius-md); }
+.review-end-suggestions { display: grid; gap: calc(6px * var(--density)); }
+.review-end-pick span { display: grid; gap: calc(2px * var(--density)); }
 .review-end-where { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); overflow-wrap: anywhere; }
 .review-end-note { margin: 0; }
 .confirm-note > .confirm-note-retry { justify-self: start; }

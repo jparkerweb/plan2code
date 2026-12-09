@@ -505,6 +505,12 @@ export const ALL_DONE_REST = "To start something else, run `/plan2code` in a new
 export const ALL_DONE_REST_IN_APP = "To start something else, paste `/plan2code` into the terminal panel below to open the dashboard.";
 export const DASHBOARD_COMMAND = "/plan2code";
 
+// The finish of an ended session, above its command: nothing on the page can
+// reach an agent any more, so the way on is a new conversation.
+export const ENDED_LINE = "This session has ended. To carry on, run this in the terminal, in a new conversation:";
+// The same under the app, whose terminal panel runs the agent itself.
+export const ENDED_LINE_IN_APP = "This session has ended. To carry on, paste this into the terminal panel below:";
+
 /**
  * Which hand-off a finish gets: a pause always offers its resume command, a
  * finish with a command offers it as the next step, and one without has
@@ -533,7 +539,7 @@ export function stopAction({ handoff } = {}) {
 }
 
 /**
- * Why a session-level button (Stop session, Back to the dashboard) cannot be
+ * Why a session-level button (Stop, Dashboard) cannot be
  * pressed right now, or null when it can. Both wait for the person's turn:
  * while Plan2Code has the ball it may be halfway through writing their last
  * answers into the files, and a request landing then is how a question ends up
@@ -561,16 +567,44 @@ const HOME_TITLES = {
   waiting: "Plan2Code is working on your answers. You can leave once it replies.",
 };
 
+// Why the Dashboard button is off where it used to be hidden: each says what
+// is going on and what to do instead, since a grayed button with no reason
+// reads as broken.
+export const HOME_OFF_TITLES = {
+  stopping: "A stop is under way. Its screen says when your place is saved and how to pick it up.",
+  paused: "This session is stopped. To pick it up, run the resume command on this page.",
+  gone: "Not connected to Plan2Code. Run /plan2code in a new conversation to open the dashboard.",
+  closed: "This session has closed. Run /plan2code in a new conversation to open the dashboard.",
+  // Inside the desktop app there is no new conversation to run it in: the
+  // app's bar reconnects, and the terminal panel takes the command.
+  goneApp: "Not connected to Plan2Code. Reconnect the console from the app's bar.",
+  closedApp: "This session has closed. Paste /plan2code into the terminal panel below to open the dashboard.",
+};
+
 /**
- * The top bar's Back to the dashboard button. Hidden on the dashboard itself,
- * on a finished screen (which carries its own way back) and while a stop is
- * under way; otherwise pressable on the person's turn, like Stop session.
- * Once pressed it waits for the page to turn, unless the agent has gone
- * adrift: then it comes back, and a second press is safe because the server
- * refuses a duplicate while the first is uncollected.
+ * The top bar's Back to the dashboard button. Hidden only on the dashboard
+ * itself (or with no workflow), and on an ended session, where nothing can
+ * take the press: everywhere else it stays in its place, so the
+ * buttons after it never slide. Mid-workflow it is pressable on the person's
+ * turn, like Stop. On a finished screen it is live when the finish offers the
+ * way home (`offered`, the page's dashboardLive()) and nothing is in flight;
+ * otherwise it is off, with a title that says why and what to do. Once
+ * pressed it waits for the page to turn, unless the agent has gone adrift:
+ * then it comes back, and a second press is safe because the server refuses
+ * a duplicate while the first is uncollected.
  */
-export function homeButtonState({ workflow, finished = false, stopping = false, homeward = false, adrift = false, warned = false, ...turn } = {}) {
-  if (!workflow || workflow === "dashboard" || finished || stopping) return { hidden: true, disabled: true, title: "" };
+export function homeButtonState({ workflow, ended = false, finished = false, offered = false, paused = false, inApp = false, stopping = false, homeward = false, adrift = false, warned = false, ...turn } = {}) {
+  // An ended session has nobody to take the press: nothing to draw.
+  if (!workflow || workflow === "dashboard" || ended) return { hidden: true, disabled: true, title: "" };
+  const off = (title) => ({ hidden: false, disabled: true, title });
+  if (finished) {
+    if (paused) return off(HOME_OFF_TITLES.paused);
+    if (turn.gone) return off(inApp ? HOME_OFF_TITLES.goneApp : HOME_OFF_TITLES.gone);
+    if (!offered) return off(inApp ? HOME_OFF_TITLES.closedApp : HOME_OFF_TITLES.closed);
+    if (turn.pendingResult) return off(HOME_TITLES.pending);
+    return { hidden: false, disabled: false, title: "Back to the dashboard, right here in this session." };
+  }
+  if (stopping) return off(HOME_OFF_TITLES.stopping);
   if (homeward && !adrift) return { hidden: false, disabled: true, title: "Opening the dashboard…" };
   const gate = turnGate(turn);
   return {
@@ -703,9 +737,11 @@ export function reviewOffer(fin) {
  * One offer button on a finish (review, done, commit, changelog, dashboard, launch). A press of
  * any of them is the session's one answer, so it locks every button until the
  * finish goes away, not just until the agent collects the send: `asked` is
- * the pressed one, which keeps its "requested…" label.
+ * the pressed one, which keeps its "requested…" label. On an ended session
+ * (`ended`) every one is off: nothing is left to take a press.
  */
-export function afterFinishButton(afterBuild, kind, pendingResult) {
+export function afterFinishButton(afterBuild, kind, pendingResult, ended = false) {
+  if (ended) return { asked: false, disabled: true };
   return { asked: afterBuild === kind, disabled: Boolean(afterBuild) || Boolean(pendingResult) };
 }
 
@@ -901,21 +937,28 @@ export function cardAvailability(entry, scan, sel, lookup = stateFor) {
 }
 
 // The cards whose confirm pane offers "Start with a note from your Notebook"
-// on Start fresh: the three that open on an idea box, and UI Prototype, whose
+// on Start fresh only: Pathfinder and Plan, which open on an idea box there
+// (on a picked spec they resume its map or draft), and UI Prototype, whose
 // request box it fills.
-const NOTE_FRESH_CARDS = new Set(["plan2code-0-pathfinder", "plan2code-1-plan", "plan2code-quick-task", "plan2code-ui-prototype"]);
+const NOTE_FRESH_CARDS = new Set(["plan2code-0-pathfinder", "plan2code-1-plan", "plan2code-ui-prototype"]);
 
 /**
  * Whether a lit card's confirm pane offers the Notebook switch: Pathfinder,
- * Plan, Quick Task and UI Prototype on Start fresh (no spec picked), Diagnose
- * whenever it is lit (it launches untargeted, so a picked spec does not
- * matter), and Revise plan on a picked spec with no plan change brief waiting
- * (a waiting brief is what that revision is about). Never on a grayed card,
+ * Plan and UI Prototype on Start fresh (no spec picked), Diagnose whenever it
+ * is lit (it launches untargeted, so a picked spec does not matter), Quick
+ * Task whenever it is lit except on a folder of saved prototypes (every other
+ * launch opens on its idea box; that one opens on a recap of the prototype),
+ * and Revise plan on a picked spec with no plan change brief waiting (a
+ * waiting brief is what that revision is about). Never on a grayed card,
  * never on any other card.
  */
 export function noteSwitchShows(entry, scan, sel) {
   if (!entry || !cardAvailability(entry, scan, sel).on) return false;
   if (entry.skill === "plan2code-diagnose") return true;
+  if (entry.skill === "plan2code-quick-task") {
+    const target = launchTarget(entry, sel);
+    return !(target && target.state === "unrecognized");
+  }
   if (NOTE_FRESH_CARDS.has(entry.skill)) return !sel;
   if (entry.skill === "plan2code-1b-revise-plan") return Boolean(sel) && sel.planChange !== true;
   return false;
@@ -1118,7 +1161,7 @@ export function staleLaunchFeedback(title, adrift, inApp = false) {
     quip: "Plan2Code is not running right now.",
     hint: inApp
       ? "Press Reconnect to agent below. Plan2Code will collect this launch and continue here."
-      : "Return to the terminal and type continue. Plan2Code will collect this launch and continue here.",
+      : "Return to the terminal and type continue web console. Plan2Code will collect this launch and continue here.",
   };
 }
 

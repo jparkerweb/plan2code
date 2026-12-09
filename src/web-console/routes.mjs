@@ -30,8 +30,8 @@ import {
 } from "./files.mjs";
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
-import { checkDocument, cleanupFindings, listPrototypes, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
-import { SHOTS_DIR_NAME, SHOT_NAME, shotType, isOpen } from "./patches.mjs";
+import { checkDocument, cleanupFindings, listOverviews, listPrototypes, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
+import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
 import { readLoopSetup, saveLoopSetup } from "./loop-setup.mjs";
@@ -50,11 +50,15 @@ import {
 import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, workflowLabel, workflowTitle } from "./public/answers.js";
 import { CHAT_LIMIT, CHAT_MAX_CHARS } from "./public/chat.js";
 import { cleanSetting, offered } from "./public/subagents.js";
-import { DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
+import { ACCENTS, DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
 import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
 import { followCounts, learningScan, learningState, writePause, writeTidyQuiet } from "./learning.mjs";
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
+import { buildTheme } from "./themes/build.mjs";
+import { checkTheme } from "./themes/check.mjs";
+import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, builtinShelf, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -90,14 +94,19 @@ const ROUTES = [
   { path: "/overview", method: "GET", run: overview },
   { path: "/agents-doc", method: "GET", run: agentsDoc },
   { path: "/prototypes", method: "GET", run: prototypesList },
+  { path: "/overviews", method: "GET", run: overviewsList },
   { path: "/prototype", method: "GET", run: prototypeDoc },
   { path: "/handoff", method: "GET", run: handoffDoc },
   { path: "/version", method: "GET", run: version },
+  { path: "/theme.css", method: "GET", run: themeCssGet },
   { path: "/state", method: "GET", run: stateGet },
   { path: "/events", method: "GET", run: events },
   { path: "/draft", method: "POST", origin: true, run: draft },
   { path: "/looks", method: "GET", run: looksGet },
   { path: "/looks", method: "POST", origin: true, run: looksPost },
+  { path: "/themes", method: "GET", run: themesGet },
+  { path: "/themes/copy", method: "POST", origin: true, run: themesCopy },
+  { path: "/themes/delete", method: "POST", origin: true, run: themesDelete },
   { path: "/subagents", method: "POST", origin: true, run: subagentsPost },
   { path: "/learning/pause", method: "POST", origin: true, run: learningPause },
   { path: "/learning/tidy-quiet", method: "POST", origin: true, run: learningTidyQuiet },
@@ -130,6 +139,7 @@ const ROUTES = [
   { path: "/submit", method: "POST", origin: true, run: submit },
   { path: "/open-link", method: "POST", origin: true, run: openLinkRoute },
   { path: "/open-prototype", method: "POST", origin: true, run: openPrototypeRoute },
+  { path: "/open-overview", method: "POST", origin: true, run: openOverviewRoute },
   { path: "/chat", method: "POST", origin: true, run: chat },
   { path: "/chat/decision", method: "POST", origin: true, run: chatDecision },
   { path: "/workspace", method: "GET", run: workspaceGet },
@@ -156,21 +166,23 @@ function noteEvent(dir, event) {
 
 export function handle(req, res, ctx) {
   const port = ctx.port();
+  if (!hostOk(req, ctx)) return send(res, 403, "", "text/plain");
+
+  // Before anything reads the path: strip the macOS app's frame prefix.
+  const framed = takeFramePrefix(req, ctx);
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
   const pathname = url.pathname;
-
-  if (!hostOk(req, port)) return send(res, 403, "", "text/plain");
 
   let gated = false;
   for (const route of ROUTES) {
     if (!route.open && !gated) {
-      if (!authed(req, ctx)) return send(res, 403, "Open the link the terminal printed.", "text/plain");
+      if (!framed && !authed(req, ctx)) return send(res, 403, "Open the link the terminal printed.", "text/plain");
       ctx.touch();
       gated = true;
     }
     if (route.path !== undefined ? pathname !== route.path : !route.match(pathname, req)) continue;
     if (route.method && req.method !== route.method) continue;
-    if (route.origin && !originOk(req, port)) return json(res, 403, { error: "bad origin" });
+    if (route.origin && !originOk(req, ctx)) return json(res, 403, { error: "bad origin" });
     try {
       return route.run(req, res, ctx, url);
     } catch (e) {
@@ -203,6 +215,15 @@ function signIn(req, res, ctx, url) {
   const given = url.pathname.slice(3).replace(/\/$/, "");
   if (!ctx.token || !timingSafeEq(given, ctx.token)) return send(res, 403, "Not found", "text/plain");
   ctx.touch();
+  // macOS WebKit gives the app's cross-site frame no cookie, Lax included, so
+  // the frame goes to its prefix instead (takeFramePrefix). A browser tab sends
+  // `Sec-Fetch-Dest: document` and keeps the cookie, so the prefix stays out of
+  // its address bar; a client that sends no such header gets the prefix.
+  const key = frameKey(ctx);
+  if (key && req.headers["sec-fetch-dest"] !== "document") {
+    res.writeHead(302, baseHeaders({ location: `/f/${key}/` }));
+    return res.end();
+  }
   res.writeHead(
     302,
     baseHeaders({
@@ -223,7 +244,9 @@ function signIn(req, res, ctx, url) {
 //   arrives over plain http, so None; Secure never comes back and every
 //   request after the sign-in is a 403: the app shows "its page did not show
 //   in this window". Lax, without Secure, is kept and sent there (measured in
-//   WebKitGTK 2.52 under both its cookie policies).
+//   WebKitGTK 2.52 under both its cookie policies). macOS WebKit drops even
+//   Lax in a cross-site frame, so signIn() sends the macOS app's frame to its
+//   path prefix instead (takeFramePrefix).
 function cookieSameSite(ancestor) {
   if (ancestor === "'none'") return "SameSite=Strict";
   if (ancestor === "tauri://localhost") return "SameSite=Lax";
@@ -322,6 +345,20 @@ function publicFile(req, res, ctx, url) {
   return send(res, 200, a.body, a.type, headers);
 }
 
+// The saved theme as a stylesheet (themes/store.mjs): empty for Default, so
+// Default is today's look by construction. Revalidated by ETag like the page's
+// own files; renderIndex() links it as /theme.css?v=<etag>. While the Themes
+// skill has a draft up (state.theme.draft), the draft is served instead.
+function themeCssGet(req, res, ctx) {
+  const { css, etag } = servedThemeCss(ctx, savedLooks());
+  const headers = { "cache-control": "no-cache", etag };
+  if (req.headers["if-none-match"] === etag) {
+    res.writeHead(304, baseHeaders(headers));
+    return res.end();
+  }
+  return send(res, 200, css, TYPES[".css"], headers);
+}
+
 // looks.json, re-read only when it changes: it is read into every page load.
 let looksSeen = { stamp: null, looks: null };
 function savedLooks() {
@@ -337,6 +374,95 @@ const escHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 let indexTemplate = null;
+
+// The Themes skill's draft on preview (`console.mjs theme --draft`): served in
+// place of the saved theme while state.theme.draft names a readable, unbroken
+// file directly in this session's folder, built with the person's highlight.
+// A themeId saved through POST /looks (a picker click, Use Default, the key,
+// the app's reset) dismisses the draft on show, until a different draft name
+// arrives, so every way back works during a preview. A broken or missing
+// draft falls back to the saved theme. While a draft is served, the theme
+// boot info (its halves, own highlight, sky) is the draft's too.
+let dismissedDraft = null;
+let draftMemo = { key: null, value: null };
+
+function draftName(ctx) {
+  let state = null;
+  try {
+    state = ctx.readState();
+  } catch {}
+  const name = state && state.theme && typeof state.theme === "object" ? state.theme.draft : null;
+  return isDraftName(name) ? name : null;
+}
+
+// { css, etag, theme, clashes } for the draft on preview, or null.
+function draftCss(ctx, looks) {
+  const name = draftName(ctx);
+  if (!name || name === dismissedDraft) return null;
+  // A different draft name ends the dismissal: an earlier draft shown again
+  // later is served again.
+  dismissedDraft = null;
+  const file = path.join(ctx.dir, name);
+  let st;
+  try {
+    st = fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+  if (!st.isFile() || st.size > THEME_MAX_BYTES) return null;
+  const accent = accentId(looks && looks.accent);
+  const key = `${file}:${st.size}:${st.mtimeMs}:${accent}`;
+  if (draftMemo.key === key) return draftMemo.value;
+  let value = null;
+  try {
+    const buf = fs.readFileSync(file);
+    const result = checkTheme(buf.toString("utf8"), { bytes: buf.length });
+    if (!result.broken && result.theme) {
+      const css = buildTheme(result.theme, { accentQuads: ACCENTS[accent] ?? ACCENTS[DEFAULT_ACCENT] }).css;
+      const etag = `"${crypto.createHash("sha1").update(`draft:${name}:${css}`).digest("base64url").slice(0, 20)}"`;
+      value = { css, etag, theme: result.theme, clashes: result.clashes || null };
+    }
+  } catch {}
+  draftMemo = { key, value };
+  return value;
+}
+
+// What /theme.css serves for this session and these looks: the draft on
+// preview, else the saved theme.
+function servedThemeCss(ctx, looks) {
+  return (ctx && draftCss(ctx, looks)) || themeCss(looks);
+}
+
+// /theme.css addressed by the ETag of what it serves for these looks.
+function themeHrefFor(looks, ctx) {
+  try {
+    return `theme.css?v=${servedThemeCss(ctx, looks).etag.replace(/"/g, "")}`;
+  } catch {
+    return "theme.css";
+  }
+}
+
+// The theme in use and its stylesheet's address, for the answers to GET and
+// POST /looks: the page swaps its link and follows the theme from these.
+function themeAnswer(looks, ctx) {
+  return { theme: themeInfo(looks, ctx), themeCss: themeHrefFor(looks, ctx) };
+}
+
+// The theme boot info for these looks: the saved theme's, or, while a draft
+// is on preview, the draft's under the saved theme's id and name (the picker
+// marks the saved card "in use", and Use Default reads that id).
+function themeInfo(looks, ctx) {
+  let theme = null;
+  try {
+    theme = themeBoot(looks);
+    const draft = ctx && draftCss(ctx, looks);
+    if (draft && theme) {
+      const boot = themeBootOf({ id: theme.id, name: theme.name, theme: draft.theme, clashes: draft.clashes }, looks);
+      if (boot) theme = boot;
+    }
+  } catch {}
+  return theme;
+}
 
 /**
  * The page, with everything the first paint needs already in it.
@@ -355,14 +481,24 @@ function renderIndex(ctx) {
   if (indexTemplate === null) indexTemplate = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
   const state = ctx.readState();
   const looks = savedLooks();
+  // The theme in use (Default when none is saved or the saved one is broken),
+  // or a Themes skill draft on preview.
+  const theme = themeInfo(looks, ctx);
   const boot = {
     ...ctx.stateFrame(state),
     draft: readJson(ctx.files.draft, {}),
     looks,
+    theme,
   };
   let htmlAttrs = "";
-  if (looks && (looks.theme === "light" || looks.theme === "dark")) htmlAttrs += ` data-theme="${looks.theme}"`;
-  if (looks && accentId(looks.accent) !== DEFAULT_ACCENT) {
+  // A one-half theme forces its half, whatever Mode says; otherwise Mode's
+  // light or dark choice, as before.
+  const onlyHalf = theme && theme.halves.length === 1 ? theme.halves[0] : null;
+  if (onlyHalf) htmlAttrs += ` data-theme="${onlyHalf}"`;
+  else if (looks && (looks.theme === "light" || looks.theme === "dark")) htmlAttrs += ` data-theme="${looks.theme}"`;
+  // A theme with its own highlight carries it in its stylesheet: the person's
+  // accent stays saved but is not painted.
+  if (looks && accentId(looks.accent) !== DEFAULT_ACCENT && !(theme && theme.fixedHighlight)) {
     htmlAttrs += ` data-looks-accent="${accentId(looks.accent)}"`;
   }
   // The same first-paint reasoning as the accent: a Wide user never sees the
@@ -375,6 +511,16 @@ function renderIndex(ctx) {
   if (looks && textSize(looks.textSize) !== DEFAULT_TEXT_SIZE) {
     htmlAttrs += ` data-text-size="${textSize(looks.textSize)}"`;
   }
+  // Moving art off: the first paint already holds the theme's art still.
+  if (looks && looks.movingArt === false) htmlAttrs += ' class="art-still"';
+  // The saved theme, named only when it is not Default, so today's first
+  // paint keeps its exact attributes.
+  if (looks && isThemeId(looks.themeId) && looks.themeId !== DEFAULT_THEME_ID) {
+    htmlAttrs += ` data-theme-id="${escHtml(looks.themeId)}"`;
+  }
+  // The theme's stylesheet, addressed by its ETag: the first paint already has
+  // the right theme, and a changed theme is never served from a stale cache.
+  const themeHref = themeHrefFor(looks, ctx);
   const title = (state && state.title) || "Session";
   const workflow = state && state.workflow;
   const json = JSON.stringify(boot).replace(/</g, "\\u003c");
@@ -382,6 +528,7 @@ function renderIndex(ctx) {
   // `$'` in the inserted text as patterns, and titles and state are free text.
   return indexTemplate
     .replace('<html lang="en">', () => `<html lang="en"${htmlAttrs}>`)
+    .replace('<link rel="stylesheet" id="theme-css" href="theme.css" />', () => `<link rel="stylesheet" id="theme-css" href="${themeHref}" />`)
     .replace(
       "<title>Plan2Code Console</title>",
       () => `<title>${escHtml(title)} · #${escHtml(String(ctx.sid).slice(-6))} · Plan2Code</title>`
@@ -470,9 +617,97 @@ function openPrototypeRoute(req, res, ctx) {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     const state = ctx.readState() || {};
     prototypeHtmlPath(state.worktree || state.project, specInView(state, body && body.spec), body && body.name)
-      .then((file) => {
+      .then(async (file) => {
         if (!file) return json(res, 404, { error: "no such prototype page" });
-        if (!openFile(file)) return json(res, 500, { error: "no browser could be started" });
+        const opened = await openFile(file);
+        // Nothing opened (no browser here, an opener that failed): a 200 with
+        // the reason and the full path, so the page can say why and offer it.
+        if (!opened.ok) return json(res, 200, { ok: false, reason: opened.reason, path: file });
+        return json(res, 200, { ok: true });
+      })
+      .catch(() => json(res, 500, { error: "no browser could be started" }));
+  });
+}
+
+// The Visual overview pictures: the spec's overviews/ files, then this
+// project's files on this machine (listOverviews() keeps each inside its
+// folder), as { files: [{ name, where, picture, saved }] }, or a 204 when there
+// are none. A missing or foreign spec lists the machine files only.
+function overviewsList(req, res, ctx, url) {
+  const state = ctx.readState() || {};
+  listOverviews(state.worktree || state.project, specInView(state, url.searchParams.get("spec")))
+    .then((files) => (files.length ? json(res, 200, { files }, { "cache-control": "no-store" }) : noContent(res)))
+    .catch(() => noContent(res));
+}
+
+// Which drawn picture this session already opened, by `<where>/<name>`: a
+// reload or a second tab must not open the same drawing again. Kept in the
+// session folder, the only place the server writes for this.
+const OVERVIEWS_OPENED_FILE = "overviews-opened.json";
+
+// The record as it is on disk now, `<where>/<name>` to a drawn time (claimed or
+// opened) or to { drawn, reason, path } (a failed try).
+function readOverviewsOpened(file) {
+  const saved = readJson(file, {});
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+}
+
+/**
+ * Claims one drawn picture for opening, or answers for a try already made: a
+ * claim or a success is { ok: true, already: true }, a failed try replays its
+ * answer with `replayed: true`. Null means claimed: the caller opens it. The
+ * read and the write run in one synchronous turn, so a second tab's request
+ * arriving while the opener starts finds the claim. Exported for tests.
+ */
+export function claimOverviewOpen(file, key, drawn) {
+  const seen = readOverviewsOpened(file);
+  const was = seen[key];
+  if (was === drawn) return { ok: true, already: true };
+  if (was && typeof was === "object" && was.drawn === drawn) return { ok: false, reason: was.reason, path: was.path, replayed: true };
+  try {
+    writeJsonAtomic(file, { ...seen, [key]: drawn });
+  } catch {}
+  return null;
+}
+
+/**
+ * Keeps a failed try with its answer, so a reload still shows the reason. The
+ * record is read again at write time, so entries other requests wrote while
+ * the opener ran stay, and a newer claim on the same picture is left alone.
+ * Exported for tests.
+ */
+export function recordOverviewFailure(file, key, drawn, { reason, path: where }) {
+  const now = readOverviewsOpened(file);
+  if (now[key] !== drawn) return;
+  try {
+    writeJsonAtomic(file, { ...now, [key]: { drawn, reason, path: where } });
+  } catch {}
+}
+
+// One overview opened in the person's default browser. The page names only
+// the spec, where (spec or machine) and a bare name; overviewPath() turns that
+// into a real path inside one of the two folders or refuses it. With `drawn`
+// (the time the agent's done patch carried), the same drawing opens once.
+function openOverviewRoute(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const state = ctx.readState() || {};
+    const b = body && typeof body === "object" ? body : {};
+    overviewPath(state.worktree || state.project, specInView(state, b.spec), b.where, b.name)
+      .then(async (file) => {
+        if (!file) return json(res, 404, { error: "no such overview" });
+        const key = `${b.where}/${b.name}`;
+        const drawn = typeof b.drawn === "string" && b.drawn ? b.drawn : null;
+        const openedFile = path.join(ctx.dir, OVERVIEWS_OPENED_FILE);
+        if (drawn) {
+          const answer = claimOverviewOpen(openedFile, key, drawn);
+          if (answer) return json(res, 200, answer);
+        }
+        const result = await openFile(file);
+        if (!result.ok) {
+          if (drawn) recordOverviewFailure(openedFile, key, drawn, { reason: result.reason, path: file });
+          return json(res, 200, { ok: false, reason: result.reason, path: file });
+        }
         return json(res, 200, { ok: true });
       })
       .catch(() => json(res, 500, { error: "no browser could be started" }));
@@ -556,6 +791,12 @@ function events(req, res, ctx, url) {
   req.on("close", () => {
     ctx.clients.delete(res);
     ctx.browsers = ctx.clients.size;
+    // The last page gone without its `/bye` (an app that crashed or was force
+    // quit, a killed browser) counts as a closed tab, so the server still stops
+    // two minutes later rather than at the end of the idle window. closedTab()
+    // acts only once no page is left; a reload reconnects at once, and its
+    // first request moves the deadline back.
+    ctx.closedTab();
   });
 }
 
@@ -587,6 +828,16 @@ function cleanLooks(input) {
   const out = {};
   for (const [k, v] of Object.entries(input)) {
     if (k === "__proto__" || k.length > 64) continue;
+    // A theme id only when it names a theme (else the page falls back to
+    // Default), and the Moving art switch only as true or false.
+    if (k === "themeId") {
+      if (isThemeId(v)) out[k] = v;
+      continue;
+    }
+    if (k === "movingArt") {
+      if (typeof v === "boolean") out[k] = v;
+      continue;
+    }
     const t = typeof v;
     if (t === "number" || t === "boolean" || (t === "string" && v.length <= 256)) out[k] = v;
     // The Activities' best scores alone take a key per game and per golf
@@ -600,13 +851,13 @@ function cleanLooks(input) {
 // localStorage is tied to the origin and the origin carries the ephemeral
 // port, so a new session on a new port starts on defaults. This file is the
 // copy that follows the app instead of the port.
-function looksGet(req, res) {
+function looksGet(req, res, ctx) {
   const saved = readJson(LOOKS_FILE, null);
   if (!saved || !saved.looks) return json(res, 404, { error: "no looks saved" });
-  return json(res, 200, saved);
+  return json(res, 200, { ...saved, ...themeAnswer(saved.looks, ctx) });
 }
 
-function looksPost(req, res) {
+function looksPost(req, res, ctx) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     // `set` carries only the keys one tab changed, merged onto what is on
@@ -614,13 +865,95 @@ function looksPost(req, res) {
     const set = body && body.set !== undefined ? cleanLooks(body.set) : null;
     const looks = set ? { ...(readJson(LOOKS_FILE, null)?.looks || {}), ...set } : cleanLooks(body && body.looks);
     if (!looks) return json(res, 400, { error: "looks must be an object of simple settings" });
+    // A theme pick brings the theme's default highlight with it; an accent the
+    // same write carries wins over it (the picker sends both).
+    if (set && Object.hasOwn(set, "themeId") && !Object.hasOwn(set, "accent")) {
+      const entry = isThemeId(set.themeId) ? readThemeById(set.themeId) : null;
+      const accent = entry && entry.theme ? highlightDefault(entry.theme) : null;
+      if (accent) looks.accent = accent;
+    }
     try {
       ensureDir(path.dirname(LOOKS_FILE));
       writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
     } catch (e) {
       return json(res, 500, { error: String(e.message) });
     }
-    return json(res, 200, { ok: true });
+    // A theme the person picked ends a Themes skill preview on this page.
+    if (set && Object.hasOwn(set, "themeId")) {
+      const name = draftName(ctx);
+      if (name) dismissedDraft = name;
+    }
+    return json(res, 200, { ok: true, ...themeAnswer(looks, ctx) });
+  });
+}
+
+// The picker's list (themes/store.mjs): Default first, then the other
+// built-ins, then Yours A to Z, each with what its card is drawn from. A broken
+// theme carries its reason and no card. A card carries still copies of its
+// page art and corner figure as data: addresses, never the theme's file.
+function themesGet(req, res) {
+  const looks = savedLooks();
+  const activeId = activeTheme(looks)?.id || DEFAULT_THEME_ID;
+  // A card shows the highlight applying it would give: the saved pick for the
+  // theme in use, the theme's own default (else the saved pick) for the rest.
+  const cardAccent = (e) => (e.id === activeId ? looks && looks.accent : (e.theme && highlightDefault(e.theme)) || (looks && looks.accent));
+  const themes = listThemes().map((e) => ({
+    id: e.id,
+    group: e.group,
+    name: e.name,
+    // The theme's own line about itself, and a built-in's shelf (starter,
+    // quiet or lively), for the first-run setup's detail and headings.
+    description: e.theme && typeof e.theme.description === "string" ? e.theme.description : "",
+    shelf: e.group === "builtin" ? builtinShelf(e.id.slice("builtin/".length)) : null,
+    broken: e.broken,
+    warnings: e.warnings,
+    clashes: e.clashes,
+    halves: e.theme ? ["light", "dark"].filter((h) => e.theme[h]) : [],
+    fixedHighlight: Boolean(e.theme && isFixedHighlight(e.theme.highlight)),
+    defaultAccent: e.theme ? highlightDefault(e.theme) : null,
+    card: e.theme ? themeCard(e.theme, cardAccent(e)) : null,
+  }));
+  return json(res, 200, { active: activeId, themes });
+}
+
+// Make a copy and Delete: the body's `id` is the only thing read from it, and
+// it must be a theme id. Neither writes into the session folder or the project.
+function themesWrite(req, res, act) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const id = body && typeof body === "object" ? body.id : undefined;
+    if (!isThemeId(id)) return json(res, 400, { error: "bad-id" });
+    try {
+      return json(res, 200, { ok: true, ...act(id) });
+    } catch (e) {
+      if (e instanceof ThemeError) return json(res, e.status, { error: e.code });
+      return json(res, 500, { error: String(e.message) });
+    }
+  });
+}
+
+function themesCopy(req, res) {
+  return themesWrite(req, res, (id) => ({ id: copyTheme(id) }));
+}
+
+// Deleting the theme in use switches looks.json to Default first, through the
+// same merge looksPost uses, then moves the file into .previous/. A delete the
+// store would refuse (a built-in, a missing file) is refused before the switch,
+// so it never changes the saved look.
+function themesDelete(req, res) {
+  return themesWrite(req, res, (id) => {
+    deletableThemePath(id);
+    const saved = readJson(LOOKS_FILE, null)?.looks || {};
+    let looks = saved;
+    if (saved.themeId === id) {
+      const fallback = readThemeById(DEFAULT_THEME_ID);
+      const accent = fallback && fallback.theme ? highlightDefault(fallback.theme) : null;
+      looks = { ...saved, themeId: DEFAULT_THEME_ID, ...(accent ? { accent } : {}) };
+      ensureDir(path.dirname(LOOKS_FILE));
+      writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks });
+    }
+    deleteTheme(id);
+    return { active: activeTheme(looks)?.id || DEFAULT_THEME_ID };
   });
 }
 
@@ -1430,7 +1763,8 @@ function upload(req, res, ctx) {
         id,
         kind: "image",
         path: file,
-        url: "/uploads/" + id + ".jpg",
+        // Page-relative, for the macOS app's frame prefix (takeFramePrefix).
+        url: "uploads/" + id + ".jpg",
         name: uploadLabel(req, "image.jpg"),
         size: buf.length,
       });
@@ -1532,7 +1866,7 @@ function uploads(req, res, ctx, url) {
     });
   }
   if (req.method === "DELETE") {
-    if (!originOk(req, ctx.port())) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req, ctx)) return json(res, 403, { error: "bad origin" });
     const m = UPLOAD_ANY_ROUTE.exec(req.url);
     const file = m && m[0] === pathname ? uploadPath(ctx, m[1], m[2]) : null;
     if (!file || !fs.existsSync(file)) return json(res, 404, { error: "not found" });
@@ -1602,15 +1936,29 @@ function recordSubmitted(state, actions) {
 }
 
 // A link the page inside the desktop app cannot open itself (open-link.mjs).
-// http and https only; the page shows the link to paste when this says no.
+// http and https only; when nothing opened, a 200 { ok: false, reason, path }
+// (path: the link) so the page can show why and the link to paste.
 function openLinkRoute(req, res) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
     const href = linkToOpen(body && body.url);
     if (!href) return json(res, 400, { error: "only http and https links open" });
-    if (!openLink(href)) return json(res, 500, { error: "no browser could be started" });
-    return json(res, 200, { ok: true, url: href });
+    openLink(href)
+      .then((opened) => (opened.ok ? json(res, 200, { ok: true, url: href }) : json(res, 200, { ok: false, reason: opened.reason, path: href })))
+      .catch(() => json(res, 500, { error: "no browser could be started" }));
   });
+}
+
+// A session marked ended (a Done press, or a stop after a real finish) takes
+// no more presses or chat messages. Read fresh from disk, never from the
+// cache: the stop that wrote it may have landed a moment ago.
+const ENDED_REPLY = { error: "ended", message: "This session has ended. Start a new conversation to carry on." };
+function stateEnded(ctx) {
+  try {
+    return Boolean(JSON.parse(fs.readFileSync(ctx.files.state, "utf8")).ended);
+  } catch {
+    return false;
+  }
 }
 
 function submit(req, res, ctx) {
@@ -1647,6 +1995,13 @@ function submit(req, res, ctx) {
         // One send is one agent turn. Writing over a result the agent has not
         // collected yet destroys everything in it, and the loss is silent: two
         // tabs, or one impatient second press, and an approval disappears.
+        // An ended session has no agent to collect a press, ever: refuse it
+        // and write nothing, so no answer is saved where nobody will look.
+        // Checked first: a press left uncollected there is never "on its way".
+        if (stateEnded(ctx)) {
+          refused = "ended";
+          return null;
+        }
         if (ctx.resultFlags().pending) {
           refused = "pending";
           return null;
@@ -1665,6 +2020,11 @@ function submit(req, res, ctx) {
           const state = JSON.parse(text);
           agentWrote = text !== ctx.stateText();
           state.phase = "submitted";
+          // Done on a finish ends the session: the agent still collects this
+          // press, and nothing after it may be saved.
+          if (!state.ended && body.actions.some((a) => a && a.i === "__done")) {
+            state.ended = { at: result.at, by: "done" };
+          }
           recordSubmitted(state, body.actions);
           return { state, text: writeJsonAtomic(ctx.files.state, state) };
         } catch {
@@ -1675,6 +2035,7 @@ function submit(req, res, ctx) {
     } catch (e) {
       refused = String(e.message);
     }
+    if (refused === "ended") return json(res, 409, ENDED_REPLY);
     if (refused === "pending") {
       return json(res, 409, {
         error: "pending",
@@ -1724,6 +2085,8 @@ function chat(req, res, ctx) {
     if (err && err.tooBig) return json(res, 413, { error: "too large" });
     if (err || !body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "bad" });
     const state = ctx.readState() || {};
+    // No agent will ever read a message on an ended session.
+    if (state.ended || stateEnded(ctx)) return json(res, 409, ENDED_REPLY);
     const current = currentConversation(ctx.chatEntries()).conversation;
 
     if (body.reset === true) {
@@ -2105,6 +2468,37 @@ function authed(req, ctx) {
   return c ? timingSafeEq(c, ctx.token) : false;
 }
 
+// The macOS app's frame signs in by the path prefix /f/<key>/, not a cookie:
+// its page, tauri://localhost, is cross-site to this server, and macOS WebKit
+// gives a cross-site frame no cookie at all (its third-party cookie blocking
+// has no switch). The key is a 128-bit hash of the token, so the token never
+// sits in the frame's address. Unlike the HttpOnly cookie, the page's own
+// script can read the key (location.pathname), so this relies on the page's
+// strict CSP keeping any other script out. Null outside the macOS app. Not a
+// host name such as <key>.localhost: macOS tries it on [::1] first, where
+// another process can listen on the same port and be handed the key.
+function frameKey(ctx) {
+  if (process.platform !== "darwin" || embedAncestor() !== "tauri://localhost" || !ctx.token) return null;
+  return crypto.createHash("sha256").update(ctx.token).digest("hex").slice(0, 32);
+}
+
+// True, with the prefix taken off req.url, for a request under the frame's
+// prefix. It comes off the raw `req.url`, before URL parsing, so the routes
+// that compare `req.url` with the parsed path (to refuse a `..` the parser
+// folded) still match. Only the first prefix comes off; a second is just a
+// path. The page uses only page-relative URLs, so it works at / in a browser
+// tab and under the prefix.
+const FRAME_PREFIX = /^\/f\/([^/]*)\//;
+
+function takeFramePrefix(req, ctx) {
+  const key = frameKey(ctx);
+  if (!key) return false;
+  const m = FRAME_PREFIX.exec(req.url);
+  if (!m || !timingSafeEq(m[1], key)) return false;
+  req.url = req.url.slice(m[0].length - 1);
+  return true;
+}
+
 /**
  * The DNS-rebinding defense, and the highest-value check in this file.
  *
@@ -2112,15 +2506,17 @@ function authed(req, ctx) {
  * 127.0.0.1 and then talk to this server as same-origin. That is not
  * theoretical: it is the exact shape of Vite's GHSA-vg6x-rcgg-rjx6.
  */
-function hostOk(req, port) {
+function hostOk(req, ctx) {
   const host = req.headers.host;
   if (!host) return false;
+  const port = ctx.port();
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
-function originOk(req, port) {
+function originOk(req, ctx) {
   const origin = req.headers.origin;
   if (!origin) return true; // same-origin fetches and plain navigations send none
+  const port = ctx.port();
   return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 

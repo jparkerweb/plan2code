@@ -148,6 +148,15 @@ port, and the filesystem as transport; this CLI is the whole agent surface.
           saved default ("web", "terminal" or null) and the rule for picking
           this session's interface. Follow the rule. --set saves the default
           for every skill in every project; ask clears it.
+  theme   default [--session <sid>]
+          The way back to the Default theme: saves it into looks.json and
+          switches the named session's page (or every live page of this
+          project) to it at once. Prints { ok, sessions }.
+  theme   --session <sid> --draft <draft-name.json> | --clear-draft
+          The Themes skill's live preview: --draft checks a draft file in
+          the session folder and puts it up on that page (exit 4 when it is
+          broken, nothing shown); --clear-draft takes it down. Saves nothing.
+          Prints { ok, draft }.
 
 ${workflowLines()}
 
@@ -180,6 +189,7 @@ export const HELP_TOPICS = {
   meter: "console-meter.md",
   trouble: "console-trouble.md",
   interface: "console-interface.md",
+  overview: "console-overview.md",
 };
 for (const f of fs.existsSync(path.join(HERE, "notes")) ? fs.readdirSync(path.join(HERE, "notes")) : []) {
   if (f.endsWith(".md")) HELP_TOPICS[f.slice(0, -3)] ??= `notes/${f}`;

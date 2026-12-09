@@ -1,23 +1,32 @@
 // Plan2Code Web Console - the Help dialog and the first-run Welcome (named so it is never confused with the pure help.js).
 
 import { looksReady, looks, saveLooks } from "../looks.js";
-import { page } from "../state.js";
+import { skyStars, themeSky } from "../art.js";
+import { hooks, page } from "../state.js";
 import { isDashboard, finish, agentAdrift } from "../selectors.js";
 import { releasesLink, el, copyButton, lightDismiss } from "../render.js";
 import { HELP_TABS, helpGroupStart, helpTabFor } from "../help.js";
 import { wireTabs } from "../tabs.js";
 import { CATALOG_GROUPS, SKILL_CATALOG } from "../answers.js";
+import { DEFAULT_THEME_ID } from "../themes.js";
 
 const $ = (id) => document.getElementById(id);
 
 // The first dashboard a person ever sees gets a Welcome dialog. Closing it by
 // any route (button, Esc, backdrop) saves looks.welcomeSeen, which rides in
 // looks.json like every other preference. Waits out the wake-up animation and
-// never lands on top of another open dialog.
+// never lands on top of another open dialog. A person who has never picked a
+// theme (still on Default) is offered the first-run setup after the hello.
+// Once the Welcome has been seen, the same moments may bring What's New after
+// an update (screens/whats-new.js, through a hook).
 export function maybeWelcome() {
-  if (!looksReady || looks.welcomeSeen === true || !page.S || !isDashboard() || finish() || page.wake) return;
+  if (!looksReady || !page.S || !isDashboard() || finish() || page.wake) return;
+  if (looks.welcomeSeen === true) {
+    hooks.maybeWhatsNew();
+    return;
+  }
   if (document.querySelector("dialog[open]")) return;
-  openWelcome();
+  openWelcome({ offerSetup: looks.themeId === DEFAULT_THEME_ID });
 }
 
 // Under the app the agent runs in the window's terminal panel, not a terminal.
@@ -26,8 +35,13 @@ function renderWelcomeTerminalHelp() {
   $("welcome-terminal-text").textContent = "If the page goes quiet, your agent may be asking permission in the terminal panel.";
 }
 
-export function openWelcome() {
+// Help's Show the welcome again offers the setup too, so a person can walk
+// through it again; What's New's Pick a theme opens it on a step (`at`).
+export function openWelcome({ offerSetup = true, at } = {}) {
   renderWelcomeTerminalHelp();
+  // The steps are screens/welcome-setup.js's, reached through a hook since a
+  // screen never imports another.
+  const focusTarget = hooks.startWelcome({ offerSetup, at });
   if ($("help-modal").open) $("help-modal").close();
   const slot = $("welcome-bot");
   if (!slot.firstElementChild) {
@@ -36,9 +50,28 @@ export function openWelcome() {
     bot.setAttribute("class", "planny is-point v1");
     slot.appendChild(bot);
   }
+  paintWelcomeSky();
   const dlg = $("welcome-modal");
   if (!dlg.open) dlg.showModal();
-  $("welcome-done").focus();
+  focusTarget.focus();
+}
+
+// The Welcome poster's sky. Default's is six still dots in the markup; a theme
+// with a sky of its own turns it into a sky like the dock's, its particles
+// drawn in the theme's shapes and moved by its motion (/theme.css), small and
+// slow to suit the poster. Back on Default, the six dots return.
+function paintWelcomeSky() {
+  const host = document.querySelector("#welcome-modal .welcome-sky");
+  if (!host) return;
+  const sky = themeSky();
+  if (sky && sky.themed) {
+    const flight = document.createElement("div");
+    flight.className = "sky welcome-flight";
+    flight.append(...skyStars({ count: 14, hotEvery: 5, dur: [6, 14], y: [6, 70], size: [2, 3] }, sky));
+    host.replaceChildren(flight);
+  } else if (host.querySelector(".welcome-flight")) {
+    host.replaceChildren(...Array.from({ length: 6 }, () => document.createElement("i")));
+  }
 }
 
 // Whether the two halves are actually talking, in the one place someone goes
@@ -58,8 +91,8 @@ function renderAbout() {
   } else if (agentAdrift()) {
     line.classList.add("is-bad");
     line.textContent = page.inApp
-      ? "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal panel; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, press continue in the line beside Planny to wake it."
-      : "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type continue there to wake it.";
+      ? "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal panel; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, press continue web console in the line beside Planny to wake it."
+      : "Right now: this page is fine, but Plan2Code has not checked in for a few minutes. Have a look at the terminal; it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type continue web console there to wake it.";
   } else {
     line.classList.add("is-good");
     line.textContent = "Right now: both halves are talking to each other.";
@@ -111,7 +144,9 @@ function renderFinishingDashboardHelp() {
   $("help-finishing-dashboard-text").replaceChildren(
     "A finished screen (never a stopped one) has a ",
     el("strong", null, "Back to the dashboard"),
-    " button. It turns this page back into the cards, in the same conversation, so the next step starts right here. Plan2Code listens for it for as long as the session is open. Once the session has closed, the app's own bar notices and offers to reconnect it, no command needed."
+    " button, and ",
+    el("strong", null, "Dashboard"),
+    " in the top bar stays where it was and does the same. It turns this page back into the cards, in the same conversation, so the next step starts right here. Where Stop was, a quiet Finished or Stopped says how the session ended. On a stopped screen, or once the session has closed, Dashboard is grayed, and pressing it says why and what to do instead. Plan2Code listens for it for as long as the session is open. Once the session has closed, the app's own bar notices and offers to reconnect it, no command needed."
   );
 }
 
@@ -188,7 +223,7 @@ function renderPlannyDoneHelp() {
 function renderFinishingStopHelp() {
   if (!page.inApp) return;
   $("help-finishing-stop-text").replaceChildren(
-    el("strong", null, "Stop session"),
+    el("strong", null, "Stop"),
     ", at the top, ends the session and saves your place. Any answers you have ready go with it, and Plan2Code gives you a command to pick up where you left off, to paste into the terminal panel."
   );
 }
@@ -209,7 +244,7 @@ let helpTabs = null;
 async function renderHelpVersion() {
   const slot = $("help-version");
   try {
-    const res = await fetch("/version", { cache: "no-store" });
+    const res = await fetch("version", { cache: "no-store" });
     const { version } = res.ok ? await res.json() : {};
     slot.replaceChildren(...(version ? [releasesLink("Plan2Code v" + version)] : []));
     slot.hidden = !version;
@@ -392,11 +427,14 @@ export function wireHelp() {
     if (looks.welcomeSeen !== true) {
       looks.welcomeSeen = true;
       saveLooks();
+      // A first Welcome speaks for this version: no What's New after it.
+      hooks.markVersionSeen();
     }
     $("btn-about").focus();
   });
   $("help-panels").addEventListener("click", (e) => {
-    if (e.target.closest && e.target.closest('[data-action="welcome"]')) openWelcome();
+    if (e.target.closest && e.target.closest('[data-action="welcome"]')) openWelcome({ offerSetup: true });
+    if (e.target.closest && e.target.closest('[data-action="whats-new"]')) hooks.openWhatsNewFromHelp();
   });
 
   $("btn-about").addEventListener("click", () => {

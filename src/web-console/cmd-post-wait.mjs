@@ -425,6 +425,14 @@ export async function cmdWait() {
   if (existing && !existing.consumedAt) return consume(dir, resultPath, existing, liveUrl(), pendingChat());
   const earlyChat = pendingChat();
   if (earlyChat.length) return deliverChat(dir, earlyChat, liveUrl());
+  // An ended session takes no more presses or messages (both answer 409), so
+  // nothing can arrive: say so at once, and never exit 20 into a resume of a
+  // session the agent already stopped.
+  if ((readJson(path.join(dir, "state.json")) || {}).ended) {
+    printOut(dir, { waiting: true, open: 0, ended: true });
+    process.exitCode = 10;
+    return;
+  }
   markWaiting(dir);
 
   // A stat every 50ms, and a read only when the file has moved. The old tick
@@ -501,10 +509,16 @@ export async function cmdWait() {
   const open = (state.items || []).filter((i) => i.required !== false && i.kind !== "notice" && isOpen(i)).length;
   const handle = listHandles(project).find((h) => h.sid === sid);
 
+  // A real finish is up on a live session and no button was pressed yet: the
+  // agent keeps waiting for it (console-finish.md) instead of ending its turn.
+  const fin = state.finish;
+  const button = Boolean(fin && !state.ended && !/^\s*paused\b/i.test(String(fin.headline || "")));
+
   // A workspace change alone never ends a slice: it rides on the next send.
   printOut(dir, {
     waiting: true,
     open,
+    ...(button ? { button: true } : {}),
     ...unansweredNote(dir, state),
     ...(handle && handle.url ? lineIfChanged(dir, handle.url) : {}),
   });

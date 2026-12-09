@@ -132,6 +132,7 @@ export const SHORTCUT_KEYS = Object.freeze([
   { id: "new-session", key: "n", shift: true },
   { id: "change-project", key: "o", shift: false },
   { id: "preferences", key: ",", shift: false },
+  { id: "use-default-theme", key: "d", shift: true },
 ]);
 
 /** The shortcut id a key press stands for, or null. `mac` picks Cmd over Ctrl. */

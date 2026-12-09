@@ -53,6 +53,8 @@ export function playWake({ stage, bot, target, skipEl, stir, onStart, onGlide, o
     const swallow = (e) => {
       if (hitsSkip(e)) return;
       if (e.key === "Escape") {
+        // Or the same press also closes the Welcome that opens as the run ends.
+        e.preventDefault();
         onSkipClick();
         return;
       }
@@ -106,6 +108,7 @@ export function playWake({ stage, bot, target, skipEl, stir, onStart, onGlide, o
     function start(e) {
       if (hitsSkip(e)) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         onSkipClick();
         return;
       }

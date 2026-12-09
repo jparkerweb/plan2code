@@ -25,6 +25,8 @@ Never write a model or vendor name in a brief, a report or a file, and never inv
 | Pathfinder research question, sketch | standard | medium |
 | Plan's PLAN-DRAFT cross-check against the conversation | standard | medium |
 | Lesson check (`lesson-check.md`) | standard | medium |
+| Visual overview: map, X-ray or Diagnose picture | standard | medium |
+| Visual overview: plan or revised plan picture | standard | high |
 | Review analysis, focused scope | standard | high |
 | Review analysis, branch or full scope, or touching security, auth or data | strongest | high |
 
@@ -56,6 +58,8 @@ On the web console the person picks a profile in the Subagents dialog. A `Helper
 | Thrifty | One step lighter in strength and effort; reviews never below standard |
 | Best | Strongest and high effort for everything except lookups, which stay light |
 | Match my session | No model or effort set on any helper, whatever the skill files say |
+
+Thrifty never lightens a visual overview helper: it runs as under Balanced. Best and Match my session apply as usual.
 
 ## Reporting
 

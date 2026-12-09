@@ -413,7 +413,7 @@ let songTicker = null;
 
 function songElement(name) {
   if (!songAudio.has(name)) {
-    const el = new Audio(`/${SONGS[name]}`);
+    const el = new Audio(SONGS[name]);
     el.preload = "auto";
     el.volume = 0;
     songAudio.set(name, el);

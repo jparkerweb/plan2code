@@ -63,6 +63,7 @@ import {
 import { stateFor } from "../spec-states.js";
 import { sound, soundOn, fadeSound, dropSounds } from "../sound.js";
 import { playWake } from "../boot.js";
+import { skyStars } from "../art.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -335,9 +336,8 @@ export function renderDashboard(main) {
 // Card width setting and the window both count; only a change is written.
 function fitCardRows(root) {
   for (const grid of root.querySelectorAll(".dash-grid")) {
-    const { cols, center } = steadyColumns(grid.children.length, grid.clientWidth);
+    const { cols } = steadyColumns(grid.children.length, grid.clientWidth);
     if (grid.style.getPropertyValue("--dash-cols") !== String(cols)) grid.style.setProperty("--dash-cols", String(cols));
-    grid.classList.toggle("is-centered", center);
   }
 }
 
@@ -387,11 +387,14 @@ function maybeWake() {
   page.wake = { cards: false, entered: false, typed: 0, timers: [], abort: new AbortController() };
   wakeHoldsChime = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (wakeHoldsChime && soundOn("snore")) {
-    snore = new Audio("/sleeping.mp3");
+    snore = new Audio("sleeping.mp3");
     snore.loop = true;
     snore.play().catch(() => {});
   }
   pilot.classList.add("is-waking");
+  // No Skip button until the Welcome has been seen, so a new person watches the
+  // intro once before being offered a way past it. Escape still skips.
+  stage.querySelector(".wake-skip").hidden = looks.welcomeSeen !== true;
   playWake({
     stage,
     bot: stage.querySelector(".wake-bot"),
@@ -709,7 +712,7 @@ async function pickUpHandoff(h) {
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(h.spec || "");
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [pickupAction(h)], reply: pickupReply(h) }),
@@ -741,7 +744,7 @@ async function readHandoff(h) {
   body.replaceChildren(el("p", "md-p", "Reading…"));
   $("handoff-modal").showModal();
   try {
-    const res = await fetch("/handoff?id=" + encodeURIComponent(h.id), { cache: "no-store" });
+    const res = await fetch("handoff?id=" + encodeURIComponent(h.id), { cache: "no-store" });
     if (res.status !== 200) throw new Error(String(res.status));
     mdInto(body, await res.text());
   } catch {
@@ -836,14 +839,14 @@ export function pendingNotePick(entry) {
 // grayed, so each must be read). Read only: GET /notepad never writes.
 async function readNoteTabs(state) {
   try {
-    const res = await fetch("/notepad", { cache: "no-store" });
+    const res = await fetch("notepad", { cache: "no-store" });
     if (!res.ok) throw new Error(String(res.status));
     const body = await res.json();
     const tabs = Array.isArray(body.tabs) ? body.tabs : [];
     const read = await Promise.all(
       tabs.map(async (t) => {
         try {
-          const r = await fetch("/notepad?tab=" + encodeURIComponent(t.id), { cache: "no-store" });
+          const r = await fetch("notepad?tab=" + encodeURIComponent(t.id), { cache: "no-store" });
           if (!r.ok) return null;
           const b = await r.json();
           return b && b.tab ? { text: typeof b.tab.text === "string" ? b.tab.text : "", images: Array.isArray(b.tab.images) ? b.tab.images : [] } : null;
@@ -1048,17 +1051,7 @@ export function renderConfirm(main, entry) {
 
   const stage = el("div", "launch-stage confirm-stage");
   const sky = el("div", "sky launch-sky");
-  const r = (a, b) => a + Math.random() * (b - a);
-  for (let i = 0; i < 16; i++) {
-    const star = el("i", "star" + (i % 5 === 0 ? " hot" : ""));
-    const dur = r(4, 10);
-    star.style.setProperty("--y", r(2, 98).toFixed(1) + "%");
-    star.style.setProperty("--p", r(0, 1).toFixed(3));
-    star.style.setProperty("--s", r(1.2, 2.4).toFixed(2) + "px");
-    star.style.setProperty("--dur", dur.toFixed(2) + "s");
-    star.style.setProperty("--delay", (-r(0, dur)).toFixed(2) + "s");
-    sky.appendChild(star);
-  }
+  sky.append(...skyStars({ count: 16, hotEvery: 5, dur: [4, 10], y: [2, 98], size: [1.2, 2.4] }));
   stage.appendChild(sky);
   const bot = $("planny").cloneNode(true);
   bot.removeAttribute("id");
@@ -1243,7 +1236,7 @@ export async function launchSkill(entry) {
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(target ? target.dir : "");
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1390,7 +1383,7 @@ async function sendDeleteHandoff(h) {
   const go = $("delete-go");
   go.disabled = true;
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [deleteHandoffAction(h)], reply: deleteHandoffReply(h) }),
@@ -1422,7 +1415,7 @@ async function sendDelete(spec) {
   const go = $("delete-go");
   go.disabled = true;
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [deleteAction(spec)], reply: deleteReply(spec) }),
@@ -1512,7 +1505,7 @@ function learningBanner(sc) {
 // quiet: the nudge simply stays, as it did before.
 async function quietTidyNudge() {
   try {
-    await postJson("/learning/tidy-quiet", {});
+    await postJson("learning/tidy-quiet", {});
   } catch {}
   redraw();
 }
@@ -1582,7 +1575,7 @@ export async function sendLearning(what) {
     if (what === "review" || what === "tidy") watchLearningBusy(busy);
   }
   try {
-    const res = await fetch("/submit", {
+    const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ actions: [learningAction(what)], reply: learningReply(what) }),

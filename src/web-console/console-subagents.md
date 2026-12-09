@@ -18,7 +18,7 @@ The standing rules:
 - **On:** hand independent work to helpers if your tools allow it, at most the stated number at once (advisory: your harness's limit applies). If your tools cannot start helpers at all, report one working-alone entry (below).
 - **Strength:** start each helper at the strength and effort `helper-strength.md` (in the skill's `references/`) gives for its job, following its fallback order; read it when you first start a helper. The word in the first line is the person's profile:
   - `balanced`: the table as written (default).
-  - `thrifty`: one step lighter in strength and effort; reviews never below standard.
+  - `thrifty`: one step lighter in strength and effort; reviews never below standard; drawing helpers excepted, per helper-strength.md.
   - `best`: strongest and high effort for every helper except lookups, which stay light.
   - `session`: set no model or effort on any helper.
   When your tools cannot set them, start the helper without.

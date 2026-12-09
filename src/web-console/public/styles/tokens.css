@@ -48,33 +48,66 @@
   --shadow-up: 0 -4px 14px rgba(29, 26, 23, 0.07);
   --scrim: rgba(29, 26, 23, 0.45);
   --field: #fbf9f6;
+  /* The rest have the same value in dark; both dark blocks still copy them, so
+     a one-half theme never leaks into the other half. The page background
+     slot: none, or a theme's gradient. */
+  --bg-image: none;
+  /* The welcome dialog's night sky, dark art over any theme: the sky and its
+     glow, the stars, Planny's shell and ink, and the text on the sky. */
+  --art-sky: #16181d;
+  --art-sky-2: #ffffff;
+  --art-star: #ffffff;
+  --art-shell: #1e2127;
+  --art-ink: #f0ece5;
+  --art-on: #ffffff;
+  --art-on-muted: rgba(255, 255, 255, 0.85);
+  --art-on-faint: rgba(255, 255, 255, 0.75);
+  /* The picture viewer, always dark: --overlay-glass is the r, g, b of its
+     light controls, used as rgb(var(--overlay-glass)) or with an alpha. */
+  --overlay-bg: rgba(8, 8, 8, 0.92);
+  --overlay-ink: #f4f1ec;
+  --overlay-line: rgba(255, 255, 255, 0.35);
+  --overlay-fill: rgba(0, 0, 0, 0.45);
+  --overlay-glass: 255, 255, 255;
+  /* The r, g, b of a drawn figure's shadow: rgba(var(--shadow-ink), 0.35). */
+  --shadow-ink: 0, 0, 0;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --serif: "Iowan Old Style", Charter, Cambria, Georgia, serif;
   --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
-  /* Shape: xs chips and focus rings, sm small controls, md inputs and rows,
-     --radius cards and dialogs. */
+  /* Shape: 2xs grip bars, xs chips and focus rings, sm small controls, md
+     inputs and rows, --radius cards and dialogs, lg a two-line chip. */
+  --radius-2xs: 2px;
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius: 10px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
   /* Layers (local 0/1/2 stacking keeps its literal). The skip link outranks the
-     arrival overlay so a keyboard user can still see it. */
+     arrival overlay so a keyboard user can still see it. A theme's art
+     (/theme.css) sits at --z-art, under every content layer. */
+  --z-art: -1;
   --z-sticky: 5;
   --z-pop: 40;
   --z-wake: 45;
   --z-toast: 46;
   --z-overlay: 50;
   --z-menu: 60;
+  /* Density: every padding, margin and gap length written in px is multiplied
+     by --density (a theme's compact or roomy), the spacing steps below too.
+     Borders, outlines, font sizes, layout widths (--card-width, --aside-h, the
+     250px rail) and drawings are not, nor a margin tied to one of them (half a
+     fixed width that centers it, a 1px border overlap). */
+  --density: 1;
   /* Spacing steps, for new work only. */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
+  --sp-1: calc(4px * var(--density));
+  --sp-2: calc(8px * var(--density));
+  --sp-3: calc(12px * var(--density));
+  --sp-4: calc(16px * var(--density));
+  --sp-5: calc(24px * var(--density));
+  --sp-6: calc(32px * var(--density));
   /* The column's width: the card, the pager and the documents. */
-  --card-width: 880px;
+  --card-width: 1440px;
   /* Type: text steps, h1 to h4, one poster size; weights 400, 600, 700 only. */
   --fs-2xs: calc(11px * var(--text-scale));
   --fs-xs: calc(12px * var(--text-scale));
@@ -99,8 +132,10 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-/* Card-width presets: must agree with CARD_WIDTHS in palette.js. */
+/* Card-width presets: must agree with CARD_WIDTHS in palette.js. Ultra wide
+   is the default (--card-width above), so the page writes no data-width for it. */
 :root[data-width="narrow"] { --card-width: 720px; }
+:root[data-width="comfortable"] { --card-width: 880px; }
 :root[data-width="wide"] { --card-width: 1080px; }
 :root[data-width="ultrawide"] { --card-width: 1440px; }
 :root[data-text-size="80"] { --text-scale: 0.8; }
@@ -150,6 +185,23 @@
     --scrim: rgba(0, 0, 0, 0.6);
     --field: #1b1816;
     --glow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+    /* The same as light: written here so a light-only theme's values never
+       reach dark (a theme's :root rule loses to this block). */
+    --bg-image: none;
+    --art-sky: #16181d;
+    --art-sky-2: #ffffff;
+    --art-star: #ffffff;
+    --art-shell: #1e2127;
+    --art-ink: #f0ece5;
+    --art-on: #ffffff;
+    --art-on-muted: rgba(255, 255, 255, 0.85);
+    --art-on-faint: rgba(255, 255, 255, 0.75);
+    --overlay-bg: rgba(8, 8, 8, 0.92);
+    --overlay-ink: #f4f1ec;
+    --overlay-line: rgba(255, 255, 255, 0.35);
+    --overlay-fill: rgba(0, 0, 0, 0.45);
+    --overlay-glass: 255, 255, 255;
+    --shadow-ink: 0, 0, 0;
     -webkit-font-smoothing: antialiased;
   }
 }
@@ -190,6 +242,23 @@
   --scrim: rgba(0, 0, 0, 0.6);
   --field: #1b1816;
   --glow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+  /* The same as light: written here so a light-only theme's values never
+     reach dark (a theme's :root rule loses to this block). */
+  --bg-image: none;
+  --art-sky: #16181d;
+  --art-sky-2: #ffffff;
+  --art-star: #ffffff;
+  --art-shell: #1e2127;
+  --art-ink: #f0ece5;
+  --art-on: #ffffff;
+  --art-on-muted: rgba(255, 255, 255, 0.85);
+  --art-on-faint: rgba(255, 255, 255, 0.75);
+  --overlay-bg: rgba(8, 8, 8, 0.92);
+  --overlay-ink: #f4f1ec;
+  --overlay-line: rgba(255, 255, 255, 0.35);
+  --overlay-fill: rgba(0, 0, 0, 0.45);
+  --overlay-glass: 255, 255, 255;
+  --shadow-ink: 0, 0, 0;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -209,6 +278,7 @@ html, body { height: 100%; overflow: hidden; }
 body {
   margin: 0;
   background: var(--bg);
+  background-image: var(--bg-image);
   color: var(--ink);
   font: var(--fs-base)/var(--lh-body) var(--sans);
   display: grid;
@@ -241,7 +311,7 @@ body {
   top: 0;
   background: var(--panel);
   color: var(--ink);
-  padding: 10px 16px;
+  padding: calc(10px * var(--density)) calc(16px * var(--density));
   z-index: var(--z-menu);
   border-radius: 0 0 var(--radius) 0;
 }

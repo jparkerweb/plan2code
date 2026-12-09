@@ -364,7 +364,8 @@ function imageEntries(dirs) {
   return [...seen.values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-const imageUrl = (tab, id, thumb) => "/notepad/images/" + tab + "/" + id + (thumb ? ".thumb" : "") + ".jpg";
+// Page-relative, for the macOS app's frame prefix (routes.mjs, takeFramePrefix).
+const imageUrl = (tab, id, thumb) => "notepad/images/" + tab + "/" + id + (thumb ? ".thumb" : "") + ".jpg";
 
 /**
  * The tabs, as `[{ id, name, sent? }]` in order (`sent` only on a tab sent

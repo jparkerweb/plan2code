@@ -23,6 +23,7 @@ export function startLooks(boot) {
     if (looks.theme === "system") {
       applyLooks();
       renderSwatches();
+      hooks.themeChanged();
     }
   });
 
@@ -61,6 +62,8 @@ export function wireLooks() {
     radio.addEventListener("change", () => {
       looks.theme = radio.value;
       hooks.markSaved(fieldsetOf(radio), saveLooks());
+      // The theme cards draw the half now on screen.
+      hooks.themeChanged();
     });
   }
   // The top bar's text size: one step each way, the label back to 100%.
@@ -107,6 +110,11 @@ export function wireLooks() {
   $("looks-game-music").addEventListener("change", (e) => {
     looks.gameMusic = e.target.checked;
     if (!looks.gameMusic) hushMusic();
+    hooks.markSaved(fieldsetOf(e.target), saveLooks());
+  });
+  // Moving art: saved here; the art that reads it comes with the themes that carry art.
+  $("looks-moving-art").addEventListener("change", (e) => {
+    looks.movingArt = e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());
   });
   $("looks-skip-intro").addEventListener("change", (e) => {

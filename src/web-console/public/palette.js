@@ -243,7 +243,9 @@ export const CARD_WIDTHS = {
   ultrawide: { label: "Ultra wide", px: 1440 },
 };
 
-export const DEFAULT_CARD_WIDTH = "comfortable";
+// Ultra wide by default: the cards use the room a big screen has, and on a
+// smaller window they fit the space there is (max-width: min(var, 100%)).
+export const DEFAULT_CARD_WIDTH = "ultrawide";
 
 export function cardWidth(value) {
   return typeof value === "string" && Object.hasOwn(CARD_WIDTHS, value) ? value : DEFAULT_CARD_WIDTH;

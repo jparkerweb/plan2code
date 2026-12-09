@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "name": "Rosewood",
+  "author": "Plan2Code",
+  "description": "Low light and unhurried: dusky plum and warm parchment with rose, gold and soft teal, a pink moon behind the pines and slow sparks of light.",
+  "light": {
+    "colors": {
+      "page": "#faf4ed",
+      "panel": "#fffaf3",
+      "ink": "#464261",
+      "line": "#e9dccf",
+      "ok": "#286e60",
+      "warn": "#a3415c",
+      "working": "#8f5a0c"
+    },
+    "overrides": {
+      "ink-2": "#575279",
+      "ink-3": "#6b6688",
+      "lvl-0": "#686384",
+      "lvl-1": "#286983",
+      "lvl-1-soft": "#e1ecea",
+      "lvl-3": "#7657a1",
+      "lvl-3-soft": "#eee6ee",
+      "focus": "#7a5aa6"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#191724",
+      "panel": "#1f1d2e",
+      "ink": "#e0def4",
+      "line": "#35304d",
+      "ok": "#9bd4b4",
+      "warn": "#f083a2",
+      "working": "#f6c177"
+    },
+    "overrides": {
+      "ink-2": "#b9b5d4",
+      "ink-3": "#9893b6",
+      "lvl-0": "#9893b6",
+      "lvl-1": "#9ccfd8",
+      "lvl-1-soft": "#22323d",
+      "lvl-3": "#c4a7e7",
+      "lvl-3-soft": "#302946",
+      "focus": "#c4a7e7"
+    }
+  },
+  "highlight": "mauve",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(0 -18)'><circle cx='176' cy='64' r='52' fill='{{warn}}' fill-opacity='0.12'><animate attributeName='r' values='46;58;46' dur='6s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><circle cx='176' cy='64' r='36' fill='{{warn}}' fill-opacity='0.55'/><circle cx='164' cy='54' r='5' fill='{{page}}' fill-opacity='0.2'/><circle cx='188' cy='74' r='7' fill='{{page}}' fill-opacity='0.16'/><circle cx='184' cy='48' r='3' fill='{{page}}' fill-opacity='0.16'/><path d='M120 76L135.1 106.2H128.5L143.6 133.1H132.1L150.2 160H89.8L107.9 133.1H96.4L111.5 106.2H104.9Z' fill='{{ink-3}}' fill-opacity='0.55'/><path d='M222 56L240.7 93.4H232.5L251.2 126.7H237L259.4 160H184.6L207 126.7H192.8L211.5 93.4H203.3Z' fill='{{ink-3}}' fill-opacity='0.55'/><path d='M150 98L161.2 120.3H156.2L167.4 140.2H158.9L172.3 160H127.7L141.1 140.2H132.6L143.8 120.3H138.8Z' fill='{{ink-2}}' fill-opacity='0.9'/><path d='M196 86L209.3 112.6H203.5L216.8 136.3H206.7L222.6 160H169.4L185.3 136.3H175.2L188.5 112.6H182.7Z' fill='{{ink-2}}' fill-opacity='0.9'/><path d='M96 112L104.6 129.3H100.8L109.5 144.6H102.9L113.3 160H78.7L89.1 144.6H82.5L91.2 129.3H87.4Z' fill='{{ink-2}}' fill-opacity='0.9'/><rect x='60' y='159' width='180' height='30' fill='{{ink-2}}' fill-opacity='0.9'/></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.500' fill='{{warn}}' fill-opacity='0.22'/><circle cx='5' cy='5' r='1.700' fill='{{warn}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 1.5L5.900 4.100L8.500 5L5.900 5.900L5 8.500L4.100 5.900L1.500 5L4.100 4.100Z' fill='{{warn}}'/></svg>"
+    ],
+    "colors": [
+      "warn",
+      "working"
+    ],
+    "motion": "twinkle",
+    "idle": "moving",
+    "calm": true
+  }
+}

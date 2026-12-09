@@ -584,6 +584,31 @@ export const SKILLS = Object.freeze([
         "Writes down everything a new session would need, as a single document: what was decided, what is done, what is left. Use it when a conversation got long, a machine changed, or tomorrow-you deserves the context today-you has.",
     },
   }),
+  // Always the last card on the dashboard (a test holds it there): the
+  // dashboard draws cards in this list's order.
+  skill({
+    skill: "plan2code-themes",
+    workflow: "themes",
+    label: "Themes",
+    name: "Themes",
+    // Borrows UI Prototype's Planny: both are about how a screen looks.
+    pose: "ui-prototype",
+    builds: false, phased: false, metered: true, templates: false,
+    weight: 1, started: "Themes started", ran: "Themes run", resume: null,
+    subagents: null,
+    states: "any",
+    greyed: null,
+    card: {
+      group: "extra",
+      chip: "Utility",
+      title: "Themes",
+      icon: "themes",
+      blurb: "Make, preview and share looks for the console and the app.",
+      help: "Makes a theme from words, one of yours, a built-in or a picture, previews it live on this page, and saves, exports or imports it. See \"Themes\".",
+      about:
+        "A theme sets the whole look of this page and the app's window: colors, fonts, corners, spacing, a background and art, without moving anything. Describe what you want, start from one of yours or a built-in, or attach a picture to take colors from. Drafts show live on this page, and nothing lands in your themes until you keep one. It also exports a theme to your Downloads folder and imports one someone sent you, checking it first. Pick a saved theme in User Preferences, Appearance.",
+    },
+  }),
   // The agent-less setup page: opened by the `plan2code` command (or the app)
   // when no agent can run. It is a workflow, not a skill: no command, no card,
   // and every list derived from FLOW_SKILLS leaves it out (no card, no command,

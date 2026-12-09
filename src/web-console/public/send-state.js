@@ -14,6 +14,7 @@ import {
   agentAdrift,
   loopDriving,
   loopWaiting,
+  sessionEnded,
 } from "./selectors.js";
 import { finishPaused, noteAwaiting } from "./answers.js";
 import { page } from "./state.js";
@@ -40,6 +41,9 @@ function sendStateFor(hasPayload) {
     return finishPaused(finish())
       ? { disabled: true, why: "This session is stopped.", short: "Session stopped" }
       : { disabled: true, why: "This session is finished.", short: "Session finished" };
+  // An ended session (a send that raced the end can learn it before the
+  // finish arrives) has nobody left to send to either.
+  if (sessionEnded()) return { disabled: true, why: "This session has ended.", short: "Session ended" };
   if (page.gone) return { disabled: true, why: NOT_CONNECTED, short: "Not connected" };
   // The Implementation Loop answers for the agent: nothing to send until it
   // stops to ask the person something (FR-15, FR-14).

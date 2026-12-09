@@ -12,7 +12,7 @@
   transform: translateX(-50%);
   z-index: var(--z-toast);
   max-width: min(680px, calc(100vw - 32px));
-  padding: 9px 22px;
+  padding: calc(9px * var(--density)) calc(22px * var(--density));
   border: 1px solid var(--rule-2);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-2);
@@ -27,8 +27,8 @@
   from { opacity: 0; transform: translateX(-50%) translateY(7px); }
 }
 .banner.good { background: var(--ok-soft); color: var(--ok); }
-.banner .banner-hint { font-weight: 400; margin-right: 4px; }
-.banner .banner-action { margin: 0 0 0 10px; }
+.banner .banner-hint { font-weight: 400; margin-right: calc(4px * var(--density)); }
+.banner .banner-action { margin: 0 0 0 calc(10px * var(--density)); }
 .banner.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
 
 /* ------------------------------------------------------------- topbar */
@@ -36,13 +36,13 @@
 .topbar {
   background: var(--panel);
   border-bottom: 1px solid var(--rule);
-  padding: 14px 20px 0;
+  padding: calc(14px * var(--density)) calc(20px * var(--density)) 0;
 }
 
 .topbar-row {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: calc(24px * var(--density));
   flex-wrap: wrap;
 }
 .topbar-row.second {
@@ -51,31 +51,71 @@
   justify-content: space-between;
   border-top: 1px solid var(--rule);
   padding-top: 0;
-  gap: 16px;
+  gap: calc(16px * var(--density));
   min-height: 42px;
 }
-.row-left { display: flex; align-items: center; gap: 8px; }
+.row-left { display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .brief-btn { border-color: var(--rule-2); color: var(--ink-2); }
+/* Visual overview: quiet like Write a brief; hidden wherever no picture can
+   be drawn. It sits in the tab strip right before Ask, centered on the tabs'
+   line, and wraps with them. */
+.overview-slot { position: relative; display: inline-flex; align-self: center; flex: none; }
+.overview-slot:has(> .overview-btn[hidden]) { display: none; }
+.overview-btn { border-color: var(--rule-2); color: var(--ink-2); white-space: nowrap; }
+.overview-btn[hidden] { display: none; }
+.overview-btn:hover { color: var(--accent); border-color: var(--accent-line); }
+.overview-btn[aria-busy="true"] { color: var(--accent); border-color: var(--accent-line); }
 
-/* Back to the dashboard: a triangle in the highlight color. */
-.home-btn { border-color: var(--rule-2); display: inline-flex; align-items: center; justify-content: center; }
-/* As tall as Stop session beside it, with an icon's narrower sides. */
-.btn.home-btn { padding: 0 6px; align-self: stretch; margin-right: -8px; }
+/* Back to the dashboard: a quiet text button like Stop beside it, reading
+   "Dashboard" at every width; locked, it fades like any .btn.is-locked. */
+.home-btn { border-color: var(--rule-2); display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .home-btn[hidden] { display: none; }
-.home-btn svg { width: 16px; height: 16px; display: block; }
-.home-btn path { fill: var(--accent); stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
-.home-btn:hover:not(:disabled):not(.is-locked) { border-color: var(--accent-line); background: var(--accent-soft); }
-.home-btn:disabled path, .home-btn.is-locked path { fill: var(--ink-3); stroke: var(--ink-3); }
+.home-btn:hover:not(:disabled):not(.is-locked) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 
 /* Ending the session: quiet (never the next step), red only on hover (it
    saves, then stops, so it is not dangerous). */
 .stop-btn { border-color: var(--rule-2); color: var(--ink-2); }
 .stop-btn:hover:not(:disabled):not(.is-locked) { color: var(--warn); border-color: var(--warn); }
+
+/* Stop and its Finished or Stopped marker stack in one grid cell, as wide as
+   the widest word either ever shows, so swapping one for the other, or Stop
+   reading "Stopping…", moves nothing after them. The one not showing keeps its size but is invisible, which also takes
+   it out of the tab order and the accessibility tree. */
+.stop-slot { display: inline-grid; align-items: center; flex: none; }
+.stop-slot[hidden] { display: none; }
+.stop-slot > * { grid-area: 1 / 1; }
+.stop-slot > [hidden] { display: inline-block; visibility: hidden; }
+/* Holds the room for Stop's widest label from the start, taking no height. */
+.stop-slot::after {
+  content: "Stopping…";
+  grid-area: 1 / 1;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  padding: 0 calc(13px * var(--density));
+  border: solid transparent;
+  border-width: 0 1px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* The marker: quiet text in Stop's box, never a button (no hover, no press).
+   Not .stop-mark: that is the stopping dialog's step marks (ending.css). */
+.stop-marker {
+  padding: calc(7px * var(--density)) calc(13px * var(--density));
+  border: 1px solid transparent;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: center;
+  white-space: nowrap;
+  cursor: default;
+}
 .brief-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
 
 /* Subagents: hollow outline unlit, filled with the highlight color when lit. */
 .subagents-btn { border-color: var(--rule-2); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; }
-.btn.subagents-btn { padding: 0 6px; align-self: stretch; }
+.btn.subagents-btn { padding: 0 calc(6px * var(--density)); align-self: stretch; }
 .subagents-btn[hidden] { display: none; }
 .subagents-btn svg { width: 16px; height: 16px; display: block; }
 .subagents-btn .sa-link, .subagents-btn .sa-hub, .subagents-btn .sa-node { fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -90,15 +130,15 @@
 .subagents-btn:disabled .sa-hub,
 .subagents-btn:disabled .sa-node { stroke: var(--ink-3); fill: none; }
 
-.ident { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.ident { display: flex; align-items: baseline; gap: calc(12px * var(--density)); min-width: 0; }
 
 /* The session meter: a ring that fills with the points, in the level's color
    (the page's done / staged / careful variables, so both themes work). */
 .meter-slot { position: relative; flex: none; align-self: center; }
 .meter-pill {
   --m: var(--ok);
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 2px 10px 2px 3px;
+  display: inline-flex; align-items: center; gap: calc(7px * var(--density));
+  padding: calc(2px * var(--density)) calc(10px * var(--density)) calc(2px * var(--density)) calc(3px * var(--density));
   border: 1px solid color-mix(in srgb, var(--m) 40%, transparent);
   border-radius: var(--radius-pill);
   background: var(--panel);
@@ -120,28 +160,53 @@
 .meter-pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-pop);
   width: max-content; max-width: min(320px, calc(100vw - 32px));
-  padding: 10px 12px;
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
   background: var(--panel); color: var(--ink);
   border: 1px solid var(--rule-2); border-radius: var(--radius-md);
   box-shadow: var(--shadow-2);
 }
 .meter-pop[hidden] { display: none; }
-.meter-tip { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--ink-2); }
-.meter-once { margin: 0 0 8px; padding: 6px 8px; border-left: 3px solid var(--stage); font-size: var(--fs-sm); color: var(--ink); }
+/* The Visual overview popover: the meter popover's box, with a note, an Open
+   line for a picture already drawn, and Draw. The button sits in the tab
+   strip at the right of the row, so the popover hangs from the slot's right
+   edge and opens leftward, inside the window. */
+.overview-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-pop);
+  width: min(320px, calc(100vw - 32px));
+  display: flex; flex-direction: column; gap: calc(8px * var(--density));
+  padding: calc(10px * var(--density)) calc(12px * var(--density));
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+}
+.overview-pop[hidden] { display: none; }
+/* Where the tab strip wrapped and the slot sits too near the window's left
+   edge for that, the popover hangs from the slot's left edge instead
+   (screens/overview.js measures it on opening). */
+.overview-pop.from-left { left: 0; right: auto; }
+.overview-label { font-size: var(--fs-sm); color: var(--ink-2); }
+.overview-pop textarea { width: 100%; resize: vertical; font: inherit; font-size: var(--fs-sm); }
+.overview-drawing, .overview-existing { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.overview-drawing { padding-left: calc(8px * var(--density)); border-left: 3px solid var(--stage); }
+.overview-drawing[hidden], .overview-existing[hidden] { display: none; }
+.overview-existing { display: flex; align-items: center; justify-content: space-between; gap: calc(8px * var(--density)); }
+.overview-actions { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
+.meter-tip { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
+.meter-once { margin: 0 0 calc(8px * var(--density)); padding: calc(6px * var(--density)) calc(8px * var(--density)); border-left: 3px solid var(--stage); font-size: var(--fs-sm); color: var(--ink); }
 .meter-list {
-  list-style: none; margin: 0 0 8px; padding: 6px 0 0;
+  list-style: none; margin: 0 0 calc(8px * var(--density)); padding: calc(6px * var(--density)) 0 0;
   border-top: 1px solid var(--rule);
   max-height: 40vh; overflow-y: auto;
   font-size: var(--fs-xs); color: var(--ink-2);
 }
 .meter-list[hidden] { display: none; }
-.meter-list li { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; }
-.meter-fresh { margin: 0 0 8px; padding-top: 6px; border-top: 1px solid var(--rule); }
+.meter-list li { display: flex; justify-content: space-between; gap: calc(16px * var(--density)); padding: calc(2px * var(--density)) 0; }
+.meter-fresh { margin: 0 0 calc(8px * var(--density)); padding-top: calc(6px * var(--density)); border-top: 1px solid var(--rule); }
 .meter-fresh[hidden] { display: none; }
-.meter-fresh-text { margin: 0 0 6px; font-size: var(--fs-xs); color: var(--ink-2); }
+.meter-fresh-text { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-xs); color: var(--ink-2); }
 /* Under the app the whole note is one button: a press is the bar's New Session. */
-.meter-fresh-btn { display: block; width: 100%; margin: 2px 0 6px; }
-.meter-fresh-row .handoff-code { flex-basis: 180px; font-size: var(--fs-xs); padding: 6px 10px; }
+.meter-fresh-btn { display: block; width: 100%; margin: calc(2px * var(--density)) 0 calc(6px * var(--density)); }
+.meter-fresh-row .handoff-code { flex-basis: 180px; font-size: var(--fs-xs); padding: calc(6px * var(--density)) calc(10px * var(--density)); }
 .meter-item-points { flex: none; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* The spec in hand: small and muted so it never competes with the title. */
@@ -166,10 +231,10 @@ h1 {
 .progress-label {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: calc(12px * var(--density));
   font-size: var(--fs-sm);
   color: var(--ink-2);
-  margin-bottom: 5px;
+  margin-bottom: calc(5px * var(--density));
 }
 #progress-text { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .confidence { color: var(--ink-3); text-align: right; }
@@ -199,8 +264,8 @@ h1 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 18px 16px 16px;
+  gap: calc(8px * var(--density));
+  padding: calc(18px * var(--density)) calc(16px * var(--density)) calc(16px * var(--density));
   border-bottom: 1px solid var(--rule);
   background: var(--panel-2);
   text-align: center;
@@ -239,7 +304,7 @@ h1 {
   border-right: 1px solid var(--rule);
 }
 
-.sidebar, .main, .aside { overflow-y: auto; padding: 20px; min-height: 0; }
+.sidebar, .main, .aside { overflow-y: auto; padding: calc(20px * var(--density)); min-height: 0; }
 .sidebar { flex: 1; }
 .aside { border-left: 1px solid var(--rule); background: var(--panel-2); }
 
@@ -247,7 +312,7 @@ h1 {
    never pushes Previous / Next below the fold. The card alone shrinks and
    scrolls its contents; its frame and the pager stay put. */
 .main {
-  padding: 24px 28px;
+  padding: calc(24px * var(--density)) calc(28px * var(--density));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -261,7 +326,7 @@ h1 {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding-right: 20px;
+  padding-right: calc(20px * var(--density));
 }
 /* The dashboard menu and launching pane follow the card's rule: they are the
    column's whole contents, and without it the catalog is clipped at the fold. */
@@ -270,7 +335,7 @@ h1 {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding-right: 20px;
+  padding-right: calc(20px * var(--density));
 }
 
 /* The agent setup page is the column's whole contents too; it scrolls itself. */
@@ -302,22 +367,22 @@ h1 {
 /* A document is an ordinary scrolling column with no pinned furniture, so it
    wants room after its last line; the question column does not (space under
    the pager is dead space). */
-.main.is-doc { display: block; overflow-y: auto; padding-bottom: 40px; }
+.main.is-doc { display: block; overflow-y: auto; padding-bottom: calc(40px * var(--density)); }
 
 /* ------------------------------------------------------------ sidebar */
 
-.rail-group { margin-bottom: 22px; }
+.rail-group { margin-bottom: calc(22px * var(--density)); }
 
 .rail-title {
-  margin: 0 0 8px;
+  margin: 0 0 calc(8px * var(--density));
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: calc(8px * var(--density));
 }
 
 .rail-item {
   display: flex;
-  gap: 9px;
+  gap: calc(9px * var(--density));
   align-items: flex-start;
   width: 100%;
   text-align: left;
@@ -327,7 +392,7 @@ h1 {
   color: var(--ink-2);
   font: inherit;
   font-size: var(--fs-md);
-  padding: 7px 9px;
+  padding: calc(7px * var(--density)) calc(9px * var(--density));
   border-radius: 0;
   cursor: pointer;
   line-height: 1.35;
@@ -344,7 +409,7 @@ h1 {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.rail-mark { flex: none; width: 15px; text-align: center; font-size: var(--fs-xs); color: var(--ink-3); margin-top: 1px; }
+.rail-mark { flex: none; width: 15px; text-align: center; font-size: var(--fs-xs); color: var(--ink-3); margin-top: calc(1px * var(--density)); }
 .rail-mark.done { color: var(--ok); }
 .rail-mark.staged { color: var(--stage); font-weight: 700; }
 
@@ -356,7 +421,7 @@ h1 {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  margin-top: 5px;
+  margin-top: calc(5px * var(--density));
   background: var(--accent);
 }
 .rail-item.is-suggested:not([aria-current="true"]) { color: var(--ink); }
@@ -368,20 +433,20 @@ h1 {
 /* -------------------------------------------------------------- aside */
 
 .aside h2 {
-  margin: 0 0 12px;
+  margin: 0 0 calc(12px * var(--density));
 }
 
 .msg {
-  border-radius: var(--radius-md); padding: 10px 13px; margin-bottom: 9px; font-size: var(--fs-md);
+  border-radius: var(--radius-md); padding: calc(10px * var(--density)) calc(13px * var(--density)); margin-bottom: calc(9px * var(--density)); font-size: var(--fs-md);
   background: var(--panel); border: 1px solid var(--rule);
 }
 .msg.you { background: var(--stage-soft); border-color: transparent; }
 .msg.staged { border-style: dashed; border-color: var(--stage); background: transparent; }
 .msg-who {
-  margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px;
+  margin-bottom: calc(4px * var(--density)); display: flex; justify-content: space-between; gap: calc(8px * var(--density));
 }
 
-.msg-who .sent-wait { display: inline-flex; align-items: center; gap: 6px; }
+.msg-who .sent-wait { display: inline-flex; align-items: center; gap: calc(6px * var(--density)); }
 
 
 /* The note box takes the panel's leftover height, min 160px (scoped here). */
@@ -395,13 +460,13 @@ h1 {
   background: var(--accent-soft);
 }
 
-.attach-row { display: flex; align-items: center; margin: -4px 0 6px -13px; }
-.attach-row.is-under { margin: 6px 0 4px -13px; }
+.attach-row { display: flex; align-items: center; margin: calc(-4px * var(--density)) 0 calc(6px * var(--density)) calc(-13px * var(--density)); }
+.attach-row.is-under { margin: calc(6px * var(--density)) 0 calc(4px * var(--density)) calc(-13px * var(--density)); }
 .attach-row .btn.suggest-chip { margin: 0 0 0 auto; }
 .attach-row .suggest-nudge { margin-left: auto; }
-.attach-row .suggest-nudge + .suggest-chip { margin-left: 9px; }
-.msg .suggest-tag { margin-bottom: 4px; }
-.attach-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.attach-row .suggest-nudge + .suggest-chip { margin-left: calc(9px * var(--density)); }
+.msg .suggest-tag { margin-bottom: calc(4px * var(--density)); }
+.attach-tray { display: flex; flex-wrap: wrap; gap: calc(8px * var(--density)); margin-bottom: calc(10px * var(--density)); }
 .attach-thumb {
   position: relative;
   width: 72px; height: 72px; margin: 0;
@@ -435,26 +500,26 @@ h1 {
 .attach-remove:hover { opacity: 1; border-color: var(--accent); }
 .attach-overlay {
   position: absolute; inset: 0; z-index: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(3px * var(--density));
   background: color-mix(in srgb, var(--panel) 70%, transparent);
 }
 .attach-overlay.failed {
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   color: var(--ink-2); font-size: var(--fs-2xs); font-weight: 600; text-align: center;
 }
-.attach-overlay.failed .btn.xs { padding: 1px 6px; font-size: var(--fs-2xs); }
+.attach-overlay.failed .btn.xs { padding: calc(1px * var(--density)) calc(6px * var(--density)); font-size: var(--fs-2xs); }
 .attach-chip {
   width: 180px;
-  display: flex; align-items: center; gap: 8px;
-  padding: 0 26px 0 10px;
+  display: flex; align-items: center; gap: calc(8px * var(--density));
+  padding: 0 calc(26px * var(--density)) 0 calc(10px * var(--density));
 }
 .attach-chip-icon {
   flex: none; width: 24px; height: 24px;
   fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linejoin: round;
 }
-.attach-chip-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.attach-chip-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: calc(2px * var(--density)); }
 .attach-chip-badge {
-  padding: 0 5px; border-radius: var(--radius-xs);
+  padding: 0 calc(5px * var(--density)); border-radius: var(--radius-xs);
   font: 700 var(--fs-2xs)/1.5 var(--sans); letter-spacing: 0.04em; font-variant: small-caps;
   color: var(--ink); background: var(--accent-soft);
 }
@@ -484,14 +549,14 @@ h1 {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: #f4f1ec;
+  color: var(--overlay-ink);
 }
 .modal.picview[open] {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) 72px;
   grid-template-rows: minmax(0, 1fr) auto;
 }
-.modal.picview::backdrop { background: rgba(8, 8, 8, 0.92); }
+.modal.picview::backdrop { background: var(--overlay-bg); }
 .picview-img {
   grid-column: 2;
   grid-row: 1;
@@ -499,7 +564,7 @@ h1 {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  padding-top: 24px;
+  padding-top: calc(24px * var(--density));
 }
 .picview-step {
   grid-row: 1;
@@ -507,17 +572,17 @@ h1 {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--overlay-line);
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
+  background: var(--overlay-fill);
+  color: rgb(var(--overlay-glass));
   font: 600 var(--fs-h1)/1 var(--sans);
   cursor: pointer;
 }
 .picview-step.is-prev { grid-column: 1; }
 .picview-step.is-next { grid-column: 3; }
 .picview-step:hover,
-.picview-step:focus-visible { border-color: #fff; background: rgba(255, 255, 255, 0.14); }
+.picview-step:focus-visible { border-color: rgb(var(--overlay-glass)); background: rgba(var(--overlay-glass), 0.14); }
 .picview-step[hidden] { display: none; }
 .picview-bar {
   grid-column: 1 / -1;
@@ -525,17 +590,17 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 12px 16px 20px;
+  gap: calc(16px * var(--density));
+  padding: calc(12px * var(--density)) calc(16px * var(--density)) calc(20px * var(--density));
 }
-.picview-count { margin: 0; font-size: var(--fs-md); color: rgba(255, 255, 255, 0.8); }
-.btn.picview-close { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
-.btn.picview-close:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.picview-count { margin: 0; font-size: var(--fs-md); color: rgba(var(--overlay-glass), 0.8); }
+.btn.picview-close { background: rgba(var(--overlay-glass), 0.1); border-color: var(--overlay-line); color: rgb(var(--overlay-glass)); }
+.btn.picview-close:hover { background: rgba(var(--overlay-glass), 0.2); color: rgb(var(--overlay-glass)); }
 
 .msg.pending { border-style: dashed; border-color: var(--stage); background: transparent; }
-.ask-row .attach-chip { padding-right: 10px; }
+.ask-row .attach-chip { padding-right: calc(10px * var(--density)); }
 
-.footer-held { margin-top: 3px; color: var(--ink-2); font-size: var(--fs-sm); }
+.footer-held { margin-top: calc(3px * var(--density)); color: var(--ink-2); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------- footer */
 
@@ -543,8 +608,8 @@ h1 {
    centered; a long summary wraps and wide actions nudge the center instead of
    overlapping. The middle gives way first (ellipsis), summary and Send never. */
 .footer {
-  display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 18px;
-  padding: 13px 20px;
+  display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: calc(18px * var(--density));
+  padding: calc(13px * var(--density)) calc(20px * var(--density));
   background: var(--panel);
   border-top: 1px solid var(--rule);
 }
@@ -554,7 +619,7 @@ h1 {
    dialog. The notification pill covers it while it shows. */
 .footer-where {
   max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 2px 6px; border: 0; background: none;
+  padding: calc(2px * var(--density)) calc(6px * var(--density)); border: 0; background: none;
   font: inherit; font-size: var(--fs-xs); color: var(--ink-3);
   cursor: pointer;
 }
@@ -563,12 +628,12 @@ h1 {
 .where-project { color: var(--accent); font-weight: 600; }
 /* A folder is missing or the agent could not read one: the dialog says which. */
 .where-alert {
-  display: inline-block; width: 7px; height: 7px; margin-left: 6px;
+  display: inline-block; width: 7px; height: 7px; margin-left: calc(6px * var(--density));
   border-radius: 50%; background: var(--warn); vertical-align: 1px;
 }
 .footer-where:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-xs); }
 /* One line, so the track takes room from the middle instead of folding Send. */
-.footer-actions { display: flex; gap: 10px; align-items: center; grid-column: 3; justify-self: end; white-space: nowrap; }
+.footer-actions { display: flex; gap: calc(10px * var(--density)); align-items: center; grid-column: 3; justify-self: end; white-space: nowrap; }
 /* The dashboard: no summary, no Send, just the workspace label. */
 .footer.is-dash .footer-summary,
 .footer.is-dash .footer-actions { display: none; }
@@ -576,7 +641,7 @@ h1 {
 .footer.is-dash-done .footer-actions { display: none; }
 .footer.is-loop-idle .footer-summary,
 .footer.is-loop-idle .footer-actions { visibility: hidden; }
-.hint { font-size: var(--fs-sm); color: var(--ink-3); display: flex; align-items: center; gap: 7px; }
+.hint { font-size: var(--fs-sm); color: var(--ink-3); display: flex; align-items: center; gap: calc(7px * var(--density)); }
 /* A label; the full reason rides in the tooltip. */
 .hint-text { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; }
 
@@ -586,7 +651,7 @@ kbd {
   border: 1px solid var(--rule-2);
   border-bottom-width: 2px;
   border-radius: var(--radius-xs);
-  padding: 2px 5px;
+  padding: calc(2px * var(--density)) calc(5px * var(--density));
 }
 
 /* ------------------------------------------------------------ waiting */
@@ -598,7 +663,7 @@ kbd {
   text-align: center;
   color: var(--ink-2);
   display: grid;
-  gap: 12px;
+  gap: calc(12px * var(--density));
   justify-items: center;
 }
 .waiting-pane h2 { font: 600 var(--fs-h1)/1.3 var(--serif); color: var(--ink); margin: 0; }
@@ -616,10 +681,10 @@ button.waiting-jump { cursor: pointer; text-decoration: underline; text-decorati
 button.waiting-jump:hover { text-decoration-color: var(--accent); }
 /* Once work is under way Planny shrinks and the ring carries "still going". */
 .waiting-pane .pose-stage { height: 130px; transition: height var(--dur-3); }
-.waiting-pane h2 .waiting-spin { display: inline-block; width: 16px; height: 16px; vertical-align: 1px; margin-right: 10px; }
+.waiting-pane h2 .waiting-spin { display: inline-block; width: 16px; height: 16px; vertical-align: 1px; margin-right: calc(10px * var(--density)); }
 
 .spinner {
-  width: 30px; height: 30px; margin: 0 auto 20px;
+  width: 30px; height: 30px; margin: 0 auto calc(20px * var(--density));
   border: 3px solid var(--rule);
   border-top-color: var(--accent);
   border-radius: 50%;
@@ -639,10 +704,10 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 
 /* The ring in front of Planny's line, inline on a wrapped sentence's first
    line. [hidden] is needed because display here outranks the browser's. */
-.dock-spin { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+.dock-spin { display: inline-block; vertical-align: -2px; margin-right: calc(6px * var(--density)); }
 .dock-spin[hidden] { display: none; }
 
-.robot { font: var(--fs-xs)/1.25 var(--mono); color: var(--ink-3); white-space: pre; margin: 0 0 16px; }
+.robot { font: var(--fs-xs)/1.25 var(--mono); color: var(--ink-3); white-space: pre; margin: 0 0 calc(16px * var(--density)); }
 
 /* ------------------------------------------------------------ arrival */
 
@@ -661,11 +726,11 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 }
 .arrival.is-leaving { animation: arrival-out 0.3s ease-in both; }
 
-.arrival-box { text-align: center; padding: 24px; max-width: min(640px, 100vw - 32px); }
+.arrival-box { text-align: center; padding: calc(24px * var(--density)); max-width: min(640px, 100vw - 32px); }
 
 .rail-end-label { color: inherit; }
 .arrival-kicker {
-  margin: 0 0 10px;
+  margin: 0 0 calc(10px * var(--density));
   letter-spacing: 0.14em;
   color: var(--accent);
   animation: arrival-rise 0.45s 0.05s ease-out both;
@@ -691,7 +756,7 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
   display: block;
   height: 3px;
   width: 96px;
-  margin: 14px auto 0;
+  margin: calc(14px * var(--density)) auto 0;
   border-radius: var(--radius-pill);
   background: var(--accent);
   transform-origin: center;
@@ -699,14 +764,14 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 }
 
 .arrival-what {
-  margin: 16px 0 0;
+  margin: calc(16px * var(--density)) 0 0;
   font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--ink-2);
   animation: arrival-rise 0.45s 0.35s ease-out both;
 }
 .arrival-more {
-  margin: 4px 0 0;
+  margin: calc(4px * var(--density)) 0 0;
   font-size: var(--fs-md);
   color: var(--ink-3);
   animation: arrival-rise 0.45s 0.45s ease-out both;
@@ -726,13 +791,12 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 
 
 /* A question that arrived while the person was typing, until it is opened. */
-.rail-new { flex: none; align-self: flex-start; margin-top: 2px; }
+.rail-new { flex: none; align-self: flex-start; margin-top: calc(2px * var(--density)); }
 
 /* A warning stays until dismissed or replaced: its close button, at the end of the line. */
-.banner .banner-dismiss { margin-left: 10px; padding: 2px; border: 0; background: none; color: inherit; cursor: pointer; vertical-align: middle; }
+.banner .banner-dismiss { margin-left: calc(10px * var(--density)); padding: calc(2px * var(--density)); border: 0; background: none; color: inherit; cursor: pointer; vertical-align: middle; }
 .banner .banner-dismiss svg { width: 14px; height: 14px; display: block; }
 .banner .banner-dismiss:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
 
-/* The home and Subagents buttons name themselves beside their icons, as Notebook does; the narrow strip keeps the icons alone. */
-.home-btn .topbar-label, .subagents-btn .topbar-label { margin-left: 6px; font-size: var(--fs-sm); line-height: 1; }
-.btn.home-btn { gap: 0; }
+/* The Subagents button names itself beside its icon, as Notebook does; the narrow strip keeps the icon alone. */
+.subagents-btn .topbar-label { margin-left: calc(6px * var(--density)); font-size: var(--fs-sm); line-height: 1; }

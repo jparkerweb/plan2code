@@ -4,14 +4,14 @@
 /* The row: under the spec picker while it needs the person (not set up, off,
    paused); after the last card group while on. */
 .learn-row { position: relative; }
-.learn-row.is-top { margin: 0 0 22px; }
-.learn-row.is-bottom { margin: 4px 0 18px; }
+.learn-row.is-top { margin: 0 0 calc(22px * var(--density)); }
+.learn-row.is-bottom { margin: calc(4px * var(--density)) 0 calc(18px * var(--density)); }
 .learn-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  gap: calc(8px * var(--density)) calc(12px * var(--density));
+  padding: calc(8px * var(--density)) calc(12px * var(--density));
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   font-size: var(--fs-md);
@@ -26,13 +26,13 @@
 .learn-label { font-weight: 600; }
 .learn-say { flex: 1 1 14em; min-width: 0; color: var(--ink-3); }
 .learn-row.is-paused .learn-say { color: var(--ink); }
-.learn-controls { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.learn-controls { margin-left: auto; display: flex; align-items: center; gap: calc(12px * var(--density)); }
 
 /* Pause for me: a sliding switch. Amber while paused. */
 .learn-switch {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: calc(8px * var(--density));
   font: inherit;
   min-height: 24px;
   padding: 0;
@@ -71,7 +71,7 @@
   font: inherit;
   font-size: var(--fs-sm);
   min-height: 24px;
-  padding: 0 4px;
+  padding: 0 calc(4px * var(--density));
   background: none;
   border: 0;
   color: var(--accent);
@@ -90,8 +90,8 @@
   bottom: 100%;
   z-index: var(--z-sticky);
   min-width: 17em;
-  margin: 0 0 4px;
-  padding: 4px;
+  margin: 0 0 calc(4px * var(--density));
+  padding: calc(4px * var(--density));
   list-style: none;
   text-align: left;
   background: var(--panel);
@@ -102,7 +102,7 @@
   color: var(--ink);
 }
 .learn-more[hidden] { display: none; }
-.learn-more-item { padding: 7px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.learn-more-item { padding: calc(7px * var(--density)) calc(10px * var(--density)); border-radius: var(--radius-sm); cursor: pointer; }
 .learn-more-item:hover,
 .learn-more-item:focus { background: var(--accent-soft); }
 .learn-more-item.is-danger { color: var(--warn); border-top: 1px solid var(--rule); border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -113,29 +113,29 @@
 .dash-nudge.learn-banner { border-left-width: 4px; }
 .learn-banner .btn { margin-left: auto; }
 /* Two lines in one banner (lessons waiting, lessons near their limit): each its own row. */
-.learn-banner-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 1 1 100%; }
+.learn-banner-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(10px * var(--density)) calc(14px * var(--density)); flex: 1 1 100%; }
 
 /* Open the lessons: each file under its own name. */
-.learn-lessons-file + .learn-lessons-file { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); }
-.learn-lessons-name { margin: 0 0 6px; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-3); }
+.learn-lessons-file + .learn-lessons-file { margin-top: calc(18px * var(--density)); padding-top: calc(14px * var(--density)); border-top: 1px solid var(--rule); }
+.learn-lessons-name { margin: 0 0 calc(6px * var(--density)); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-3); }
 /* Each file's own .md block would keep the page-wide 68ch cap; let it fill the dialog.
    A lesson's title is a long heading: balanced wrapping (tokens.css) halves it, so fill each line. */
 .learn-lessons-file .md { max-width: none; }
 .learn-lessons-file .md-h { text-wrap: wrap; }
 /* One quiet line under a lesson's heading: how often it was followed. */
-.learn-follow { margin: 2px 0 6px; font-size: var(--fs-sm); color: var(--ink-3); }
+.learn-follow { margin: calc(2px * var(--density)) 0 calc(6px * var(--density)); font-size: var(--fs-sm); color: var(--ink-3); }
 
 /* The lessons card (cards.js buildLessons): one block per item, none chosen at first. */
-.lessons-opening { margin: 14px 0 0; font-size: var(--fs-md); color: var(--ink-3); }
-.lessons-rows { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.lessons-opening { margin: calc(14px * var(--density)) 0 0; font-size: var(--fs-md); color: var(--ink-3); }
+.lessons-rows { list-style: none; margin: calc(14px * var(--density)) 0 0; padding: 0; display: grid; gap: calc(12px * var(--density)); }
 .lessons-row {
-  padding: 12px 14px;
+  padding: calc(12px * var(--density)) calc(14px * var(--density));
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   background: var(--panel);
 }
 .lessons-row.is-chosen { border-color: var(--accent); }
-.lessons-row p { margin: 0 0 6px; }
+.lessons-row p { margin: 0 0 calc(6px * var(--density)); }
 .lessons-heading { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
 .lessons-text { font-weight: 600; color: var(--ink); }
 .lessons-why,
@@ -143,17 +143,17 @@
 .lessons-origin,
 .lessons-note { font-size: var(--fs-sm); color: var(--ink-3); }
 .lessons-tag { font-size: var(--fs-sm); color: var(--ink-3); font-style: italic; }
-.lessons-checked { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
-.lesson-checks { margin: 0 0 6px; }
-.lesson-checks p { margin: 0 0 4px; font-size: var(--fs-md); }
-.lesson-check-word { font-weight: 700; margin-right: 2px; }
+.lessons-checked { margin: calc(6px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.lesson-checks { margin: 0 0 calc(6px * var(--density)); }
+.lesson-checks p { margin: 0 0 calc(4px * var(--density)); font-size: var(--fs-md); }
+.lesson-check-word { font-weight: 700; margin-right: calc(2px * var(--density)); }
 .lesson-check.fail { color: var(--warn); }
 .lesson-check.doubt { color: var(--stage); }
 .lesson-checks .lesson-check-pass { color: var(--ink-3); font-size: var(--fs-sm); }
-.lesson-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-2); }
+.lesson-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--density)) calc(10px * var(--density)); color: var(--ink-2); }
 .lessons-fix blockquote {
-  margin: 0 0 8px;
-  padding: 6px 10px;
+  margin: 0 0 calc(8px * var(--density));
+  padding: calc(6px * var(--density)) calc(10px * var(--density));
   border-left: 3px solid var(--rule-2);
   font-family: var(--mono);
   font-size: var(--fs-sm);
@@ -161,34 +161,34 @@
   overflow-wrap: anywhere;
 }
 .lessons-fix .lessons-after { border-left-color: var(--accent); }
-.lessons-become { margin: 0 0 6px; padding-left: 18px; font-size: var(--fs-md); }
+.lessons-become { margin: 0 0 calc(6px * var(--density)); padding-left: calc(18px * var(--density)); font-size: var(--fs-md); }
 /* Flagged and refused: said in words, not only in color. */
 .lessons-flag,
-.lessons-refused { padding: 5px 9px; font-size: var(--fs-sm); }
-.lessons-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lessons-refused { padding: calc(5px * var(--density)) calc(9px * var(--density)); font-size: var(--fs-sm); }
+.lessons-choices { display: flex; flex-wrap: wrap; gap: calc(6px * var(--density)); margin-top: calc(8px * var(--density)); }
 /* The agent's suggestion: a dashed accent ring, apart from focus's solid one;
    it stays once the person picks that word. */
 .lessons-choices .btn.is-suggested { outline: 2px dashed var(--accent); outline-offset: 2px; }
 /* Keyboard focus still shows as the page's solid focus ring. */
 .lessons-choices .btn.is-suggested:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-.lessons-edit { margin-top: 10px; display: grid; gap: 8px; }
+.lessons-edit { margin-top: calc(10px * var(--density)); display: grid; gap: calc(8px * var(--density)); }
 .lessons-field { margin: 0; }
 .lessons-input,
 .lessons-select { width: 100%; box-sizing: border-box; }
-.lessons-error { margin: 10px 0 0; }
-.lessons-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.lessons-error { margin: calc(10px * var(--density)) 0 0; }
+.lessons-foot { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8px * var(--density)) calc(12px * var(--density)); margin-top: calc(12px * var(--density)); }
 .lessons-summary { margin: 0; font-size: var(--fs-md); color: var(--ink-2); }
 .lessons-foot .btn { margin-left: auto; }
 .lessons-first-lesson {
-  margin: 14px 0 0;
-  padding: 12px 14px;
+  margin: calc(14px * var(--density)) 0 0;
+  padding: calc(12px * var(--density)) calc(14px * var(--density));
   border-left: 4px solid var(--accent);
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
 }
-.lessons-first-lesson p { margin: 0 0 4px; }
-.lessons-first-about { margin: 12px 0 0; }
-.lessons-later { margin-top: 8px; }
+.lessons-first-lesson p { margin: 0 0 calc(4px * var(--density)); }
+.lessons-first-about { margin: calc(12px * var(--density)) 0 0; }
+.lessons-later { margin-top: calc(8px * var(--density)); }
 
 /* Review: the same card in a dialog, sized like the Notebook; max-width: none
    lifts the base .modal 440px cap. */
@@ -204,22 +204,22 @@
   /* Chrome sticks inside the dialog's 24px bottom padding; this reaches its edge. */
   bottom: -24px;
   z-index: 1;
-  margin: 20px -26px -24px;
-  padding: 14px 26px 20px;
+  margin: calc(20px * var(--density)) calc(-26px * var(--density)) calc(-24px * var(--density));
+  padding: calc(14px * var(--density)) calc(26px * var(--density)) calc(20px * var(--density));
   background: var(--panel);
   border-top: 1px solid var(--rule);
 }
 /* After the card, in the scrolling body; the margin keeps a reply scrolled
    into view clear of the pinned buttons. The page-wide .md 68ch cap is lifted
    so the reply fills the box. */
-.lessons-suggestions { margin: 16px 0 0; scroll-margin-bottom: 96px; }
-.lessons-suggestions h3 { margin: 0 0 6px; font-size: var(--fs-md); }
+.lessons-suggestions { margin: calc(16px * var(--density)) 0 0; scroll-margin-bottom: 96px; }
+.lessons-suggestions h3 { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-md); }
 .lessons-suggestions .md { max-width: none; max-height: 40vh; overflow: auto; font-size: var(--fs-md); }
-.lessons-asking { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.lessons-asking { display: inline-flex; align-items: center; gap: calc(8px * var(--density)); margin: 0; }
 .lessons-asking .spinner { margin: 0; }
 .lessons-dialog .modal-actions { flex-wrap: wrap; }
 /* A span is inline, so the ring needs a box to show at its size in a button. */
-.lessons-dialog .modal-actions .btn .spinner { display: inline-block; vertical-align: -2px; margin-right: 8px; }
+.lessons-dialog .modal-actions .btn .spinner { display: inline-block; vertical-align: -2px; margin-right: calc(8px * var(--density)); }
 /* Asking: held, but at full strength so the spinning ring reads as working. */
 .lessons-dialog #lessons-suggest.is-asking:disabled { opacity: 1; cursor: progress; }
 .modal-x {
@@ -246,9 +246,9 @@
 .lessons-unsaved { flex: 1 1 100%; }
 .lessons-unsaved .modal-actions { flex-wrap: wrap; }
 .lessons-unsaved .btn { white-space: nowrap; }
-.lessons-unsaved-text { margin: 0 0 8px; font-size: var(--fs-md); color: var(--ink); }
+.lessons-unsaved-text { margin: 0 0 calc(8px * var(--density)); font-size: var(--fs-md); color: var(--ink); }
 
 /* Shown the moment a Learning, Review or save button is pressed. */
-.learn-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); }
-.learn-banner.is-busy .dash-nudge-text { display: inline-flex; align-items: center; gap: 8px; }
+.learn-busy { display: inline-flex; align-items: center; gap: calc(8px * var(--density)); color: var(--ink-3); }
+.learn-banner.is-busy .dash-nudge-text { display: inline-flex; align-items: center; gap: calc(8px * var(--density)); }
 .learn-row.is-busy .learn-pill { opacity: 0.6; }
