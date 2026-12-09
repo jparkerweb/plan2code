@@ -52,7 +52,7 @@ Check if `./AGENTS.md` exists:
 - **Never stop to ask for an install** or a sign-in. Use what is there.
 - **The counts are leads, not verdicts.** A script ranks; you read the code and judge.
 - Plain words. Name the files and functions; skip jargon the person did not use.
-- **Visual Overview:** on a `__overview` send, follow `references/visual-overview.md`; its answer file and data file are allowed writes outside `specs/`. Run `node "<S>/overview.mjs" move --spec specs/<name> --area <slug>` after saving the answer.
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md`; its answer file and data file are allowed writes outside `specs/`. Run `node "<S>/overview.mjs" move --spec specs/<name> --area <slug>` after saving the answer.
 
 ## Helpers
 

@@ -1,4 +1,4 @@
-// Page tests for the Visual Overview button (screens/overview.js), its popover,
+// Page tests for the Visual overview button (screens/overview.js), its popover,
 // the `__overview` send, the Drawing state, opening a finished picture once,
 // the notices, the Overviews group on the Prototypes tab (overviews.js,
 // screens/docs.js) and the honest Prototypes opener. Run with:
@@ -67,7 +67,7 @@ for (const workflow of ["pathfinder", "plan", "revise-plan"]) {
     const s = await openSession(await suite.browser(), { t, workflow, payload: QUESTION });
     await waitFor(s, shown, "the button");
     const st = await buttonState(s);
-    assert.equal(st.text, "Visual Overview");
+    assert.equal(st.text, "Visual overview");
     s.post({ settle: true, finish: { headline: "Paused here", body: "Picked up later." } });
     await waitFor(s, gone, "the hidden button");
   });
@@ -269,7 +269,7 @@ test("a done patch opens the picture once with `drawn`, shows Open again and the
   s.post({ overview: { state: "done", picture: "map", file: "map.html", where: "spec", drawn: DRAWN, gaps: 2 } });
   await waitFor(s, () => /Opened the map picture in your browser/.test(document.getElementById("banner").textContent), "the opened notice");
   assert.match(await textOf(banner(s)), /The check found 2 gaps; they are listed at the top of the page\./);
-  assert.equal((await buttonState(s)).text, "Visual Overview", "the button is lit again");
+  assert.equal((await buttonState(s)).text, "Visual overview", "the button is lit again");
   assert.deepEqual(opened, [{ spec: "", where: "spec", name: "map.html", drawn: DRAWN }]);
   // Open again posts the same body without `drawn`.
   await banner(s).getByRole("button", { name: "Open again" }).click();
@@ -303,7 +303,7 @@ test("a failed patch shows the warning banner and relights the button", async (t
   s.post({ overview: { state: "failed", picture: "plan", reason: "The plan has no phases yet." } });
   await waitFor(s, () => /The overview could not be drawn: The plan has no phases yet\./.test(document.getElementById("banner").textContent), "the warning");
   const st = await buttonState(s);
-  assert.equal(st.text, "Visual Overview");
+  assert.equal(st.text, "Visual overview");
   assert.equal(st.busy, false);
   assert.equal(st.hidden, false);
 });

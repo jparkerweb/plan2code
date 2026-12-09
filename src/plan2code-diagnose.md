@@ -49,7 +49,7 @@ Check if `./AGENTS.md` exists:
 - **Cite everything.** The cause names its `file` and function (`path:line` where it helps); every claim rests on something you ran or read. No evidence, no claim: call it a guess.
 - **No git writes.** Read-only git (`log`, `show`, `diff`, and `bisect` as Step 3 says) is fine; never commit, stash, reset or switch the person's branch.
 - Plain words. Name the files and functions; skip jargon the person did not use.
-- **Visual Overview:** on a `__overview` send, follow `references/visual-overview.md`.
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md`.
 
 ## Helpers
 

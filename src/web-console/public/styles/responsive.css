@@ -77,7 +77,7 @@
   .topbar-row.second { gap: calc(9px * var(--density)); }
   .views-arrow { display: none; }
   .topbar-label { display: none; }
-  /* The Visual Overview popover spans the whole second row, wherever the
+  /* The Visual overview popover spans the whole second row, wherever the
      tab strip wrapped the button: its slot stays unpositioned (and so do the
      strip and its group), so the row is what the popover hangs from. */
   .topbar-row.second { position: relative; }

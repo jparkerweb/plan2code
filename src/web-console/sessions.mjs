@@ -697,7 +697,7 @@ export async function prototypeHtmlPath(root, specDir, name) {
   return prototypeFile(root, specDir, name, "html");
 }
 
-// Visual Overview pictures: the ones a spec keeps in specs/<spec>/overviews/,
+// Visual overview pictures: the ones a spec keeps in specs/<spec>/overviews/,
 // and the ones kept on this machine for this project (a plan drawn before its
 // spec exists, an X-ray answer) in <OVERVIEWS_DIR>/<projectKey(root)>/. The
 // same checks as prototypes: a bare name of one of the shapes below, a real

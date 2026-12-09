@@ -1,4 +1,4 @@
-// Web console tests, the Visual Overview's server side: the honest opener
+// Web console tests, the Visual overview's server side: the honest opener
 // (open-link.mjs), where overviews live (files.mjs, sessions.mjs), the
 // /overviews and /open-overview routes, the `overview` patch key and the
 // console-overview.md pointer.

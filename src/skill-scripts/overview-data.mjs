@@ -1,4 +1,4 @@
-// overview-data.mjs: checks a Visual Overview data file before anything is
+// overview-data.mjs: checks a Visual overview data file before anything is
 // drawn. checkData() returns every problem as { path, message }, so the
 // drawer can fix them all in one pass (exit 4 lists them).
 

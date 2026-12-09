@@ -1,4 +1,4 @@
-// overview-check.mjs: counts a written Visual Overview page against its data.
+// overview-check.mjs: counts a written Visual overview page against its data.
 // scanTags() is a narrow scan for data-ov and data-ov-src on each tag (no
 // HTML parser); checkPage() turns what is missing or extra into plain gaps.
 

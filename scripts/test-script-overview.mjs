@@ -1,4 +1,4 @@
-// Tests for the shared overview.mjs skill script (Visual Overview): a fixture
+// Tests for the shared overview.mjs skill script (Visual overview): a fixture
 // runner over every folder in scripts/fixtures/overview/ that holds a
 // case.json, plus direct tests of the layout, the freehand sanitizer, the
 // escaping, the status colors, the frozen tokens and `move`. See

@@ -29,7 +29,7 @@ export const WHATS_NEW = Object.freeze([
       },
       {
         title: "See the work as one picture",
-        text: "The Visual Overview button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work as one page, saved with it and opened in your browser.",
+        text: "The Visual overview button in the top bar has Pathfinder, Plan, Revise plan, X-ray and Diagnose draw the work as one page, saved with it and opened in your browser.",
       },
       {
         title: "News like this, once per update",

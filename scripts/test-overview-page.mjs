@@ -1,4 +1,4 @@
-// Render test for a Visual Overview page: the generic-ok fixture drawn by the
+// Render test for a Visual overview page: the generic-ok fixture drawn by the
 // built overview.mjs and opened from file:// in a real Chrome or Edge,
 // through scripts/browser.mjs. Proves the page makes no request, follows the
 // system light or dark setting, flips with its switch, prints light, names

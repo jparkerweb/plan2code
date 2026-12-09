@@ -2780,13 +2780,13 @@ test("subagents: helperRows gives each reported strength and effort a badge rank
   ]);
 });
 
-test("page: the Subagents button sits right after Write a brief, Visual Overview sits in the tab strip, and the Subagents dialog is in the page with no inline styles or scripts", () => {
+test("page: the Subagents button sits right after Write a brief, Visual overview sits in the tab strip, and the Subagents dialog is in the page with no inline styles or scripts", () => {
   const html = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "index.html"), "utf8");
   const row = html.match(/<div class="row-left">([\s\S]*?)<\/div>\s*<div class="views-group">/);
   assert.ok(row, "index.html has the second row's left cluster");
   const ids = [...row[1].matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, ["btn-home", "btn-stop", "btn-brief", "btn-subagents", "btn-notepad"], "Dashboard, Stop, Write a brief, Subagents, Notebook");
-  // Visual Overview and its popover live in the tab strip, where renderViews()
+  // Visual overview and its popover live in the tab strip, where renderViews()
   // puts every tab but Ask before the slot.
   const nav = html.match(/<nav class="views" id="views"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(nav, "index.html has the tab strip");

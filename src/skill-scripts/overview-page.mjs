@@ -1,4 +1,4 @@
-// overview-page.mjs: the Visual Overview style kit. Frozen console tokens,
+// overview-page.mjs: the Visual overview style kit. Frozen console tokens,
 // the one table of status words, one function per block, the freehand SVG
 // sanitizer, the gap banner, the footer stamp and the page itself. Every
 // drawn element a check counts carries data-ov (its kind) and data-ov-src
@@ -690,7 +690,7 @@ ${pageCss()}
 <input type="checkbox" id="ov-flip" class="ov-sr"><label for="ov-flip" class="ov-flip-label">Switch light or dark</label>
 <div class="ov-wrap">
 ${gapBanner(gaps)}
-<header class="ov-head"><p class="ov-eyebrow">Plan2Code · Visual Overview · ${esc(PICTURE_WORDS[data.picture] || data.picture)}</p><h1>${esc(data.title)}</h1>${note}</header>
+<header class="ov-head"><p class="ov-eyebrow">Plan2Code · Visual overview · ${esc(PICTURE_WORDS[data.picture] || data.picture)}</p><h1>${esc(data.title)}</h1>${note}</header>
 ${body}
 ${freehandBlock(data.freehand)}
 ${footerStamp({ drawn: st.drawn, sources: st.sources || [], gaps, fromConversation: st.fromConversation })}

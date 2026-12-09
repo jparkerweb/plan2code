@@ -53,7 +53,7 @@
 .proto-kind { flex: none; min-width: 44px; text-align: center; }
 .proto-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .proto-how { flex: none; font-size: var(--fs-xs); color: var(--ink-3); }
-/* The Overviews group above the prototypes: the Visual Overview pictures,
+/* The Overviews group above the prototypes: the Visual overview pictures,
    each row with when it was saved and whether it lives on this machine. */
 .overviews-group { margin: 0 auto calc(18px * var(--density)); max-width: min(var(--card-width), 100%); }
 .overviews-head { margin: 0 0 calc(8px * var(--density)); font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); text-transform: none; }

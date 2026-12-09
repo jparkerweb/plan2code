@@ -50,7 +50,7 @@ export const USER_AGENTS_FILE = path.join(PLAN2CODE_DIR, "agents.json");
 // The person's own themes (themes/store.mjs), one JSON file each, plus the
 // .previous/ folder Delete moves files into. PLAN2CODE_THEMES_DIR moves it, for tests.
 export const THEMES_DIR = process.env.PLAN2CODE_THEMES_DIR || path.join(PLAN2CODE_DIR, "themes");
-// Visual Overview pictures kept on this machine (a plan before its spec
+// Visual overview pictures kept on this machine (a plan before its spec
 // exists, an X-ray answer), one folder per project under its projectKey().
 // PLAN2CODE_OVERVIEWS_DIR moves it, for tests.
 export const OVERVIEWS_DIR = process.env.PLAN2CODE_OVERVIEWS_DIR || path.join(PLAN2CODE_DIR, "overviews");

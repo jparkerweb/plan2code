@@ -174,7 +174,7 @@ documents. The folder label in the bottom bar opens your workspace, where you ad
 as read-only context and point at them by `@name`. The **Notebook** in the top bar is a private pad of your own for the
 folder, in Markdown with pictures, that the agent reads only when you start a skill from one of its tabs on
 the dashboard and send the box it fills. The **die** beside it opens **Activities**,
-thirteen small games to play through a long wait, which pause the moment it is your turn. **Visual Overview**, in the
+thirteen small games to play through a long wait, which pause the moment it is your turn. **Visual overview**, in the
 second row and shown only when there is something to draw, draws the work in front of you as one picture — the Pathfinder map, the plan, an X-ray answer
 or a diagnosis — saved with the work and opened in your browser. The session meter in the top bar turns from green
 to red as a session grows long and suggests a fresh one. **Stop** saves your place and gives

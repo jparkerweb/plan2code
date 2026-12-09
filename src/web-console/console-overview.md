@@ -1,4 +1,4 @@
-# Visual Overview
+# Visual overview
 
 The console points here when a send carries `__overview`: the person pressed Draw.
 

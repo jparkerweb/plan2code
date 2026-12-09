@@ -1,9 +1,9 @@
-# Visual Overview: drawing a picture
+# Visual overview: drawing a picture
 > Read by Pathfinder, Plan, Revise plan, X-ray and Diagnose when a send carries an `__overview` action, and by the helper that draws for them. Never invoked as a skill.
 
 ## When
 
-A send whose `session` holds `{"i":"__overview","picture":"<p>","note":"..."}`: the person pressed Draw on the Visual Overview button. `picture` is `map`, `plan`, `xray-explain`, `xray-spots` or `diagnose`; `note` is what they want shown (may be empty; it steers emphasis, never adds facts). It is no hop and answers no question: draw, then go back to what you were doing.
+A send whose `session` holds `{"i":"__overview","picture":"<p>","note":"..."}`: the person pressed Draw on the Visual overview button. `picture` is `map`, `plan`, `xray-explain`, `xray-spots` or `diagnose`; `note` is what they want shown (may be empty; it steers emphasis, never adds facts). It is no hop and answers no question: draw, then go back to what you were doing.
 
 ## First
 

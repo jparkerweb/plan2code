@@ -1,4 +1,4 @@
-// Plan2Code Web Console - Visual Overview pictures: the list, the names and the
+// Plan2Code Web Console - Visual overview pictures: the list, the names and the
 // open call, shared by the button's popover (screens/overview.js) and the
 // Overviews group on the Prototypes tab (screens/docs.js); defines only.
 

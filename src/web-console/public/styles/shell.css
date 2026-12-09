@@ -56,7 +56,7 @@
 }
 .row-left { display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .brief-btn { border-color: var(--rule-2); color: var(--ink-2); }
-/* Visual Overview: quiet like Write a brief; hidden wherever no picture can
+/* Visual overview: quiet like Write a brief; hidden wherever no picture can
    be drawn. It sits in the tab strip right before Ask, centered on the tabs'
    line, and wraps with them. */
 .overview-slot { position: relative; display: inline-flex; align-self: center; flex: none; }
@@ -166,7 +166,7 @@
   box-shadow: var(--shadow-2);
 }
 .meter-pop[hidden] { display: none; }
-/* The Visual Overview popover: the meter popover's box, with a note, an Open
+/* The Visual overview popover: the meter popover's box, with a note, an Open
    line for a picture already drawn, and Draw. The button sits in the tab
    strip at the right of the row, so the popover hangs from the slot's right
    edge and opens leftward, inside the window. */

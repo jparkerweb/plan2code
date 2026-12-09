@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// overview.mjs: draws a Visual Overview. The drawer writes a short JSON data
+// overview.mjs: draws a Visual overview. The drawer writes a short JSON data
 // file; this script checks it, lays the page out in the console's look,
 // writes it with hidden tags and a footer stamp, then counts the page against
 // the data and the sources. A page with gaps is written anyway, with a banner
@@ -15,7 +15,7 @@ import { scanTags, checkPage } from "./overview-check.mjs";
 import { placeFor, specFolder, overviewsDirOf, machineDir, writeAtomic, AREA_RE } from "./overview-place.mjs";
 
 const USAGE = `
-overview.mjs: draw and move Visual Overview pages. JSON on stdout.
+overview.mjs: draw and move Visual overview pages. JSON on stdout.
 
   node overview.mjs draw --picture <p> --data <file.json> [--spec specs/<name>]
                          [--area <slug>] [--source <path> ...] [--root <dir>]

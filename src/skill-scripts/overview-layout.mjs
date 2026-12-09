@@ -1,4 +1,4 @@
-// overview-layout.mjs: the Visual Overview flow layout. Cards go in columns
+// overview-layout.mjs: the Visual overview flow layout. Cards go in columns
 // by dependency depth (or their own `column`), keep data order inside a
 // column, and arrows run as cubic SVG paths between card edges. Same input,
 // same output: nothing here depends on randomness or object-key order.

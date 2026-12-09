@@ -1,4 +1,4 @@
-// overview-place.mjs: where a Visual Overview is saved. With a spec folder,
+// overview-place.mjs: where a Visual overview is saved. With a spec folder,
 // in <spec>/overviews/; without one, a plan or X-ray picture waits in the
 // folder on this machine, ~/.plan2code/overviews/<project key>/, and a map or
 // diagnosis picture needs its spec. Writes go through a temp file and a rename.

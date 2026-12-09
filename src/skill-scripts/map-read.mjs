@@ -1,5 +1,5 @@
 // map-read.mjs: the Pathfinder map and question parsers, shared by
-// pathfinder.mjs and the Visual Overview's map picture (overview-map.mjs), so
+// pathfinder.mjs and the Visual overview's map picture (overview-map.mjs), so
 // the overview check counts exactly what Pathfinder itself reads. Moved here
 // from pathfinder.mjs unchanged.
 

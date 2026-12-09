@@ -1,4 +1,4 @@
-// Plan2Code Web Console - the Visual Overview button: shown only where a
+// Plan2Code Web Console - the Visual overview button: shown only where a
 // picture can be drawn and hidden everywhere else, its popover (a note, Draw, and Open for a picture already drawn),
 // the `__overview` send, the Drawing state, and opening the finished picture
 // once by itself; defines only. Never named renderOverview: docs.js already
@@ -74,7 +74,7 @@ export function renderOverviewButton() {
     btn.setAttribute("aria-busy", "true");
     btn.title = activityLine() || "Drawing the picture";
   } else {
-    btn.textContent = "Visual Overview";
+    btn.textContent = "Visual overview";
     btn.removeAttribute("aria-busy");
     btn.title = "Draw a picture of " + PHRASE[offer.picture];
   }
