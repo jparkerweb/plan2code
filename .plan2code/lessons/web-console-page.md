@@ -30,6 +30,11 @@ Paths: src/web-console/public/**
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
 
+### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js
+- Noted: 2026-12-08, implement-review
+
 ### The tab strip nav#views also holds the persistent Visual Overview slot: renderViews() removes only .view-tab buttons and inserts tabs around the slot, so never call replaceChildren() on #views.
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js

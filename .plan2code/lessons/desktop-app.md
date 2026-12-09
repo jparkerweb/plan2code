@@ -29,6 +29,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/ui/app.js
 - Noted: 2026-12-08, quick-task
 
+### The app's console_stop (Update skills, Reconnect) passes stop --keep-live so a finished session stays live; its exit stop still records ended after a real finish.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/console_supervisor.rs, src/web-console/cmd-small.mjs
+- Why: A restart that wrote ended stranded a live finish's buttons until the review fix.
+- Noted: 2026-12-08, implement-review, kept over the check
+
 ### The desktop app's CSP allows no inline script, so anything that must run before the first paint (the saved theme and accent) goes in the classic head script ui/theme-early.js, not in app.js.
 - Kind: convention
 - About: plan2code-app/ui/theme-early.js
