@@ -284,8 +284,13 @@ test("the Welcome offers no setup to a person who already picked a theme, and Sk
   assert.equal(await focusedId(picked), "welcome-done");
   await picked.page.locator("#welcome-modal").getByRole("button", { name: "Start building", exact: true }).click();
   await picked.page.locator("#welcome-modal").waitFor({ state: "hidden" });
-  // Its save lands before the next session's looks are cleared.
-  assert.ok(await until(() => picked.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}).welcomeSeen === true)));
+  // Its saves land before the next session's looks are cleared: closing the
+  // Welcome also marks this version seen for What's New, a second, later save
+  // that would bring welcomeSeen back after the file is removed.
+  assert.ok(await until(() => picked.page.evaluate(async () => {
+    const looks = (await (await fetch("/looks")).json()).looks || {};
+    return looks.welcomeSeen === true && typeof looks.whatsNewSeen === "string";
+  })));
 
   savedLooks(t, null);
   const fresh = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
