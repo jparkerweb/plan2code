@@ -12,6 +12,7 @@
   "scripts": {
     "setup:hooks": "husky",
     "build:skills": "node install.js --build-skills",
+    "reinstall:skills": "node install.js --update --force",
     "fix:eol": "node scripts/fix-line-endings.mjs",
     "set-version": "node scripts/set-version.mjs",
     "play": "node scripts/play.mjs",

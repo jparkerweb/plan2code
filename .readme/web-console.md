@@ -29,7 +29,7 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
   screenshots of the change right on the page.
 
 **The first time.** Planny's wake-up plays with no Skip button (Escape still ends it); later ones have one. Your first dashboard then opens a Welcome. Press **Choose my look** for four short
-steps: Light or dark, a theme (each click tries it on live, sorted into To start, Quiet and Lively,
+steps: Light or dark, a theme (each click tries it on live, sorted into To start, Quiet, Nature, Cozy, Fantasy and Lively,
 with a **Surprise me**), how wide the page should be (Ultra wide unless you pick another), then your
 highlight color, Moving art, sounds and whether to skip the wake-up intro. Every choice saves as you
 make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** brings the

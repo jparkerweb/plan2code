@@ -273,6 +273,20 @@ function artPieces(theme) {
 // -on property, which the motion rules point at the still copy.
 const shown = (p) => (p.animated ? `var(--art-${p.slot}-on,var(--art-${p.slot}))` : `var(--art-${p.slot})`);
 
+// Where the page background sits in the window, from the edge its own SVG
+// names in preserveAspectRatio (xMidYMax is "center bottom"). The image is
+// sized to cover the window at its own shape, so on a window wider than the
+// picture the overflow is cut from the far edge: a scene drawn along the
+// bottom keeps its bottom instead of sliding under the footer. An SVG that
+// names no edge stays centered.
+const ANCHOR_X = Object.freeze({ xMin: "left", xMid: "center", xMax: "right" });
+const ANCHOR_Y = Object.freeze({ YMin: "top", YMid: "center", YMax: "bottom" });
+export function backgroundPosition(svgText) {
+  const attr = svgTree(svgText).attrs.find(([name]) => name === "preserveAspectRatio");
+  const m = attr && /^\s*(xMin|xMid|xMax)(YMin|YMid|YMax)\b/.exec(attr[1]);
+  return m ? `${ANCHOR_X[m[1]]} ${ANCHOR_Y[m[2]]}` : "center";
+}
+
 // Every art layer: no text (so screen readers skip it) and no clicks.
 const ART_LAYER = 'content:"";pointer-events:none;z-index:var(--z-art)';
 
@@ -346,10 +360,11 @@ export function artRules(theme, resolvedByHalf) {
   const page = [at.pattern, at.background].filter(Boolean);
   if (page.length) {
     const both = page.length === 2;
+    const anchor = at.background ? backgroundPosition(at.background.svg) : "center";
     css += rule("body::before", "", `${ART_LAYER};position:fixed;inset:0 var(--aside-w,0px) var(--footer-h,0px) 0;background-image:${page.map(shown).join(",")};` +
       `background-size:${both ? "auto,cover" : at.pattern ? "auto" : "cover"};` +
       `background-repeat:${both ? "repeat,no-repeat" : at.pattern ? "repeat" : "no-repeat"};` +
-      `background-position:${both ? "0 0,center" : at.pattern ? "0 0" : "center"}`);
+      `background-position:${both ? `0 0,${anchor}` : at.pattern ? "0 0" : anchor}`);
     css += rule(".pager .pager-count", "", "flex:0 1 auto;margin-inline:auto;padding:calc(2px * var(--density)) calc(10px * var(--density));" +
       "border:1px solid var(--rule);border-radius:999px;background:var(--panel);color:var(--ink-2)");
     css += rule(LOOSE_TEXT.join(","), "", LOOSE_PLATE);

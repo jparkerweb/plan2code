@@ -318,7 +318,7 @@ test("the setup's last step offers the highlight colors under a theme that uses 
   await s.page.locator("#welcome-theme-list .theme-card").first().waitFor();
   assert.deepEqual(
     (await s.page.locator("#welcome-theme-list .theme-group-label").allInnerTexts()).map((x) => x.split(":")[0]),
-    ["To start", "Quiet", "Lively"]
+    ["To start", "Quiet", "Nature", "Cozy", "Fantasy", "Lively"]
   );
   await welcome.getByRole("button", { name: "Surprise me" }).click();
   assert.ok(await until(async () => (await saved()).themeId && (await saved()).themeId !== "builtin/default"), "Surprise me picked and saved another theme");

@@ -98,6 +98,9 @@ test("a broken theme is never applied", async (t) => {
   assert.deepEqual(builtins, [
     "Default", "Campfire", "Arcade", "Pixel Garden",
     "Slate", "Graphite", "Paper", "Solstice", "Fjord", "Evergreen", "Groove", "Mirage", "Blueprint", "Skyline",
+    "Meadow", "Tidepool", "Canopy", "Maplewood", "Bamboo Grove",
+    "Honeybee", "Winter Wonderland", "Book Nook", "Sweater Weather", "Boba", "Rubber Duck", "Toadstool", "Lo-Fi", "Up and Away", "Lanterns",
+    "Warcamp", "Dragon Hoard", "Elvenwood", "Deep Forge", "Wizard Tower", "Alchemist", "Crypt", "Faerie Ring", "Tavern", "Old Map",
     "Ink Wave", "Rosewood", "Macaron", "Sakura", "Nightshade", "Deep Sea", "Aurora", "Orbit", "Outrun",
   ]);
   const yours = await s.page.locator("#theme-list-yours .theme-card .theme-card-name").allInnerTexts();

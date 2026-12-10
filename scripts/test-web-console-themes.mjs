@@ -330,6 +330,12 @@ test("themes: a theme with all five art places writes each place's rule, moving 
   assert.match(page, /position:fixed;inset:0 var\(--aside-w,0px\) var\(--footer-h,0px\) 0;/, "page art ends at the footer and at the right panel");
   assert.match(page, /background-image:var\(--art-pattern\),var\(--art-background-on,var\(--art-background\)\)/, "the pattern lies over the background, the moving piece through its -on property");
   assert.match(page, /background-size:auto,cover;background-repeat:repeat,no-repeat/);
+  // The background keeps the edge its SVG names, so a wide window crops the far edge, not the scene.
+  const anchored = (ratio) => ruleFor(buildTheme(checkTheme(theme({ art: { background: { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"${ratio ? ` preserveAspectRatio="${ratio}"` : ""}><rect width="1600" height="900" fill="{{line}}"/></svg>` } } })).theme).css, "body::before");
+  assert.match(anchored("xMidYMax slice"), /background-position:center bottom\}$/);
+  assert.match(anchored("xMinYMax slice"), /background-position:left bottom\}$/);
+  assert.match(anchored("xMidYMid slice"), /background-position:center center\}$/);
+  assert.match(anchored(""), /background-position:center\}$/, "no named edge stays centered");
   assert.match(ruleFor(css, ".pager .pager-count"), /margin-inline:auto;.*background:var\(--panel\)/, "the question counter gets a solid pill over page art");
   assert.match(ruleFor(css, ".rail::before"), /position:absolute;inset:0/);
   assert.match(ruleFor(css, ".launching.starting .launch-stage"), /height:min\(320px,40vh\);.*mask-image:none;background:var\(--art-waiting\) center\/contain no-repeat/, "the waiting picture fills Planny's stage on the starting screen");
@@ -543,6 +549,31 @@ const STARTER_CLASHES = {
   groove: { light: [], dark: [] },
   mirage: { light: [], dark: [] },
   skyline: { light: [], dark: [] },
+  meadow: { light: [], dark: [] },
+  tidepool: { light: [], dark: [] },
+  canopy: { light: [], dark: [] },
+  maplewood: { light: [], dark: [] },
+  "bamboo-grove": { light: [], dark: [] },
+  honeybee: { light: [], dark: [] },
+  "winter-wonderland": { light: [], dark: [] },
+  "book-nook": { light: [], dark: [] },
+  "sweater-weather": { light: [], dark: [] },
+  boba: { light: [], dark: [] },
+  "rubber-duck": { light: [], dark: [] },
+  toadstool: { light: [], dark: [] },
+  "lo-fi": { light: [], dark: [] },
+  "up-and-away": { light: [], dark: [] },
+  lanterns: { light: [], dark: [] },
+  warcamp: { light: [], dark: [] },
+  "dragon-hoard": { light: [], dark: [] },
+  elvenwood: { light: [], dark: [] },
+  "deep-forge": { light: [], dark: [] },
+  "wizard-tower": { light: [], dark: [] },
+  alchemist: { light: [], dark: [] },
+  crypt: { light: [], dark: [] },
+  "faerie-ring": { light: [], dark: [] },
+  tavern: { light: [], dark: [] },
+  "old-map": { light: [], dark: [] },
   "ink-wave": { light: [], dark: [] },
   rosewood: { light: [], dark: [] },
   macaron: { light: [], dark: [] },
@@ -565,6 +596,31 @@ const STARTER_DEFAULTS = {
   groove: "coral",
   mirage: "clay",
   skyline: "graphite",
+  meadow: "lime",
+  tidepool: "teal",
+  canopy: "forest",
+  maplewood: "peach",
+  "bamboo-grove": "moss",
+  honeybee: "gold",
+  "winter-wonderland": "cyan",
+  "book-nook": "forest",
+  "sweater-weather": "crimson",
+  boba: "lavender",
+  "rubber-duck": "lemon",
+  toadstool: "scarlet",
+  "lo-fi": "orchid",
+  "up-and-away": "sky",
+  lanterns: "tangerine",
+  warcamp: "olive",
+  "dragon-hoard": "maroon",
+  elvenwood: "mint",
+  "deep-forge": "tangerine",
+  "wizard-tower": "violet",
+  alchemist: "plum",
+  crypt: "emerald",
+  "faerie-ring": "pink",
+  tavern: "cream",
+  "old-map": "navy",
   "ink-wave": "mono",
   rosewood: "mauve",
   macaron: "lemon",
@@ -611,6 +667,7 @@ test("a card carries a theme's status colors, body font and still art", () => {
     assert.doesNotMatch(decodeURIComponent(arcade.light[key]), /<animate|{{/, "still, with its colors filled in");
   }
   assert.equal(themeCard(builtin("default")).light.corner, null);
+  assert.equal(themeCard(builtin("ink-wave")).light.pattern, null, "a place the theme leaves empty is sent as null");
 });
 
 test("every built-in's card art is still and fully colored, in each half and art place", () => {

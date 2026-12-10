@@ -32,6 +32,9 @@ const MODE_WORDS = { system: "following your system", light: "light", dark: "dar
 const SHELVES = [
   { id: "starter", label: "To start" },
   { id: "quiet", label: "Quiet", hint: "calm colors for long sessions" },
+  { id: "nature", label: "Nature", hint: "woods, water and open sky" },
+  { id: "cozy", label: "Cozy", hint: "warm, soft and feel-good" },
+  { id: "fantasy", label: "Fantasy", hint: "orcs, dragons and a little magic" },
   { id: "lively", label: "Lively", hint: "more color, more art" },
   { id: "yours", label: "Yours" },
 ];
