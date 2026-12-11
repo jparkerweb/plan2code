@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "Winter Wonderland",
+  "author": "Plan2Code",
+  "description": "The morning after the first big snow: frosted blues and clean white (or a still, starlit night), drifts and snow-capped pines along the bottom, a snowman waving hello and flakes coming down softly.",
+  "light": {
+    "colors": {
+      "page": "#f4f8fc",
+      "panel": "#ffffff",
+      "ink": "#1c3048",
+      "line": "#d4e2ee",
+      "ok": "#1e7255",
+      "warn": "#b43640",
+      "working": "#875c08"
+    },
+    "overrides": {
+      "ink-2": "#3e5268",
+      "ink-3": "#56697e",
+      "lvl-0": "#56697e",
+      "lvl-1": "#1a6f9c",
+      "lvl-1-soft": "#dcecf6",
+      "lvl-3": "#7a50c0",
+      "lvl-3-soft": "#ece6f8",
+      "focus": "#1a6f9c",
+      "bg-image": "linear-gradient(180deg, #eef4fa, #f8fbfd)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0f1826",
+      "panel": "#152032",
+      "ink": "#e6eef8",
+      "line": "#28384e",
+      "ok": "#7edcb4",
+      "warn": "#ff9aa0",
+      "working": "#ffd487"
+    },
+    "overrides": {
+      "ink-2": "#b4c4d8",
+      "ink-3": "#8e9fb6",
+      "lvl-0": "#8e9fb6",
+      "lvl-1": "#7ccaf4",
+      "lvl-1-soft": "#15304a",
+      "lvl-3": "#c4aafa",
+      "lvl-3-soft": "#2a2850",
+      "focus": "#7ccaf4",
+      "bg-image": "linear-gradient(180deg, #0d1522, #131d2e)"
+    }
+  },
+  "highlight": "cyan",
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M0 760C260 720 520 752 800 768C1080 784 1340 734 1600 748V900H0Z' fill='{{line}}' fill-opacity='0.5'/><path d='M0 800C260 760 520 792 800 808C1080 824 1340 774 1600 788V900H0Z' fill='{{line}}' fill-opacity='0.7'/><path d='M420 745L451.6 838H388.4ZM753 794L768 838H738ZM613 745L644.6 838H581.4ZM1349 738L1383 838H1315ZM1289 736L1323.7 838H1254.3ZM239 759L265.9 838H212.1ZM1227 780L1246.7 838H1207.3ZM384 768L407.8 838H360.2ZM376 717L417.1 838H334.9ZM242 743L274.3 838H209.7ZM654 722L693.4 838H614.6ZM844 719L884.5 838H803.5ZM403 779L423.1 838H382.9ZM890 774L911.8 838H868.2Z' fill='{{ok}}' fill-opacity='0.3'/><path d='M420 745L433 782.2L420 774.8L407 782.2ZM753 794L759.2 811.6L753 808.1L746.8 811.6ZM613 745L626 782.2L613 774.8L600 782.2ZM1349 738L1363 778L1349 770L1335 778ZM1289 736L1303.3 776.8L1289 768.6L1274.7 776.8ZM239 759L250.1 790.6L239 784.3L227.9 790.6ZM1227 780L1235.1 803.2L1227 798.6L1218.9 803.2ZM384 768L393.8 796L384 790.4L374.2 796ZM376 717L392.9 765.4L376 755.7L359.1 765.4ZM242 743L255.3 781L242 773.4L228.7 781ZM654 722L670.2 768.4L654 759.1L637.8 768.4ZM844 719L860.7 766.6L844 757.1L827.3 766.6ZM403 779L411.3 802.6L403 797.9L394.7 802.6ZM890 774L899 799.6L890 794.5L881 799.6Z' fill='{{panel}}' fill-opacity='0.95'/><path d='M0 842C260 802 520 834 800 850C1080 866 1340 816 1600 830V900H0Z' fill='{{panel}}' fill-opacity='0.95' stroke='{{line}}' stroke-width='2'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M96 160C104 140 130 126 166 124C200 122 228 126 240 130V160Z' fill='{{panel}}' stroke='{{line}}' stroke-width='2'/><path d='M204 92L226 78M220 82L226 72M220 82L230 84' fill='none' stroke='#7a5a3a' stroke-width='2.400' stroke-linecap='round'/><g><path d='M168 92L146 74M152 79L144 70M152 79L142 82' fill='none' stroke='#7a5a3a' stroke-width='2.400' stroke-linecap='round'/><animateTransform attributeName='transform' type='rotate' values='0 168 92;16 168 92;0 168 92' dur='2.400s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g><g fill='#ffffff' stroke='{{ink-3}}' stroke-width='1.600'><circle cx='186' cy='128' r='25'/><circle cx='186' cy='94' r='19'/><circle cx='186' cy='64' r='14'/></g><path d='M173 74C180 79 192 79 199 74L200 80C192 85 180 85 172 80Z' fill='{{warn}}'/><path d='M194 79L198 96L205 94L200 78Z' fill='{{warn}}'/><path d='M170 52H202' stroke='#2a2a2a' stroke-width='4' stroke-linecap='round'/><rect x='176' y='32' width='20' height='20' rx='2' fill='#2a2a2a'/><rect x='176' y='45' width='20' height='4' fill='{{highlight}}'/><g fill='#2a2a2a'><circle cx='181' cy='61' r='1.700'/><circle cx='191' cy='61' r='1.700'/><circle cx='186' cy='90' r='1.800'/><circle cx='186' cy='100' r='1.800'/><circle cx='186' cy='122' r='1.800'/></g><path d='M186 65L198 68L186 70Z' fill='#f28c28'/><path d='M180 70C183 73 189 73 192 70' fill='none' stroke='#2a2a2a' stroke-width='1.300' stroke-linecap='round'/></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "snow",
+    "idle": "moving",
+    "calm": true
+  }
+}

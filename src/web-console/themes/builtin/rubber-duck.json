@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "name": "Rubber Duck",
+  "author": "Plan2Code",
+  "description": "Tell it to the duck: bath-time aqua and sunny duck yellow, soap bubbles over warm water and a rubber duck bobbing in the corner, always ready to listen.",
+  "light": {
+    "colors": {
+      "page": "#f2fafc",
+      "panel": "#ffffff",
+      "ink": "#173a47",
+      "line": "#cfe6ec",
+      "ok": "#1e764b",
+      "warn": "#b13f2a",
+      "working": "#865f00"
+    },
+    "overrides": {
+      "ink-2": "#38596a",
+      "ink-3": "#507080",
+      "lvl-0": "#4e6d7c",
+      "lvl-1": "#0f7391",
+      "lvl-1-soft": "#dbeef4",
+      "lvl-3": "#7352c2",
+      "lvl-3-soft": "#ebe7f8",
+      "focus": "#0f7391",
+      "bg-image": "linear-gradient(180deg, #f6fcfd, #e4f4f8)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0e1c22",
+      "panel": "#13252d",
+      "ink": "#e2f4f8",
+      "line": "#244450",
+      "ok": "#7fe0a8",
+      "warn": "#ffa48e",
+      "working": "#ffd84a"
+    },
+    "overrides": {
+      "ink-2": "#b0cfd8",
+      "ink-3": "#8aabb6",
+      "lvl-0": "#8aabb6",
+      "lvl-1": "#6fd0f0",
+      "lvl-1-soft": "#133445",
+      "lvl-3": "#c4aaff",
+      "lvl-3-soft": "#282a52",
+      "focus": "#ffd84a",
+      "bg-image": "linear-gradient(180deg, #0f2028, #0a161b)"
+    }
+  },
+  "highlight": "lemon",
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Nunito",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><circle cx='120' cy='640' r='34' fill='{{panel}}' fill-opacity='0.2' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.3'/><path d='M101.3 633.2A20.4 20.4 0 0 1 116.6 619.6' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.3'/><circle cx='190' cy='720' r='16' fill='{{panel}}' fill-opacity='0.2' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.26'/><path d='M181.2 716.8A9.6 9.6 0 0 1 188.4 710.4' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.26'/><circle cx='70' cy='742' r='10' fill='{{panel}}' fill-opacity='0.1' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.22'/><path d='M64.5 740A6 6 0 0 1 69 736' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.22'/><circle cx='1470' cy='600' r='42' fill='{{panel}}' fill-opacity='0.2' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.28'/><path d='M1446.9 591.6A25.2 25.2 0 0 1 1465.8 574.8' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.28'/><circle cx='1396' cy='700' r='20' fill='{{panel}}' fill-opacity='0.2' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.26'/><path d='M1385 696A12 12 0 0 1 1394 688' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.26'/><circle cx='1528' cy='716' r='12' fill='{{panel}}' fill-opacity='0.1' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.22'/><path d='M1521.4 713.6A7.2 7.2 0 0 1 1526.8 708.8' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.22'/><circle cx='820' cy='770' r='14' fill='{{panel}}' fill-opacity='0.1' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.2'/><path d='M812.3 767.2A8.4 8.4 0 0 1 818.6 761.6' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.2'/><circle cx='560' cy='744' r='9' fill='{{panel}}' fill-opacity='0.1' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.18'/><path d='M555.1 742.2A5.4 5.4 0 0 1 559.1 738.6' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.18'/><circle cx='1090' cy='752' r='11' fill='{{panel}}' fill-opacity='0.1' stroke='{{ink-3}}' stroke-width='1.5' stroke-opacity='0.18'/><path d='M1084 749.8A6.6 6.6 0 0 1 1088.9 745.4' fill='none' stroke='{{ink-3}}' stroke-width='1.5' stroke-linecap='round' stroke-opacity='0.18'/><path d='M0 822C50 812 50 812 100 822C150 832 150 832 200 822C250 812 250 812 300 822C350 832 350 832 400 822C450 812 450 812 500 822C550 832 550 832 600 822C650 812 650 812 700 822C750 832 750 832 800 822C850 812 850 812 900 822C950 832 950 832 1000 822C1050 812 1050 812 1100 822C1150 832 1150 832 1200 822C1250 812 1250 812 1300 822C1350 832 1350 832 1400 822C1450 812 1450 812 1500 822C1550 832 1550 832 1600 822V900H0Z' fill='#5cc0de' fill-opacity='0.16'/><path d='M0 850C40 842 40 842 80 850C120 858 120 858 160 850C200 842 200 842 240 850C280 858 280 858 320 850C360 842 360 842 400 850C440 858 440 858 480 850C520 842 520 842 560 850C600 858 600 858 640 850C680 842 680 842 720 850C760 858 760 858 800 850C840 842 840 842 880 850C920 858 920 858 960 850C1000 842 1000 842 1040 850C1080 858 1080 858 1120 850C1160 842 1160 842 1200 850C1240 858 1240 858 1280 850C1320 842 1320 842 1360 850C1400 858 1400 858 1440 850C1480 842 1480 842 1520 850C1560 858 1560 858 1600 850V900H0Z' fill='#5cc0de' fill-opacity='0.18'/><path d='M0 876C50 870 50 870 100 876C150 882 150 882 200 876C250 870 250 870 300 876C350 882 350 882 400 876C450 870 450 870 500 876C550 882 550 882 600 876C650 870 650 870 700 876C750 882 750 882 800 876C850 870 850 870 900 876C950 882 950 882 1000 876C1050 870 1050 870 1100 876C1150 882 1150 882 1200 876C1250 870 1250 870 1300 876C1350 882 1350 882 1400 876C1450 870 1450 870 1500 876C1550 882 1550 882 1600 876V900H0Z' fill='{{panel}}' fill-opacity='0.85'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><defs><linearGradient id='w' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#5cc0de' stop-opacity='0'/><stop offset='0.3' stop-color='#5cc0de' stop-opacity='0.9'/><stop offset='1' stop-color='#5cc0de' stop-opacity='0.9'/></linearGradient><linearGradient id='x' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#8ad6ec' stop-opacity='0'/><stop offset='0.35' stop-color='#8ad6ec' stop-opacity='1'/><stop offset='1' stop-color='#8ad6ec' stop-opacity='1'/></linearGradient></defs><g fill='none' stroke='{{ink-3}}' stroke-width='1.4' stroke-opacity='0.7'><circle cx='226' cy='40' r='6'/><circle cx='212' cy='22' r='3.500'/><circle cx='232' cy='16' r='2.500'/></g><g><g transform='translate(352 0) scale(-1 1)'><path d='M146 70L132 54C140 56 148 58 154 62Z' fill='#ffd23f' stroke='#d99a00' stroke-width='1.6' stroke-linejoin='round'/><ellipse cx='176' cy='74' rx='36' ry='21' fill='#ffd23f' stroke='#d99a00' stroke-width='1.6'/><circle cx='200' cy='46' r='18' fill='#ffd23f' stroke='#d99a00' stroke-width='1.6'/><path d='M186 57C190 62 198 65 206 63' fill='none' stroke='#ffd23f' stroke-width='5' stroke-linecap='round'/><path d='M160 74C166 64 184 64 190 74C184 84 166 84 160 74Z' fill='#f5b800'/><path d='M215 42C225 40 233 44 233 48C229 53 221 54 215 52Z' fill='#f28c28' stroke='#c96a10' stroke-width='1.4' stroke-linejoin='round'/><path d='M216 47.500H231' stroke='#c96a10' stroke-width='1.2' stroke-linecap='round'/><circle cx='204' cy='41' r='3' fill='#2a1c10'/><circle cx='205.200' cy='39.800' r='1' fill='#ffffff'/><ellipse cx='197' cy='52' rx='4' ry='2.400' fill='#f79a8a' fill-opacity='0.7'/></g><animateTransform attributeName='transform' type='translate' values='0 2;0 -3;0 2' dur='4s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g><path d='M60 90C70 84 80 96 90 90C100 84 110 96 120 90C130 84 140 96 150 90C160 84 170 96 180 90C190 84 200 96 210 90C220 84 230 96 240 90C246 86 252 92 256 90V160H60Z' fill='url(#w)'><animateTransform attributeName='transform' type='translate' values='-6 0;6 0;-6 0' dur='6s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></path><path d='M60 98C72 92 82 104 94 98C106 92 116 104 130 98C142 92 152 104 164 98C176 92 186 104 198 98C210 92 220 104 240 96V160H60Z' fill='url(#x)'/></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='none' stroke='{{ink-3}}' stroke-width='1'/><circle cx='3.500' cy='3.500' r='0.900' fill='{{ink-3}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><ellipse cx='4.400' cy='6.400' rx='3.600' ry='2.400' fill='{{ink-3}}'/><circle cx='6.600' cy='3.600' r='2' fill='{{ink-3}}'/><path d='M8.200 3.200L9.800 3.800L8.200 4.600Z' fill='{{ink-3}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='2.600' fill='none' stroke='{{ink-3}}' stroke-width='1'/></svg>"
+    ],
+    "colors": [
+      "ink-3",
+      "highlight"
+    ],
+    "motion": "rise",
+    "idle": "moving",
+    "calm": true
+  }
+}
