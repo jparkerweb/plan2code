@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "name": "Lanterns",
+  "author": "Plan2Code",
+  "description": "A wish let go at dusk: warm paper lanterns rising over still water into a plum and indigo evening (or a soft peach morning), glowing slowly as they climb past Planny.",
+  "light": {
+    "colors": {
+      "page": "#fdf6ee",
+      "panel": "#fffbf5",
+      "ink": "#3a2233",
+      "line": "#efdccb",
+      "ok": "#2f7256",
+      "warn": "#b33939",
+      "working": "#94560a"
+    },
+    "overrides": {
+      "ink-2": "#5a4052",
+      "ink-3": "#73596b",
+      "lvl-0": "#73596b",
+      "lvl-1": "#2a6c92",
+      "lvl-1-soft": "#e1ebee",
+      "lvl-3": "#8a4a9c",
+      "lvl-3-soft": "#f2e4ee",
+      "focus": "#a8521a",
+      "bg-image": "linear-gradient(180deg, #fdf6ee, #fbe9dc)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#17142a",
+      "panel": "#1d1a33",
+      "ink": "#f6ecf4",
+      "line": "#3a3458",
+      "ok": "#8edcb8",
+      "warn": "#ff9a9a",
+      "working": "#ffbe6a"
+    },
+    "overrides": {
+      "ink-2": "#cfc2d8",
+      "ink-3": "#a99cb8",
+      "lvl-0": "#a99cb8",
+      "lvl-1": "#88c8f0",
+      "lvl-1-soft": "#1a2e4a",
+      "lvl-3": "#e0a8ec",
+      "lvl-3-soft": "#382a52",
+      "focus": "#ffbe6a",
+      "bg-image": "linear-gradient(180deg, #131128 0%, #1c1836 60%, #2e1c3a 100%)"
+    }
+  },
+  "highlight": "tangerine",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "roomy",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><defs><radialGradient id='gl'><stop offset='0' stop-color='#ffb347' stop-opacity='0.5'/><stop offset='1' stop-color='#ffb347' stop-opacity='0'/></radialGradient><g id='ln'><circle cx='0' cy='0' r='30' fill='url(#gl)'/><path d='M-14 -11C-14 -18 14 -18 14 -11L10 13C10 16 -10 16 -10 13Z' fill='#ffb347'/><path d='M-6 -15.500L-4.500 15M6 -15.500L4.500 15' stroke='#e07a1f' stroke-width='1' stroke-opacity='0.6'/><ellipse cx='0' cy='9' rx='5.500' ry='5' fill='#fff1b8' fill-opacity='0.9'/></g></defs><use href='#ln' transform='translate(101.8 187.5) scale(0.8)' opacity='0.3'/><use href='#ln' transform='translate(327.5 271.1) scale(1)' opacity='0.3'/><use href='#ln' transform='translate(483.5 270.8) scale(0.9)' opacity='0.3'/><use href='#ln' transform='translate(757.4 155.8) scale(0.7)' opacity='0.3'/><use href='#ln' transform='translate(840.6 286.5) scale(0.9)' opacity='0.3'/><use href='#ln' transform='translate(1050.5 155.3) scale(0.8)' opacity='0.3'/><use href='#ln' transform='translate(1242.7 109.8) scale(0.6)' opacity='0.2'/><use href='#ln' transform='translate(1463.3 295.8) scale(1.1)' opacity='0.3'/><use href='#ln' transform='translate(162.6 482.5) scale(1.5)' opacity='0.4'/><use href='#ln' transform='translate(293.1 399.1) scale(1.1)' opacity='0.3'/><use href='#ln' transform='translate(561.5 521.6) scale(1.4)' opacity='0.4'/><use href='#ln' transform='translate(682.1 411.4) scale(1.3)' opacity='0.3'/><use href='#ln' transform='translate(870.4 398.8) scale(1.2)' opacity='0.3'/><use href='#ln' transform='translate(1141.5 397.5) scale(1.2)' opacity='0.3'/><use href='#ln' transform='translate(1270.6 528) scale(1.7)' opacity='0.4'/><use href='#ln' transform='translate(1418.7 434.2) scale(1.2)' opacity='0.3'/><path d='M0 806L140 770L260 796L420 752L560 800L720 772L900 806L1060 764L1220 800L1400 770L1600 802V830H0Z' fill='{{line}}' fill-opacity='0.75'/><rect x='0' y='826' width='1600' height='74' fill='{{panel}}' fill-opacity='0.9'/><g fill='#ffb347' fill-opacity='0.3'><rect x='240' y='846' width='46' height='3' rx='1.500'/><rect x='252' y='858' width='26' height='3' rx='1.500'/><rect x='760' y='842' width='60' height='3' rx='1.500'/><rect x='776' y='856' width='32' height='3' rx='1.500'/><rect x='1210' y='848' width='52' height='3' rx='1.500'/><rect x='1224' y='862' width='24' height='3' rx='1.500'/><rect x='1466' y='844' width='40' height='3' rx='1.500'/></g></svg>"
+    },
+    "waiting": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320' width='320' height='320'><defs><radialGradient id='wg'><stop offset='0' stop-color='#ffb347' stop-opacity='0.34'/><stop offset='1' stop-color='#ffb347' stop-opacity='0'/></radialGradient></defs><circle cx='160' cy='160' r='150' fill='url(#wg)'><animate attributeName='r' values='130;156;130' dur='6s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><g opacity='0.26'><path d='M98 106C98 82 222 82 222 106L204 218C204 232 116 232 116 218Z' fill='#ffb347'/><path d='M134 90L140 228M186 90L180 228' stroke='#e07a1f' stroke-width='3' stroke-opacity='0.6'/><ellipse cx='160' cy='202' rx='24' ry='20' fill='#fff1b8'/></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><defs><radialGradient id='gl'><stop offset='0' stop-color='#ffb347' stop-opacity='0.55'/><stop offset='1' stop-color='#ffb347' stop-opacity='0'/></radialGradient><g id='ln'><circle cx='0' cy='0' r='30' fill='url(#gl)'/><path d='M-14 -11C-14 -18 14 -18 14 -11L10 13C10 16 -10 16 -10 13Z' fill='#ffb347'/><path d='M-6 -15.500L-4.500 15M6 -15.500L4.500 15' stroke='#e07a1f' stroke-width='1' stroke-opacity='0.6'/><ellipse cx='0' cy='9' rx='5.500' ry='5' fill='#fff1b8' fill-opacity='0.9'/></g></defs><g><use href='#ln' transform='translate(132 70) scale(0.6)'/><animateTransform attributeName='transform' type='translate' values='0 4;3 -6;0 4' dur='9s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g><g><use href='#ln' transform='translate(222 30) scale(0.45)' opacity='0.8'/><animateTransform attributeName='transform' type='translate' values='0 3;-2 -5;0 3' dur='11s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g><g><use href='#ln' transform='translate(182 50) scale(1.5)'/><animateTransform attributeName='transform' type='translate' values='0 5;-3 -5;0 5' dur='8s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M1.800 2.600C1.800 0.900 8.200 0.900 8.200 2.600L7.200 8C7.200 8.900 2.800 8.900 2.800 8Z' fill='{{working}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.500' fill='{{working}}' fill-opacity='0.22'/><circle cx='5' cy='5' r='1.600' fill='{{working}}'/></svg>"
+    ],
+    "colors": [
+      "working",
+      "highlight"
+    ],
+    "motion": "rise",
+    "idle": "moving",
+    "calm": true
+  }
+}

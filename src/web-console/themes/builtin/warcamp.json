@@ -1,0 +1,78 @@
+{
+  "format": 1,
+  "name": "Warcamp",
+  "author": "Plan2Code",
+  "description": "The horde is in a good mood today: orc green, rusted iron and war-paint red, a grinning orc in a spiked helm, a ragged banner in the wind and embers off the cookfire.",
+  "light": {
+    "colors": {
+      "page": "#f5f6ec",
+      "panel": "#fdfdf6",
+      "ink": "#232a18",
+      "line": "#d9dcc4",
+      "ok": "#3f6f1f",
+      "warn": "#a8321f",
+      "working": "#875a08"
+    },
+    "overrides": {
+      "ink-2": "#414a30",
+      "ink-3": "#5a6346",
+      "lvl-0": "#5a6346",
+      "lvl-1": "#2a6f78",
+      "lvl-1-soft": "#dfece4",
+      "lvl-3": "#7d4a8f",
+      "lvl-3-soft": "#efe5ec",
+      "focus": "#4f6f14"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#14170f",
+      "panel": "#1b1f14",
+      "ink": "#e9edd6",
+      "line": "#363d27",
+      "ok": "#a6d66a",
+      "warn": "#ff8f73",
+      "working": "#f2c35a"
+    },
+    "overrides": {
+      "ink-2": "#c3c9aa",
+      "ink-3": "#9ea585",
+      "lvl-0": "#9ea585",
+      "lvl-1": "#7fd0cc",
+      "lvl-1-soft": "#1b3330",
+      "lvl-3": "#d9a6e0",
+      "lvl-3-soft": "#37283c",
+      "focus": "#a6d66a"
+    }
+  },
+  "highlight": "olive",
+  "fonts": {
+    "text": "Archivo",
+    "headings": "Archivo",
+    "code": "Martian Mono"
+  },
+  "corners": "sharp",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M-4 900V832L8 810L20 832V900ZM22 900V819L36.5 797L51 819V900ZM53 900V827L64 805L75 827V900ZM77 900V836L92.5 814L108 836V900ZM110 900V826L121.5 804L133 826V900ZM135 900V840L149.5 818L164 840V900ZM166 900V823L178.5 801L191 823V900ZM193 900V837L209 815L225 837V900ZM227 900V834L241.5 812L256 834V900ZM258 900V820L270.5 798L283 820V900ZM285 900V850L298.5 828L312 850V900ZM314 900V820L325.5 798L337 820V900ZM339 900V812L352.5 790L366 812V900ZM368 900V838L383 816L398 838V900ZM400 900V819L416 797L432 819V900ZM434 900V814L450 792L466 814V900ZM468 900V823L483.5 801L499 823V900ZM501 900V839L513 817L525 839V900ZM527 900V850L541.5 828L556 850V900ZM558 900V833L572.5 811L587 833V900ZM589 900V841L603.5 819L618 841V900ZM620 900V814L635.5 792L651 814V900ZM653 900V819L668.5 797L684 819V900ZM686 900V815L698.5 793L711 815V900ZM713 900V817L725 795L737 817V900ZM739 900V827L753 805L767 827V900ZM769 900V839L783 817L797 839V900ZM799 900V854L811.5 832L824 854V900ZM826 900V848L842 826L858 848V900ZM860 900V850L871 828L882 850V900ZM884 900V817L898 795L912 817V900ZM914 900V833L925.5 811L937 833V900ZM939 900V849L953.5 827L968 849V900ZM970 900V846L984.5 824L999 846V900ZM1001 900V850L1013.5 828L1026 850V900ZM1028 900V837L1042 815L1056 837V900ZM1058 900V854L1073.5 832L1089 854V900ZM1091 900V824L1106.5 802L1122 824V900ZM1124 900V830L1140 808L1156 830V900ZM1158 900V842L1174 820L1190 842V900ZM1192 900V835L1207 813L1222 835V900ZM1224 900V838L1235 816L1246 838V900ZM1248 900V850L1259.5 828L1271 850V900ZM1273 900V820L1284.5 798L1296 820V900ZM1298 900V829L1309.5 807L1321 829V900ZM1323 900V833L1338 811L1353 833V900ZM1355 900V855L1367.5 833L1380 855V900ZM1382 900V829L1393 807L1404 829V900ZM1406 900V847L1418 825L1430 847V900ZM1432 900V820L1446 798L1460 820V900ZM1462 900V834L1475 812L1488 834V900ZM1490 900V819L1505.5 797L1521 819V900ZM1523 900V833L1534.5 811L1546 833V900ZM1548 900V819L1560 797L1572 819V900ZM1574 900V829L1589.5 807L1605 829V900Z' fill='{{ink-3}}' fill-opacity='0.2'/><path d='M0 852H1600M0 876H1600' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.22'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M118 4V104' stroke='{{ink-2}}' stroke-width='3.500' stroke-linecap='round'/><path d='M118 0L114 9H122Z' fill='{{ink-3}}'/><path d='M118 14C108 16 98 13 88 17V52L96 45L103 54L110 45L118 54Z' fill='#b8352a' stroke='{{ink-3}}' stroke-width='1.4' stroke-linejoin='round'><animate attributeName='d' values='M118 14C108 16 98 13 88 17V52L96 45L103 54L110 45L118 54Z;M118 14C108 11 98 18 86 14V50L95 47L102 56L110 48L118 54Z;M118 14C108 16 98 13 88 17V52L96 45L103 54L110 45L118 54Z' dur='4s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></path><path d='M97 24L109 36M109 24L97 36' stroke='#f6ecd6' stroke-width='3' stroke-linecap='round'/><g stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'><path d='M154 54L132 40L153 68Z' fill='#5f8a2f'/><path d='M206 54L228 40L207 68Z' fill='#5f8a2f'/><path d='M152 44C152 34 208 34 208 44V68C208 86 196 98 180 98C164 98 152 86 152 68Z' fill='#7aa83f'/><path d='M180 4L175 22H185Z' fill='#9aa0a8'/><path d='M149 48C149 14 211 14 211 48Z' fill='#9aa0a8'/><path d='M176 44H184V64H176Z' fill='#9aa0a8'/><rect x='146' y='44' width='68' height='7' rx='2' fill='#7c828a'/></g><g fill='{{ink-3}}'><circle cx='158' cy='47.500' r='1.400'/><circle cx='170' cy='47.500' r='1.400'/><circle cx='190' cy='47.500' r='1.400'/><circle cx='202' cy='47.500' r='1.400'/></g><path d='M157 56L172 62M203 56L188 62' stroke='#2c3a14' stroke-width='3.200' stroke-linecap='round'/><g fill='#ffd23f'><circle cx='166' cy='65' r='2.800'/><circle cx='194' cy='65' r='2.800'/><animate attributeName='opacity' values='1;1;0.1;1;1' keyTimes='0;0.46;0.5;0.54;1' dur='5s' repeatCount='indefinite'/></g><path d='M165 82C172 86 188 86 195 82' fill='none' stroke='#2c3a14' stroke-width='2.400' stroke-linecap='round'/><path d='M166 85L163 70L172 83ZM194 85L197 70L188 83Z' fill='#f6ecd6' stroke='{{ink-3}}' stroke-width='1.2' stroke-linejoin='round'/></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.500' fill='{{working}}' fill-opacity='0.22'/><circle cx='5' cy='5' r='1.700' fill='{{working}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 1.500L7 5L5 8.500L3 5Z' fill='{{working}}'/></svg>"
+    ],
+    "colors": [
+      "working",
+      "highlight"
+    ],
+    "motion": "rise",
+    "idle": "moving",
+    "calm": true
+  }
+}

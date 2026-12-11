@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "name": "Deep Forge",
+  "author": "Plan2Code",
+  "description": "Under the mountain the fires never go out: cut stone, soot and molten orange, square corners, a hammer ringing on the anvil and sparks flying up past Planny.",
+  "light": {
+    "colors": {
+      "page": "#f6f4f1",
+      "panel": "#fffefc",
+      "ink": "#2a2622",
+      "line": "#ddd6cd",
+      "ok": "#3a6f3a",
+      "warn": "#b0381d",
+      "working": "#8a5a08"
+    },
+    "overrides": {
+      "ink-2": "#4a443d",
+      "ink-3": "#635c54",
+      "lvl-0": "#635c54",
+      "lvl-1": "#27707c",
+      "lvl-1-soft": "#dfecea",
+      "lvl-3": "#7a4c94",
+      "lvl-3-soft": "#eee5f0",
+      "focus": "#a8521a"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#171514",
+      "panel": "#1e1b19",
+      "ink": "#f0e9e0",
+      "line": "#3a3430",
+      "ok": "#9fd090",
+      "warn": "#ff8f70",
+      "working": "#ffb04a"
+    },
+    "overrides": {
+      "ink-2": "#c8beb2",
+      "ink-3": "#a3988c",
+      "lvl-0": "#a3988c",
+      "lvl-1": "#80cdd4",
+      "lvl-1-soft": "#1c3133",
+      "lvl-3": "#d4a8e4",
+      "lvl-3-soft": "#35283e",
+      "focus": "#ffb04a"
+    }
+  },
+  "highlight": "tangerine",
+  "fonts": {
+    "text": "Archivo",
+    "headings": "Martian Mono",
+    "code": "Martian Mono"
+  },
+  "corners": "sharp",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M0 868C200 856 380 872 620 864C860 856 1100 874 1320 862C1440 856 1540 866 1600 862V900H0Z' fill='#ff8a2a' fill-opacity='0.2'/><path d='M0 886C300 878 620 890 900 884C1180 878 1400 890 1600 884V900H0Z' fill='#ffd66b' fill-opacity='0.22'/><g fill='#ff8a2a' fill-opacity='0.4'><circle cx='383' cy='701' r='2.2'/><circle cx='1542' cy='829' r='3'/><circle cx='1267' cy='874' r='2.9'/><circle cx='66' cy='777' r='2'/><circle cx='686' cy='790' r='3.6'/><circle cx='390' cy='868' r='2.6'/><circle cx='1236' cy='833' r='1.6'/><circle cx='71' cy='837' r='3.6'/><circle cx='1523' cy='844' r='3.4'/><circle cx='1198' cy='868' r='1.7'/><circle cx='70' cy='747' r='1.7'/><circle cx='365' cy='731' r='1.5'/><circle cx='739' cy='835' r='1.9'/><circle cx='1179' cy='715' r='2'/><circle cx='115' cy='748' r='3.8'/><circle cx='252' cy='749' r='2.4'/><circle cx='1083' cy='763' r='3.2'/><circle cx='61' cy='755' r='3.3'/><circle cx='609' cy='863' r='1.9'/><circle cx='1598' cy='787' r='3.1'/><circle cx='542' cy='757' r='1.9'/><circle cx='1117' cy='712' r='2.9'/><circle cx='157' cy='814' r='2.5'/><circle cx='799' cy='732' r='4'/><circle cx='221' cy='812' r='3'/><circle cx='721' cy='821' r='1.8'/><circle cx='1532' cy='798' r='3.9'/><circle cx='210' cy='776' r='2.6'/><circle cx='240' cy='727' r='2.2'/><circle cx='789' cy='704' r='1.5'/><circle cx='1481' cy='745' r='3.9'/><circle cx='1600' cy='742' r='3.1'/><circle cx='912' cy='854' r='2.4'/><circle cx='495' cy='786' r='3.8'/><circle cx='1403' cy='877' r='3.3'/><circle cx='623' cy='800' r='3.8'/><circle cx='1293' cy='873' r='2.2'/><circle cx='838' cy='801' r='3.2'/><circle cx='1578' cy='788' r='1.5'/><circle cx='66' cy='753' r='2.7'/></g></svg>"
+    },
+    "pattern": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 48' width='96' height='48'><path d='M0 0.500H96M0 24.500H96M24.500 0V24M72.500 24V48' fill='none' stroke='{{line}}' stroke-width='1' stroke-opacity='0.7'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><circle cx='186' cy='62' r='46' fill='#ff8a2a' fill-opacity='0.12'><animate attributeName='r' values='40;50;40' dur='3.6s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><path d='M150 62H226V72C216 74 208 76 204 80C200 86 202 92 210 96H222V106H146V96H158C166 92 168 86 164 80C160 76 152 74 150 72L122 67Z' fill='{{ink-2}}' stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'/><path d='M154 66H222' stroke='{{panel}}' stroke-width='1.6' stroke-linecap='round' stroke-opacity='0.4'/><rect x='168' y='55' width='34' height='7' rx='1.500' fill='#ff8a2a'><animate attributeName='fill' values='#ff8a2a;#ffd66b;#ff8a2a' keyTimes='0;0.32;1' dur='1.8s' repeatCount='indefinite'/></rect><g><path d='M232 14L190 40' stroke='#a9743a' stroke-width='5' stroke-linecap='round'/><rect x='172' y='30' width='30' height='18' rx='2.500' fill='{{ink-3}}' stroke='{{ink-2}}' stroke-width='1.6' transform='rotate(-32 187 39)'/><animateTransform attributeName='transform' type='rotate' values='-34 232 14;0 232 14;-34 232 14' keyTimes='0;0.3;1' calcMode='spline' keySplines='0.6 0 1 1;0 0 0.4 1' dur='1.8s' repeatCount='indefinite'/></g><path d='M176 52L164 40' fill='none' stroke='#ffb04a' stroke-width='2' stroke-linecap='round' opacity='0'><animate attributeName='opacity' values='0;0;1;0;0' keyTimes='0;0.28;0.32;0.6;1' dur='1.8s' begin='0s' repeatCount='indefinite'/></path><path d='M186 50L186 34' fill='none' stroke='#ffb04a' stroke-width='2' stroke-linecap='round' opacity='0'><animate attributeName='opacity' values='0;0;1;0;0' keyTimes='0;0.28;0.32;0.6;1' dur='1.8s' begin='0s' repeatCount='indefinite'/></path><path d='M196 52L210 42' fill='none' stroke='#ffb04a' stroke-width='2' stroke-linecap='round' opacity='0'><animate attributeName='opacity' values='0;0;1;0;0' keyTimes='0;0.28;0.32;0.6;1' dur='1.8s' begin='0s' repeatCount='indefinite'/></path><path d='M170 54L154 50' fill='none' stroke='#ffb04a' stroke-width='2' stroke-linecap='round' opacity='0'><animate attributeName='opacity' values='0;0;1;0;0' keyTimes='0;0.28;0.32;0.6;1' dur='1.8s' begin='0s' repeatCount='indefinite'/></path><path d='M202 54L218 52' fill='none' stroke='#ffb04a' stroke-width='2' stroke-linecap='round' opacity='0'><animate attributeName='opacity' values='0;0;1;0;0' keyTimes='0;0.28;0.32;0.6;1' dur='1.8s' begin='0s' repeatCount='indefinite'/></path></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0.500L6.100 3.900L9.500 5L6.100 6.100L5 9.500L3.900 6.100L0.500 5L3.900 3.900Z' fill='{{working}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='1.800' fill='{{working}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M6.400 1.400L3.600 8.600' fill='none' stroke='{{working}}' stroke-width='1.3' stroke-linecap='round'/></svg>"
+    ],
+    "colors": [
+      "working",
+      "highlight"
+    ],
+    "motion": "rise",
+    "idle": "moving",
+    "calm": true
+  }
+}

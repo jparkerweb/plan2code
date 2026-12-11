@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "name": "Wizard Tower",
+  "author": "Plan2Code",
+  "description": "Somebody is up late with a spellbook: midnight indigo and violet with candle gold, a crooked tower with one lit window, a star circling its roof and a slow rune circle while you wait.",
+  "light": {
+    "colors": {
+      "page": "#f6f4fc",
+      "panel": "#ffffff",
+      "ink": "#251d4a",
+      "line": "#dcd6f0",
+      "ok": "#1e7055",
+      "warn": "#b72e4e",
+      "working": "#855900"
+    },
+    "overrides": {
+      "ink-2": "#453d6e",
+      "ink-3": "#5d5686",
+      "lvl-0": "#5d5686",
+      "lvl-1": "#1b6fa8",
+      "lvl-1-soft": "#e0ecf8",
+      "lvl-3": "#a03f8f",
+      "lvl-3-soft": "#f6e6f1",
+      "focus": "#6a4fd0"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#120f24",
+      "panel": "#191530",
+      "ink": "#ece8ff",
+      "line": "#322b58",
+      "ok": "#7fe0b8",
+      "warn": "#ff98b0",
+      "working": "#ffd66b"
+    },
+    "overrides": {
+      "ink-2": "#c0b8e2",
+      "ink-3": "#9d95c4",
+      "lvl-0": "#9d95c4",
+      "lvl-1": "#7cc8f8",
+      "lvl-1-soft": "#162c4a",
+      "lvl-3": "#f0a0d8",
+      "lvl-3-soft": "#40244a",
+      "focus": "#ffd66b",
+      "bg-image": "radial-gradient(circle at 85% 0%, #251d52 0%, #120f24 60%)"
+    }
+  },
+  "highlight": "violet",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "Martian Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'><g fill='{{ink-3}}' fill-opacity='0.3'><circle cx='380.8' cy='658.9' r='1'/><circle cx='1364.7' cy='644.8' r='1.2'/><circle cx='798.3' cy='198.7' r='0.8'/><circle cx='1390.5' cy='58.8' r='0.9'/><circle cx='797' cy='579.8' r='0.9'/><circle cx='1352.4' cy='426.2' r='1.2'/><circle cx='1403.1' cy='70.7' r='2.1'/><circle cx='569.4' cy='676.3' r='1.5'/><circle cx='959' cy='427' r='2.1'/><circle cx='716.2' cy='452.1' r='1'/><circle cx='449.8' cy='718' r='1'/><circle cx='654.1' cy='880.3' r='1'/><circle cx='1427.9' cy='254.1' r='1.4'/><circle cx='476' cy='799' r='1.4'/><circle cx='629.3' cy='538.7' r='0.8'/><circle cx='256' cy='72.1' r='0.9'/><circle cx='1253.7' cy='259.4' r='0.8'/><circle cx='733.6' cy='137.5' r='1.2'/><circle cx='4' cy='603.4' r='1'/><circle cx='487.8' cy='510.8' r='1.7'/><circle cx='636.2' cy='578.4' r='0.9'/><circle cx='371.8' cy='83.4' r='1.5'/><circle cx='1468.7' cy='853.2' r='0.8'/><circle cx='779.2' cy='138.8' r='1.3'/><circle cx='129.7' cy='563.9' r='1.8'/><circle cx='1204.3' cy='249' r='1.5'/><circle cx='1494.1' cy='53' r='1.7'/><circle cx='1430.6' cy='38' r='1.5'/><circle cx='1568.8' cy='295.4' r='2.1'/><circle cx='452.9' cy='183.5' r='2.1'/><circle cx='328.3' cy='105.7' r='1.7'/><circle cx='981.7' cy='513.3' r='1.8'/><circle cx='289.7' cy='85.8' r='1.9'/><circle cx='625.8' cy='312.5' r='1.2'/><circle cx='1031.1' cy='255.7' r='0.9'/><circle cx='868.5' cy='527.4' r='1'/><circle cx='221.1' cy='277.5' r='1.6'/><circle cx='672.4' cy='511.1' r='1'/><circle cx='316.2' cy='237.5' r='1.1'/><circle cx='1445.1' cy='135' r='1.6'/><circle cx='621.4' cy='244.1' r='1'/><circle cx='1490.3' cy='574.2' r='0.8'/><circle cx='175.8' cy='148.3' r='1.4'/><circle cx='1043.7' cy='390.8' r='1.2'/><circle cx='1234.8' cy='241.5' r='1'/><circle cx='57.8' cy='768' r='2'/><circle cx='863.7' cy='349.8' r='1.2'/><circle cx='549.7' cy='828.9' r='1'/><circle cx='1044.2' cy='74.1' r='0.7'/><circle cx='1269' cy='873.7' r='1.7'/><circle cx='210.5' cy='428.6' r='0.8'/><circle cx='364.4' cy='236.4' r='1.1'/><circle cx='1393.8' cy='469.2' r='0.7'/><circle cx='145' cy='860.6' r='1.6'/><circle cx='647.1' cy='70' r='1.5'/><circle cx='1033.6' cy='372' r='1.5'/><circle cx='656.3' cy='676.6' r='1.9'/><circle cx='1096.6' cy='248.3' r='0.9'/><circle cx='111' cy='424.7' r='2.1'/><circle cx='13.6' cy='799.6' r='1.8'/><circle cx='21.8' cy='434.9' r='1.8'/><circle cx='513.4' cy='644.4' r='0.9'/><circle cx='1009.7' cy='273.8' r='1.7'/><circle cx='1452.4' cy='239.3' r='1.4'/><circle cx='380.9' cy='273.2' r='1.2'/><circle cx='155.2' cy='868.8' r='2'/><circle cx='1418.3' cy='420.5' r='1.1'/><circle cx='259' cy='255.4' r='1.2'/><circle cx='1078.8' cy='638.6' r='0.9'/><circle cx='819.4' cy='400.5' r='1.2'/><circle cx='283.3' cy='264.4' r='1.4'/><circle cx='1338.1' cy='132.4' r='1'/><circle cx='514.1' cy='567.9' r='2'/><circle cx='1359.5' cy='106.9' r='1.7'/><circle cx='810.8' cy='437.6' r='2'/><circle cx='862' cy='811.8' r='1.3'/><circle cx='558.4' cy='445.6' r='1.5'/><circle cx='1331.5' cy='243.4' r='1.6'/><circle cx='1410.7' cy='407.1' r='0.7'/><circle cx='858.8' cy='887.7' r='1.7'/></g></svg>"
+    },
+    "waiting": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320' width='320' height='320'><g fill='none' stroke='{{highlight}}' stroke-opacity='0.22'><circle cx='160' cy='160' r='150' stroke-width='1.5'/><circle cx='160' cy='160' r='122' stroke-width='1.5'/><circle cx='160' cy='160' r='104' stroke-width='1'/><g><path d='M288 160L304 160M283.6 193.1L291.4 195.2M270.9 224L277.8 228M250.5 250.5L261.8 261.8M224 270.9L228 277.8M193.1 283.6L195.2 291.4M160 288L160 304M126.9 283.6L124.8 291.4M96 270.9L92 277.8M69.5 250.5L58.2 261.8M49.1 224L42.2 228M36.4 193.1L28.6 195.2M32 160L16 160M36.4 126.9L28.6 124.8M49.1 96L42.2 92M69.5 69.5L58.2 58.2M96 49.1L92 42.2M126.9 36.4L124.8 28.6M160 32L160 16M193.1 36.4L195.2 28.6M224 49.1L228 42.2M250.5 69.5L261.8 58.2M270.9 96L277.8 92M283.6 126.9L291.4 124.8' stroke-width='2' stroke-linecap='round'/><animateTransform attributeName='transform' type='rotate' from='0 160 160' to='360 160 160' dur='60s' repeatCount='indefinite'/></g><g><path d='M160 56L250.1 212L69.9 212ZM160 264L69.9 108L250.1 108Z' stroke-width='1.6' stroke-linejoin='round'/><circle cx='160' cy='160' r='34' stroke-width='1.5'/><animateTransform attributeName='transform' type='rotate' from='360 160 160' to='0 160 160' dur='40s' repeatCount='indefinite'/></g></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><defs><mask id='m'><rect x='0' y='0' width='240' height='160' fill='#ffffff'/><circle cx='130' cy='24' r='13' fill='#000000'/></mask></defs><circle cx='122' cy='30' r='15' fill='#ffe9a8' fill-opacity='0.85' mask='url(#m)'/><path d='M116 160C124 124 150 94 184 92C210 92 230 100 240 108V160Z' fill='{{ink-3}}' fill-opacity='0.5'/><g stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'><path d='M206 70H222V96H206Z' fill='{{line}}'/><path d='M203 70L214 50L225 70Z' fill='{{highlight}}'/><path d='M170 98L174 44H200L204 98Z' fill='{{line}}'/><path d='M164 46L184 12C186 5 195 2 199 9L192 13L210 46Z' fill='{{highlight}}'/></g><path d='M176 58H186M190 76H200M176 86H184' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.6'/><path d='M181 72C181 62 193 62 193 72V82H181Z' fill='#ffd66b' stroke='{{ink-3}}' stroke-width='1.4'><animate attributeName='fill' values='#ffd66b;#fff1b8;#ffd66b' dur='3s' repeatCount='indefinite'/></path><rect x='211' y='78' width='6' height='9' rx='3' fill='#ffd66b' stroke='{{ink-3}}' stroke-width='1'/><g><path transform='translate(236 34) scale(1)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='#ffd66b'><animate attributeName='opacity' values='0.2;1;0.2' dur='2s' begin='0s' repeatCount='indefinite'/></path><animateTransform attributeName='transform' type='rotate' from='0 187 34' to='360 187 34' dur='12s' repeatCount='indefinite'/></g><path transform='translate(150 60) scale(0.7)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='{{ink-3}}'><animate attributeName='opacity' values='0.2;1;0.2' dur='3s' begin='0s' repeatCount='indefinite'/></path><path transform='translate(104 62) scale(0.6)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='{{ink-3}}'><animate attributeName='opacity' values='0.2;1;0.2' dur='4s' begin='-1.5s' repeatCount='indefinite'/></path><path transform='translate(158 14) scale(0.6)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='{{ink-3}}'><animate attributeName='opacity' values='0.2;1;0.2' dur='3.4s' begin='-2.2s' repeatCount='indefinite'/></path></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0.500L6.100 3.900L9.500 5L6.100 6.100L5 9.500L3.900 6.100L0.500 5L3.900 3.900Z' fill='{{ink-2}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='1.600' fill='{{ink-2}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M6.800 1.600A3.800 3.800 0 1 0 8.400 6.800A3 3 0 0 1 6.800 1.600Z' fill='{{ink-2}}'/></svg>"
+    ],
+    "colors": [
+      "ink-2",
+      "highlight"
+    ],
+    "motion": "twinkle",
+    "idle": "moving",
+    "calm": true
+  }
+}

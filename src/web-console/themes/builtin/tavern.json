@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "name": "Tavern",
+  "author": "Plan2Code",
+  "description": "Pull up a stool, the stew is on: oak brown, candle amber and ale gold over worn floorboards, a sign creaking on its chain, a tankard that never runs dry and warm motes in the air.",
+  "light": {
+    "colors": {
+      "page": "#fbf4e6",
+      "panel": "#fffaf1",
+      "ink": "#36241a",
+      "line": "#e6d3b6",
+      "ok": "#4a6f24",
+      "warn": "#a83a26",
+      "working": "#8a5808"
+    },
+    "overrides": {
+      "ink-2": "#57402f",
+      "ink-3": "#6e5644",
+      "lvl-0": "#6e5644",
+      "lvl-1": "#2a6f7a",
+      "lvl-1-soft": "#e0ebe2",
+      "lvl-3": "#7d4f95",
+      "lvl-3-soft": "#efe3e8",
+      "focus": "#9a5a10"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#1d150f",
+      "panel": "#251b13",
+      "ink": "#f4e6d0",
+      "line": "#4a3826",
+      "ok": "#b0d080",
+      "warn": "#f59880",
+      "working": "#f5b850"
+    },
+    "overrides": {
+      "ink-2": "#d2c0a4",
+      "ink-3": "#ad9a80",
+      "lvl-0": "#ad9a80",
+      "lvl-1": "#86cdd2",
+      "lvl-1-soft": "#1e3233",
+      "lvl-3": "#d3a8e2",
+      "lvl-3-soft": "#38283f",
+      "focus": "#f5b850"
+    }
+  },
+  "highlight": "cream",
+  "fonts": {
+    "text": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Charter, Georgia, serif",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><g transform='translate(110 884) scale(1)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(200 884) scale(1)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(155 776) scale(1)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(310 884) scale(0.8)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(1040 884) scale(0.9)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(1130 884) scale(1.1)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><g transform='translate(640 884) scale(0.7)'><path d='M-34 0C-46 -34 -46 -76 -34 -110H34C46 -76 46 -34 34 0Z' fill='#a9743a' fill-opacity='0.15' stroke='{{ink-3}}' stroke-width='2' stroke-opacity='0.2'/><path d='M-41 -26H41M-42 -84H42' stroke='{{ink-3}}' stroke-width='5' stroke-opacity='0.17'/><path d='M-14 -108C-20 -74 -20 -36 -14 -2M14 -108C20 -74 20 -36 14 -2' fill='none' stroke='{{ink-3}}' stroke-width='1.500' stroke-opacity='0.14'/></g><rect x='0' y='884' width='1600' height='16' fill='{{line}}' fill-opacity='0.9'/></svg>"
+    },
+    "pattern": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 96' width='240' height='96'><path d='M0 0.500H240M0 48.500H240M70.500 0V48M190.500 48V96' fill='none' stroke='{{line}}' stroke-width='1.2' stroke-opacity='0.8'/><g fill='{{line}}'><circle cx='64' cy='8' r='1.600'/><circle cx='77' cy='8' r='1.600'/><circle cx='184' cy='56' r='1.600'/><circle cx='197' cy='56' r='1.600'/></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M240 10H150M240 38C222 38 212 26 210 10' fill='none' stroke='{{ink-2}}' stroke-width='4' stroke-linecap='round'/><g><path d='M166 10V24M206 10V24' stroke='{{ink-3}}' stroke-width='1.6' stroke-dasharray='2.500 2'/><rect x='152' y='24' width='68' height='50' rx='5' fill='#a9743a' stroke='{{ink-3}}' stroke-width='2'/><rect x='157' y='29' width='58' height='40' rx='3' fill='none' stroke='#fffaf0' stroke-width='1.2' stroke-opacity='0.5'/><g transform='translate(184 66) scale(0.68)'><path d='M16 -30C30 -32 32 -8 16 -8' fill='none' stroke='{{ink-3}}' stroke-width='5' stroke-linecap='round'/><path d='M16 -30C28 -31 29 -9 16 -9' fill='none' stroke='#c9a27e' stroke-width='2' stroke-linecap='round'/><rect x='-17' y='-38' width='34' height='38' rx='4' fill='#b98040' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-6 -37V-1M6 -37V-1' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.5'/><path d='M-17 -28H17M-17 -9H17' stroke='#6e6a66' stroke-width='3'/><path d='M-19 -38C-22 -46 -12 -50 -8 -45C-6 -54 8 -54 9 -45C14 -50 23 -45 19 -38Z' fill='#fffaf0' stroke='{{ink-3}}' stroke-width='1.4' stroke-linejoin='round'/></g><animateTransform attributeName='transform' type='rotate' values='-4 186 10;4 186 10;-4 186 10' dur='5s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></g><g transform='translate(116 98)'><path d='M16 -30C30 -32 32 -8 16 -8' fill='none' stroke='{{ink-3}}' stroke-width='5' stroke-linecap='round'/><path d='M16 -30C28 -31 29 -9 16 -9' fill='none' stroke='#c9a27e' stroke-width='2' stroke-linecap='round'/><rect x='-17' y='-38' width='34' height='38' rx='4' fill='#b98040' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-6 -37V-1M6 -37V-1' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.5'/><path d='M-17 -28H17M-17 -9H17' stroke='#6e6a66' stroke-width='3'/><path d='M-19 -38C-22 -46 -12 -50 -8 -45C-6 -54 8 -54 9 -45C14 -50 23 -45 19 -38Z' fill='#fffaf0' stroke='{{ink-3}}' stroke-width='1.4' stroke-linejoin='round'/><circle cx='-4' cy='-50' r='2.400' fill='#fffaf0' stroke='{{ink-3}}' stroke-width='1'><animate attributeName='cy' values='-48;-62' dur='3s' repeatCount='indefinite'/><animate attributeName='opacity' values='0;1;0' dur='3s' repeatCount='indefinite'/></circle><circle cx='6' cy='-50' r='1.800' fill='#fffaf0' stroke='{{ink-3}}' stroke-width='1'><animate attributeName='cy' values='-48;-60' dur='3.6s' begin='-1.5s' repeatCount='indefinite'/><animate attributeName='opacity' values='0;1;0' dur='3.6s' begin='-1.5s' repeatCount='indefinite'/></circle></g><rect x='84' y='98' width='156' height='7' rx='2' fill='#8a5a2a' stroke='{{ink-3}}' stroke-width='1.4'/></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "fireflies",
+    "idle": "moving",
+    "calm": true
+  }
+}
