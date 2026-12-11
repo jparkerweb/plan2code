@@ -162,6 +162,9 @@
 .prefs-panel #looks-theme-section { margin-top: calc(18px * var(--density) + var(--theme-hold, 0px)); }
 .prefs-panel fieldset[hidden],
 .theme-group[hidden] { display: none; }
+.prefs-setup { display: flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--density)) calc(12px * var(--density)); margin-bottom: calc(12px * var(--density)); }
+.prefs-setup .help { margin: 0; }
+.prefs-setup .prefs-random-note { flex-basis: 100%; }
 .theme-head { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
 .theme-head:not(:has(> :not([hidden]))) { display: none; }
 .theme-cards { display: grid; gap: calc(12px * var(--density)); }

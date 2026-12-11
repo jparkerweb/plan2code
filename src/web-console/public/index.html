@@ -4038,7 +4038,10 @@
           you open the console, the Welcome walks you through Mode, a theme,
           the card width, your highlight color, Moving art, sounds and whether
           to skip the wake-up intro; Help's <strong>Show the welcome
-          again</strong> brings that back.
+          again</strong>, or <strong>Run the guided setup</strong> at the top
+          of Appearance, brings that back. <strong>Random</strong> beside it
+          rolls Light or Dark and another theme each press, with Undo for the
+          last roll.
         </p>
         <h4>Make a copy and Delete</h4>
         <ul>
@@ -4278,6 +4281,15 @@
           <div id="prefs-tabs" class="prefs-tabs" role="tablist" aria-orientation="vertical" aria-label="Preference groups"></div>
           <div id="prefs-panels" class="prefs-panels">
             <section class="prefs-panel" data-tab="appearance">
+              <!-- Run the guided setup reopens the Welcome's Make it yours steps
+                   (screens/prefs-dialog.js); Random rolls a mode and a theme in
+                   place (screens/theme-picker.js). -->
+              <div class="prefs-setup">
+                <button type="button" class="btn sm" id="looks-setup">Run the guided setup</button>
+                <button type="button" class="btn sm" id="looks-random"><span aria-hidden="true">🎲</span> Random</button>
+                <p class="help">Mode, theme, card width and the rest, one step at a time, as on your first visit, or roll a random light or dark look as often as you like.</p>
+                <p class="help prefs-random-note" id="looks-random-note" role="status" hidden></p>
+              </div>
               <p class="modal-blurb">
                 Kept on this machine, for every session you open here. Role only puts the
                 starter templates most useful to you first; it never changes the questions
@@ -4761,7 +4773,7 @@
         <div class="welcome-theme-tools">
           <button type="button" class="btn sm ghost" id="welcome-surprise">Surprise me</button>
         </div>
-        <!-- One group per shelf (To start, Quiet, Nature, Cozy, Fantasy, Lively, then Yours), drawn by
+        <!-- Built-in, then Yours, as in User Preferences, Appearance, drawn by
              welcome-setup.js; the arrow keys move across every card. -->
         <div class="theme-cards welcome-theme-cards" id="welcome-theme-cards" role="radiogroup" aria-labelledby="welcome-theme-title">
           <div class="welcome-theme-shelves" id="welcome-theme-list"></div>

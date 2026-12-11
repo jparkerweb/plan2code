@@ -90,6 +90,35 @@ const bodySize = (s) => s.page.evaluate(() => getComputedStyle(document.body).fo
 const sizeLabel = (s) => s.page.locator("#btn-text-size").innerText();
 const savedTextSize = (s) => s.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}).textSize);
 
+test("Appearance's Random rolls Light or Dark and another theme, keeps the dialog open to roll again, and Undo puts the last look back", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  const prefs = s.page.locator("#looks-modal[open]");
+  await prefs.waitFor();
+  await s.page.locator('#theme-cards .theme-card[data-theme-id="builtin/default"]').waitFor();
+  const saved = () => s.page.evaluate(async () => (await (await fetch("/looks")).json()).looks || {});
+  const random = prefs.getByRole("button", { name: "Random" });
+  const note = s.page.locator("#looks-random-note");
+  let last = "builtin/default";
+  for (let roll = 0; roll < 3; roll++) {
+    await random.click();
+    await note.filter({ hasText: /^Rolled / }).waitFor();
+    assert.ok(await until(async () => (await saved()).themeId && (await saved()).themeId !== last), `roll ${roll + 1} saved another theme`);
+    const looks = await saved();
+    assert.ok(["light", "dark"].includes(looks.theme), `roll ${roll + 1} saved Light or Dark, not ${looks.theme}`);
+    const checked = s.page.locator(`#theme-cards .theme-card[data-theme-id="${looks.themeId}"]`);
+    assert.equal(await checked.getAttribute("aria-checked"), "true", "the rolled theme's card is the chosen one");
+    assert.equal(await prefs.isVisible(), true, "the dialog stays open");
+    assert.equal(await s.page.evaluate(() => document.activeElement && document.activeElement.id), "looks-random", "focus stays on Random");
+    last = looks.themeId;
+  }
+  const beforeUndo = last;
+  await note.getByRole("button", { name: "Undo" }).click();
+  assert.ok(await until(async () => (await saved()).themeId !== beforeUndo), "Undo put the look before the last roll back");
+  assert.equal(await note.isHidden(), true);
+});
+
 test("the text size buttons step the console's type up and down between the megaphone and the die, stop at the ends, and the label returns to 100%", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
