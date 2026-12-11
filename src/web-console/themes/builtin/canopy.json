@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "name": "Canopy",
+  "author": "Plan2Code",
+  "description": "Deep in the rainforest, just after the rain: lush greens with a flash of orange, great leaves crowding in from the edges and a tree frog keeping one eye on you.",
+  "light": {
+    "colors": {
+      "page": "#f3faf3",
+      "panel": "#ffffff",
+      "ink": "#123a26",
+      "line": "#cde6d4",
+      "ok": "#137448",
+      "warn": "#b63a2b",
+      "working": "#865d00"
+    },
+    "overrides": {
+      "ink-2": "#345a46",
+      "ink-3": "#4c705c",
+      "lvl-0": "#4c705c",
+      "lvl-1": "#107488",
+      "lvl-1-soft": "#dbeef0",
+      "lvl-3": "#8a44b0",
+      "lvl-3-soft": "#f0e4f6",
+      "focus": "#14784a"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0b1a12",
+      "panel": "#102418",
+      "ink": "#dff5e6",
+      "line": "#20402c",
+      "ok": "#70e0a0",
+      "warn": "#ff9c84",
+      "working": "#ffd060"
+    },
+    "overrides": {
+      "ink-2": "#aed2bc",
+      "ink-3": "#88ae98",
+      "lvl-0": "#88ae98",
+      "lvl-1": "#70d4e4",
+      "lvl-1-soft": "#12343a",
+      "lvl-3": "#e0a4f4",
+      "lvl-3-soft": "#38284c",
+      "focus": "#ffd060"
+    }
+  },
+  "highlight": "forest",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Nunito",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M140 0C170 78 110 156 150 260' fill='none' stroke='{{ok}}' stroke-width='4' stroke-linecap='round' opacity='0.14'/><g fill='{{ok}}' opacity='0.14'><ellipse cx='156' cy='78' rx='12' ry='6'/><ellipse cx='122' cy='156' rx='12' ry='6'/><ellipse cx='152' cy='260' rx='12' ry='6'/></g><path d='M420 0C450 48 390 96 430 160' fill='none' stroke='{{ok}}' stroke-width='4' stroke-linecap='round' opacity='0.1'/><g fill='{{ok}}' opacity='0.1'><ellipse cx='436' cy='48' rx='12' ry='6'/><ellipse cx='402' cy='96' rx='12' ry='6'/><ellipse cx='432' cy='160' rx='12' ry='6'/></g><path d='M1240 0C1270 60 1210 120 1250 200' fill='none' stroke='{{ok}}' stroke-width='4' stroke-linecap='round' opacity='0.12'/><g fill='{{ok}}' opacity='0.12'><ellipse cx='1256' cy='60' rx='12' ry='6'/><ellipse cx='1222' cy='120' rx='12' ry='6'/><ellipse cx='1252' cy='200' rx='12' ry='6'/></g><path d='M1500 0C1530 90 1470 180 1510 300' fill='none' stroke='{{ok}}' stroke-width='4' stroke-linecap='round' opacity='0.14'/><g fill='{{ok}}' opacity='0.14'><ellipse cx='1516' cy='90' rx='12' ry='6'/><ellipse cx='1482' cy='180' rx='12' ry='6'/><ellipse cx='1512' cy='300' rx='12' ry='6'/></g><path transform='translate(60 900) scale(1.5 1.5)' d='M0 0Q-60.6 -55 -112.6 -65M0 0Q-45 -73.6 -83.6 -99.6M0 0Q-23.9 -85.8 -44.5 -122.2M0 0Q0 -90 0 -130M0 0Q23.9 -85.8 44.5 -122.2M0 0Q45 -73.6 83.6 -99.6M0 0Q60.6 -55 112.6 -65' fill='none' stroke='{{ok}}' stroke-width='12' stroke-linecap='round' opacity='0.13'/><path transform='translate(1560 900) scale(-1.6 1.6)' d='M0 0Q-60.6 -55 -112.6 -65M0 0Q-45 -73.6 -83.6 -99.6M0 0Q-23.9 -85.8 -44.5 -122.2M0 0Q0 -90 0 -130M0 0Q23.9 -85.8 44.5 -122.2M0 0Q45 -73.6 83.6 -99.6M0 0Q60.6 -55 112.6 -65' fill='none' stroke='{{ok}}' stroke-width='12' stroke-linecap='round' opacity='0.13'/><path transform='translate(700 930) scale(1 1)' d='M0 0Q-60.6 -55 -112.6 -65M0 0Q-45 -73.6 -83.6 -99.6M0 0Q-23.9 -85.8 -44.5 -122.2M0 0Q0 -90 0 -130M0 0Q23.9 -85.8 44.5 -122.2M0 0Q45 -73.6 83.6 -99.6M0 0Q60.6 -55 112.6 -65' fill='none' stroke='{{ok}}' stroke-width='12' stroke-linecap='round' opacity='0.08'/><g transform='translate(170 920) rotate(24) scale(1.5)' opacity='0.2'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(330 930) rotate(58) scale(1.1)' opacity='0.16'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(40 900) rotate(-18) scale(1.2)' opacity='0.16'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(1440 920) rotate(-28) scale(1.5)' opacity='0.2'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(1290 932) rotate(-60) scale(1)' opacity='0.16'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(1580 900) rotate(14) scale(1.2)' opacity='0.16'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g><g transform='translate(900 960) rotate(8) scale(1)' opacity='0.1'><path d='M0 0C-46 -24 -70 -74 -50 -130C-34 -150 34 -150 50 -130C70 -74 46 -24 0 0Z' fill='{{ok}}'/><path d='M0 0V-136M-62 -34L-22 -26M62 -34L22 -26M-62 -58L-22 -50M62 -58L22 -50M-62 -82L-22 -74M62 -82L22 -74M-62 -106L-22 -98M62 -106L22 -98' fill='none' stroke='{{page}}' stroke-width='5' stroke-linecap='round'/></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M240 96C210 70 150 70 108 98C150 116 206 116 240 104Z' fill='{{ok}}' stroke='{{ink-3}}' stroke-width='1.600' stroke-linejoin='round'/><path d='M114 98C150 92 200 92 240 100' fill='none' stroke='{{page}}' stroke-width='1.800' stroke-linecap='round' stroke-opacity='0.6'/><g fill='#f6903a' stroke='{{ink-3}}' stroke-width='1'><circle cx='156' cy='92' r='3.200'/><circle cx='163' cy='95' r='3.200'/><circle cx='204' cy='95' r='3.200'/><circle cx='211' cy='92' r='3.200'/></g><path d='M160 92C150 78 156 64 168 66M208 92C218 78 212 64 200 66' fill='none' stroke='#3fae5a' stroke-width='7' stroke-linecap='round'/><path d='M158 76C158 54 170 44 184 44C198 44 210 54 210 76C210 88 198 94 184 94C170 94 158 88 158 76Z' fill='#4fc46a' stroke='{{ink-3}}' stroke-width='1.600'/><ellipse cx='184' cy='80' rx='16' ry='11' fill='#d8f0b8'/><g fill='#4fc46a' stroke='{{ink-3}}' stroke-width='1.600'><circle cx='170' cy='46' r='10'/><circle cx='198' cy='46' r='10'/></g><g fill='#e8402e'><circle cx='170' cy='46' r='6.400'/><circle cx='198' cy='46' r='6.400'/></g><g fill='#1a1410'><ellipse cx='170' cy='46' rx='1.800' ry='5'><animate attributeName='ry' values='5;5;0.400;5;5' keyTimes='0;0.46;0.5;0.54;1' dur='5s' repeatCount='indefinite'/></ellipse><ellipse cx='198' cy='46' rx='1.800' ry='5'><animate attributeName='ry' values='5;5;0.400;5;5' keyTimes='0;0.46;0.5;0.54;1' dur='5s' repeatCount='indefinite'/></ellipse></g><path d='M172 66C178 72 190 72 196 66' fill='none' stroke='{{ink-3}}' stroke-width='1.800' stroke-linecap='round'/><path d='M128 30C131 35 132.500 37 132.500 39A4.500 4.500 0 0 1 123.500 39C123.500 37 125 35 128 30Z' fill='{{highlight}}' opacity='0'><animateTransform attributeName='transform' type='translate' values='0 -20;0 50' dur='3s' repeatCount='indefinite'/><animate attributeName='opacity' values='0;0.9;0.9;0' keyTimes='0;0.15;0.8;1' dur='3s' repeatCount='indefinite'/></path></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 1C7 4 8 5.500 8 6.600A3 3 0 0 1 2 6.600C2 5.500 3 4 5 1Z' fill='{{ok}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M1.200 8.800C1.200 4.200 4.200 1.200 8.800 1.200C8.800 5.800 5.800 8.800 1.200 8.800Z' fill='{{ok}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 2.500C6.200 4.300 6.800 5.200 6.800 6A1.800 1.800 0 0 1 3.200 6C3.200 5.200 3.800 4.300 5 2.500Z' fill='{{ok}}'/></svg>"
+    ],
+    "colors": [
+      "ok",
+      "highlight"
+    ],
+    "motion": "fall",
+    "idle": "moving",
+    "calm": true
+  }
+}

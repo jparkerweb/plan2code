@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "name": "Elvenwood",
+  "author": "Plan2Code",
+  "description": "Older than the road that leads here: silver bark, moonlit green and soft lamplight, tall trees at the edge of the page and a young tree hung with lanterns.",
+  "light": {
+    "colors": {
+      "page": "#f4f9f5",
+      "panel": "#ffffff",
+      "ink": "#1c3a30",
+      "line": "#d2e4da",
+      "ok": "#1e714e",
+      "warn": "#b23e38",
+      "working": "#7f5f0c"
+    },
+    "overrides": {
+      "ink-2": "#3c5a50",
+      "ink-3": "#547066",
+      "lvl-0": "#516d63",
+      "lvl-1": "#17708c",
+      "lvl-1-soft": "#dcecf2",
+      "lvl-3": "#6f52b8",
+      "lvl-3-soft": "#eae7f6",
+      "focus": "#1f7550",
+      "bg-image": "linear-gradient(180deg, #f4f9f5, #e8f2ee)"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#0e1a18",
+      "panel": "#13221f",
+      "ink": "#e2f3ea",
+      "line": "#25403a",
+      "ok": "#86e0b0",
+      "warn": "#ff9f95",
+      "working": "#ecd384"
+    },
+    "overrides": {
+      "ink-2": "#b2cfc4",
+      "ink-3": "#8caea2",
+      "lvl-0": "#8caea2",
+      "lvl-1": "#74d0ea",
+      "lvl-1-soft": "#143140",
+      "lvl-3": "#c4aaf8",
+      "lvl-3-soft": "#28284e",
+      "focus": "#86e0b0",
+      "bg-image": "linear-gradient(180deg, #0e1a18, #0b1418)"
+    }
+  },
+  "highlight": "mint",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "roomy",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M16 900C33.6 600 58 300 66.8 0H93.2C102 300 86.4 600 104 900Z' fill='{{ink-3}}' fill-opacity='0.12'/><path d='M144 900C154.4 600 147 300 152.2 0H167.8C173 300 185.6 600 196 900Z' fill='{{ink-3}}' fill-opacity='0.09'/><path d='M1482 900C1501.2 600 1482 300 1491.6 0H1520.4C1530 300 1558.8 600 1578 900Z' fill='{{ink-3}}' fill-opacity='0.12'/><path d='M1382 900C1393.2 600 1408 300 1413.6 0H1430.4C1436 300 1426.8 600 1438 900Z' fill='{{ink-3}}' fill-opacity='0.09'/><path d='M1284 900C1290.4 600 1298 300 1301.2 0H1310.8C1314 300 1309.6 600 1316 900Z' fill='{{ink-3}}' fill-opacity='0.06'/><path d='M255 900C261 600 266.5 300 269.5 0H278.5C281.5 300 279 600 285 900Z' fill='{{ink-3}}' fill-opacity='0.06'/><path d='M0 822C260 796 520 816 800 826C1080 836 1340 800 1600 812V900H0Z' fill='{{ok}}' fill-opacity='0.1'/><path d='M0 862C300 840 620 856 900 864C1180 872 1400 850 1600 846V900H0Z' fill='{{panel}}' fill-opacity='0.88'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><defs><mask id='m'><rect x='0' y='0' width='240' height='160' fill='#ffffff'/><circle cx='122' cy='22' r='13' fill='#000000'/></mask></defs><circle cx='114' cy='28' r='15' fill='#ffe9a8' fill-opacity='0.8' mask='url(#m)'/><g fill='none' stroke='{{ink-2}}' stroke-linecap='round'><path d='M190 110C188 88 192 74 188 54' stroke-width='7'/><path d='M189 70C176 62 160 62 152 50C148 42 156 36 161 42' stroke-width='3.500'/><path d='M189 62C204 56 220 56 226 44C230 36 222 30 217 36' stroke-width='3.500'/><path d='M188 54C184 38 170 32 168 20C167 12 176 10 178 17' stroke-width='3'/><path d='M188 54C196 40 208 34 208 20C208 12 199 11 198 18' stroke-width='3'/><path d='M176 64C166 68 158 78 148 76' stroke-width='2.500'/><path d='M200 60C212 66 222 74 232 70' stroke-width='2.500'/></g><ellipse cx='152' cy='44' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(-30 152 44)'/><ellipse cx='170' cy='26' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(20 170 26)'/><ellipse cx='206' cy='26' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(-20 206 26)'/><ellipse cx='226' cy='40' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(30 226 40)'/><ellipse cx='160' cy='60' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(60 160 60)'/><ellipse cx='216' cy='54' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(-60 216 54)'/><ellipse cx='188' cy='40' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(0 188 40)'/><ellipse cx='180' cy='50' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(-40 180 50)'/><ellipse cx='198' cy='48' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(40 198 48)'/><ellipse cx='150' cy='72' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(80 150 72)'/><ellipse cx='230' cy='66' rx='3' ry='6.500' fill='{{ok}}' transform='rotate(-80 230 66)'/><path d='M160 62V71' stroke='{{ink-3}}' stroke-width='1'/><circle cx='160' cy='76' r='9' fill='#ffe9a8' fill-opacity='0.3'><animate attributeName='r' values='7;11;7' dur='4s' begin='0s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><circle cx='160' cy='76' r='3.600' fill='#ffe9a8' stroke='{{ink-3}}' stroke-width='1'/><path d='M216 58V67' stroke='{{ink-3}}' stroke-width='1'/><circle cx='216' cy='72' r='9' fill='#ffe9a8' fill-opacity='0.3'><animate attributeName='r' values='7;11;7' dur='5s' begin='-1.5s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><circle cx='216' cy='72' r='3.600' fill='#ffe9a8' stroke='{{ink-3}}' stroke-width='1'/><path d='M178 20V29' stroke='{{ink-3}}' stroke-width='1'/><circle cx='178' cy='34' r='9' fill='#ffe9a8' fill-opacity='0.3'><animate attributeName='r' values='7;11;7' dur='4.5s' begin='-3s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/></circle><circle cx='178' cy='34' r='3.600' fill='#ffe9a8' stroke='{{ink-3}}' stroke-width='1'/><path d='M116 160C126 126 158 106 190 106C214 106 232 112 240 118V160Z' fill='{{ok}}' fill-opacity='0.4'/></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0.800C7.900 3 7.900 7 5 9.200C2.100 7 2.100 3 5 0.800Z' fill='{{ok}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4.500' fill='{{ok}}' fill-opacity='0.22'/><circle cx='5' cy='5' r='1.600' fill='{{ok}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M1.200 8.800C1.200 4.200 4.200 1.200 8.800 1.200C8.800 5.800 5.800 8.800 1.200 8.800Z' fill='{{ok}}'/></svg>"
+    ],
+    "colors": [
+      "ok",
+      "highlight"
+    ],
+    "motion": "drift",
+    "idle": "moving",
+    "calm": true
+  }
+}

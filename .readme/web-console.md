@@ -29,11 +29,11 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
   screenshots of the change right on the page.
 
 **The first time.** Planny's wake-up plays with no Skip button (Escape still ends it); later ones have one. Your first dashboard then opens a Welcome. Press **Choose my look** for four short
-steps: Light or dark, a theme (each click tries it on live, sorted into To start, Quiet and Lively,
+steps: Light or dark, a theme (each click tries it on live, listed as in Appearance, built-ins then **Yours**,
 with a **Surprise me**), how wide the page should be (Ultra wide unless you pick another), then your
 highlight color, Moving art, sounds and whether to skip the wake-up intro. Every choice saves as you
-make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** brings the
-steps back.
+make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** (or **Run the guided setup** at the top of User Preferences,
+Appearance) brings the steps back.
 
 **Where next.** [walkthrough.md](walkthrough.md) follows one feature from the first idea to the
 last phase. The rest of this file is the reference: every card, button and rule. Prefer the terminal?
@@ -671,9 +671,9 @@ links to the Releases page.
 
 ### Themes
 
-The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
+The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
 
-The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme on shelves of cards, for a person still on Default.
+The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme from the same cards, for a person still on Default.
 
 ### Keyboard
 

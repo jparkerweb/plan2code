@@ -467,8 +467,59 @@ export function showWayBack(text, undo) {
   noteTimer = setTimeout(() => hideNote(host), RESET_UNDO_MS);
 }
 
+// Appearance's Random: Light or Dark and any working theme but the one in
+// use, applied and saved at once, the dialog left open (and focus on the
+// button) so the person can roll again. The line beside it names the look
+// and offers Undo back to just before this roll.
+function rollRandom() {
+  const choices = (listed ? listed.themes : []).filter((t) => !t.broken && t.id !== activeId() && t.id !== looks.themeId);
+  if (!choices.length) {
+    showRandomNote(loadError || "There is no other theme to roll.", null);
+    return;
+  }
+  const entry = choices[Math.floor(Math.random() * choices.length)];
+  const mode = Math.random() < 0.5 ? "light" : "dark";
+  const before = { themeId: looks.themeId, accent: looks.accent, theme: looks.theme };
+  selectedId = entry.id;
+  confirmingDelete = null;
+  detailError = "";
+  // Saving a themeId ends any Themes skill draft on preview (routes.mjs).
+  draftShowing = false;
+  looks.theme = mode;
+  applyTheme(entry.id);
+  drawPicker();
+  // A one-half theme keeps the page in its half whatever the mode says.
+  const halves = Array.isArray(entry.halves) ? entry.halves : ["light", "dark"];
+  const half = halves.length === 1 ? `${halves[0]} only` : mode;
+  showRandomNote(`Rolled ${entry.name}, ${half}.`, () => {
+    selectedId = before.themeId;
+    Object.assign(looks, before);
+    saveLooks();
+    drawPicker();
+  });
+}
+
+function showRandomNote(text, undo) {
+  const note = $("looks-random-note");
+  const parts = [document.createTextNode(text)];
+  if (undo) {
+    const b = el("button", "help-link", "Undo");
+    b.type = "button";
+    b.addEventListener("click", () => {
+      note.hidden = true;
+      note.replaceChildren();
+      undo();
+      $("looks-random").focus();
+    });
+    parts.push(document.createTextNode(" "), b);
+  }
+  note.replaceChildren(...parts);
+  note.hidden = false;
+}
+
 export function wireThemePicker() {
   wireThemeCardKeys($("theme-cards"));
+  $("looks-random").addEventListener("click", rollRandom);
   $("theme-use-default").addEventListener("click", useDefault);
   $("theme-make").addEventListener("click", () => startThemes("make", null));
   $("theme-import").addEventListener("click", () => startThemes("import", null));

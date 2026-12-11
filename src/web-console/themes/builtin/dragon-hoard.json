@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "name": "Dragon Hoard",
+  "author": "Plan2Code",
+  "description": "Do not wake it: ember red and old gold, a dragon dozing on its treasure with smoke curling from one nostril, coins along the floor and glints in the dark.",
+  "light": {
+    "colors": {
+      "page": "#fdf6ee",
+      "panel": "#fffbf5",
+      "ink": "#3a1c16",
+      "line": "#efd9c4",
+      "ok": "#3b6f2c",
+      "warn": "#b02a1e",
+      "working": "#8a5a00"
+    },
+    "overrides": {
+      "ink-2": "#5b3a32",
+      "ink-3": "#74534a",
+      "lvl-0": "#74534a",
+      "lvl-1": "#23707e",
+      "lvl-1-soft": "#e0ede8",
+      "lvl-3": "#8a4690",
+      "lvl-3-soft": "#f3e4ec",
+      "focus": "#a8521a"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#1c1110",
+      "panel": "#241615",
+      "ink": "#f8e8d8",
+      "line": "#4a2e28",
+      "ok": "#a3d48a",
+      "warn": "#ff9280",
+      "working": "#ffc94a"
+    },
+    "overrides": {
+      "ink-2": "#dac2b4",
+      "ink-3": "#b79c90",
+      "lvl-0": "#b79c90",
+      "lvl-1": "#7fd0d8",
+      "lvl-1-soft": "#1d3334",
+      "lvl-3": "#e0a6dc",
+      "lvl-3-soft": "#3a2640",
+      "focus": "#ffc94a"
+    }
+  },
+  "highlight": "maroon",
+  "fonts": {
+    "text": "Atkinson Hyperlegible Next",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "soft",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M0 872C200 842 380 866 620 860C860 854 1040 834 1280 856C1420 868 1520 850 1600 858V900H0Z' fill='#f2b632' fill-opacity='0.16'/><g fill='#f2b632' fill-opacity='0.3' stroke='#c98a10' stroke-opacity='0.3' stroke-width='1'><ellipse cx='425.5' cy='855.1' rx='9' ry='3.500'/><ellipse cx='867.3' cy='867.9' rx='9' ry='3.500'/><ellipse cx='1123.2' cy='851.8' rx='9' ry='3.500'/><ellipse cx='853.7' cy='851.2' rx='9' ry='3.500'/><ellipse cx='1086.1' cy='842.3' rx='9' ry='3.500'/><ellipse cx='1173.8' cy='865.4' rx='9' ry='3.500'/><ellipse cx='1331.4' cy='850.8' rx='9' ry='3.500'/><ellipse cx='940.6' cy='862.2' rx='9' ry='3.500'/><ellipse cx='801' cy='866.1' rx='9' ry='3.500'/><ellipse cx='600' cy='888.3' rx='9' ry='3.500'/><ellipse cx='1181.7' cy='886' rx='9' ry='3.500'/><ellipse cx='13.2' cy='880.4' rx='9' ry='3.500'/><ellipse cx='83.3' cy='856.2' rx='9' ry='3.500'/><ellipse cx='210.8' cy='875.9' rx='9' ry='3.500'/><ellipse cx='1298.8' cy='875.3' rx='9' ry='3.500'/><ellipse cx='941.7' cy='890.3' rx='9' ry='3.500'/><ellipse cx='873.4' cy='845.5' rx='9' ry='3.500'/><ellipse cx='942.4' cy='875.8' rx='9' ry='3.500'/><ellipse cx='905.2' cy='865.3' rx='9' ry='3.500'/><ellipse cx='251.2' cy='884.3' rx='9' ry='3.500'/><ellipse cx='1004.5' cy='871.3' rx='9' ry='3.500'/><ellipse cx='1093.4' cy='875.6' rx='9' ry='3.500'/><ellipse cx='936' cy='846.8' rx='9' ry='3.500'/><ellipse cx='1061.4' cy='870.1' rx='9' ry='3.500'/><ellipse cx='368' cy='881.1' rx='9' ry='3.500'/><ellipse cx='1515.2' cy='860.3' rx='9' ry='3.500'/><ellipse cx='1255.1' cy='873.8' rx='9' ry='3.500'/><ellipse cx='127.9' cy='855.6' rx='9' ry='3.500'/><ellipse cx='1179' cy='889.6' rx='9' ry='3.500'/><ellipse cx='902.5' cy='850.1' rx='9' ry='3.500'/><ellipse cx='1570.8' cy='885.4' rx='9' ry='3.500'/><ellipse cx='182.5' cy='862.8' rx='9' ry='3.500'/><ellipse cx='742.5' cy='890' rx='9' ry='3.500'/><ellipse cx='384.2' cy='865' rx='9' ry='3.500'/><ellipse cx='1250.8' cy='881.2' rx='9' ry='3.500'/><ellipse cx='1173.7' cy='868.8' rx='9' ry='3.500'/><ellipse cx='718.5' cy='868.5' rx='9' ry='3.500'/><ellipse cx='1414' cy='867.5' rx='9' ry='3.500'/><ellipse cx='1238.8' cy='849.1' rx='9' ry='3.500'/><ellipse cx='807.9' cy='875.7' rx='9' ry='3.500'/><ellipse cx='887.8' cy='871.1' rx='9' ry='3.500'/><ellipse cx='160.8' cy='884.6' rx='9' ry='3.500'/><ellipse cx='69.2' cy='846.8' rx='9' ry='3.500'/><ellipse cx='1189.3' cy='858.2' rx='9' ry='3.500'/><ellipse cx='1417.6' cy='874.3' rx='9' ry='3.500'/><ellipse cx='799.5' cy='856.4' rx='9' ry='3.500'/><ellipse cx='1583.5' cy='886.3' rx='9' ry='3.500'/><ellipse cx='761' cy='889.6' rx='9' ry='3.500'/><ellipse cx='827.3' cy='858.5' rx='9' ry='3.500'/><ellipse cx='1301.5' cy='863.8' rx='9' ry='3.500'/><ellipse cx='745.3' cy='871.7' rx='9' ry='3.500'/><ellipse cx='345.6' cy='845.8' rx='9' ry='3.500'/><ellipse cx='853.9' cy='884.9' rx='9' ry='3.500'/><ellipse cx='1325.5' cy='884.1' rx='9' ry='3.500'/><ellipse cx='356.3' cy='889.4' rx='9' ry='3.500'/><ellipse cx='885.6' cy='887.5' rx='9' ry='3.500'/><ellipse cx='617.6' cy='874.9' rx='9' ry='3.500'/><ellipse cx='208.2' cy='874.7' rx='9' ry='3.500'/><ellipse cx='1071.8' cy='852.6' rx='9' ry='3.500'/><ellipse cx='884.1' cy='870.2' rx='9' ry='3.500'/><ellipse cx='887.6' cy='843.2' rx='9' ry='3.500'/><ellipse cx='1054.3' cy='884.8' rx='9' ry='3.500'/><ellipse cx='1516.3' cy='847.7' rx='9' ry='3.500'/><ellipse cx='1545.6' cy='882.6' rx='9' ry='3.500'/><ellipse cx='847.7' cy='884.1' rx='9' ry='3.500'/><ellipse cx='128' cy='845.5' rx='9' ry='3.500'/><ellipse cx='499.2' cy='884.6' rx='9' ry='3.500'/><ellipse cx='416.4' cy='863.6' rx='9' ry='3.500'/><ellipse cx='161.9' cy='860.1' rx='9' ry='3.500'/><ellipse cx='1543.1' cy='887.7' rx='9' ry='3.500'/></g></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><circle cx='146' cy='60' r='3' fill='{{ink-3}}' fill-opacity='0'><animate attributeName='cy' values='60;34' dur='4s' begin='0s' repeatCount='indefinite'/><animate attributeName='cx' values='146;136' dur='4s' begin='0s' repeatCount='indefinite'/><animate attributeName='r' values='2;7' dur='4s' begin='0s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4s' begin='0s' repeatCount='indefinite'/></circle><circle cx='146' cy='60' r='3' fill='{{ink-3}}' fill-opacity='0'><animate attributeName='cy' values='60;34' dur='4s' begin='-1.3s' repeatCount='indefinite'/><animate attributeName='cx' values='146;136' dur='4s' begin='-1.3s' repeatCount='indefinite'/><animate attributeName='r' values='2;7' dur='4s' begin='-1.3s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4s' begin='-1.3s' repeatCount='indefinite'/></circle><circle cx='146' cy='60' r='3' fill='{{ink-3}}' fill-opacity='0'><animate attributeName='cy' values='60;34' dur='4s' begin='-2.6s' repeatCount='indefinite'/><animate attributeName='cx' values='146;136' dur='4s' begin='-2.6s' repeatCount='indefinite'/><animate attributeName='r' values='2;7' dur='4s' begin='-2.6s' repeatCount='indefinite'/><animate attributeName='fill-opacity' values='0;0.45;0' dur='4s' begin='-2.6s' repeatCount='indefinite'/></circle><path d='M124 108C104 100 100 80 112 68' fill='none' stroke='#c8402f' stroke-width='7' stroke-linecap='round'/><path d='M106 72C104 60 114 52 128 52C126 62 120 72 110 76Z' fill='#c8402f' stroke='{{ink-3}}' stroke-width='1.2' stroke-linejoin='round'/><path d='M188 58L194 46L200 57L207 47L212 60L220 52L223 66L231 62L232 76Z' fill='#8f2a20'/><path d='M172 100C172 70 200 56 218 62C234 67 240 84 240 100Z' fill='#c8402f' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M196 100C196 84 208 74 222 76' fill='none' stroke='#8f2a20' stroke-width='2' stroke-linecap='round' stroke-opacity='0.7'/><path d='M176 50L180 32L186 50ZM188 52L196 36L198 54Z' fill='#f6ecd6' stroke='{{ink-3}}' stroke-width='1.2' stroke-linejoin='round'/><path d='M142 70C142 60 152 54 164 52C182 48 200 56 202 70C204 82 194 90 178 90H154C146 90 142 80 142 70Z' fill='#d94d38' stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'/><path d='M148 84C158 88 176 88 190 84' fill='none' stroke='#8f2a20' stroke-width='1.6' stroke-linecap='round'/><circle cx='148.500' cy='66' r='1.600' fill='#5a1410'/><path d='M176 68C180 72 186 72 190 68' fill='none' stroke='#5a1410' stroke-width='2.200' stroke-linecap='round'/><path d='M96 160C102 128 122 104 146 98C170 92 214 94 240 100V160Z' fill='#f2b632' stroke='#c98a10' stroke-width='1.6'/><ellipse cx='132' cy='104' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='160' cy='98' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='186' cy='101' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='214' cy='99' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='146' cy='110' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='200' cy='110' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='172' cy='108' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><ellipse cx='124' cy='116' rx='7' ry='3' fill='#ffd768' stroke='#c98a10' stroke-width='1.2'/><path d='M118 90L123 96L118 102L113 96Z' fill='#5cc0de' stroke='{{ink-3}}' stroke-width='1'/><path d='M228 86L233 92L228 98L223 92Z' fill='#8be4bf' stroke='{{ink-3}}' stroke-width='1'/><path d='M160 82L165 88L160 94L155 88Z' fill='#e05a7a' stroke='{{ink-3}}' stroke-width='1'/><path transform='translate(204 92) scale(1)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='#ffffff'><animate attributeName='opacity' values='0.2;1;0.2' dur='2.4s' begin='0s' repeatCount='indefinite'/></path><path transform='translate(130 92) scale(0.8)' d='M0 -5L1.200 -1.200L5 0L1.200 1.200L0 5L-1.200 1.200L-5 0L-1.200 -1.200Z' fill='#ffffff'><animate attributeName='opacity' values='0.2;1;0.2' dur='3s' begin='-1.2s' repeatCount='indefinite'/></path></svg>"
+    }
+  },
+  "sky": {
+    "shapes": [
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M5 0.500L6.100 3.900L9.500 5L6.100 6.100L5 9.500L3.900 6.100L0.500 5L3.900 3.900Z' fill='{{working}}'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='3.200' fill='{{working}}'/><circle cx='5' cy='5' r='1.800' fill='none' stroke='#ffffff' stroke-width='0.600' stroke-opacity='0.6'/></svg>",
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='1.400' fill='{{working}}'/></svg>"
+    ],
+    "colors": [
+      "working",
+      "highlight"
+    ],
+    "motion": "twinkle",
+    "idle": "moving",
+    "calm": true
+  }
+}

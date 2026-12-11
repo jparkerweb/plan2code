@@ -88,6 +88,8 @@ function markReset(fieldset, undo) {
 // Every way in: the gear, the dashboard's Set up preferences, or a caller
 // naming the tab it wants. Agents and models load each time it opens.
 export function openPrefs(tab) {
+  // A Random roll's line belongs to the visit it was rolled in.
+  $("looks-random-note").hidden = true;
   // Space held under the pointer on the last visit (looks.js).
   $("looks-theme-section").style.removeProperty("--theme-hold");
   renderSwatches();
@@ -231,6 +233,14 @@ export function wirePrefs() {
     },
   });
   $("btn-looks").addEventListener("click", () => openPrefs());
+  // Appearance's Run the guided setup: the Welcome's Make it yours steps
+  // again, from Light or dark, in place of this dialog (as What's New's Pick
+  // a theme opens them).
+  $("looks-setup").addEventListener("click", async () => {
+    if (!(await guard())) return;
+    $("looks-modal").close();
+    hooks.openWelcome({ offerSetup: true, at: "mode" });
+  });
   $("looks-reset").addEventListener("click", () => {
     const tab = prefsTabs.current();
     const keys = prefsResetScope(tab);

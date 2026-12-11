@@ -4,6 +4,20 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.3.1 (2026-12-10)
+
+### ✨ Added
+
+- **Web console**: twenty-five built-in themes, forty-eight in all: nature ones (Meadow, Tidepool, Canopy, Maplewood and Bamboo Grove), cozy ones (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber Duck, Toadstool, Lo-Fi, Up and Away and Lanterns) and fantasy ones (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower, Alchemist, Crypt, Faerie Ring, Tavern and Old Map).
+- **Web console**: a 🎲 Random button at the top of User Preferences, Appearance picks Light or Dark and another theme on each press, leaving the dialog open to roll again, with Undo for the last roll.
+- **Web console**: a Run the guided setup button at the top of Appearance opens the Welcome's Make it yours steps (mode, theme, card width and the rest) again, starting at Light or dark.
+
+### 🔧 Changed
+
+- **Web console**: sixteen of the earlier built-in themes have new or redrawn background and corner art, among them Campfire, Evergreen, Fjord, Graphite, Skyline and Slate.
+- **Web console**: a theme's background now sits at the edge its picture is drawn against, so a scene along the bottom keeps its bottom on a wide window instead of sliding under the footer.
+- **Web console**: the Welcome's theme step lists the themes as Appearance does, Built-in then Yours, instead of on shelves.
+
 ## v3.3.0 (2026-12-09)
 
 ### Highlights

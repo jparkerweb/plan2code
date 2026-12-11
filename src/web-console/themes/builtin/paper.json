@@ -55,6 +55,9 @@
   "density": "roomy",
   "seeThrough": 0,
   "art": {
+    "background": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMax slice'><path d='M0 20H1600M0 56H1600M0 92H1600M0 128H1600M0 164H1600M0 200H1600M0 236H1600M0 272H1600M0 308H1600M0 344H1600M0 380H1600M0 416H1600M0 452H1600M0 488H1600M0 524H1600M0 560H1600M0 596H1600M0 632H1600M0 668H1600M0 704H1600M0 740H1600M0 776H1600M0 812H1600M0 848H1600' fill='none' stroke='{{ink-3}}' stroke-width='1.200' stroke-opacity='0.07'/><g fill='{{panel}}' stroke='{{line}}' stroke-width='1.500'><path d='M-20 884L1620 872V910H-20Z'/><path d='M-20 890L1620 884V910H-20Z'/><path d='M-20 895H1620V910H-20Z'/></g></svg>"
+    },
     "corner": {
       "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><g transform='translate(0 -12)'><path d='M22 86C40 60 62 58 66 74C70 90 48 96 50 80C53 58 92 50 104 70C112 84 96 94 94 82C91 64 128 52 150 66C162 74 172 84 186 78' fill='none' stroke='{{ink-2}}' stroke-width='2.2' stroke-linecap='round' pathLength='100' stroke-dasharray='100' stroke-dashoffset='0'><animate attributeName='stroke-dashoffset' values='100;0;0;100' keyTimes='0;0.6;0.92;1' dur='7s' repeatCount='indefinite'/></path><path d='M30 98H150' stroke='{{ink-3}}' stroke-width='1.2' stroke-linecap='round' stroke-opacity='0.5'/><g transform='rotate(38 190 76)'><rect x='186' y='10' width='10' height='46' rx='3' fill='{{ink}}'/><rect x='186' y='24' width='10' height='4' fill='{{highlight}}'/><path d='M186 56H196L193.5 72L191 78L188.5 72Z' fill='{{ink-2}}'/><path d='M191 62V74' stroke='{{panel}}' stroke-width='1'/><circle cx='191' cy='62' r='1.3' fill='{{panel}}'/></g></g></svg>"
     }

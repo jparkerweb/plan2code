@@ -1,5 +1,5 @@
 // Plan2Code Web Console - the first-run setup inside the Welcome dialog: after
-// the hello, four short steps (Light or dark, a theme on its shelf, the card
+// the hello, four short steps (Light or dark, a theme, the card
 // width, and a last step with the highlight color, Moving art, sounds and
 // Skip the wake-up intro) for a person who has never picked a theme. Every choice applies and saves at once,
 // as the same choice in User Preferences, Appearance does, so the page behind
@@ -27,12 +27,10 @@ const WIDTH_HINTS = {
 // The screen the width tiles draw the card's share of.
 const WIDTH_SCREEN_PX = 1600;
 const MODE_WORDS = { system: "following your system", light: "light", dark: "dark" };
-// The headings over the theme cards, in order: the built-ins' shelves
-// (GET /themes, themes/store.mjs BUILTIN_SHELVES), then the person's own.
+// The headings over the theme cards, as User Preferences, Appearance has
+// them: the built-ins in GET /themes's order, then the person's own.
 const SHELVES = [
-  { id: "starter", label: "To start" },
-  { id: "quiet", label: "Quiet", hint: "calm colors for long sessions" },
-  { id: "lively", label: "Lively", hint: "more color, more art" },
+  { id: "builtin", label: "Built-in" },
   { id: "yours", label: "Yours" },
 ];
 // Default carries no description of its own.
@@ -169,8 +167,8 @@ async function loadThemes() {
   if (step === "theme") drawThemes();
 }
 
-// The shelf a listed theme sits under: a built-in's own, else Yours.
-const shelfOf = (entry) => (entry.group === "builtin" ? (SHELVES.some((s) => s.id === entry.shelf) ? entry.shelf : "starter") : "yours");
+// The group a listed theme sits under: Built-in or Yours.
+const shelfOf = (entry) => (entry.group === "builtin" ? "builtin" : "yours");
 
 function drawThemes() {
   const list = $("welcome-theme-list");
@@ -201,7 +199,6 @@ function drawThemes() {
     const label = el("p", shelf.label);
     label.className = "theme-group-label";
     label.id = `welcome-shelf-${shelf.id}`;
-    if (shelf.hint) label.append(el("span", `: ${shelf.hint}`));
     group.setAttribute("aria-labelledby", label.id);
     const row = document.createElement("div");
     row.className = "theme-list";

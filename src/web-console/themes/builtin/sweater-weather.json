@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "Sweater Weather",
+  "author": "Plan2Code",
+  "description": "Knitted and snug: cranberry, cream and pine green over rows of soft stitches, mittens and a bobble hat drying on the line, and snow coming down outside.",
+  "light": {
+    "colors": {
+      "page": "#fbf6f1",
+      "panel": "#ffffff",
+      "ink": "#3a2530",
+      "line": "#ead9d2",
+      "ok": "#2f6f4a",
+      "warn": "#b3283c",
+      "working": "#8a5a10"
+    },
+    "overrides": {
+      "ink-2": "#5a4350",
+      "ink-3": "#725b67",
+      "lvl-0": "#725b67",
+      "lvl-1": "#256f8a",
+      "lvl-1-soft": "#e0edf0",
+      "lvl-3": "#8a4690",
+      "lvl-3-soft": "#f3e4ef",
+      "focus": "#9a3550"
+    }
+  },
+  "dark": {
+    "colors": {
+      "page": "#1d1519",
+      "panel": "#251b20",
+      "ink": "#f6e9e6",
+      "line": "#48353d",
+      "ok": "#9fd6a8",
+      "warn": "#ff9aa2",
+      "working": "#f5c77e"
+    },
+    "overrides": {
+      "ink-2": "#d6c2c4",
+      "ink-3": "#b39da2",
+      "lvl-0": "#b39da2",
+      "lvl-1": "#8ccfe0",
+      "lvl-1-soft": "#1f3138",
+      "lvl-3": "#e0a6dc",
+      "lvl-3-soft": "#3a2640",
+      "focus": "#ff9aa2"
+    }
+  },
+  "highlight": "crimson",
+  "fonts": {
+    "text": "Nunito",
+    "headings": "Fraunces",
+    "code": "JetBrains Mono"
+  },
+  "corners": "round",
+  "density": "normal",
+  "seeThrough": 0,
+  "art": {
+    "pattern": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 140' width='16' height='140'><path d='M2 3L8 10L14 3M2 17L8 24L14 17M2 31L8 38L14 31M2 45L8 52L14 45M2 73L8 80L14 73M2 87L8 94L14 87M2 101L8 108L14 101M2 115L8 122L14 115M2 129L8 136L14 129' fill='none' stroke='{{line}}' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='0.4'/><path d='M2 59L8 66L14 59' fill='none' stroke='{{warn}}' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='0.22'/></svg>"
+    },
+    "corner": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' width='240' height='160'><path d='M92 8C130 22 200 22 240 10' fill='none' stroke='{{ink-3}}' stroke-width='1.6' stroke-linecap='round'/><g><animateTransform attributeName='transform' type='rotate' values='-5 124 18;5 124 18;-5 124 18' dur='4.6s' begin='0s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/><g transform='translate(124 18) scale(-1 1)'><ellipse cx='13' cy='24' rx='5' ry='9' transform='rotate(-24 13 24)' fill='{{warn}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-11 12H11V30C11 40 6 46 0 46C-6 46 -11 40 -11 30Z' fill='{{warn}}' stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'/><path d='M-6 26L0 20L6 26L0 32Z' fill='none' stroke='#ffffff' stroke-width='1.6' stroke-linejoin='round' stroke-opacity='0.85'/><circle cx='0' cy='26' r='1.400' fill='#ffffff' fill-opacity='0.85'/><rect x='-12' y='3' width='24' height='10' rx='2.500' fill='{{panel}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-6 4.500V11.500M0 4.500V11.500M6 4.500V11.500' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.6'/></g></g><g><animateTransform attributeName='transform' type='rotate' values='-4 170 21;4 170 21;-4 170 21' dur='5.2s' begin='-1.4s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/><g transform='translate(170 21)'><circle cx='0' cy='8' r='7' fill='{{panel}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-19 40C-19 8 19 8 19 40Z' fill='{{ok}}' stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'/><path d='M-16 28L-8 22L0 28L8 22L16 28' fill='none' stroke='#ffffff' stroke-width='1.8' stroke-linejoin='round' stroke-opacity='0.85'/><rect x='-22' y='37' width='44' height='11' rx='4' fill='{{panel}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-14 39V46M-7 39V46M0 39V46M7 39V46M14 39V46' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.6'/></g></g><g><animateTransform attributeName='transform' type='rotate' values='-5 214 17;5 214 17;-5 214 17' dur='4.6s' begin='-2.6s' calcMode='spline' keyTimes='0;0.5;1' keySplines='0.4 0 0.6 1;0.4 0 0.6 1' repeatCount='indefinite'/><g transform='translate(214 17) scale(1 1)'><ellipse cx='13' cy='24' rx='5' ry='9' transform='rotate(-24 13 24)' fill='{{warn}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-11 12H11V30C11 40 6 46 0 46C-6 46 -11 40 -11 30Z' fill='{{warn}}' stroke='{{ink-3}}' stroke-width='1.6' stroke-linejoin='round'/><path d='M-6 26L0 20L6 26L0 32Z' fill='none' stroke='#ffffff' stroke-width='1.6' stroke-linejoin='round' stroke-opacity='0.85'/><circle cx='0' cy='26' r='1.400' fill='#ffffff' fill-opacity='0.85'/><rect x='-12' y='3' width='24' height='10' rx='2.500' fill='{{panel}}' stroke='{{ink-3}}' stroke-width='1.6'/><path d='M-6 4.500V11.500M0 4.500V11.500M6 4.500V11.500' stroke='{{ink-3}}' stroke-width='1' stroke-opacity='0.6'/></g></g><rect x='122' y='13' width='4' height='11' rx='1.200' fill='{{working}}'/><rect x='168' y='16' width='4' height='11' rx='1.200' fill='{{working}}'/><rect x='212' y='12' width='4' height='11' rx='1.200' fill='{{working}}'/></svg>"
+    }
+  },
+  "sky": {
+    "recipe": "snow",
+    "idle": "moving",
+    "calm": true
+  }
+}

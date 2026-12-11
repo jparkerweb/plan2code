@@ -314,12 +314,10 @@ test("the setup's last step offers the highlight colors under a theme that uses 
   await welcome.getByRole("button", { name: "Choose my look" }).click();
   await welcome.getByRole("button", { name: "Next", exact: true }).click();
 
-  // The cards sit on their shelves, in order, and Surprise me picks another.
+  // The cards sit under Built-in alone (no theme of the person's own yet),
+  // as in User Preferences, Appearance, and Surprise me picks another.
   await s.page.locator("#welcome-theme-list .theme-card").first().waitFor();
-  assert.deepEqual(
-    (await s.page.locator("#welcome-theme-list .theme-group-label").allInnerTexts()).map((x) => x.split(":")[0]),
-    ["To start", "Quiet", "Lively"]
-  );
+  assert.deepEqual(await s.page.locator("#welcome-theme-list .theme-group-label").allInnerTexts(), ["Built-in"]);
   await welcome.getByRole("button", { name: "Surprise me" }).click();
   assert.ok(await until(async () => (await saved()).themeId && (await saved()).themeId !== "builtin/default"), "Surprise me picked and saved another theme");
 
@@ -405,6 +403,23 @@ test("What's New's Pick a theme opens the setup on Light or dark, for someone up
     await until(() => s.page.evaluate(async (v) => ((await (await fetch("/looks")).json()).looks || {}).whatsNewSeen === v, CONSOLE_VERSION)),
     "closing What's New saved the version"
   );
+  await s.page.keyboard.press("Escape");
+  await welcome.waitFor({ state: "hidden" });
+});
+
+test("Appearance's Run the guided setup closes User Preferences and opens the setup on Light or dark", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+  await toTheDashboard(s);
+  await s.page.click("#btn-looks");
+  const prefs = s.page.locator("#looks-modal[open]");
+  await prefs.waitFor();
+  await prefs.getByRole("button", { name: "Run the guided setup" }).click();
+  await prefs.waitFor({ state: "detached" });
+  const welcome = s.page.locator("#welcome-modal");
+  await welcome.waitFor();
+  await s.page.locator("#welcome-progress").filter({ hasText: "Step 1 of 4" }).waitFor();
+  assert.equal(await welcome.getAttribute("aria-labelledby"), "welcome-mode-title");
   await s.page.keyboard.press("Escape");
   await welcome.waitFor({ state: "hidden" });
 });
