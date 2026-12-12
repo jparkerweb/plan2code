@@ -598,8 +598,8 @@ pub fn judged_after(mut outcome: loop_driver::Outcome, done: &Done) -> loop_driv
     let mut review = outcome.review.take().unwrap_or_default();
     review.ran = true;
     review.recheck = true;
-    // Both lists are checked, so a report whose counts do not add up never
-    // reads as fixed.
+    // Nothing left open and at least as many fixes as findings; a report with
+    // fewer fixes than it counted keeps the plain "left" wording.
     let last_fixed = done.rounds.last().map_or(0, |round| round.fixed.len());
     review.fix_unchecked =
         done.unfixed.is_empty() && last_fixed >= (done.critical + done.warning) as usize;

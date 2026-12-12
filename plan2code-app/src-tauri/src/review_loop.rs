@@ -1355,6 +1355,8 @@ pub fn note_page(slot: &ReviewSlot, workflow: &str, sid: &str, state: &Value) {
             run.page_candidate = None;
         } else if state.is_object() && state.get("roundOutcome").is_none_or(Value::is_null) {
             run.page_candidate = Some(sid.to_string());
+            // On screen already: an end that comes before its lock is told here.
+            run.last_sid = Some(sid.to_string());
         }
     }
 }
@@ -2193,7 +2195,7 @@ fn post_review_end(console_dir: &Path, run: &ReviewRun, patch: &Value) {
     if loop_tools::console_post(console_dir, &sid, patch).ok {
         return;
     }
-    if loop_tools::console_resume(console_dir, &sid, "review").ok
+    if loop_tools::console_resume(console_dir, &sid).ok
         && loop_tools::console_post(console_dir, &sid, patch).ok
     {
         return;
@@ -3965,6 +3967,7 @@ mod tests {
         note_page(&rig.rc.slot, "review", "other", &unlocked);
         assert_eq!(snap(&rig).sid, None);
         assert_eq!(snap(&rig).page_candidate.as_deref(), Some("other"));
+        assert_eq!(snap(&rig).last_sid.as_deref(), Some("other"));
         let wrong_round = json!({ "loop": { "driving": true, "round": 2, "role": "both" } });
         note_page(&rig.rc.slot, "review", "later", &wrong_round);
         assert_eq!(snap(&rig).sid, None);

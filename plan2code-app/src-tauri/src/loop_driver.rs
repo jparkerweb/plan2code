@@ -383,9 +383,9 @@ pub struct RunningRecord {
     pub current: usize,
     pub step: Step,
     pub sid: Option<String>,
-    /// The page the window shows: the latest phase or extra round page it took,
-    /// kept across phases. How the loop ended is told to this one, since after
-    /// extra rounds the phase's own page (`sid`) is off the screen.
+    /// The page the window shows: the latest one it took (`note_page`), kept
+    /// across phases. How the loop ended is told to this one, since after extra
+    /// rounds the phase's own page (`sid`) is off the screen.
     pub last_sid: Option<String>,
     pub started_at: Instant,
     /// The same moment as epoch milliseconds, for the strip's elapsed clock.
@@ -1862,6 +1862,10 @@ pub fn begin_with_limits(
 /// (`page_is_this_phase`). One without the lock is kept as a candidate the
 /// watch adopts once the lock shows; one with a report is ignored.
 pub fn note_page(slot: &LoopSlot, workflow: &str, sid: &str, state: &Value) {
+    // The window already shows it, whatever it turns out to be.
+    if let Some(rec) = lock(slot).as_mut() {
+        rec.last_sid = Some(sid.to_string());
+    }
     // An extra review round's session, while a phase waits for one.
     if workflow == "review" {
         note_round_page(slot, sid, state);
@@ -1879,7 +1883,6 @@ pub fn note_page(slot: &LoopSlot, workflow: &str, sid: &str, state: &Value) {
         } else if state.is_object() && state.get("loopOutcome").is_none_or(Value::is_null) {
             // An unreadable page (no state) is no candidate: it must not replace a real one.
             rec.page_candidate = Some(sid.to_string());
-            rec.last_sid = Some(sid.to_string());
         }
     }
 }
@@ -1899,18 +1902,15 @@ fn note_round_page(slot: &LoopSlot, sid: &str, state: &Value) {
     if crate::loop_shared::rounds::page_is_this_round(state, wait.round, wait.role) {
         wait.sid = Some(sid.to_string());
         wait.candidate = None;
-        rec.last_sid = Some(sid.to_string());
         rec.last_activity = SystemTime::now();
     } else if state.is_object() && state.get("roundOutcome").is_none_or(Value::is_null) {
         wait.candidate = Some(sid.to_string());
-        rec.last_sid = Some(sid.to_string());
     }
 }
 
 /// Follow `sid` as the phase's session from here.
 fn adopt_page(rec: &mut RunningRecord, sid: &str) {
     rec.sid = Some(sid.to_string());
-    rec.last_sid = Some(sid.to_string());
     rec.last_activity = SystemTime::now();
     rec.page_candidate = None;
 }
@@ -3219,8 +3219,13 @@ fn report_section(outcome: &Outcome, entry: Option<&Value>) -> String {
     };
     md.push_str(&format!("- Tests: {tests}\n"));
     if let Some(review) = &outcome.review {
+        let what = if review.fix_unchecked {
+            "Found and fixed in the last review round, not checked since"
+        } else {
+            "Left after the review"
+        };
         md.push_str(&format!(
-            "- Left after the review: {} Critical, {} Warning, {} Suggestion\n",
+            "- {what}: {} Critical, {} Warning, {} Suggestion\n",
             review.left.critical, review.left.warning, review.left.suggestion
         ));
     }
@@ -3381,18 +3386,13 @@ fn post_end(ctx: &Ctx, rec: &RunningRecord, patch: &Value) {
     // A post writes the session's files, so it works with no server running,
     // and on Windows the agent's server has just ended with the agent. The
     // window brings the server back when it hears the loop ended.
-    let Some(sid) = rec.last_sid.clone().or_else(|| rec.sid.clone()) else {
+    let Some(sid) = rec.last_sid.clone() else {
         return;
     };
     if loop_tools::console_post(&ctx.console_dir, &sid, patch).ok {
         return;
     }
-    let workflow = if rec.setup.review {
-        "implement-review"
-    } else {
-        "implement"
-    };
-    if loop_tools::console_resume(&ctx.console_dir, &sid, workflow).ok
+    if loop_tools::console_resume(&ctx.console_dir, &sid).ok
         && loop_tools::console_post(&ctx.console_dir, &sid, patch).ok
     {
         return;
@@ -4722,7 +4722,11 @@ second line"
         note_page(&slot, "implement", "s2", &locked);
         let guard = lock(&slot);
         assert_eq!(guard.as_ref().unwrap().sid.as_deref(), Some("s1"));
-        assert_eq!(guard.as_ref().unwrap().last_sid.as_deref(), Some("s1"));
+        assert_eq!(
+            guard.as_ref().unwrap().last_sid.as_deref(),
+            Some("s2"),
+            "the page on screen, though the phase's report is read from the first"
+        );
     }
 
     #[test]
@@ -8204,7 +8208,7 @@ second line"
         assert_eq!((entry.rounds[0].warning, entry.rounds[1].warning), (1, 0));
         let md = loop_report::body_markdown(&lock(&ctx.slot).as_ref().unwrap().report);
         assert!(
-            md.contains("Extra review rounds: 2 (left after: 0 Critical, 0 Warning)"),
+            md.contains("Extra review rounds: 2 (the last one found: 0 Critical, 0 Warning)"),
             "{md}"
         );
         end_the_test(&ctx);
@@ -8307,7 +8311,8 @@ second line"
         if !harness_ready("extra rounds all fixed") {
             return;
         }
-        let (ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        let (mut ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        ctx.console_dir = recording_console(&home);
         lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
         write_session(&home, json!({ "loopOutcome": findings_report(2) }));
         let mut fixer = round_json(1, "fixer", 0, 1);
@@ -8328,6 +8333,12 @@ second line"
             last_entry_saved(&home, &repo).line,
             "Phase 2 stopped: the last review round found and fixed 1 Warning, and no round was left to check the fix"
         );
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        assert!(
+            posts.contains("Found and fixed in the last review round, not checked since: 0 Critical, 1 Warning"),
+            "the evidence under the line says the same: {posts}"
+        );
+        assert!(!posts.contains("Left after the review"), "{posts}");
         end_the_test(&ctx);
     }
 

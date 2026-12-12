@@ -332,7 +332,7 @@ fn entry_markdown(md: &mut String, e: &ReportEntry) {
     }
     if let Some(last) = e.rounds.last() {
         md.push_str(&format!(
-            "- Extra review rounds: {} (left after: {} Critical, {} Warning)\n",
+            "- Extra review rounds: {} (the last one found: {} Critical, {} Warning)\n",
             e.rounds.len(),
             last.critical,
             last.warning

@@ -688,18 +688,13 @@ pub fn console_post(console_dir: &Path, sid: &str, patch: &serde_json::Value) ->
     run_limited(cmd, Some(&patch.to_string()), QUICK_LIMIT)
 }
 
-/// `node console.mjs open --resume <sid> --no-open --workflow <workflow>`: the
-/// console holding a session again after it went away, without a browser.
-pub fn console_resume(console_dir: &Path, sid: &str, workflow: &str) -> ToolRun {
+/// `node console.mjs open --resume <sid> --no-open`: the console holding a
+/// session again after it went away, without a browser. It names no workflow:
+/// one other than the page's own would start the page over.
+pub fn console_resume(console_dir: &Path, sid: &str) -> ToolRun {
     let mut cmd = Command::new("node");
-    cmd.arg(console_dir.join("console.mjs")).args([
-        "open",
-        "--resume",
-        sid,
-        "--no-open",
-        "--workflow",
-        workflow,
-    ]);
+    cmd.arg(console_dir.join("console.mjs"))
+        .args(["open", "--resume", sid, "--no-open"]);
     run_limited(cmd, None, QUICK_LIMIT)
 }
 
