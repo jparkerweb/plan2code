@@ -530,8 +530,10 @@ says why and what to do instead.
 If the agent stops listening while something you sent is waiting (it ended
 its turn, or you answered after it went quiet), type `continue web console` in
 its terminal, or press the desktop app's **continue web console** button, which
-types it for you. Those words tell the agent to collect what is waiting before
-anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
+types it for you. The button never answers the agent for you: when the terminal
+is on a question of its own, such as a permission or trust prompt, it presses
+nothing, opens the terminal and says so. Those words tell the agent to collect
+what is waiting before anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
 their own: the installer adds a small prompt hook to each one it finds (Codex
 asks you once to trust it), which tells the agent, out of sight, that a send is
 waiting. The hook only reads Plan2Code's own session files and stays silent

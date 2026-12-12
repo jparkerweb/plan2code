@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -1252,24 +1252,36 @@ function setGameFull(on) {
   }
 }
 
-// Its "Not running... type continue web console" line, pressed: the keystrokes
-// continueKeys names, each on its own a moment after the last, so an agent
-// that treats one burst of input as a paste still reads the Enter as a submit.
-const ENTER_AFTER_MS = 120;
+// Its "Not running... type continue web console" line, pressed: meter.js
+// wakeAgent() types the phrase and presses Enter only once the terminal shows
+// it, so a permission or trust prompt is never accepted by this button. When
+// the Enter was held back, the terminal opens on what the agent is asking.
+let waking = false;
 
-function typeContinue() {
-  if (!agentActive()) return;
-  continueKeys(agent.kind)
-    .reduce(
-      (typed, data, i) =>
-        typed
-          .then(() => (i ? new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_MS)) : null))
-          .then(() => invoke('agent_input', { data })),
-      Promise.resolve()
-    )
-    .catch((error) => {
-      setAgentError(error, 'type continue');
+async function typeContinue() {
+  if (!agentActive() || waking) return;
+  waking = true;
+  const { generation, kind } = agent;
+  try {
+    const outcome = await wakeAgent({
+      kind,
+      screen: terminal.screenText,
+      bracketed: terminal.bracketedPaste,
+      type: (data) => invoke('agent_input', { data }),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      current: () => agentActive() && agent.generation === generation,
     });
+    if (outcome === 'held') {
+      setAgentStatus(WAKE_HELD_TEXT, { error: true });
+      showTerminal();
+    } else if (outcome === 'sent' && agentStatusEl.textContent === WAKE_HELD_TEXT) {
+      setAgentStatus('');
+    }
+  } catch (error) {
+    setAgentError(error, 'type continue');
+  } finally {
+    waking = false;
+  }
 }
 
 // The theme and highlight color, as the console page last sent them (the
