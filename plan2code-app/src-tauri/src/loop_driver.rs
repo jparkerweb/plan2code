@@ -259,6 +259,12 @@ pub struct ReviewPart {
     pub left: Left,
     pub unfixed: Vec<Finding>,
     pub fixed: Vec<Finding>,
+    /// Extra review rounds ran to their cap and the last one fixed everything
+    /// it counted in `left`, so what stops the phase is a fix no fresh reviewer
+    /// has seen. The app's own word (`phase_rounds::judged_after`), never read
+    /// from a report.
+    #[serde(skip)]
+    pub fix_unchecked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -377,8 +383,9 @@ pub struct RunningRecord {
     pub current: usize,
     pub step: Step,
     pub sid: Option<String>,
-    /// The latest phase session seen, kept across phases so a stop that comes
-    /// before the next session opens can still be told to the page.
+    /// The page the window shows: the latest phase or extra round page it took,
+    /// kept across phases. How the loop ended is told to this one, since after
+    /// extra rounds the phase's own page (`sid`) is off the screen.
     pub last_sid: Option<String>,
     pub started_at: Instant,
     /// The same moment as epoch milliseconds, for the strip's elapsed clock.
@@ -990,7 +997,12 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
             left.push(format!("{warning} Warning"));
         }
         if !left.is_empty() {
-            return refuse(format!("{} left after the re-check", left.join(" / ")));
+            let left = left.join(" / ");
+            return refuse(if review.fix_unchecked {
+                format!("the last review round found and fixed {left}, and no round was left to check the fix")
+            } else {
+                format!("{left} left after the re-check")
+            });
         }
         warnings.extend(suggestion_warning(&review));
     }
@@ -1867,6 +1879,7 @@ pub fn note_page(slot: &LoopSlot, workflow: &str, sid: &str, state: &Value) {
         } else if state.is_object() && state.get("loopOutcome").is_none_or(Value::is_null) {
             // An unreadable page (no state) is no candidate: it must not replace a real one.
             rec.page_candidate = Some(sid.to_string());
+            rec.last_sid = Some(sid.to_string());
         }
     }
 }
@@ -1886,9 +1899,11 @@ fn note_round_page(slot: &LoopSlot, sid: &str, state: &Value) {
     if crate::loop_shared::rounds::page_is_this_round(state, wait.round, wait.role) {
         wait.sid = Some(sid.to_string());
         wait.candidate = None;
+        rec.last_sid = Some(sid.to_string());
         rec.last_activity = SystemTime::now();
     } else if state.is_object() && state.get("roundOutcome").is_none_or(Value::is_null) {
         wait.candidate = Some(sid.to_string());
+        rec.last_sid = Some(sid.to_string());
     }
 }
 
@@ -3359,14 +3374,14 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
     md
 }
 
-/// Tell the page how the loop ended. A session the console no longer holds is
+/// Tell the page on screen how the loop ended. A session the console no longer holds is
 /// opened again once; a post the console refuses is repeated with the line
 /// alone, so the page always hears the end.
 fn post_end(ctx: &Ctx, rec: &RunningRecord, patch: &Value) {
     // A post writes the session's files, so it works with no server running,
     // and on Windows the agent's server has just ended with the agent. The
     // window brings the server back when it hears the loop ended.
-    let Some(sid) = rec.sid.clone().or_else(|| rec.last_sid.clone()) else {
+    let Some(sid) = rec.last_sid.clone().or_else(|| rec.sid.clone()) else {
         return;
     };
     if loop_tools::console_post(&ctx.console_dir, &sid, patch).ok {
@@ -8237,6 +8252,116 @@ second line"
             "nothing was committed"
         );
         end_the_test(&ctx);
+    }
+
+    /// A stand-in console that keeps each post's session and patch, one line
+    /// each in `posts.ndjson` beside it: where the loop told a page something.
+    fn recording_console(home: &Path) -> PathBuf {
+        let dir = home.join("console");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("console.mjs"),
+            "import fs from \"node:fs\";\n\
+             const sid = process.argv[process.argv.indexOf(\"--session\") + 1];\n\
+             const patch = JSON.parse(fs.readFileSync(0, \"utf8\"));\n\
+             fs.appendFileSync(new URL(\"posts.ndjson\", import.meta.url), JSON.stringify({ sid, patch }) + \"\\n\");\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_stop_after_the_rounds_is_told_to_the_round_page_on_screen() {
+        if !harness_ready("extra rounds end page") {
+            return;
+        }
+        let (mut ctx, _repo, home) = built_phase("extra-rounds-end-page");
+        ctx.console_dir = recording_console(&home);
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+            ],
+        );
+        assert!(!tick(&ctx));
+        player.join().unwrap();
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        let ends: Vec<Value> = posts
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|post| post["patch"]["loopEnd"].is_object())
+            .collect();
+        assert_eq!(ends.len(), 1, "{posts}");
+        assert_eq!(ends[0]["patch"]["loopEnd"]["kind"], "stopped");
+        // The window moved to each round's page as it opened. The phase's own
+        // page (`s1`) is off the screen, so an end posted there is never seen.
+        assert_eq!(ends[0]["sid"], "r1fixer");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_last_round_that_fixed_all_it_found_says_so_in_the_stop_line() {
+        if !harness_ready("extra rounds all fixed") {
+            return;
+        }
+        let (ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let mut fixer = round_json(1, "fixer", 0, 1);
+        fixer["review"]["fixed"] = json!([{ "title": "Close the handle", "file": "work.txt" }]);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", fixer),
+            ],
+        );
+        assert!(
+            !tick(&ctx),
+            "a fix no fresh reviewer has seen still stops the phase"
+        );
+        player.join().unwrap();
+        assert_eq!(
+            last_entry_saved(&home, &repo).line,
+            "Phase 2 stopped: the last review round found and fixed 1 Warning, and no round was left to check the fix"
+        );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn the_last_page_the_window_took_is_the_one_told_how_the_loop_ended() {
+        let mut rec = record("specs/x", vec![]);
+        rec.sid = Some("phase".into());
+        rec.last_sid = Some("phase".into());
+        rec.round_wait = Some(RoundWait {
+            round: 1,
+            role: Role::Both,
+            sid: None,
+            candidate: None,
+        });
+        let slot: LoopSlot = Arc::new(Mutex::new(Some(rec)));
+        let last = || lock(&slot).as_ref().unwrap().last_sid.clone();
+        // On screen from the moment it opens, locked or not.
+        note_page(&slot, "review", "round", &json!({ "workflow": "review" }));
+        assert_eq!(last().as_deref(), Some("round"));
+        assert_eq!(
+            lock(&slot).as_ref().unwrap().sid.as_deref(),
+            Some("phase"),
+            "the phase's report is still read from its own session"
+        );
+        // The next phase's page, before its lock shows.
+        {
+            let mut guard = lock(&slot);
+            let rec = guard.as_mut().unwrap();
+            rec.sid = None;
+            rec.round_wait = None;
+        }
+        let plain = json!({ "workflow": "implement-review" });
+        note_page(&slot, "implement-review", "next", &plain);
+        assert_eq!(last().as_deref(), Some("next"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
-import { MODELS_DIR } from "./web-console-test-helpers.mjs";
+import { MODELS_DIR, cli } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -540,6 +540,39 @@ test("a stopped loop that asked nothing still says how to ask", async (t) => {
   const aside = await asideOf(s);
   assert.ok(aside.text.includes(ASK_HINT), aside.text);
   assert.equal(aside.boxes, 0);
+});
+
+// After extra review rounds the window shows the last round's page, so that is
+// where the app posts how the loop ended.
+test("a loop that stops after an extra review round draws its stop screen on the round's page, and keeps it when the server is started again", async (t) => {
+  const project = tempProject(PROJECT);
+  const scope = path.join(project, "scope.md");
+  fs.writeFileSync(scope, "Review the previous round's changes.\n");
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "review",
+    open: ["--loop", "--round", "2", "--role", "both", "--scope-file", scope],
+    env: { PLAN2CODE_IN_APP: "1" },
+    payload: { title: "Phase 2 review, round 2", agent: { status: "waiting" } },
+    project,
+  });
+  s.post({
+    docs: [{ id: "evidence", title: "Why the loop stopped, and the report so far", blocks: [{ id: "body", state: "settled", md: "# Phase 2 stopped" }] }],
+    loopEnd: { ...STOPPED, evidence: "evidence" },
+  });
+  const stopScreen = async () => {
+    await s.page.locator(".loop-end-actions").waitFor();
+    assert.deepEqual(await s.page.locator(".loop-end-actions button").allInnerTexts(), ["Ask a question", "Continue building", "Fix together with an agent", "Back to the dashboard"]);
+    assert.match(await textOf(s.page.locator("#main")), /Phase 2 stopped/);
+  };
+  await stopScreen();
+
+  // The app starts a dead console again with a plain resume: no --loop, no workflow.
+  cli(["stop", "--session", s.sid, "--force", "--keep-live"], { cwd: project });
+  const again = cli(["open", "--resume", s.sid, "--no-open"], { cwd: project, env: { PLAN2CODE_IN_APP: "1" } });
+  s.url = again.json.url;
+  await s.page.goto(s.url, { waitUntil: "domcontentloaded" });
+  await stopScreen();
 });
 
 test("a finished loop and a stop with no Ask keep the notes panel's old words", async (t) => {

@@ -251,6 +251,7 @@ evidence, when:
 
 - the phase's named tests or the quick check fail;
 - Critical or Warning findings are left after the re-check, at a level the setup said to fix (a leftover Suggestion does not stop it);
+- the last of the review rounds found and fixed a Critical or Warning, so no fresh reviewer has checked that fix (**Review rounds per phase** sets how many rounds there are);
 - a task is blocked or the spec conflicts with itself;
 - a commit is refused, for example by a pre-commit hook (the app puts the phase file back as it was, so the spec and git agree, and stops with the hook's first line; if the undo fails too, it says so and remembers it across a restart);
 - a staged file looks like a secret (`.env` and the like; `.example`, `.sample` and `.template` are fine) or is oversized (nothing stays staged, and the stop line names the file);
