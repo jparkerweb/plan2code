@@ -50,6 +50,7 @@ test("state: the rest of the shared state starts as app.js always started it", (
     updateFrame: null,
     inApp: false,
     terminalCollapsed: false,
+    agentProcess: null,
     loop: null,
     loopSetup: null,
     reviewLoopSetup: null,
