@@ -485,6 +485,42 @@ test("a pressed Finalize shows a spinner and stays busy after the app's ok answe
   assert.deepEqual(seen.told, ["loop-finalize"]);
 });
 
+// The press started an agent, and that agent closed before it opened a page:
+// the buttons used to stay off for good.
+test("an end screen's press gives its buttons back when the agent it started has closed, and not for an older one", async (t) => {
+  const s = await openSetup(t);
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "ended", generation: 4 });
+  const read = (end, name) =>
+    s.page.evaluate(
+      async ([end, name]) => {
+        const m = await import(new URL(name === "loop" ? "screens/ending.js" : "review-loop-end.js", document.baseURI).href);
+        const card = (name === "loop" ? m.renderLoopEnd : m.renderReviewLoopEnd)(end);
+        window.__card = card;
+        const b = card.querySelector(name === "loop" ? ".loop-end-actions button" : ".review-end-continue, #review-end-continue");
+        return { disabled: b.disabled, busy: b.classList.contains("is-busy"), error: card.querySelector(".loop-error")?.textContent || "" };
+      },
+      [end, name]
+    );
+  const REVIEW_END = { kind: "review", reason: "cap", line: "Stopped after 3 rounds.", canContinue: true, signedOff: false };
+  for (const [name, end, result] of [
+    ["loop", FINISHED, "loop-finalize-result"],
+    ["review", REVIEW_END, "review-loop-continue-result"],
+  ]) {
+    await read(end, name);
+    await s.page.evaluate((sel) => window.__card.querySelector(sel).click(), name === "loop" ? ".loop-end-actions button" : "#review-end-continue");
+    await tell({ plan2code: result, ok: true });
+    assert.deepEqual(await read(end, name), { disabled: true, busy: true, error: "" }, `${name}: the older agent's end is not this one's`);
+    const next = name === "loop" ? 5 : 6;
+    await tell({ plan2code: "agent-state", state: "running", generation: next });
+    assert.equal((await read(end, name)).disabled, true, `${name}: started, and on its way`);
+    await tell({ plan2code: "agent-state", state: "ended", generation: next });
+    const after = await read(end, name);
+    assert.deepEqual([after.disabled, after.busy], [false, false], `${name}: free again`);
+    assert.match(after.error, /^The agent closed before it opened a page\./);
+  }
+});
+
 // A real loop session: `open --loop` under the app's signal stamps the lock.
 async function openLoopPage(t) {
   return openSession(await suite.browser(), {

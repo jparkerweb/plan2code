@@ -1533,6 +1533,29 @@ test("waitingView: quiet for 12 s, then says where to look; an ended agent says 
   assert.deepEqual([ended.still, ended.showTerminal, ended.changeAgent], [true, true, true], "no need to wait 12 s for an agent that is gone");
 });
 
+test("waitingView does not take the end of the agent New Session replaces for the fresh agent's", () => {
+  assert.equal(waitingView({ waitedMs: 500, agentState: "ended", stale: true }).still, false);
+  assert.deepEqual(waitingView({ waitedMs: STILL_WAITING_MS, agentState: "ended", stale: true }).text, STILL_WAITING_TEXT);
+});
+
+test("app.js gives New Session a timed wait, for an agent that had already ended too", () => {
+  const confirmRestart = APP_JS.slice(APP_JS.indexOf("async function confirmRestart"), APP_JS.indexOf("function showTerminal"));
+  assert.match(confirmRestart, /beginWait\('The agent is restarting[^']*', \{ replacing: agent\.generation \}\);\s+onYes\(leave\);\s+\}/);
+  assert.doesNotMatch(confirmRestart, /if \(!running\) \{/, "no early way out that leaves the old page up");
+  assert.match(APP_JS, /stale: agent\.generation === waitReplacing/);
+});
+
+// The page cannot see the agent's process: without this it calls a closed
+// agent quiet, and offers a wake button that reaches nothing.
+test("app.js tells the page its agent's state on the hello and on every change, never a loop's own turnover", () => {
+  assert.match(APP_JS, /tellTerminalState\(true\);\s+tellAgentState\(true\);/, "on the hello");
+  const apply = APP_JS.slice(APP_JS.indexOf("function applyAgentState"), APP_JS.indexOf("let toldAgent"));
+  assert.match(apply, /updateBadge\(\);\s+tellAgentState\(\);\s+\}/, "on every change");
+  const tell = APP_JS.slice(APP_JS.indexOf("function tellAgentState"), APP_JS.indexOf("function tellAgentState") + 600);
+  assert.match(tell, /loopRunning && agent\.state === 'ended' \? 'running' : agent\.state/);
+  assert.match(APP_JS, /if \(!agentActive\(\)\) \{\s+setAgentStatus\(WAKE_NO_AGENT_TEXT, \{ error: true \}\);/, "a wake with no agent says why");
+});
+
 test("friendlyError maps each known raw message to a sentence with a next step and keeps the raw text for Details", () => {
   const cases = [
     ["console open printed no JSON: Error: spawn", /did not start properly.*Reconnect the console/],
@@ -1593,7 +1616,7 @@ test("one busy style for every wait, and the wait timer: waits start through beg
   assert.match(APP_JS, /beginWait\('Starting the agent\.\.\.'\)/);
   assert.match(APP_JS, /function showAnnounced\(notice\) \{\s*endWait\(\);/);
   const tick = APP_JS.slice(APP_JS.indexOf("function tickWait"), APP_JS.indexOf("function hideState"));
-  assert.match(tick, /waitingView\(\{ waitedMs: Date\.now\(\) - waitStartedAt, agentState: agent\.state \}\)/);
+  assert.match(tick, /waitingView\(\{ waitedMs: Date\.now\(\) - waitStartedAt, agentState: agent\.state, stale: agent\.generation === waitReplacing \}\)/);
   assert.match(tick, /'Show the terminal', showTerminal/);
   assert.match(tick, /label: 'Change agent'/);
   for (const line of ["Reconnecting to the console...", "Opening the page...", "Reloading the page...", "Opening the dashboard...", "The console stopped. Reconnecting..."]) {

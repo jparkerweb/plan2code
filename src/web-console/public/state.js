@@ -119,6 +119,10 @@ export const page = {
   // The app's terminal panel is collapsed (its `terminal-state`): the status
   // line's What to check lines then make "terminal" a button that expands it.
   terminalCollapsed: false,
+  // The app's word on its agent's process (its `agent-state`): `state` is
+  // "running", "ended" or "idle", and `generation` counts the agents it has
+  // started. Null in a browser and under an app too old to say.
+  agentProcess: null,
   // The Implementation Loop, as the desktop app drives it: `loop` is the
   // state's `{ driving: true }` or null (it locks the page, selectors.js
   // loopDriving); `loopFacts` is what the app answered to `loop-facts`

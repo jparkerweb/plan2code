@@ -3,7 +3,7 @@
 import { NOT_CONNECTED } from "../labels.js";
 import { page, saveNow, redraw, freshChat, hooks, scrollMemory, setDraft } from "../state.js";
 import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newestReplyId, CHAT_MAX_CHARS, nextAbout, CHAT_MAX_ATTACHMENTS, contextOptions } from "../chat.js";
-import { finish, activity, agentAdrift, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
+import { finish, activity, agentAdrift, agentClosed, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
 import { el, icon, md, isMac, lightDismiss, shortTime } from "../render.js";
 import { startersFor } from "../starters.js";
 import { looks, saveLooks, paintAsideHeight, ASIDE_MIN_HEIGHT } from "../looks.js";
@@ -48,6 +48,7 @@ function instr() {
 // agentLastSeen current. The frame's own verdict stands when there is no clock.
 function askFrame() {
   const base = page.chatFrame || { conversation: 0, messages: [], typed: 0, limit: 10, offline: false };
+  if (agentClosed()) return { ...base, offline: true };
   if (!page.S || !page.agentLastSeen) return base;
   const offline = chatOffline({
     finish: finish(),

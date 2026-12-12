@@ -47,6 +47,10 @@ import {
   sessionEnded,
   markEnded,
   agentAdrift,
+  agentClosed,
+  agentDiedSince,
+  agentGeneration,
+  PRESS_DIED_LINE,
   agentWorking,
   awaitingReply,
   isDashboard,
@@ -171,6 +175,8 @@ function closeGuideHeld() {
 let loopPressed = null;
 // The ending that press was made on, so a later ending never inherits it.
 let loopPressedKey = null;
+// And the agent the app had started last when it was made (agentDiedSince).
+let loopPressedGeneration = 0;
 
 /** The loop's end screen is gone (the loop runs again): its press is over. */
 export function forgetLoopEnd() {
@@ -353,12 +359,14 @@ export function renderLoopEnd(end) {
   if (!finished && can.length) card.appendChild(el("p", "loop-end-safe", "Nothing is lost. Your work stays on disk."));
 
   const mine = loopPressedKey === key ? loopPressed : null;
+  // The press started an agent and that agent is gone: no page is coming.
+  const died = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok) && agentDiedSince(loopPressedGeneration);
   const actions = el("div", "loop-end-actions");
   // A press waits for the app's answer, and then (an ok answer to anything but
   // Ask) for the page to move on; only an error frees the buttons again.
   const busyKey = LOOP_BUTTONS.map(([k, message]) => {
     const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    const started = mine === message && k !== "ask" && !died && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
     return waiting || started ? k : null;
   }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {
@@ -388,6 +396,7 @@ export function renderLoopEnd(end) {
       loopDetailsOpen = null;
       loopPressed = message;
       loopPressedKey = key;
+      loopPressedGeneration = agentGeneration();
       page.loopAction = null;
       tellApp(message);
       redraw();
@@ -399,7 +408,9 @@ export function renderLoopEnd(end) {
     actions.appendChild(choice);
   }
   if (actions.childElementCount) card.appendChild(actions);
-  if (page.loopAction && !page.loopAction.ok) {
+  if (died) {
+    card.appendChild(el("p", "loop-error", PRESS_DIED_LINE));
+  } else if (page.loopAction && !page.loopAction.ok) {
     card.appendChild(el("p", "loop-error", page.loopAction.error));
   }
 
@@ -1305,7 +1316,7 @@ export function renderStopping() {
   const collected = !page.pendingResult;
   // Nobody is coming: the server stopped with no finish, or the agent has not
   // checked in for minutes. The request and any answers are on disk either
-  // way, and the next session collects them.
+  // way, for an agent that comes back to this session; a new one opens its own.
   const stuck = page.gone || agentAdrift();
   const steps = [
     { text: sent ? `Sent your ${sent === 1 ? "answer" : sent + " answers"} and the stop` : "Sent the stop", state: "done" },
@@ -1325,12 +1336,14 @@ export function renderStopping() {
         "p",
         "stop-note",
         page.inApp
-          ? (page.gone
+          ? agentClosed() && !page.gone
+            ? "The agent has closed, so nothing new has been saved, and a new session does not read what you sent here. Note anything you want to keep, then press New Session in the app's bar and paste this into its terminal panel to carry on:"
+            : page.gone
               ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:"
-              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:")
+              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:"
           : page.gone
-            ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
-            : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+            ? "The session closed without saying how to pick it up. Your answers and the stop are saved with this session, and a new conversation does not read them, so note anything you want to keep. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+            : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
       )
     );
     const text = handoffText({ command: resumeCommand(page.S) });

@@ -12,6 +12,7 @@ import {
   WORKING_GRACE_MS,
   openItems,
   agentAdrift,
+  agentClosed,
   loopDriving,
   loopWaiting,
   sessionEnded,
@@ -45,6 +46,11 @@ function sendStateFor(hasPayload) {
   // finish arrives) has nobody left to send to either.
   if (sessionEnded()) return { disabled: true, why: "This session has ended.", short: "Session ended" };
   if (page.gone) return { disabled: true, why: NOT_CONNECTED, short: "Not connected" };
+  // A New Session starts on a session of its own, so a send made now would
+  // never be read.
+  if (agentClosed()) {
+    return { disabled: true, why: "The agent has closed, so nothing would read this. Start a New Session to carry on.", short: "The agent has closed" };
+  }
   // The Implementation Loop answers for the agent: nothing to send until it
   // stops to ask the person something (FR-15, FR-14).
   if (loopDriving() && !loopWaiting()) {

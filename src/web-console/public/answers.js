@@ -1153,8 +1153,17 @@ export function deleteSummary(spec) {
 
 // `inApp`: the desktop app puts a Reconnect to agent button on the screen
 // (starting.js), so the hint points at it; a browser has only the terminal.
-export function staleLaunchFeedback(title, adrift, inApp = false) {
+// `closed`: the app saw the agent end, so the saved pick has nobody to collect it.
+export function staleLaunchFeedback(title, adrift, inApp = false, closed = false) {
   if (!adrift) return null;
+  if (closed) {
+    return {
+      kicker: "Not started",
+      title: `${title || "Your skill"} did not start`,
+      quip: "The agent has closed.",
+      hint: "Press New Session below, then pick it again on the fresh dashboard.",
+    };
+  }
   return {
     kicker: "Saved",
     title: `${title || "Your skill"} is saved and waiting`,

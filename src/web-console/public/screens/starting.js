@@ -3,9 +3,9 @@
 import { page, redraw } from "../state.js";
 import { el, approvalTip } from "../render.js";
 import { startPose, startingHint, staleLaunchFeedback, workflowTitle } from "../answers.js";
-import { continueButton } from "../continue-button.js";
+import { continueButton, newSessionButton } from "../continue-button.js";
 import { skillByName } from "../skills.js";
-import { agentAdrift, doingNow, docs, loopDriving } from "../selectors.js";
+import { agentAdrift, agentClosed, doingNow, docs, loopDriving } from "../selectors.js";
 import { skyStars } from "../art.js";
 
 const $ = (id) => document.getElementById(id);
@@ -112,7 +112,7 @@ export function renderLaunching(main) {
   const l = page.local.launching || {};
   const pane = posePane(main, "launching", l.skill && skillByName(l.skill)?.workflow);
 
-  const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp);
+  const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp, agentClosed());
   pane.appendChild(el("p", "card-kicker", stale ? stale.kicker : "On it"));
   pane.appendChild(el("h2", "launch-title", stale ? stale.title : `Waking up ${l.title || "the next skill"}`));
   pane.appendChild(el("p", "launch-quip", stale ? stale.quip : LAUNCH_QUIPS[0]));
@@ -128,7 +128,7 @@ export function renderLaunching(main) {
   if (page.inApp) {
     const row = el("div", "launch-reconnect");
     row.hidden = !stale;
-    row.appendChild(continueButton("Reconnect to agent", "btn primary"));
+    row.appendChild(agentClosed() ? newSessionButton("btn primary") : continueButton("Reconnect to agent", "btn primary"));
     pane.appendChild(row);
   }
   startLaunchTicker();
@@ -173,7 +173,33 @@ function startingElapsed() {
   return Number.isFinite(since) ? Date.now() - since : 0;
 }
 
+// A start that nothing is behind any more: no quips, no promise to fill in by
+// itself. The status line beside Planny says the same (core.js renderStatus).
+function renderStartingStuck(main) {
+  const title = workflowTitle(page.S.workflow);
+  const closed = agentClosed();
+  const pane = posePane(main, "launching start-stuck", page.S.workflow);
+  pane.appendChild(el("p", "card-kicker", page.gone ? "Not connected" : closed ? "The agent has closed" : "Taking longer than usual"));
+  pane.appendChild(el("h2", "launch-title", `${title} has not started`));
+  pane.appendChild(
+    el(
+      "p",
+      "launch-hint",
+      page.gone
+        ? "This page cannot reach Plan2Code, so nothing new can appear here."
+        : closed
+          ? `The agent ended before it put anything here. Start a new session, then pick ${title} again.`
+          : "The agent has not checked in. Look at its terminal: it may be waiting on a sign-in, a trust question or a permission approval, or it may have stopped."
+    )
+  );
+  if (page.gone || !(closed || page.inApp)) return;
+  const row = el("div", "launch-reconnect");
+  row.appendChild(closed ? newSessionButton("btn primary") : continueButton("Reconnect to agent", "btn primary"));
+  pane.appendChild(row);
+}
+
 function renderStarting(main) {
+  if (!loopDriving() && (page.gone || agentAdrift())) return renderStartingStuck(main);
   const elapsed = startingElapsed();
   const pane = posePane(main, "launching starting", page.S.workflow);
   pane.appendChild(el("p", "card-kicker", "Starting up"));
@@ -212,7 +238,7 @@ function startLaunchTicker() {
         return;
       }
       const elapsed = Date.now() - cur.at;
-      const stale = staleLaunchFeedback(cur.title, agentAdrift(), page.inApp);
+      const stale = staleLaunchFeedback(cur.title, agentAdrift(), page.inApp, agentClosed());
       const reconnect = document.querySelector(".launch-reconnect");
       if (reconnect) reconnect.hidden = !stale;
       if (kicker) kicker.textContent = stale ? stale.kicker : "On it";
@@ -250,12 +276,16 @@ export function renderWaiting(main) {
   const title = el("h2", null, (page.S.headline && page.S.headline.stage) || "Working on it");
   // Once the agent stops answering nothing is turning, so neither is the ring
   // (the adrift watcher redraws this pane on the flip).
-  if (!agentAdrift()) {
+  if (!agentAdrift() && !page.gone) {
     const spin = el("span", "spinner tiny waiting-spin");
     spin.setAttribute("aria-hidden", "true");
     title.prepend(spin);
   }
   pane.appendChild(title);
+  if (agentClosed()) {
+    pane.appendChild(el("p", null, `The agent has closed. The last thing it said it was doing: ${doing}`));
+    return;
+  }
   pane.appendChild(el("p", null, doing));
   const ask = loopDriving()
     ? "The loop is running this phase by itself, so you don't need to do anything. If it needs you, the question appears here."

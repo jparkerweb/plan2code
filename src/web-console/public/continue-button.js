@@ -6,9 +6,9 @@
 // to type.
 
 import { page } from "./state.js";
-import { tellApp } from "./app-bridge.js";
+import { startNewSession, tellApp } from "./app-bridge.js";
 import { el } from "./render.js";
-import { sessionEnded } from "./selectors.js";
+import { agentClosed, sessionEnded } from "./selectors.js";
 
 // Held off for a few seconds after a press, so a double press does not send it twice.
 const CONTINUE_HOLD_MS = 4000;
@@ -37,7 +37,20 @@ export function continueButton(label = "continue web console", cls = "agent-key 
 }
 
 /**
- * What a spot with no agent to talk to offers: the button under the app, and
+ * A button that presses the app's own New Session, confirm and all: what
+ * stands where continueButton() would once the agent has closed.
+ */
+export function newSessionButton(cls = "agent-key agent-key-btn") {
+  const btn = el("button", cls, "New Session");
+  btn.type = "button";
+  btn.title = "Start a fresh agent in this window";
+  btn.addEventListener("click", () => void startNewSession());
+  return btn;
+}
+
+/**
+ * What a spot with no agent to talk to offers: the button under the app (New
+ * Session once the agent has closed), and
  * under a browser a line telling the person to type continue web console in
  * their terminal.
  * Null when there is nothing to offer, as on an ended session: no agent is
@@ -45,6 +58,7 @@ export function continueButton(label = "continue web console", cls = "agent-key 
  */
 export function reconnectOffer(cls = "reconnect-offer") {
   if (sessionEnded()) return null;
+  if (agentClosed()) return newSessionButton("btn sm " + cls);
   if (page.inApp) return continueButton("Reconnect to agent", "btn sm " + cls);
   const note = el("p", cls + " help");
   note.appendChild(document.createTextNode("To wake the agent, type "));

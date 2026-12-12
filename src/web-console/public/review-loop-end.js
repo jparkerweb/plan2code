@@ -3,7 +3,7 @@
 import { el } from "./render.js";
 import { field, toggle } from "./loop-parts.js";
 import { blockBody } from "./doc-files.js";
-import { docs } from "./selectors.js";
+import { agentDiedSince, agentGeneration, docs, PRESS_DIED_LINE } from "./selectors.js";
 import { tellApp } from "./app-bridge.js";
 import { page, redraw } from "./state.js";
 
@@ -25,7 +25,7 @@ const HEADINGS = {
 // What the card remembers across redraws, keyed by the ending it belongs to:
 // the ticked Suggestions, the squash switch, and which press is waiting on the app.
 let ticks = { key: null, picks: new Set(), squash: false };
-let pressed = { key: null, what: "" };
+let pressed = { key: null, what: "", generation: 0 };
 let lastKey = null;
 
 // The ending a press belongs to. Keep or Discard reposts the same ending without
@@ -82,13 +82,15 @@ export function renderReviewLoopEnd(end) {
   }
   const ticked = tickKey(end);
   if (ticks.key !== ticked) ticks = { key: ticked, picks: new Set(), squash: false };
+  // The press started an agent and that agent is gone: free the buttons again.
+  const died = pressed.key === key && agentDiedSince(pressed.generation) ? PRESS_DIED_LINE : "";
   const failed =
-    page.reviewAction && !page.reviewAction.ok ? page.reviewAction.error : page.loopAction && !page.loopAction.ok ? page.loopAction.error : "";
+    page.reviewAction && !page.reviewAction.ok ? page.reviewAction.error : page.loopAction && !page.loopAction.ok ? page.loopAction.error : died;
   const busy = pressed.key === key && !failed;
   busyWhat = busy ? pressed.what : "";
   const press = (what, kind, extra) => {
     if (page.gone || busy) return;
-    pressed = { key, what };
+    pressed = { key, what, generation: agentGeneration() };
     page.reviewAction = null;
     page.loopAction = null;
     tellApp(kind, extra);

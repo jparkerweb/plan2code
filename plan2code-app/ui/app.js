@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, WAKE_NO_AGENT_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -146,6 +146,8 @@ const EFFORT_OPTIONS = {
 
 // What the Rust agent host last said: idle, running or ended.
 let agent = { state: 'idle', kind: null, generation: 0 };
+// The generation New Session is replacing: its end is not the fresh agent's.
+let waitReplacing = null;
 const agentActive = () => agent.state === 'running';
 
 const terminal = await mountTerminal(document.getElementById('term'), {
@@ -218,6 +220,8 @@ function applyAgentState(next, { skipReset } = {}) {
   const active = agentActive();
 
   const ended = agent.state === 'ended';
+  // The fresh agent ended too: no dashboard is coming for the restart to wait on.
+  if (ended && agent.generation !== waitReplacing) restarting = false;
   if (active) {
     // Only ever auto-*hides* the card (the agent just started); it must
     // never auto-*show* it on 'ended' or 'idle' — that is Change agent's
@@ -270,6 +274,20 @@ function applyAgentState(next, { skipReset } = {}) {
     setAgentStatus(agent.briefNote || '');
   }
   updateBadge();
+  tellAgentState();
+}
+
+// The console page cannot see the agent's process, only its silence, so the
+// app tells it: on its hello (`force`) and on every change. While a loop runs
+// an agent that ended is the app's own to replace, never the end of the road.
+let toldAgent = '';
+
+function tellAgentState(force = false) {
+  const state = loopRunning && agent.state === 'ended' ? 'running' : agent.state;
+  const told = `${state}|${agent.generation}`;
+  if (!force && toldAgent === told) return;
+  toldAgent = told;
+  if (frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'agent-state', state, generation: agent.generation }, '*');
 }
 
 // The short line after the agent's menu: an ended agent's reason or a
@@ -507,14 +525,12 @@ async function confirmRestart(onYes) {
     });
     if (!yes) return;
   }
-  if (!running) {
-    onYes(leave);
-    return;
-  }
+  // An agent that had already ended leaves its old page up, still saying so:
+  // it goes the same way, and the same timed wait says when none comes.
   restarting = true;
   currentUrl = null;
   frameReady = false;
-  showState('The agent is restarting on a fresh context window. Please wait for the dashboard to load.');
+  beginWait('The agent is restarting on a fresh context window. Please wait for the dashboard to load.', { replacing: agent.generation });
   onYes(leave);
 }
 
@@ -1068,6 +1084,7 @@ window.addEventListener('message', (event) => {
     const on = !appState || appState.taskbarSignal !== false;
     event.source.postMessage({ plan2code: 'taskbar-state', on }, '*');
     tellTerminalState(true);
+    tellAgentState(true);
   } else if (kind === 'attention') {
     const signal = attentionSignal(event.data);
     if (signal) invoke('set_attention', { signal }).catch(() => {});
@@ -1259,7 +1276,11 @@ function setGameFull(on) {
 let waking = false;
 
 async function typeContinue() {
-  if (!agentActive() || waking) return;
+  if (waking) return;
+  if (!agentActive()) {
+    setAgentStatus(WAKE_NO_AGENT_TEXT, { error: true });
+    return;
+  }
   waking = true;
   const { generation, kind } = agent;
   try {
@@ -1557,8 +1578,9 @@ let waitStartedAt = 0;
 let waitTimer = null;
 let waitKey = '';
 
-function beginWait(text) {
+function beginWait(text, { replacing = null } = {}) {
   waitStartedAt = Date.now();
+  waitReplacing = replacing;
   waitKey = '';
   showState(text, undefined, undefined, undefined, { waiting: true });
   clearInterval(waitTimer);
@@ -1576,7 +1598,7 @@ function tickWait() {
     endWait();
     return;
   }
-  const view = waitingView({ waitedMs: Date.now() - waitStartedAt, agentState: agent.state });
+  const view = waitingView({ waitedMs: Date.now() - waitStartedAt, agentState: agent.state, stale: agent.generation === waitReplacing });
   const key = view.still ? `${view.text}|${view.changeAgent}` : '';
   if (!view.still || key === waitKey) return;
   waitKey = key;

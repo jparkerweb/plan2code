@@ -5,7 +5,7 @@
 
 import { page, redraw, saveNow } from "./state.js";
 import { boardAwaiting } from "./git-board.js";
-import { defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs } from "./answers.js";
+import { defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs, STALE_MS } from "./answers.js";
 import { isAgentless } from "./skills.js";
 import { activityLabel, workingLine } from "./labels.js";
 import { ASK_BUSY_MS, chatAnswering } from "./chat.js";
@@ -287,10 +287,45 @@ export const doingNow = () => workingLine(page.S && page.S.agent, page.S && page
 export function agentAdrift() {
   // An agent-less session has nobody to be adrift: silence means nothing there.
   if (isAgentless(page.S && page.S.workflow)) return false;
-  if (!page.agentLastSeen || page.gone || finish()) return false;
+  if (page.gone || finish()) return false;
+  // The app saw the process end: no silence to sit out first.
+  if (agentClosed()) return true;
+  if (!page.agentLastSeen) return false;
   const silent = Date.now() - Date.parse(page.agentLastSeen);
   const limit = page.pendingResult ? uncollectedLimit() : patience(ADRIFT_MS);
   return silent > (chatAnswering(page.chatFrame) ? Math.max(limit, ASK_BUSY_MS) : limit);
+}
+
+/**
+ * True once the desktop app said the agent's process ended, so nothing can
+ * wake it and only a New Session carries on. Never while a loop drives: its
+ * agents end between phases, and the app starts the next one.
+ */
+export const agentClosed = () =>
+  Boolean(page.agentProcess && page.agentProcess.state === "ended") && !loopDriving() && !isAgentless(page.S && page.S.workflow);
+
+/** Which agent the app has started last, as a number: what a press that starts one is held against. */
+export const agentGeneration = () => (page.agentProcess ? page.agentProcess.generation : 0);
+
+/** True when an agent started after `generation` has already ended, so the press that started it opened nothing. */
+export const agentDiedSince = (generation) => agentClosed() && agentGeneration() > generation;
+
+/** What a loop's end screen says when the agent a press started closed before its page came. */
+export const PRESS_DIED_LINE = "The agent closed before it opened a page. Its terminal says why. Press again to retry, or start a New Session.";
+
+/** True when the app says the agent's process is there, however quiet it is. */
+export const agentAlive = () => Boolean(page.agentProcess && page.agentProcess.state === "running");
+
+// How long "Still working on it" stands before it gives way to the line that
+// says nobody is checking in. Counted from where that line starts, so a build
+// that asked for a long quiet stretch gets the same grace on top of it.
+const STILL_WORKING_MS = 8 * 60 * 1000;
+
+/** True when a working agent has been silent past any limit it asked for. */
+export function workingSilent() {
+  if (agentClosed()) return true;
+  if (!agentWorking() || !page.agentLastSeen || loopDriving()) return false;
+  return Date.now() - Date.parse(page.agentLastSeen) > patience(STALE_MS) + STILL_WORKING_MS;
 }
 
 // Answering an Ask message, and not yet quiet for long enough to doubt it.
@@ -323,8 +358,11 @@ export const stranded = () => !sessionEnded() && page.pendingResult && agentAdri
 export function pressStranded() {
   if (sessionEnded()) return false;
   if (isAgentless(page.S && page.S.workflow)) return false;
-  if (!finish() || page.gone || !page.pendingResult || !page.agentLastSeen) return false;
+  if (!finish() || page.gone) return false;
   if (!page.local.afterBuild || page.local.afterBuild === "done") return false;
+  // Collected or not, a press is lost on an agent that has closed.
+  if (agentClosed()) return true;
+  if (!page.pendingResult || !page.agentLastSeen) return false;
   return Date.now() - Date.parse(page.agentLastSeen) > UNCOLLECTED_MS;
 }
 

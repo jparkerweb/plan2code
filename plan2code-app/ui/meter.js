@@ -111,6 +111,9 @@ export async function wakeAgent({ kind, screen, bracketed, type, wait, current }
   return 'sent';
 }
 
+/** What the bar says when the button is pressed with no agent running to wake. */
+export const WAKE_NO_AGENT_TEXT = 'No agent is running, so there is nothing to wake. Press New Session in the bar to start a fresh one.';
+
 /** What the bar says when wakeAgent() held its Enter back. */
 export const WAKE_HELD_TEXT = 'The agent needs you in its terminal first, perhaps for a permission or a trust question. Nothing was accepted for you.';
 
@@ -776,8 +779,9 @@ export const STILL_WAITING_TEXT = 'Still waiting. The agent may be asking you so
  * sit on its own prompt: trust this folder, a login, an update notice). An agent that already
  * ended gets its own line at once, with Change agent beside the terminal button.
  */
-export function waitingView({ waitedMs = 0, agentState = 'running' } = {}) {
-  if (agentState === 'ended') {
+export function waitingView({ waitedMs = 0, agentState = 'running', stale = false } = {}) {
+  // `stale`: that state is still the agent New Session is replacing.
+  if (agentState === 'ended' && !stale) {
     return { still: true, text: 'The agent ended before it opened the dashboard.', showTerminal: true, changeAgent: true };
   }
   if (waitedMs >= STILL_WAITING_MS) return { still: true, text: STILL_WAITING_TEXT, showTerminal: true, changeAgent: false };
