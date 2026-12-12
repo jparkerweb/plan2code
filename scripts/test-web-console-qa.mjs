@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { applyPatch, validate, blankState } from "../src/web-console/patches.mjs";
+import { emptyWaitNote } from "../src/web-console/cmd-post-wait.mjs";
 import { rebasingBranch } from "../src/web-console/git-repo.mjs";
 import { indentReply, noteReplyLines, agentRepliedAfterSend } from "../src/web-console/public/answers.js";
 import { chatView } from "../src/web-console/public/chat.js";
@@ -49,6 +50,73 @@ test("settle: true records the send wait handed over, never a later one still un
     const items = readState(s.session).items;
     assert.equal(items.find((i) => i.id === "q1").status, "answered");
     assert.equal(items.find((i) => i.id === "q2").status, "open", "q2's send is not the agent's yet");
+  } finally {
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+// An answer given in the terminal, recorded the way console.md says.
+test("an answer the agent records closes the card and takes the turn back, unless the patch says otherwise", () => {
+  const asking = (items) => ({ ...blankState({ sid: "x", project: "p", workflow: "plan" }), agent: { status: "waiting", activity: "Old line", since: "2026-01-01T00:00:00.000Z" }, items });
+  const answer = { text: "Reviewers" };
+
+  const one = applyPatch(asking([choice("q1", { noted: true })]), { items: [{ id: "q1", answer }] });
+  assert.equal(one.items[0].status, "answered");
+  assert.deepEqual(one.items[0].answer, answer);
+  assert.equal(one.items[0].noted, undefined, "a note on it holds nothing up any more");
+  assert.equal(one.agent.status, "working", "nothing is left for the person");
+  assert.equal(one.agent.activity, undefined, "the old activity line goes");
+  assert.notEqual(one.agent.since, "2026-01-01T00:00:00.000Z", "its clock starts now");
+  assert.deepEqual(validate(one), []);
+
+  const more = applyPatch(asking([choice("q1"), choice("q2", { required: false })]), { items: [{ id: "q1", answer }] });
+  assert.equal(more.agent.status, "waiting", "another card is still theirs, an optional one too");
+  const asks = applyPatch(asking([choice("q1")]), { items: [{ id: "q1", answer }, choice("q2")] });
+  assert.equal(asks.agent.status, "waiting", "the same patch asks the next question");
+  const says = applyPatch(asking([choice("q1")]), { items: [{ id: "q1", answer }], agent: { activity: "Reading the plan" } });
+  assert.deepEqual([says.agent.status, says.agent.activity], ["working", "Reading the plan"]);
+  const ends = applyPatch(asking([choice("q1")]), { items: [{ id: "q1", answer }], finish: { headline: "Done" } });
+  assert.equal(ends.agent.status, "waiting", "a finish is the person's turn");
+
+  const kept = applyPatch(asking([choice("q1")]), { items: [{ id: "q1", answer, status: "open" }] });
+  assert.equal(kept.items[0].status, "open", "a stated status wins");
+  const taken = applyPatch(asking([choice("q1")]), { items: [{ id: "q1", answer: null }] });
+  assert.deepEqual([taken.items[0].status, taken.agent.status], ["open", "waiting"], "a null answer closes nothing");
+});
+
+test("an idle wait warns when nothing on the page is the person's, and only then", () => {
+  const working = { ...blankState({ sid: "x", project: "p", workflow: "plan" }) };
+  const theirs = { ...working, agent: { status: "waiting" } };
+  const notice = { id: "n1", kind: "notice", title: "Read this", status: "open" };
+  const doc = { id: "d1", title: "Plan", blocks: [] };
+  const warns = (state, seconds = 240) => "warning" in emptyWaitNote(state, seconds);
+
+  assert.ok(warns(working), "working, nothing open");
+  assert.ok(warns({ ...working, docs: [doc], items: [choice("q1", { status: "answered" }), notice] }), "a doc does not make working their turn");
+  assert.ok(warns(theirs), "their turn, with nothing to do or read");
+  assert.ok(warns({ ...working, helpers: [{ id: "h1", state: "done" }] }), "helpers that ended");
+
+  assert.ok(!warns(working, 5), "the look before acting on typed words is not a wait");
+  assert.ok(!warns({ ...theirs, items: [choice("q1")] }), "an open question");
+  assert.ok(!warns({ ...theirs, items: [choice("q1", { required: false })] }), "an optional one");
+  assert.ok(!warns({ ...theirs, docs: [doc] }), "a doc put up to read");
+  assert.ok(!warns({ ...theirs, items: [notice] }), "a notice put up to read");
+  assert.ok(!warns({ ...working, helpers: [{ id: "h1", state: "running" }] }), "a helper still running");
+  assert.ok(!warns({ ...working, finish: { headline: "Done" } }), "a finish");
+  assert.ok(!warns({ ...working, loop: { driving: true } }), "a loop's session");
+  for (const workflow of ["dashboard", "git"]) assert.ok(!warns({ ...working, workflow }), workflow);
+});
+
+test("wait prints the empty-page warning after a real slice, and a peek prints none", () => {
+  const s = openSession();
+  try {
+    postPatch(s, { items: [{ id: "q1", answer: { k: "A" } }] });
+    assert.equal(readState(s.session).items.find((i) => i.id === "q1").status, "answered");
+    const peek = waitFor(s, 5);
+    assert.deepEqual([peek.status, peek.json.open, peek.json.warning], [10, 0, undefined]);
+    const slice = waitFor(s, 11);
+    assert.equal(slice.status, 10);
+    assert.match(slice.json.warning, /^The page has nothing for the person to answer/);
   } finally {
     cli(["stop", "--session", s.sid, "--force"]);
   }

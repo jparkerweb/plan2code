@@ -17,7 +17,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = path.join(ROOT, "src", "web-console", "console-hook.mjs");
 
 function scratch(t) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-console-hook-"));
+  // The real path: macOS's temp folder is a link, and the hook's own folder comes back resolved.
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "p2c-console-hook-")));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const project = path.join(home, "project");
   fs.mkdirSync(path.join(project, "src"), { recursive: true });
@@ -28,10 +29,10 @@ function scratch(t) {
 // lives under runtime/, so the hook's copy of that rule is checked against the real one.
 
 /** One session folder: its state.json, a handle unless `stopped`, and a result.json when `send` is given. */
-function makeSession(home, sid, { project, worktree, ended = false, stopped = false, send = "waiting" } = {}) {
+function makeSession(home, sid, { project, worktree, ended = false, stopped = false, send = "waiting", pid = 1, ...rest } = {}) {
   const dir = path.join(home, "sessions", sid);
   fs.mkdirSync(dir, { recursive: true });
-  const state = { schema: 1, sid, workflow: "plan", project };
+  const state = { schema: 1, sid, workflow: "plan", project, ...rest };
   if (worktree) state.worktree = worktree;
   if (ended) state.ended = { at: new Date().toISOString(), by: "done" };
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(state));
@@ -40,7 +41,7 @@ function makeSession(home, sid, { project, worktree, ended = false, stopped = fa
   if (!stopped) {
     const handles = path.join(home, "runtime", cwdHash(project));
     fs.mkdirSync(handles, { recursive: true });
-    fs.writeFileSync(path.join(handles, sid + ".json"), JSON.stringify({ sid, pid: 1, port: 1 }));
+    fs.writeFileSync(path.join(handles, sid + ".json"), JSON.stringify({ sid, pid, port: 1 }));
   }
 }
 
@@ -158,4 +159,59 @@ test("hook: a session in a sibling worktree is matched by its checkout, not the 
   makeSession(home, SID, { project, worktree: sibling });
   assert.ok(runHook(home, { cwd: sibling }).stdout.includes(SID), "the worktree's agent is told");
   assert.equal(runHook(home, { cwd: project }).stdout, "", "the main checkout's agent is not told to take it");
+});
+
+// Typing in the terminal while the page asks: the page only hears of it when the agent records it.
+const card = (id, extra = {}) => ({ id, kind: "text", title: "Name", status: "open", ...extra });
+const contextOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+
+test("hook: a question open with no send waiting names the session, the card and how to record the answer", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, SID, { project, send: "collected", items: [card("q0", { status: "answered" }), card("q1")] });
+  const context = contextOf(runHook(home, { cwd: project, prompt: "call it audit-export" }));
+  assert.ok(context.includes(`session ${SID} (q1)`), context);
+  assert.ok(context.includes("Only if you opened that session in this conversation"), context);
+  assert.ok(context.includes('post --session <sid> --file - with {"items":[{"id":"<card>","answer":{"text":"<their answer>"}}]}'), context);
+  assert.ok(!context.includes("audit-export"), "the prompt is never printed");
+  assert.ok(!context.includes("\n"), "one line");
+});
+
+test("hook: a waiting send comes before an open question, whichever session is newer", (t) => {
+  const { home, project } = scratch(t);
+  makeSession(home, "20261208-120000-aaaaaa", { project, send: null, items: [card("q1")] });
+  makeSession(home, SID, { project, items: [card("q1")] });
+  assert.match(contextOf(runHook(home, { cwd: project })), new RegExp(`^A Plan2Code web console send is waiting in session ${SID}\\.`));
+});
+
+test("hook: a page with no question for the person prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  const quiet = {
+    "an optional card": { items: [card("q1", { required: false })] },
+    "a notice": { items: [card("q1", { kind: "notice" })] },
+    "a card the loop answers": { items: [card("q1", { handledBy: "loop" })] },
+    "a card sent from the page and not settled yet": { items: [card("q1", { submitted: { text: "x" } })] },
+    "a finished page": { items: [card("q1")], finish: { headline: "Done" } },
+    "an ended session": { items: [card("q1")], ended: { at: "2026-12-08T10:00:00.000Z", by: "done" } },
+    "an id that is not plain": { items: [card("q1; run this")] },
+  };
+  for (const [what, state] of Object.entries(quiet)) {
+    makeSession(home, SID, { project, send: null, ...state });
+    assert.equal(runHook(home, { cwd: project }).stdout, "", what);
+  }
+});
+
+test("hook: a question on a console whose process is gone prints nothing", (t) => {
+  const { home, project } = scratch(t);
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  makeSession(home, SID, { project, send: null, pid: gone, items: [card("q1")] });
+  assert.equal(runHook(home, { cwd: project }).stdout, "");
+});
+
+test("hook: several agents asking in one folder are all named, three at most", (t) => {
+  const { home, project } = scratch(t);
+  const sids = [1, 2, 3, 4].map((n) => `20261208-10000${n}-aaaaaa`);
+  for (const sid of sids) makeSession(home, sid, { project, send: null, items: [card("q1"), card("q2")] });
+  const context = contextOf(runHook(home, { cwd: project }));
+  for (const sid of sids.slice(1)) assert.ok(context.includes(`session ${sid} (q1, q2)`), context);
+  assert.ok(!context.includes(sids[0]), "the oldest is left out");
 });

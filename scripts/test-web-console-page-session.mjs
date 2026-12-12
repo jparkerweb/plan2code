@@ -629,6 +629,15 @@ test("under the app with the terminal panel collapsed, terminal in every What to
 // it when that fails.
 const FEEDBACK_URL = "https://github.com/jparkerweb/plan2code/issues/new/choose";
 
+test("an answer given in the terminal and recorded by the agent takes the question off the page", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await lineSays(s, /^Your turn: 1 question waiting\./);
+  s.post({ items: [{ id: "q1", answer: { text: "audit-export" } }] });
+  await lineSays(s, /^Plan2Code is /);
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), true, "nothing is left to send");
+  assert.match(await textOf(s.page.locator("body")), /audit-export/, "their answer is on the page");
+});
+
 // The app's word on its agent's process, sent the way its window sends it.
 async function underApp(s) {
   const send = await frameInFakeApp(s);

@@ -519,7 +519,7 @@ export async function cmdWait() {
     waiting: true,
     open,
     ...(button ? { button: true } : {}),
-    ...unansweredNote(dir, state),
+    ...idleNote(dir, state, seconds),
     ...(handle && handle.url ? lineIfChanged(dir, handle.url) : {}),
   });
   process.exitCode = 10;
@@ -532,6 +532,38 @@ function unansweredNote(dir, state) {
   return seqs.length
     ? { unansweredChat: seqs, warning: "Quick questions " + seqs.join(", ") + " have no reply yet and the page still shows them as pending. Reply to each now (chat.replies, re = seq): do what was asked when you can, or say why you will not." }
     : {};
+}
+
+// What an idle slice warns of: a Quick question with no reply first, then a page with nothing on it.
+function idleNote(dir, state, seconds) {
+  const chat = unansweredNote(dir, state);
+  return chat.warning ? chat : emptyWaitNote(state, seconds);
+}
+
+// The slice the card asks for when the person types in the terminal (5 seconds):
+// a look for a saved send before acting on their words, not a wait for them.
+const PEEK_SECONDS = 10;
+
+/**
+ * A slice that ended with nothing on the page for the person to do: the page
+ * says the agent is working while the agent waits for them, and each would wait
+ * for the other without end. The page cannot tell, since a waiting agent checks
+ * in every few seconds. Quiet where a wait needs no card: a finish, the
+ * dashboard's menu, the git board, a loop's session (the app ends it), a helper
+ * still running, and a doc or notice posted with `status: "waiting"`.
+ */
+export function emptyWaitNote(state, seconds) {
+  if (seconds <= PEEK_SECONDS) return {};
+  if (state.finish || state.ended || state.loop || state.workflow === "dashboard" || state.workflow === "git") return {};
+  const open = (state.items || []).filter(isOpen);
+  if (open.some((i) => i.kind !== "notice")) return {};
+  if ((state.helpers || []).some((h) => h && h.state === "running")) return {};
+  const toRead = open.length > 0 || (state.docs || []).length > 0;
+  if (state.agent?.status === "waiting" && toRead) return {};
+  return {
+    warning:
+      "The page has nothing for the person to answer, so you are both waiting. Post your next question, a finish, or carry on with the work; wait again only for a job of yours that is still running.",
+  };
 }
 
 export function serverGone(sid) {

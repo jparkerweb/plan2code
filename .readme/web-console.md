@@ -536,7 +536,9 @@ nothing, opens the terminal and says so. Those words tell the agent to collect
 what is waiting before anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
 their own: the installer adds a small prompt hook to each one it finds (Codex
 asks you once to trust it), which tells the agent, out of sight, that a send is
-waiting. The hook only reads Plan2Code's own session files and stays silent
+waiting. When nothing is waiting but a question is still open on the page, it
+tells the agent to record what you typed in the terminal as your answer, so the
+page stops asking. The hook only reads Plan2Code's own session files and stays silent
 otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
 your other hooks and settings alone.
 
