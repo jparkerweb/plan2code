@@ -4,6 +4,20 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.4.0 (2026-12-12)
+
+### Highlights
+
+- Every *Check the fixes* card has a **Review again** button: a new review round over the same files, fixes included, as many times as you like.
+- Findings you leave open in one round carry forward to the next, and the closing summary counts every round.
+- The terminal `/plan2code-review` loops the same way: reply `review` after its fixes.
+
+### ✨ Added
+
+- **Web console**: a Review again button on every Check the fixes card (Review, a quick task's review, and the final reviews in Finalize and Dead code) runs a new review round over the same files with the fixes included, then the fix pick and the card again, for as long as you keep pressing it.
+- **Review**: findings left open in one round are carried forward as a Still open from earlier rounds list, and the closing summary counts every round.
+- **Review**: in the terminal, `/plan2code-review` takes a reply of `review` after its fixes to run another round over the same scope.
+
 ## v3.3.1 (2026-12-10)
 
 ### ✨ Added
