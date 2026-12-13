@@ -187,7 +187,7 @@ test("Use Default and the key work under an unreadable theme", async (t) => {
 
   // The key, from anywhere on the page.
   await s.page.click("#looks-done");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   assert.equal(await pageBg(s), defaultBg, "the key lands on Default");
   const toast = s.page.locator("#theme-toast");
@@ -201,17 +201,17 @@ test("Use Default and the key work under an unreadable theme", async (t) => {
   await s.page.click("#btn-looks");
   await s.page.locator("#looks-modal[open]").waitFor();
   await s.page.click("#prefs-tab-sounds");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   await toast.filter({ hasText: "Switched to Default." }).waitFor();
   await toast.getByRole("button", { name: "Undo" }).click();
   await s.page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(138, 138, 138)");
   await s.page.click("#looks-done");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   await toast.filter({ hasText: "Switched to Default." }).waitFor();
   // Pressed again on Default, it says so and offers nothing to undo.
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await toast.filter({ hasText: "Already on Default." }).waitFor();
   assert.equal(await toast.getByRole("button", { name: "Undo" }).count(), 0);
 
