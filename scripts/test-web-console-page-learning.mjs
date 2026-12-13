@@ -813,11 +813,14 @@ test("lessons card: the dialog's buttons stay in view while the lessons scroll",
   assert.ok(overflows, "the dialog scrolls with ten lessons");
   for (const top of [0, 300]) {
     await scrollCard(dlg, top);
-    const frame = await dlg.boundingBox();
-    const ask = await dlg.getByRole("button", { name: "Ask for suggestions" }).boundingBox();
-    assert.ok(ask.y >= frame.y && ask.y + ask.height <= frame.y + frame.height + 1, `scrolled to ${top}: Ask for suggestions is in view`);
-    const bar = await dlg.locator(":scope > .modal-actions").boundingBox();
-    assert.ok(bar.y + bar.height >= frame.y + frame.height - 2, `scrolled to ${top}: the bar reaches the dialog's bottom edge, with nothing showing under it`);
+    // Measured in one step: a redraw between finding a button and measuring it leaves no box.
+    const { frame, ask, bar } = await dlg.evaluate((d) => {
+      const box = (n) => (({ top, bottom }) => ({ top, bottom }))(n.getBoundingClientRect());
+      const button = [...d.querySelectorAll("button")].find((b) => b.textContent.includes("Ask for suggestions"));
+      return { frame: box(d), ask: box(button), bar: box(d.querySelector(":scope > .modal-actions")) };
+    });
+    assert.ok(ask.bottom > ask.top && ask.top >= frame.top && ask.bottom <= frame.bottom + 1, `scrolled to ${top}: Ask for suggestions is in view`);
+    assert.ok(bar.bottom >= frame.bottom - 2, `scrolled to ${top}: the bar reaches the dialog's bottom edge, with nothing showing under it`);
   }
   // A reply is scrolled into view once; a later state push leaves the scroll where the person put it.
   await dlg.getByRole("button", { name: "Ask for suggestions" }).click();
