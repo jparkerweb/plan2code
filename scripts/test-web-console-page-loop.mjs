@@ -521,6 +521,57 @@ test("an end screen's press gives its buttons back when the agent it started has
   }
 });
 
+// Alive and stopped at a sign-in or a trust question, so no page ever comes.
+test("an end screen's press that opens no page gives its buttons back after a while, and Sign off never does", async (t) => {
+  const s = await openSetup(t);
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "running", generation: 1 });
+  const seen = await s.page.evaluate(async (FINISHED) => {
+    const load = (name) => import(new URL(name, document.baseURI).href);
+    const loop = await load("screens/ending.js");
+    const review = await load("review-loop-end.js");
+    const { page } = await load("state.js");
+    const now = Date.now;
+    const read = (card, sel) => {
+      const b = card.querySelector(sel);
+      return [b.disabled, card.querySelector(".loop-error")?.textContent || ""];
+    };
+    const run = (draw, sel, set, minutes) => {
+      draw().querySelector(sel).click();
+      set();
+      const out = [];
+      for (const m of minutes) {
+        Date.now = () => now() + m * 60_000;
+        out.push(read(draw(), sel));
+        Date.now = now;
+      }
+      return out;
+    };
+    const loopOk = (kind) => () => (page.loopAction = { kind, ok: true, error: null });
+    const reviewOk = (kind) => () => (page.reviewAction = { kind, ok: true, error: null });
+    const STOP = { ...FINISHED, kind: "stopped", line: "Phase 2 stopped.", can: ["resume", "fix"] };
+    const CAP = { kind: "review", reason: "cap", line: "Stopped after 3 rounds.", canContinue: true, signedOff: false };
+    const OUT = { kind: "review", reason: "clean", line: "Clean.", signedOff: true };
+    const nth = (n) => `.loop-end-choice:nth-child(${n}) button`;
+    const got = {
+      resume: run(() => loop.renderLoopEnd(STOP), nth(1), loopOk("loop-resume-result"), [2, 4, 8]),
+    };
+    loop.forgetLoopEnd();
+    got.fix = run(() => loop.renderLoopEnd(STOP), nth(2), loopOk("loop-fix-result"), [2, 4]);
+    got.next = run(() => review.renderReviewLoopEnd(OUT), "#review-end-pr-prep", reviewOk("review-loop-next-result"), [2, 4]);
+    got.signOff = run(() => review.renderReviewLoopEnd(CAP), "#review-end-signoff", reviewOk("review-loop-sign-off-result"), [2, 30]);
+    return got;
+  }, FINISHED);
+  const quiet = /^No page has opened yet\./;
+  for (const [name, waits] of [["resume", 2], ["fix", 1], ["next", 1], ["signOff", 2]]) {
+    seen[name].forEach(([disabled, error], i) => {
+      assert.equal(disabled, i < waits, `${name}, look ${i + 1}`);
+      if (i < waits) assert.equal(error, "", `${name}, look ${i + 1}`);
+      else assert.match(error, quiet);
+    });
+  }
+});
+
 // A real loop session: `open --loop` under the app's signal stamps the lock.
 async function openLoopPage(t) {
   return openSession(await suite.browser(), {

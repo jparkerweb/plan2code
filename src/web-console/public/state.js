@@ -31,6 +31,10 @@ export function fresh() {
   // `specSel` is the dashboard picker's spec dir, or null for "start from
   // scratch". Left ABSENT until the picker is touched, which is how the
   // default (most recently touched spec) differs from a deliberate scratch.
+  // `launching`, `homeward`, `stopping`, `deleting` and `afterBuild` (as
+  // `afterBuildMark`) carry the press's `mark` (pressMark() in selectors.js):
+  // core.js dropPresses() takes one back down when the agent collected it and
+  // came back without carrying it out.
   // `retract` marks a send the person took back, keyed to the send's `at` so
   // it suppresses exactly that `submitted` record and no later one.
   // `images` is each note's attachments, keyed by item id:
@@ -47,6 +51,7 @@ export function fresh() {
     afterBuild: null,
     // The finish `afterBuild` was pressed on (finishKey), so a different one is a new offer.
     afterBuildFinish: null,
+    afterBuildMark: null,
     homeward: null,
     launching: null,
     // A picker Delete sent and not yet answered by a rescan: { dir, scanAt }.
@@ -162,8 +167,9 @@ export const page = {
   // shown as the tab's Overviews group; the tab also exists while it has any.
   prototypes: { key: null, files: [], overviews: [], open: null, texts: {} },
   // The Visual overview (screens/overview.js): `overviewAsked` is
-  // `{ picture, at }` from a Draw until the agent's done or failed patch, so
-  // the button reads Drawing at once; `overviewOpened` is the `drawn` time of
+  // `{ picture, at, mark, was }` (`was`: the `overview` key at the press) from
+  // a Draw until the agent's done or failed patch, so the button reads Drawing
+  // at once; `overviewOpened` is the `drawn` time of
   // the last finished picture this page opened, so it opens once by itself.
   overviewAsked: null,
   overviewOpened: null,

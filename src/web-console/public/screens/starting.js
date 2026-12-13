@@ -112,7 +112,7 @@ export function renderLaunching(main) {
   const l = page.local.launching || {};
   const pane = posePane(main, "launching", l.skill && skillByName(l.skill)?.workflow);
 
-  const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp, agentClosed());
+  const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp, agentClosed(), !page.pendingResult);
   pane.appendChild(el("p", "card-kicker", stale ? stale.kicker : "On it"));
   pane.appendChild(el("h2", "launch-title", stale ? stale.title : `Waking up ${l.title || "the next skill"}`));
   pane.appendChild(el("p", "launch-quip", stale ? stale.quip : LAUNCH_QUIPS[0]));
@@ -238,7 +238,7 @@ function startLaunchTicker() {
         return;
       }
       const elapsed = Date.now() - cur.at;
-      const stale = staleLaunchFeedback(cur.title, agentAdrift(), page.inApp, agentClosed());
+      const stale = staleLaunchFeedback(cur.title, agentAdrift(), page.inApp, agentClosed(), !page.pendingResult);
       const reconnect = document.querySelector(".launch-reconnect");
       if (reconnect) reconnect.hidden = !stale;
       if (kicker) kicker.textContent = stale ? stale.kicker : "On it";

@@ -396,3 +396,47 @@ test("under the app, a link the console could not open shows the honest reason, 
   assert.equal(await textOf(banner(s).locator("code")), url);
   assert.equal(await banner(s).getByRole("button", { name: "Copy" }).count(), 1);
 });
+
+const drawingLabel = (s, text) =>
+  s.page.waitForFunction((want) => document.getElementById("btn-overview").textContent.trim() === want, text, { timeout: 15000 });
+
+async function pressDraw(s) {
+  await button(s).click();
+  await s.page.locator("#overview-draw").click();
+  await drawingLabel(s, "Drawing…");
+  assert.equal(s.wait(10).code, 0);
+}
+
+test("a Draw the agent picked up and dropped frees the button and says no picture came", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: QUESTION });
+  await stubOverviews(s);
+  await pressDraw(s);
+  assert.equal((await buttonState(s)).busy, true, "picked up, and not dropped yet");
+  assert.equal(s.wait(5).code, 10);
+  await waitFor(s, () => /^The picture was not drawn\./.test(document.getElementById("banner").textContent), "the not-drawn notice");
+  assert.equal((await buttonState(s)).text, "Visual overview");
+});
+
+test("a helper still drawing keeps Drawing… up while the questions go on; with none reported it gives way after ten minutes", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: QUESTION });
+  await stubOverviews(s);
+  await pressDraw(s);
+  s.post({
+    overview: { state: "drawing", picture: "plan" },
+    helpers: [{ id: "h1", title: "Draw the plan", ask: "Draw the plan picture", state: "running" }],
+  });
+  assert.equal(s.wait(5).code, 10);
+  await s.page.clock.fastForward(11 * 60_000);
+  assert.equal((await buttonState(s)).text, "Drawing…", "a helper is at it");
+  s.post({ helpers: [{ id: "h1", state: "failed" }] });
+  await drawingLabel(s, "Visual overview");
+});
+
+test("a picture that lands with the agent back in its wait is never called not drawn", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: QUESTION });
+  await stubOverviews(s);
+  await pressDraw(s);
+  s.post({ overview: { state: "done", picture: "plan", file: "plan.html", where: "spec", drawn: DRAWN, gaps: 0 }, agent: { status: "waiting" } });
+  await waitFor(s, () => /Opened the plan picture/.test(document.getElementById("banner").textContent), "the opened notice");
+  assert.equal((await buttonState(s)).text, "Visual overview");
+});

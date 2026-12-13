@@ -192,6 +192,13 @@ test("a fixed bug's Delete asks once with no name to type, while any other spec 
   assert.equal(await nameStep.isHidden(), true, "the name step never showed");
   const action = got.actions.find((a) => a.i === "__delete");
   assert.deepEqual({ type: action?.type, spec: action?.spec }, { type: "delete", spec: "specs/old-bug" });
+  // The agent left it and put its menu back with no rescan: the chip stops
+  // saying Deleting, and the specs can be deleted again.
+  const deleting = main.locator(".spec-chip-state", { hasText: "Deleting…" });
+  await deleting.waitFor();
+  s.post(MENU);
+  await deleting.waitFor({ state: "detached" });
+  assert.equal(await del.isEnabled(), true);
 });
 
 // A project holding an upgrade brief Update dependencies wrote for a ticked

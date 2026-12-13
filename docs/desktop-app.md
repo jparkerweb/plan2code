@@ -180,7 +180,8 @@ not), so your own edits never end up inside a phase's commit.
 - **Quick check**: a command run after each phase, pre-filled from the project (for example
   `npm run build`). Clearing it still lets you start; the setup warns that nothing is checked.
 - **If a phase crashes or goes quiet**: **Retry it once** (on), and how many minutes with no file changes, in the project or the agent's
-  session, count the agent as stuck (20). Waiting on your answer does not count.
+  session, count the agent as stuck (20). Waiting on your answer does not count; once you have answered, the minutes run again, so an
+  agent that never picks the answer up still ends the phase.
 - **Send a notification** (no address, so off): a message from the loop when it waits on your answer or
   ends. Send it to a Discord, Slack, Microsoft Teams or Google Chat webhook, or to any `http` or `https`
   address with the message in its query string or a JSON body. With an address set, **Also tell me when each

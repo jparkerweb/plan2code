@@ -1037,24 +1037,64 @@ pub fn open_question(state: &Value) -> bool {
     first_open_question(state).is_some()
 }
 
+/// The items `open_question` counts.
+fn open_questions(state: &Value) -> impl Iterator<Item = &Value> {
+    state["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            matches!(item["status"].as_str(), Some("open" | "reopened"))
+                && item["required"].as_bool() != Some(false)
+                && item["kind"].as_str() != Some("notice")
+                && item.get("handledBy").is_none_or(Value::is_null)
+        })
+}
+
+/// Whether an open question is still the person's to answer, which holds the
+/// loop for as long as they take. One they have answered is not: until the
+/// agent settles it the item stays open, so by `open_question` alone an agent
+/// that never came back for the answer would hold the loop for good.
+///
+/// A send nobody has collected (`phase` is `submitted`) means the agent is out
+/// of its wait, where it would have picked the send up at once. A collected
+/// answer is with the agent while it works. A card left open on purpose, with
+/// the agent waiting again or a reply of its own under the answer, is the
+/// person's again. The page reads the same rule (`submittedInFlight()` in
+/// `public/selectors.js`).
+pub fn waits_on_person(state: &Value) -> bool {
+    if state["phase"].as_str() == Some("submitted") {
+        return false;
+    }
+    let working = state["agent"]["status"].as_str() == Some("working");
+    open_questions(state).any(|item| !(working && answer_in_hand(item)))
+}
+
+/// Whether `item` carries a sent answer the agent has neither recorded nor
+/// replied to.
+fn answer_in_hand(item: &Value) -> bool {
+    let sent = &item["submitted"];
+    if !sent.is_object() || item["answer"].is_object() {
+        return false;
+    }
+    // Both stamps are the console's own ISO times, which sort as text.
+    let at = sent["at"].as_str().unwrap_or_default();
+    !item["thread"].as_array().into_iter().flatten().any(|note| {
+        note["who"].as_str() == Some("agent") && note["at"].as_str().is_none_or(|t| t >= at)
+    })
+}
+
 /// The first question `open_question` would count, as its title (the
 /// question's body when it has no title), or `None`.
 pub fn first_open_question(state: &Value) -> Option<String> {
-    state["items"].as_array()?.iter().find_map(|item| {
-        let open = matches!(item["status"].as_str(), Some("open" | "reopened"))
-            && item["required"].as_bool() != Some(false)
-            && item["kind"].as_str() != Some("notice")
-            && item.get("handledBy").is_none_or(Value::is_null);
-        if !open {
-            return None;
-        }
+    open_questions(state).next().map(|item| {
         let title = item["title"].as_str().map(str::trim).unwrap_or_default();
         let text = if title.is_empty() {
             item["body"].as_str().map(str::trim).unwrap_or_default()
         } else {
             title
         };
-        Some(one_line(text))
+        one_line(text)
     })
 }
 
@@ -2237,13 +2277,13 @@ fn tick(ctx: &Ctx) -> bool {
             return false;
         }
     }
-    let asked = snap.setup.on_question != OnQuestion::Guess && open_question(state);
-    if asked && snap.setup.on_question == OnQuestion::Stop {
+    if snap.setup.on_question == OnQuestion::Stop && open_question(state) {
         let cause = StopCause::Question;
         let line = stop_line(&cause, snap.phase_n, "", false);
         stop_loop(ctx, cause, line, &["resume", "fix"]);
         return false;
     }
+    let asked = snap.setup.on_question == OnQuestion::Pause && waits_on_person(state);
     observe(ctx, state["headline"]["stage"].as_str(), asked);
 
     let quiet = state["agent"]["quietMinutes"]
@@ -5047,6 +5087,86 @@ second line"
     }
 
     #[test]
+    fn a_question_waits_on_the_person_until_their_answer_is_with_the_agent() {
+        let sent = json!({ "at": "2026-12-12T10:00:00.000Z", "text": "that one" });
+        let state = |phase: &str, status: &str, items: Value| json!({ "phase": phase, "agent": { "status": status }, "items": items });
+        let asked = json!({ "id": "q1", "kind": "text", "status": "open" });
+        let with = |extra: Value| {
+            let mut item = asked.clone();
+            for (k, v) in extra.as_object().unwrap() {
+                item[k] = v.clone();
+            }
+            item
+        };
+        let answered = with(json!({ "submitted": sent }));
+        // Not answered: theirs, whatever the agent says it is doing.
+        assert!(waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([asked])
+        )));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([asked])
+        )));
+        // Sent and not collected, then collected and being worked on.
+        assert!(!waits_on_person(&state(
+            "submitted",
+            "waiting",
+            json!([answered])
+        )));
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([answered])
+        )));
+        // Left open on purpose, the agent back in its wait.
+        assert!(waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([answered])
+        )));
+        // Asked again under the answer, or a second question beside it.
+        let note = |at: &str| json!([{ "who": "agent", "text": "Which of the two?", "at": at }]);
+        let replied =
+            with(json!({ "submitted": sent, "thread": note("2026-12-12T10:00:05.000Z") }));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([replied])
+        )));
+        let before = with(json!({ "submitted": sent, "thread": note("2026-12-12T09:59:00.000Z") }));
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([before])
+        )));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([answered, asked])
+        )));
+        // An answer already recorded, on a card opened again: a fresh ask.
+        let again = with(
+            json!({ "status": "reopened", "submitted": sent, "answer": { "text": "that one" } }),
+        );
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([again])
+        )));
+        // Nothing the loop would count as a question, and a state from before `phase`.
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([with(json!({ "required": false }))])
+        )));
+        assert!(!waits_on_person(&json!({})));
+        assert!(waits_on_person(&json!({ "items": [asked] })));
+    }
+
+    #[test]
     fn a_question_is_an_open_required_item_the_loop_does_not_handle() {
         let item = |status: &str, extra: Value| {
             let mut v = json!({ "id": "q1", "kind": "choice", "status": status });
@@ -6999,6 +7119,48 @@ second line"
             "{}",
             entry.line
         );
+    }
+
+    #[test]
+    fn a_question_holds_the_loop_until_it_is_answered_and_then_silence_counts() {
+        if !harness_ready("answered question") {
+            return;
+        }
+        let repo = throwaway_repo("answered-question");
+        let (ctx, home) = running_loop(&repo, Limits::default());
+        {
+            let mut guard = lock(&ctx.slot);
+            let rec = guard.as_mut().unwrap();
+            rec.setup.retry_once = false;
+            rec.setup.on_question = OnQuestion::Pause;
+        }
+        let long_quiet = || {
+            lock(&ctx.slot).as_mut().unwrap().last_activity =
+                SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        };
+        let waiting = || lock(&ctx.slot).as_ref().unwrap().waiting;
+        let question = json!({ "id": "q1", "kind": "text", "status": "open", "title": "Which" });
+        write_session(
+            &home,
+            json!({ "phase": "collecting", "items": [question], "agent": { "status": "waiting" } }),
+        );
+        long_quiet();
+        assert!(tick(&ctx), "the person may take all night");
+        assert!(waiting());
+        // Answered, and nobody there to collect it.
+        let mut answered = question.clone();
+        answered["submitted"] = json!({ "at": "2026-12-12T10:00:00.000Z", "text": "that one" });
+        write_session(
+            &home,
+            json!({ "phase": "submitted", "items": [answered], "agent": { "status": "waiting" } }),
+        );
+        assert!(tick(&ctx), "the clock starts at the answer, not before it");
+        assert!(!waiting(), "the banner stops asking for an answer it has");
+        long_quiet();
+        assert!(!tick(&ctx), "silence ends the loop");
+        assert!(!is_running(&ctx.slot));
+        let entry = last_entry_saved(&home, &repo);
+        assert!(entry.line.contains("went silent for"), "{}", entry.line);
     }
 
     #[test]

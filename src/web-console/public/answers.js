@@ -1154,7 +1154,7 @@ export function deleteSummary(spec) {
 // `inApp`: the desktop app puts a Reconnect to agent button on the screen
 // (starting.js), so the hint points at it; a browser has only the terminal.
 // `closed`: the app saw the agent end, so the saved pick has nobody to collect it.
-export function staleLaunchFeedback(title, adrift, inApp = false, closed = false) {
+export function staleLaunchFeedback(title, adrift, inApp = false, closed = false, collected = false) {
   if (!adrift) return null;
   if (closed) {
     return {
@@ -1162,6 +1162,16 @@ export function staleLaunchFeedback(title, adrift, inApp = false, closed = false
       title: `${title || "Your skill"} did not start`,
       quip: "The agent has closed.",
       hint: "Press New Session below, then pick it again on the fresh dashboard.",
+    };
+  }
+  // Picked up, so nothing is saved for the agent to find: woken, it starts the
+  // skill or puts the menu back (core.js dropPresses()).
+  if (collected) {
+    return {
+      kicker: "Not started",
+      title: `${title || "Your skill"} has not started`,
+      quip: "Plan2Code took your pick, then stopped checking in.",
+      hint: `${inApp ? "Press Reconnect to agent below." : "Return to the terminal and type continue web console."} If the menu comes back, pick it again.`,
     };
   }
   return {

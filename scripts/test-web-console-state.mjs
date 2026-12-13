@@ -20,6 +20,7 @@ test("state: page starts as app.js always started it", () => {
     stopping: null,
     afterBuild: null,
     afterBuildFinish: null,
+    afterBuildMark: null,
     homeward: null,
     launching: null,
     deleting: null,

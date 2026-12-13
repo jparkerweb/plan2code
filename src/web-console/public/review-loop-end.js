@@ -3,7 +3,7 @@
 import { el } from "./render.js";
 import { field, toggle } from "./loop-parts.js";
 import { blockBody } from "./doc-files.js";
-import { agentDiedSince, agentGeneration, docs, PRESS_DIED_LINE } from "./selectors.js";
+import { agentDiedSince, agentGeneration, docs, PRESS_DIED_LINE, PRESS_LOOP_MS, PRESS_PAGE_MS, PRESS_QUIET_LINE } from "./selectors.js";
 import { tellApp } from "./app-bridge.js";
 import { page, redraw } from "./state.js";
 
@@ -25,7 +25,7 @@ const HEADINGS = {
 // What the card remembers across redraws, keyed by the ending it belongs to:
 // the ticked Suggestions, the squash switch, and which press is waiting on the app.
 let ticks = { key: null, picks: new Set(), squash: false };
-let pressed = { key: null, what: "", generation: 0 };
+let pressed = { key: null, what: "", generation: 0, at: 0 };
 let lastKey = null;
 
 // The ending a press belongs to. Keep or Discard reposts the same ending without
@@ -73,6 +73,14 @@ function where(item) {
   return item.line ? `${item.file}:${item.line}` : item.file;
 }
 
+// The presses that open a page, and how long each waits for it. Keep, Discard
+// and Sign off are the app's own work (a last pass can run long), so they wait
+// for its answer.
+const PAGE_WAIT = { "pr-prep": PRESS_PAGE_MS, "quick-task": PRESS_PAGE_MS, continue: PRESS_LOOP_MS };
+
+/** True once a press that should open a page has waited too long for one. */
+export const reviewPressQuiet = () => Boolean(page.reviewAction && page.reviewAction.ok && PAGE_WAIT[pressed.what]) && Date.now() - pressed.at > PAGE_WAIT[pressed.what];
+
 /** How a Review Loop run ended, drawn from the app's `loopEnd`. */
 export function renderReviewLoopEnd(end) {
   const key = endKey(end);
@@ -82,15 +90,16 @@ export function renderReviewLoopEnd(end) {
   }
   const ticked = tickKey(end);
   if (ticks.key !== ticked) ticks = { key: ticked, picks: new Set(), squash: false };
-  // The press started an agent and that agent is gone: free the buttons again.
-  const died = pressed.key === key && agentDiedSince(pressed.generation) ? PRESS_DIED_LINE : "";
+  // The press started an agent, and that agent is gone or no page has come
+  // from it: free the buttons again.
+  const died = pressed.key === key ? (agentDiedSince(pressed.generation) ? PRESS_DIED_LINE : reviewPressQuiet() ? PRESS_QUIET_LINE : "") : "";
   const failed =
     page.reviewAction && !page.reviewAction.ok ? page.reviewAction.error : page.loopAction && !page.loopAction.ok ? page.loopAction.error : died;
   const busy = pressed.key === key && !failed;
   busyWhat = busy ? pressed.what : "";
   const press = (what, kind, extra) => {
     if (page.gone || busy) return;
-    pressed = { key, what, generation: agentGeneration() };
+    pressed = { key, what, generation: agentGeneration(), at: Date.now() };
     page.reviewAction = null;
     page.loopAction = null;
     tellApp(kind, extra);
@@ -209,6 +218,6 @@ function drawFinished(card, end, busy, press) {
 /** The end card is no longer drawn (Continue started another round): a press and
  * the ending it belonged to are over, so the next ending starts with live buttons. */
 export function forgetReviewEnd() {
-  pressed = { key: null, what: "" };
+  pressed = { key: null, what: "", generation: 0, at: 0 };
   lastKey = null;
 }

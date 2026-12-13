@@ -13,6 +13,7 @@ import {
   learningBusyNow,
   LEARNING_BUSY_MS,
   learningBusyLimit,
+  pressMark,
 } from "../selectors.js";
 import { whenTitle, whenWords } from "../labels.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
@@ -711,6 +712,7 @@ async function pickUpHandoff(h) {
   if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(h.spec || "");
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -725,7 +727,7 @@ async function pickUpHandoff(h) {
     }
     if (!res.ok) throw new Error(String(res.status));
     sound("startSkill");
-    page.local.launching = { skill: h.skill, title: h.title || "the handoff", at: Date.now() };
+    page.local.launching = { skill: h.skill, title: h.title || "the handoff", at: Date.now(), mark };
     page.launchScoping = false;
     page.pendingResult = true;
     saveNow();
@@ -1235,6 +1237,7 @@ export async function launchSkill(entry) {
   // dashboard, which would otherwise sync back to the picker's spec.
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(target ? target.dir : "");
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1259,7 +1262,7 @@ export async function launchSkill(entry) {
       looks.skillLaunched = true;
       saveLooks();
     }
-    page.local.launching = { skill: entry.skill, title: entry.title, at: Date.now() };
+    page.local.launching = { skill: entry.skill, title: entry.title, at: Date.now(), mark };
     page.launchScoping = false;
     page.pendingResult = true;
     saveNow();
@@ -1382,6 +1385,7 @@ function deleteStep() {
 async function sendDeleteHandoff(h) {
   const go = $("delete-go");
   go.disabled = true;
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1391,7 +1395,7 @@ async function sendDeleteHandoff(h) {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     const sc = scan();
-    page.local.deleting = { dir: "handoff:" + h.id, scanAt: sc ? sc.at : null };
+    page.local.deleting = { dir: "handoff:" + h.id, scanAt: sc ? sc.at : null, mark };
     if (page.local.specSel === "handoff:" + h.id) delete page.local.specSel;
     page.pendingResult = true;
     saveNow();
@@ -1414,6 +1418,7 @@ async function sendDeleteHandoff(h) {
 async function sendDelete(spec) {
   const go = $("delete-go");
   go.disabled = true;
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1423,7 +1428,7 @@ async function sendDelete(spec) {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     const sc = scan();
-    page.local.deleting = { dir: spec.dir, scanAt: sc ? sc.at : null };
+    page.local.deleting = { dir: spec.dir, scanAt: sc ? sc.at : null, mark };
     // The selection must not outlive the folder: back to the default pick,
     // which the agent's fresh menu recommends for.
     if (page.local.specSel === spec.dir) delete page.local.specSel;

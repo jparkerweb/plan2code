@@ -51,6 +51,10 @@ import {
   agentDiedSince,
   agentGeneration,
   PRESS_DIED_LINE,
+  PRESS_LOOP_MS,
+  PRESS_PAGE_MS,
+  PRESS_QUIET_LINE,
+  pressMark,
   agentWorking,
   awaitingReply,
   isDashboard,
@@ -63,7 +67,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
-import { renderReviewLoopEnd } from "../review-loop-end.js";
+import { renderReviewLoopEnd, reviewPressQuiet } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -177,6 +181,13 @@ let loopPressed = null;
 let loopPressedKey = null;
 // And the agent the app had started last when it was made (agentDiedSince).
 let loopPressedGeneration = 0;
+// And when, for a press whose page never comes (PRESS_PAGE_MS).
+let loopPressedAt = 0;
+
+const loopPressQuiet = () => Boolean(loopPressed) && Date.now() - loopPressedAt > (loopPressed === "loop-resume" ? PRESS_LOOP_MS : PRESS_PAGE_MS);
+
+/** True once the press on the end screen that is up has waited too long for its page: the clock redraws on the flip. */
+export const endPressQuiet = () => Boolean(page.S && page.S.loopEnd) && (page.S.loopEnd.kind === "review" ? reviewPressQuiet() : loopPressQuiet());
 
 /** The loop's end screen is gone (the loop runs again): its press is over. */
 export function forgetLoopEnd() {
@@ -360,13 +371,17 @@ export function renderLoopEnd(end) {
 
   const mine = loopPressedKey === key ? loopPressed : null;
   // The press started an agent and that agent is gone: no page is coming.
-  const died = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok) && agentDiedSince(loopPressedGeneration);
+  const went = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok);
+  const died = went && agentDiedSince(loopPressedGeneration);
+  // Or it is there and no page has come: the buttons come back, and a page that
+  // opens after all still takes this screen's place.
+  const quiet = went && !died && loopPressQuiet();
   const actions = el("div", "loop-end-actions");
   // A press waits for the app's answer, and then (an ok answer to anything but
   // Ask) for the page to move on; only an error frees the buttons again.
   const busyKey = LOOP_BUTTONS.map(([k, message]) => {
     const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && !died && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    const started = mine === message && k !== "ask" && !died && !quiet && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
     return waiting || started ? k : null;
   }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {
@@ -397,6 +412,7 @@ export function renderLoopEnd(end) {
       loopPressed = message;
       loopPressedKey = key;
       loopPressedGeneration = agentGeneration();
+      loopPressedAt = Date.now();
       page.loopAction = null;
       tellApp(message);
       redraw();
@@ -410,6 +426,8 @@ export function renderLoopEnd(end) {
   if (actions.childElementCount) card.appendChild(actions);
   if (died) {
     card.appendChild(el("p", "loop-error", PRESS_DIED_LINE));
+  } else if (quiet) {
+    card.appendChild(el("p", "loop-error", PRESS_QUIET_LINE));
   } else if (page.loopAction && !page.loopAction.ok) {
     card.appendChild(el("p", "loop-error", page.loopAction.error));
   }
@@ -946,6 +964,7 @@ const AFTER_FINISH_REPLIES = { review: REVIEW_REPLY, done: DONE_REPLY, dashboard
 
 async function sendAfterBuild(kind, launch = null) {
   if (page.gone || page.pendingResult || page.local.afterBuild) return;
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -970,6 +989,7 @@ async function sendAfterBuild(kind, launch = null) {
     if (!res.ok) throw new Error(String(res.status));
     page.local.afterBuild = kind;
     page.local.afterBuildFinish = finishKey(finish());
+    page.local.afterBuildMark = mark;
     page.pendingResult = true;
     saveNow();
     const started = {
@@ -1183,6 +1203,7 @@ async function goHome() {
   go.disabled = true;
   const payload = hooks.stagedPayload();
   payload.actions.push({ i: "__dashboard", type: "dashboard" });
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1192,7 +1213,7 @@ async function goHome() {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     hooks.markSent(payload);
-    page.local.homeward = { at: Date.now() };
+    page.local.homeward = { at: Date.now(), mark };
     saveNow();
     $("home-modal").close();
   } catch (err) {
@@ -1263,6 +1284,7 @@ async function stopSession(handoff = false) {
   for (const b of buttons) b.disabled = true;
   const payload = hooks.stagedPayload();
   payload.actions.push(stopAction({ handoff }));
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1272,7 +1294,7 @@ async function stopSession(handoff = false) {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     hooks.markSent(payload);
-    page.local.stopping = { at: Date.now(), answers: payload.sentIds.size };
+    page.local.stopping = { at: Date.now(), answers: payload.sentIds.size, mark };
     saveNow();
     $("stop-modal").close();
     stoppingHidden = false;
@@ -1340,10 +1362,14 @@ export function renderStopping() {
             ? "The agent has closed, so nothing new has been saved, and a new session does not read what you sent here. Note anything you want to keep, then press New Session in the app's bar and paste this into its terminal panel to carry on:"
             : page.gone
               ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:"
-              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:"
+              : collected
+                ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If the terminal panel below is idle, type `continue web console` there to wake it, or paste this to carry on:"
+                : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:"
           : page.gone
             ? "The session closed without saying how to pick it up. Your answers and the stop are saved with this session, and a new conversation does not read them, so note anything you want to keep. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
-            : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+            : collected
+              ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If its terminal is idle, type `continue web console` there to wake it. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
       )
     );
     const text = handoffText({ command: resumeCommand(page.S) });
