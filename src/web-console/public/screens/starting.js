@@ -110,7 +110,8 @@ function posePane(main, cls, workflow) {
 // while the hint points at the terminal, which narrates the same hand-off.
 export function renderLaunching(main) {
   const l = page.local.launching || {};
-  const pane = posePane(main, "launching", l.skill && skillByName(l.skill)?.workflow);
+  // A local skill's name may match a built-in's; its pose is the generic one.
+  const pane = posePane(main, "launching", l.local ? "local-skill" : l.skill && skillByName(l.skill)?.workflow);
 
   const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp);
   pane.appendChild(el("p", "card-kicker", stale ? stale.kicker : "On it"));

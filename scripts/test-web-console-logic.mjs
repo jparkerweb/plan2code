@@ -360,6 +360,9 @@ test("the page's own resume command is built only from what the session says", (
   assert.equal(resumeCommand({ workflow: "document" }), "/plan2code-2-document");
   assert.equal(resumeCommand({ workflow: "review" }), "/plan2code-review");
   assert.equal(resumeCommand({ workflow: "handoff" }), "/plan2code-handoff");
+  // A local skill has no command of its own: back to the dashboard, never Pathfinder.
+  assert.equal(resumeCommand({ workflow: "local-skill" }), "/plan2code");
+  assert.equal(resumeCommand({ workflow: "local-skill", specDir: "specs/x" }), "/plan2code");
 });
 
 // resumeCommand() reads the entry's `resume`: one case per kind.

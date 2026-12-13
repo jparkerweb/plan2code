@@ -329,7 +329,7 @@ test("settle and a defaulted reply id go through post end to end", async () => {
 
 // A pick-up hops into the stored workflow and spec; the page sends only the
 // id. A missing spec folder, a workflow that is not a workflow name, or the
-// Handoff skill's own handoff falls back to Quick Task, flagged. (No skills sit beside the source tree, so the
+// Handoff skill's own handoff or a local skill's falls back to Quick Task, flagged. (No skills sit beside the source tree, so the
 // stored skill name stands there.)
 test("a pick-up comes with the stored skill's resume command, handoffFile, and falls back to Quick Task", async () => {
   process.env.PLAN2CODE_HANDOFFS_DIR = HANDOFFS_DIR;
@@ -357,6 +357,8 @@ test("a pick-up comes with the stored skill's resume command, handoffFile, and f
       [badMeta, resumeOf("quick-task"), true],
       // The Handoff skill's own handoff carries on in Quick Task, never in another handoff.
       [make({ workflow: "handoff", skill: "plan2code-handoff" }), resumeOf("quick-task"), true],
+      // A local skill's handoff keeps no folder, so it carries on in Quick Task too.
+      [make({ workflow: "local-skill", skill: "plan2code-3-implement" }), resumeOf("quick-task"), true],
     ];
     for (const [h, resume, fallback] of cases) {
       assert.equal((await s.send("/submit", { actions: [{ i: "__pickup", type: "pickup", handoff: h.id }], reply: "pick up" })).status, 200);

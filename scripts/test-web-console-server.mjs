@@ -912,6 +912,38 @@ test("open records worktree and branch, and wakes only a freshly opened dashboar
   cli(["stop", "--session", plan.json.sid, "--force"]);
 });
 
+test("a dashboard open lists the repo's local skills in scan.localSkills, and leaves the field out when there are none", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-local-skills-open-"));
+  const sids = [];
+  try {
+    const withSkills = path.join(base, "with");
+    const files = {
+      ".claude/skills/demo/SKILL.md": "---\nname: demo\ndescription: A demo.\nargument-hint: \"[file]\"\n---\n",
+      ".agents/skills/broken/SKILL.md": "---\nname: [never closed\n",
+      ".agents/skills/odd/SKILL.md/inner.txt": "SKILL.md is a folder here",
+    };
+    for (const [rel, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(withSkills, rel)), { recursive: true });
+      fs.writeFileSync(path.join(withSkills, rel), text);
+    }
+    const dash = cliIn(withSkills, ["open", "--workflow", "dashboard", "--no-open"]);
+    sids.push([withSkills, dash.json.sid]);
+    assert.deepEqual(readState(dash.json.session).scan.localSkills, [
+      { dir: ".claude/skills/demo", name: "demo", description: "A demo.", hint: "[file]" },
+      { dir: ".agents/skills/broken", name: "broken", description: "", hint: "" },
+    ]);
+
+    const none = path.join(base, "none");
+    fs.mkdirSync(none);
+    const empty = cliIn(none, ["open", "--workflow", "dashboard", "--no-open"]);
+    sids.push([none, empty.json.sid]);
+    assert.equal("localSkills" in readState(empty.json.session).scan, false);
+  } finally {
+    for (const [root, sid] of sids) cliIn(root, ["stop", "--session", sid, "--force"]);
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("open removes a month-old session without printing it", async () => {
   const oldSid = "20250101-101010-abcdef";
   const oldDir = path.join(HOME, "sessions", oldSid);

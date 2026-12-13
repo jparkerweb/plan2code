@@ -39,6 +39,7 @@ export const BUDGETS = {
     "handoff.md": 300,
     "implement.md": 6416, // raised by the Changes tab's lines only
     "init.md": 300,
+    "local-skill.md": 1700, // its written size (1,480 bytes) plus 10 percent, rounded up to the next 100
     "loop.md": 11857, // raised by the failed report's nextStep line's and the Changes tab line's bytes only
     "pathfinder.md": 2622, // raised by the UI prototype line's bytes only
     "plan.md": 1023, // raised by the UI prototype line's bytes only

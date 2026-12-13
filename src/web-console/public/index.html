@@ -526,6 +526,11 @@
         <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-1-1.7-1-2.9 0-1 .8-1.8 1.9-1.8H17a4 4 0 0 0 4-4c0-4-4-7.5-9-7.5z" />
         <path d="M7.5 11h.01M10 7.5h.01M14.5 7.5h.01" />
       </symbol>
+      <!-- Local skill (the repository's own): a folder with a small star. -->
+      <symbol id="ci-local" viewBox="0 0 24 24" fill="none">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <path d="m12 10.6.95 1.9 2.1.3-1.52 1.48.36 2.1L12 15.4l-1.89.98.36-2.1-1.52-1.48 2.1-.3z" />
+      </symbol>
       <!-- State marks and controls, drawn to the same standard (24 units, 1.8
            stroke, round caps) and used through <use> (render.js icon()): a
            check, an empty and a half and a filled circle, a grip and a close. -->
@@ -2239,6 +2244,17 @@
         <h4>The cards</h4>
         <p>They come in three groups.</p>
         <div class="help-cards"></div>
+        <p id="help-local-skills-text">
+          When your repository keeps skills of its own, in
+          <code>.claude/skills/</code> or <code>.agents/skills/</code>, a
+          <strong>Local skills</strong> group comes first, on the dashboard and
+          at the top of the left rail. Its <strong>Start</strong> pane has an
+          optional <strong>Starting input</strong> box, read as if typed after
+          the skill's command. A local skill always runs as your repository's
+          own, even when it shares a name with a Plan2Code skill, and it runs
+          on this page: its questions come as cards, and a password or key is
+          asked for in the terminal, never here.
+        </p>
         <h4>Picking a spec</h4>
         <p>
           Once your project has specs, <strong>Pick up a spec, or start

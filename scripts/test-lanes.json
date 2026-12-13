@@ -118,6 +118,7 @@
     "test-web-console-in-app.mjs",
     "test-web-console-learning.mjs",
     "test-web-console-lifecycle.mjs",
+    "test-web-console-local-skills.mjs",
     "test-web-console-logic.mjs",
     "test-web-console-loop.mjs",
     "test-web-console-notepad.mjs",

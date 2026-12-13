@@ -43,6 +43,9 @@ import {
   launchTarget,
   cardAvailability,
   launchReply,
+  LOCAL_GROUP,
+  localSkillCards,
+  localLaunchReply,
   deleteSummary,
   deleteHandoffAction,
   deleteHandoffReply,
@@ -296,6 +299,19 @@ export function renderDashboard(main) {
   const sel = selSpec();
   const available = (e) => cardPresentation(e, scan(), sel, menu).on;
   let shown = 0;
+  // The repository's own skills, first: always available, since the scan
+  // that lists them is their availability.
+  const locals = localSkillCards(scan());
+  if (locals.length) {
+    shown += locals.length;
+    const section = el("section", "dash-group");
+    section.appendChild(el("h3", "dash-group-title", LOCAL_GROUP.title));
+    section.appendChild(el("p", "dash-local-note", "Skills this repository keeps in .claude/skills and .agents/skills."));
+    const grid = el("div", "dash-grid");
+    for (const e of locals) grid.appendChild(localCard(e));
+    section.appendChild(grid);
+    wrap.appendChild(section);
+  }
   for (const g of CATALOG_GROUPS) {
     const entries = SKILL_CATALOG.filter((e) => e.group === g.id && (!hide || available(e)));
     if (!entries.length) continue;
@@ -758,7 +774,8 @@ function dashCard(entry, menu) {
   // Other picker choices derive both from the scan, so stale context never
   // follows a person to a different spec or to "start from scratch". A grayed
   // recommendation also yields to the selected spec's actual next step.
-  const going = page.local.launching && (page.local.launching.skill === entry.skill || page.local.launching.skill === entry.review);
+  const launching = page.local.launching;
+  const going = launching && !launching.local && (launching.skill === entry.skill || launching.skill === entry.review);
   const b = el(
     "button",
     "dash-card" + (presentation.recommended ? " is-suggested" : "") + (going ? " is-going" : "")
@@ -771,18 +788,7 @@ function dashCard(entry, menu) {
   head.appendChild(el("span", "pill is-neutral is-caps dash-chip", entry.chip));
   if (presentation.recommended) head.appendChild(el("span", "pill is-accent is-caps suggested", "Suggested"));
   b.appendChild(head);
-  const title = el("span", "dash-card-title");
-  if (entry.icon) {
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("class", "dash-card-icon");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(SVG_NS, "use");
-    use.setAttribute("href", "#ci-" + entry.icon);
-    svg.appendChild(use);
-    title.appendChild(svg);
-  }
-  title.appendChild(document.createTextNode(entry.title));
-  b.appendChild(title);
+  b.appendChild(cardTitle(entry));
   b.appendChild(el("span", "dash-card-blurb", entry.blurb));
   // A line only the desktop app shows (a card's `appNote`).
   if (entry.appNote && page.inApp) b.appendChild(el("span", "dash-card-detail", entry.appNote));
@@ -800,6 +806,56 @@ function dashCard(entry, menu) {
     redraw();
   });
   return b;
+}
+
+// A card's title line: its `ci-*` glyph from index.html's sheet, then the
+// title as text.
+function cardTitle(entry) {
+  const title = el("span", "dash-card-title");
+  if (entry.icon) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "dash-card-icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(SVG_NS, "use");
+    use.setAttribute("href", "#ci-" + entry.icon);
+    svg.appendChild(use);
+    title.appendChild(svg);
+  }
+  title.appendChild(document.createTextNode(entry.title));
+  return title;
+}
+
+// A local skill's card (localSkillCards): its name, the trimmed description
+// (the whole one on hover), and its folder where a built-in card shows its
+// command. Every string is the repository's, so all of it goes in as text.
+function localCard(entry) {
+  const going = Boolean(page.local.launching) && page.local.launching.local === entry.dir;
+  const b = el("button", "dash-card" + (going ? " is-going" : ""));
+  b.type = "button";
+  b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || loopDriving();
+  if (entry.fullBlurb) b.title = entry.fullBlurb;
+  b.appendChild(cardTitle(entry));
+  b.appendChild(el("span", "dash-card-blurb", entry.blurb));
+  const foot = el("span", "dash-card-foot");
+  foot.appendChild(el("code", "dash-card-cmd", entry.dir));
+  foot.appendChild(el("span", "dash-card-go", going ? "…" : "→"));
+  b.appendChild(foot);
+  b.addEventListener("click", () => {
+    page.dashPick = entry;
+    page.dashLoop = false;
+    redraw();
+  });
+  return b;
+}
+
+// The Start pane's input box for a local skill: which one has the focus and
+// where its caret sits, so a state frame's rebuild of the pane hands both back.
+let localFocus = null;
+
+// A local skill's optional starting input as typed, kept in page.local by folder.
+function localInput(dir) {
+  const inputs = page.local.localInputs;
+  return inputs && typeof inputs[dir] === "string" ? inputs[dir] : "";
 }
 
 // "Start with a note from your Notebook": the switch a lit card's confirm
@@ -1060,17 +1116,29 @@ export function renderConfirm(main, entry) {
   pane.appendChild(stage);
 
   const head = el("div", "confirm-head");
-  head.appendChild(el("span", "pill is-neutral is-caps dash-chip", entry.chip));
+  if (entry.chip) head.appendChild(el("span", "pill is-neutral is-caps dash-chip", entry.chip));
   if (presentation.recommended) head.appendChild(el("span", "pill is-accent is-caps suggested", "Suggested"));
   pane.appendChild(head);
   pane.appendChild(el("h2", "dash-title", entry.title));
-  pane.appendChild(el("p", "confirm-about", entry.about || entry.blurb));
+  pane.appendChild(el("p", "confirm-about", entry.local ? entry.fullBlurb || entry.blurb : entry.about || entry.blurb));
 
   if (presentation.detail) pane.appendChild(el("p", "confirm-detail", presentation.detail));
 
+  // A local skill names its folder and takes no spec, review, loop or
+  // Notebook: only the optional starting input.
+  let input = null;
+  if (entry.local) {
+    const folder = el("p", "confirm-spec");
+    folder.appendChild(el("span", null, "from "));
+    folder.appendChild(el("code", null, entry.dir));
+    pane.appendChild(folder);
+    input = localInputBox(entry);
+    pane.appendChild(input.box);
+  }
+
   // A card that takes a spec names the one the picker is holding, so START
   // reads as "build THIS spec", not the skill in the abstract.
-  const target = launchTarget(entry, selSpec());
+  const target = entry.local ? null : launchTarget(entry, selSpec());
   if (target) {
     const specLine = el("p", "confirm-spec");
     specLine.appendChild(el("span", null, "for "));
@@ -1121,7 +1189,7 @@ export function renderConfirm(main, entry) {
   // The Notebook switch, on the cards and specs noteSwitchShows() names.
   const cmdNote = el("span", "confirm-cmd-note");
   cmdNote.hidden = true;
-  if (noteSwitchShows(entry, scan(), selSpec())) {
+  if (!entry.local && noteSwitchShows(entry, scan(), selSpec())) {
     const box = el("div", "confirm-note-box");
     // Which control in the box has the focus, so a rebuild of the whole pane
     // can hand it back (see the end of this function).
@@ -1141,7 +1209,8 @@ export function renderConfirm(main, entry) {
   const cmdCode = el("code", null, launchVariant(entry, !review || review.checked).command);
   cmd.appendChild(cmdCode);
   cmd.appendChild(cmdNote);
-  tail.appendChild(cmd);
+  // A local skill has no command to show: its folder is named above.
+  if (!entry.local) tail.appendChild(cmd);
 
   const actions = el("div", "confirm-actions");
   const start = el("button", "btn primary", "Start " + entry.title);
@@ -1179,9 +1248,42 @@ export function renderConfirm(main, entry) {
   // elsewhere: a state frame can re-render this pane at any time. A control
   // in the Notebook box gets its focus back instead.
   if (document.activeElement === document.body) {
+    if (input && localFocus && localFocus.dir === entry.dir) {
+      input.area.focus();
+      input.area.setSelectionRange(localFocus.start, localFocus.end);
+      return;
+    }
     const held = note && note.key === noteKey(entry) && note.focus ? pane.querySelector(`[data-note-focus="${note.focus}"]`) : null;
     (held && !held.disabled ? held : start).focus();
   }
+}
+
+// A local skill's "Starting input (optional)" box: up to 2,000 characters,
+// the skill's argument-hint as its placeholder, the text kept in page.local
+// by folder so a redraw (or a reload) keeps it.
+function localInputBox(entry) {
+  const box = el("label", "confirm-local-input");
+  box.appendChild(el("span", "confirm-local-label", "Starting input (optional)"));
+  const area = el("textarea", "confirm-local-text");
+  area.maxLength = 2000;
+  area.rows = 3;
+  area.placeholder = entry.hint ? entry.hint : "What should it work on? Leave empty to start it plain.";
+  area.value = localInput(entry.dir);
+  const mark = () => {
+    localFocus = { dir: entry.dir, start: area.selectionStart, end: area.selectionEnd };
+  };
+  area.addEventListener("input", () => {
+    page.local.localInputs = { ...(page.local.localInputs || {}), [entry.dir]: area.value };
+    mark();
+    saveNow();
+  });
+  for (const type of ["focus", "select", "keyup", "click"]) area.addEventListener(type, mark);
+  // Focus moved on to another control: a later rebuild leaves it there.
+  area.addEventListener("blur", (e) => {
+    if (e.relatedTarget) localFocus = null;
+  });
+  box.appendChild(area);
+  return { box, area };
 }
 
 // A pick is a send like a brief or a stop: it names no question, so `__launch`
@@ -1189,10 +1291,11 @@ export function renderConfirm(main, entry) {
 // through the same wait loop. The dashboard reads `skill` off it.
 export async function launchSkill(entry) {
   if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
-  const target = launchTarget(entry, selSpec());
+  const target = entry.local ? null : launchTarget(entry, selSpec());
   // The card was clickable, so this should never fire — but a spec picked in
   // one tab could have shifted the ground under a stale render in another.
-  if (!cardAvailability(entry, scan(), selSpec()).on) {
+  // A local skill's availability is the scan that listed it.
+  if (!entry.local && !cardAvailability(entry, scan(), selSpec()).on) {
     hooks.banner("That skill is not available for the spec you picked.", "warn");
     redraw();
     return;
@@ -1206,6 +1309,13 @@ export async function launchSkill(entry) {
     workflow: entry.workflow,
     title: entry.title,
   };
+  // A local skill names its folder (the hop resolves its SKILL.md from the
+  // scan by that, never by name) and the starting input, when one was typed.
+  const input = entry.local ? localInput(entry.dir).trim().slice(0, 2000) : "";
+  if (entry.local) {
+    action.local = entry.dir;
+    if (input) action.input = input;
+  }
   // The picker's spec goes to the skill being launched, not to the card:
   // cards that take no spec (utilities, setup) launch untargeted even while
   // a spec is selected, save Quick Task on a diagnosed bug, an upgrade brief
@@ -1213,13 +1323,13 @@ export async function launchSkill(entry) {
   if (target) action.spec = target.dir;
   // Launched from a dashboard showing lessons waiting: the skill's Start reads
   // with --from-banner (shared-references/lessons.md).
-  if (learningBannerText(scan() && scan().learning)) action.fromBanner = true;
+  if (!entry.local && learningBannerText(scan() && scan().learning)) action.fromBanner = true;
   // A Notebook tab picked in the pane rides the hop in this page only, never
   // on the action: the launched skill's `fill: "note"` box is filled from it
   // (core.js), and the agent reads it only when that box is sent.
   // Set either way, so a pick left from a launch that never hopped cannot
   // fill this one.
-  const pick = pendingNotePick(entry);
+  const pick = entry.local ? null : pendingNotePick(entry);
   page.local.noteSend = pick
     ? {
         tab: pick.tab,
@@ -1241,7 +1351,7 @@ export async function launchSkill(entry) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         actions: [action],
-        reply: launchReply(entry, target),
+        reply: entry.local ? localLaunchReply(entry, input) : launchReply(entry, target),
       }),
     });
     if (res.status === 409) {
@@ -1259,7 +1369,7 @@ export async function launchSkill(entry) {
       looks.skillLaunched = true;
       saveLooks();
     }
-    page.local.launching = { skill: entry.skill, title: entry.title, at: Date.now() };
+    page.local.launching = { skill: entry.skill, title: entry.title, at: Date.now(), ...(entry.local ? { local: entry.dir } : {}) };
     page.launchScoping = false;
     page.pendingResult = true;
     saveNow();

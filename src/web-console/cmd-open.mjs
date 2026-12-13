@@ -34,6 +34,7 @@ import {
 } from "./sessions.mjs";
 import { scanProject } from "./scan.mjs";
 import { learningScan } from "./learning.mjs";
+import { scanLocalSkills } from "./local-skills.mjs";
 import {
   applyPatch,
   blankState,
@@ -449,6 +450,12 @@ export async function cmdOpen() {
     try {
       const learning = learningScan(worktree);
       if (learning) scan.learning = learning;
+    } catch {}
+    // The repo's own skills (local-skills.mjs) join here too, since
+    // scanProject() also serves `specs.mjs list`; absent means none.
+    try {
+      const localSkills = scanLocalSkills(worktree);
+      if (localSkills.length) scan.localSkills = localSkills;
     } catch {}
   }
   // The git board's data, the same way: the console's own read-only snapshot
