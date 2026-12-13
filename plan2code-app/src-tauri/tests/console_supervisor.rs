@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use plan2code_app_lib::console_supervisor::{
-    app_origin, stop_console_session, ConsoleSupervisor, SESSION_ENDED,
+    app_origin, stop_console_session, ConsoleSupervisor, SESSION_ENDED, SETUP,
 };
 
 fn have_node() -> bool {
@@ -92,6 +92,28 @@ fn console(project: &Path, args: &[&str], stdin: &str) {
     );
 }
 
+/// The page a session's address signs in to, as a browser gets it.
+fn page_at(url: &str) -> String {
+    const SIGN_IN: &str = r#"
+        const url = process.argv[1];
+        const first = await fetch(url, { redirect: "manual" });
+        const cookie = first.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+        const next = new URL(first.headers.get("location") ?? "", url);
+        console.log(await (await fetch(next, { headers: { cookie } })).text());
+    "#;
+    let output = Command::new("node")
+        .args(["--input-type=module", "-e", SIGN_IN, url])
+        .output()
+        .expect("fetch the page");
+    let page = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        page.contains("\"inApp\":"),
+        "no page state at {url}: {page} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    page
+}
+
 /// The detached server can take a beat to bind or die; ask until `want` holds.
 fn until_health(sup: &ConsoleSupervisor, want: bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -147,6 +169,48 @@ fn a_killed_console_is_dead_and_restarts() {
         until_health(&sup, true),
         "the restarted console never answered"
     );
+    sup.stop().expect("stop");
+}
+
+#[test]
+fn a_console_the_app_started_or_brought_back_knows_it_is_in_the_app() {
+    let Some(project) = setup() else { return };
+    let origin = app_origin().to_string();
+    let in_app = |sup: &ConsoleSupervisor| {
+        assert!(until_health(sup, true), "the console URL never answered");
+        page_at(&sup.session().url).contains("\"inApp\":true")
+    };
+
+    let mut sup = ConsoleSupervisor::start(project.clone(), origin.clone()).expect("start");
+    assert!(in_app(&sup), "a dashboard the app opened");
+    kill_pid(sup.session().pid);
+    assert!(
+        until_health(&sup, false),
+        "the killed console still answers"
+    );
+    assert!(sup.restart_if_dead().expect("restart"), "nothing restarted");
+    assert!(in_app(&sup), "a session the app brought back");
+    sup.stop().expect("stop");
+
+    let mut setup_page =
+        ConsoleSupervisor::start_with_workflow(project, origin, SETUP).expect("start setup");
+    assert!(
+        !in_app(&setup_page),
+        "the setup page has no agent behind it"
+    );
+    setup_page.stop().expect("stop setup");
+}
+
+#[test]
+fn reopening_a_console_that_is_still_up_keeps_it() {
+    let Some(project) = setup() else { return };
+    let mut sup = ConsoleSupervisor::start(project, app_origin().to_string()).expect("start");
+    assert!(until_health(&sup, true), "the console URL never answered");
+    let (url, port) = (sup.session().url.clone(), sup.session().port);
+    // What a health check that gave up on a busy machine leads to.
+    sup.reopen()
+        .expect("a running console is joined, not an error");
+    assert_eq!((&sup.session().url, sup.session().port), (&url, port));
     sup.stop().expect("stop");
 }
 

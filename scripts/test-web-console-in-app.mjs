@@ -10,7 +10,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { CONSOLE_CLI, ENV, HOME, cli, until } from "./web-console-test-helpers.mjs";
+import { CONSOLE_CLI, ENV, HOME, cli, payload, until } from "./web-console-test-helpers.mjs";
 import { openSession, pageSuite } from "./page-test-helpers.mjs";
 import { announcePage, inAppSignal } from "../src/web-console/in-app.mjs";
 
@@ -266,6 +266,44 @@ test("with nothing shown in the window yet, open makes the first session and ann
     cli(["stop", "--session", res.json.sid, "--force"], { cwd, expectFail: true });
   } finally {
     app.close();
+  }
+});
+
+// The server stops after four hours even with a finish on screen and the agent
+// in `wait`. The agent then runs the fix `wait` prints, which names its own
+// workflow. The app forces --no-open on every open, and that once made this
+// reconnect read as a launch, which took the finish down.
+test("under the app, the reconnect `wait` asks for keeps a finished screen; a launch of the same skill takes it down", async () => {
+  const cwd = project("inapp-finish");
+  const env = { PLAN2CODE_IN_APP: "1", PLAN2CODE_APP_ANNOUNCE: "http://127.0.0.1:1/x", PLAN2CODE_APP_TOKEN: "t" };
+  const { sid, session } = cli(["open", "--workflow", "plan"], { cwd, env }).json;
+  const state = () => JSON.parse(fs.readFileSync(path.join(session, "state.json"), "utf8"));
+  const finish = (name) =>
+    cli(["post", "--session", sid, "--file", payload(`${name}.json`, { finish: { headline: "The plan is written", dashboard: true }, agent: { status: "waiting" } })], { cwd, env });
+  try {
+    finish("inapp-finish-1");
+    cli(["stop", "--session", sid, "--force", "--keep-live"], { cwd, env });
+    const gone = cli(["wait", "--session", sid, "--seconds", "1"], { cwd, env, expectFail: true });
+    assert.equal(gone.status, 20, "the server is gone");
+    const fix = gone.json.fix.replace("<yours>", "plan").split(" ");
+    const back = cli(fix, { cwd, env }).json;
+    assert.equal(back.sid, sid);
+    assert.equal(state().finish?.headline, "The plan is written", "the finish and its buttons are still up");
+    assert.equal(state().agent.status, "waiting", "and it is still the person's move");
+
+    cli(["open", "--resume", sid, "--no-open", "--workflow", "plan"], { cwd, env });
+    assert.equal(state().finish, undefined, "Continue here into the same skill is a new run");
+    assert.equal(state().agent.status, "working");
+
+    finish("inapp-finish-2");
+    cli(["open", "--workflow", "plan"], { cwd, env: { ...env, PLAN2CODE_CONSOLE_SID: sid } });
+    assert.equal(state().finish, undefined, "a fresh open adopted into the window's session is a new run too");
+
+    finish("inapp-finish-3");
+    cli(["open", "--resume", sid, "--workflow", "review"], { cwd, env });
+    assert.equal(state().finish, undefined, "and so is a switch to another skill, even one that keeps the page");
+  } finally {
+    cli(["stop", "--session", sid, "--force"], { cwd, expectFail: true });
   }
 });
 

@@ -10,7 +10,8 @@ use plan2code_app_lib::agents::{self, Agent, PermissionMode};
 use plan2code_app_lib::announce::{AnnounceServer, PageNotice};
 use plan2code_app_lib::attention::{self, Badge, Signal};
 use plan2code_app_lib::console_supervisor::{
-    app_origin, origin_of, session_has_ended, session_on_disk, AnnouncedConsoles, ConsoleSupervisor,
+    app_origin, origin_of, session_has_ended, session_on_disk, AnnouncedConsoles,
+    ConsoleSupervisor, SETUP,
 };
 #[cfg(unix)]
 use plan2code_app_lib::console_supervisor::{
@@ -1581,7 +1582,7 @@ fn console_setup_start_impl(state: &AppState, origin: &str) -> Result<serde_json
         .ok_or("no project folder chosen")?;
     // The setup console starts before the old one is stopped: a failed open
     // (a missing console.mjs, a dead session store) leaves what was showing.
-    let sup = ConsoleSupervisor::start_with_workflow(dir, origin.to_string(), "setup")?;
+    let sup = ConsoleSupervisor::start_with_workflow(dir, origin.to_string(), SETUP)?;
     settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
     if let Some(mut old) = guard.take() {

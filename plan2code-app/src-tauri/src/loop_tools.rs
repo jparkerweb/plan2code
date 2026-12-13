@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::console_supervisor::find_console_dir;
+use crate::console_supervisor::{app_origin, console_env, find_console_dir};
 
 /// What a finished (or stopped) call left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -690,11 +690,13 @@ pub fn console_post(console_dir: &Path, sid: &str, patch: &serde_json::Value) ->
 
 /// `node console.mjs open --resume <sid> --no-open`: the console holding a
 /// session again after it went away, without a browser. It names no workflow:
-/// one other than the page's own would start the page over.
+/// one other than the page's own would start the page over. The window shows
+/// the server this starts, so it carries what `open_session`'s does.
 pub fn console_resume(console_dir: &Path, sid: &str) -> ToolRun {
     let mut cmd = Command::new("node");
     cmd.arg(console_dir.join("console.mjs"))
         .args(["open", "--resume", sid, "--no-open"]);
+    console_env(&mut cmd, app_origin(), true);
     run_limited(cmd, None, QUICK_LIMIT)
 }
 
@@ -739,6 +741,28 @@ fn parse_json_object(run: &ToolRun) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_console_a_loop_brings_back_carries_the_apps_flag_and_its_frame() {
+        if Command::new("node").arg("--version").output().is_err() {
+            assert!(std::env::var_os("CI").is_none(), "node is not on PATH");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("p2c-loop-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("console.mjs"),
+            "const { PLAN2CODE_IN_APP: flag, PLAN2CODE_EMBED_ORIGIN: origin } = process.env;\n\
+             console.log([flag, origin, ...process.argv.slice(2)].join(\" \"));\n",
+        )
+        .unwrap();
+        let run = console_resume(&dir, "s1");
+        assert_eq!(
+            run.output.trim(),
+            format!("1 {} open --resume s1 --no-open", app_origin())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_capped_run_keeps_the_part_asked_for_and_says_when_output_was_cut() {
