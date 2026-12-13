@@ -442,6 +442,14 @@ turns into the `/plan2code-review` command to run in the terminal.
 Implement + Review shows neither: it reviews every phase before sign-off
 already.
 
+Where fixes land outside a sign-off (Review, a quick task's review, and the
+final reviews in Finalize and Dead code), a *Check the fixes* card asks whether
+they look right. Its **Review again** button runs a new review round over the
+same files, fixes included: pick what to fix, and the card comes back, with
+anything you left open carried forward. Keep pressing it until a round comes
+back clean or you are happy. In the terminal, `/plan2code-review` takes a reply
+of `review` instead of `approved`.
+
 ### When a session ends
 
 A finished session says so, and ends in one of three shapes:

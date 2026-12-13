@@ -17,7 +17,7 @@ A fresh helper runs the analysis when your tool can start one and helpers are no
 
 ## Ending the review
 
-- No commit instructions, no next-conversation routing, and no request to approve the review or a commit. Ignore Review Mode's `Reply approved to commit`.
+- No commit instructions, no next-conversation routing, and no request to approve the review or a commit. Ignore Review Mode's `Reply approved to commit` and its **Another round** paragraph (the web console's Review again replaces it there).
 - Findings: offer Review Mode's `H`, `A` and `S` fix options and wait. Zero findings: go straight back to the build's report. Findings the person declines or defers stay as unresolved.
 
 ## Fixing
