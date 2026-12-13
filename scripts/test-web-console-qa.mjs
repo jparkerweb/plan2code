@@ -104,6 +104,7 @@ test("an idle wait warns when nothing on the page is the person's, and only then
   assert.ok(!warns({ ...working, helpers: [{ id: "h1", state: "running" }] }), "a helper still running");
   assert.ok(!warns({ ...working, finish: { headline: "Done" } }), "a finish");
   assert.ok(!warns({ ...working, loop: { driving: true } }), "a loop's session");
+  assert.ok(!warns({ ...working, loopEnd: { kind: "stopped" } }), "a loop's end screen, whose buttons an Ask agent waits beside");
   for (const workflow of ["dashboard", "git"]) assert.ok(!warns({ ...working, workflow }), workflow);
 });
 

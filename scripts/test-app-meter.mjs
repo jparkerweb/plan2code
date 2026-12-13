@@ -1545,6 +1545,26 @@ test("app.js gives New Session a timed wait, for an agent that had already ended
   assert.match(APP_JS, /stale: agent\.generation === waitReplacing/);
 });
 
+// Run for real, on stand-ins: a new agent that joins the session on screen
+// announces the same address, and its page says hello only once.
+test("a page announced at the address already showing takes the waiting box down, and one still loading keeps it", () => {
+  const source = APP_JS.slice(APP_JS.indexOf("function showAnnounced"), APP_JS.indexOf("window.__TAURI__.event.listen('console-page'"));
+  const run = (currentUrl, frameReady, url) =>
+    new Function(
+      "currentUrl",
+      "frameReady",
+      "url",
+      `let restarting = true, reconnects = 1, autoReconnected = true, consoleKnown = true, pollTimer = 1, pageFailures = 1;
+       const did = [], endWait = () => {}, markConsoleAlive = () => {}, hideState = () => did.push("hide"), showState = () => did.push("box"), loadFrame = (u) => did.push("load " + u);
+       ${source}
+       showAnnounced({ url });
+       return did;`
+    )(currentUrl, frameReady, url);
+  assert.deepEqual(run("http://a", true, "http://a"), ["hide"]);
+  assert.deepEqual(run("http://a", false, "http://a"), [], "its hello takes the box down");
+  assert.deepEqual(run("http://a", true, "http://b"), ["box", "load http://b"]);
+});
+
 // The page cannot see the agent's process: without this it calls a closed
 // agent quiet, and offers a wake button that reaches nothing.
 test("app.js tells the page its agent's state on the hello and on every change, never a loop's own turnover", () => {
@@ -1612,7 +1632,7 @@ test("app.js shows raw errors through friendlyError, never as 'Could not ...: ${
 
 test("one busy style for every wait, and the wait timer: waits start through beginWait and end when the page arrives", () => {
   assert.match(APP_JS, /const busy = options\.busy !== undefined \? options\.busy : !buttonLabel && !onCancel;/);
-  assert.match(APP_JS, /beginWait\('Waiting for the agent to open the dashboard\.\.\.'\)/);
+  assert.match(APP_JS, /beginWait\('Waiting for the agent to open the dashboard\.\.\.', \{ replacing: agent\.generation \}\)/);
   assert.match(APP_JS, /beginWait\('Starting the agent\.\.\.'\)/);
   assert.match(APP_JS, /function showAnnounced\(notice\) \{\s*endWait\(\);/);
   const tick = APP_JS.slice(APP_JS.indexOf("function tickWait"), APP_JS.indexOf("function hideState"));

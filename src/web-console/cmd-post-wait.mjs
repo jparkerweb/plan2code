@@ -549,12 +549,12 @@ const PEEK_SECONDS = 10;
  * says the agent is working while the agent waits for them, and each would wait
  * for the other without end. The page cannot tell, since a waiting agent checks
  * in every few seconds. Quiet where a wait needs no card: a finish, the
- * dashboard's menu, the git board, a loop's session (the app ends it), a helper
- * still running, and a doc or notice posted with `status: "waiting"`.
+ * dashboard's menu, the git board, a loop's session (the app ends it) or its end
+ * screen (an Ask agent waits beside the app's own buttons), a helper still running, and a doc or notice posted with `status: "waiting"`.
  */
 export function emptyWaitNote(state, seconds) {
   if (seconds <= PEEK_SECONDS) return {};
-  if (state.finish || state.ended || state.loop || state.workflow === "dashboard" || state.workflow === "git") return {};
+  if (state.finish || state.ended || state.loop || state.loopEnd || state.workflow === "dashboard" || state.workflow === "git") return {};
   const open = (state.items || []).filter(isOpen);
   if (open.some((i) => i.kind !== "notice")) return {};
   if ((state.helpers || []).some((h) => h && h.state === "running")) return {};

@@ -833,7 +833,7 @@ async function startAgent(event) {
   const effort = !(info && info.custom) && (EFFORT_OPTIONS[kind] || []).length > 0 ? launchEffortEl.value || null : null;
   const mode = launchBypassEl.checked ? 'bypass' : 'checked';
   setAgentStatus('');
-  beginWait('Waiting for the agent to open the dashboard...');
+  beginWait('Waiting for the agent to open the dashboard...', { replacing: agent.generation });
   const { cols, rows } = terminal.size();
   try {
     await invoke('agent_start', { kind, model, effort, mode, cols, rows });
@@ -1849,6 +1849,10 @@ function showAnnounced(notice) {
     pageFailures = 0;
     showState('Opening the page...');
     loadFrame(notice.url);
+  } else if (frameReady) {
+    // Change agent: the new agent joined the session already on screen, whose
+    // page said its hello long ago, so nothing else takes the waiting box down.
+    hideState();
   }
 }
 

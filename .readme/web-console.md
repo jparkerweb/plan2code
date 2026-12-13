@@ -490,8 +490,10 @@ The Implementation Loop is app only: with a spec picked, open **Implement** on t
 per phase to allow (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers
 run up to that many more rounds before the phase is committed. Its own end screen works the same way:
 finished or stopped, its actions sit beside a **Back to the dashboard** button that opens
-a fresh dashboard in the frame, no agent needed, and its status line marks it
-as your move rather than leaving a stale "starting" line behind.
+a fresh dashboard in the frame, and its status line marks it
+as your move rather than leaving a stale "starting" line behind. The loop ended
+its agent, so that dashboard has none yet: press **New Session** to start one
+with the same agent, model and permission mode, then pick a skill.
 
 The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
 press **Set up Review Loop**. It reviews and fixes a

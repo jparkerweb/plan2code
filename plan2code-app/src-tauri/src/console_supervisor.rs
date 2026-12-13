@@ -509,7 +509,8 @@ struct Announced {
 /// The console sessions this app's agents announced on macOS and Linux, by
 /// sid, in the order they came: stopped when the agent that opened them ends,
 /// when the window moves on from one an ended agent left, or at the quit.
-/// Consoles the app started itself are never recorded; the bar's stop, which
+/// Consoles the app started itself are not recorded, but for the dashboard it
+/// opens after a loop, which no agent stands behind; the bar's stop, which
 /// keeps the session to start it again, leaves one recorded. Also holds the
 /// threads still stopping consoles, so a quit can wait for them.
 #[derive(Default)]
@@ -538,9 +539,10 @@ impl AnnouncedConsoles {
         }
     }
 
-    /// Remember `sid` as left by an agent that has ended; one a new agent
-    /// announced in the meantime stays that agent's.
-    fn leave(&self, sid: &str) {
+    /// Remember `sid` as left by an agent that has ended, or opened by the app
+    /// with none behind it; one a new agent announced in the meantime stays
+    /// that agent's.
+    pub fn leave(&self, sid: &str) {
         let mut consoles = self.lock();
         if !consoles.iter().any(|known| known.sid == sid) {
             consoles.push(Announced {
