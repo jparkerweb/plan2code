@@ -150,6 +150,58 @@ fn a_killed_console_is_dead_and_restarts() {
     sup.stop().expect("stop");
 }
 
+/// What the console's `GET /state` says about `inApp`, signed in with the
+/// session's own link (`http://127.0.0.1:<port>/s/<token>/`): `None` when the
+/// server did not answer or the frame has no such field.
+fn state_in_app(url: &str) -> Option<bool> {
+    use std::io::Read;
+    let rest = url.strip_prefix("http://127.0.0.1:")?;
+    let (port, path) = rest.split_once('/')?;
+    let token = path.strip_prefix("s/")?.trim_end_matches('/');
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>().ok()?)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let request = format!(
+        "GET /state HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nCookie: p2c_console_{port}={token}\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    let body = response.split_once("\r\n\r\n")?.1;
+    let frame: serde_json::Value = serde_json::from_str(body).ok()?;
+    frame.get("inApp")?.as_bool()
+}
+
+#[test]
+fn a_console_the_app_starts_or_restarts_says_it_is_in_the_app() {
+    let Some(project) = setup() else { return };
+    let mut sup = ConsoleSupervisor::start(project, app_origin().to_string()).expect("start");
+    assert!(until_health(&sup, true), "the console URL never answered");
+    assert_eq!(
+        state_in_app(&sup.session().url),
+        Some(true),
+        "a console the app started serves the app's window"
+    );
+
+    // The reconnect path: the agent that opened the console is gone, so the
+    // app's own `open` starts the server, without the agent's variables.
+    kill_pid(sup.session().pid);
+    assert!(
+        until_health(&sup, false),
+        "a killed console still looked alive"
+    );
+    assert!(sup.restart_if_dead().expect("restart"));
+    assert!(
+        until_health(&sup, true),
+        "the restarted console never answered"
+    );
+    assert_eq!(
+        state_in_app(&sup.session().url),
+        Some(true),
+        "the restarted console still serves the app's window, so the Loop boxes stay on"
+    );
+    sup.stop().expect("stop");
+}
+
 #[test]
 fn stopping_a_session_by_id_never_panics() {
     let Some(project) = setup() else { return };
