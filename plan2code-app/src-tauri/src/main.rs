@@ -2062,11 +2062,11 @@ fn last_loop(state: &AppState) -> Result<LastLoop, String> {
 
 // Resume: start again on the same spec. The app reads the setup and the
 // spec's marks afresh; the Start dialog is skipped only while the quick check
-// is the one the person last confirmed.
+// is the one the person last confirmed. False when they canceled it.
 #[tauri::command]
-async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let last = last_loop(&state)?;
-    start_loop(&app, &state, last.spec, true).await.map(|_| ())
+    start_loop(&app, &state, last.spec, true).await
 }
 
 // Fix together with an agent: an ordinary Implement session on the stopped phase, with no
@@ -2078,6 +2078,25 @@ fn loop_fix(state: State<'_, AppState>) -> Result<(), String> {
     loop_driver::start_with(&agent, &last.launch, loop_driver::fix_prompt(&last.spec))
 }
 
+/// Continue building makes the app forget the stop screen's session, and a run
+/// that then ends with no page leaves that screen up: remember it again, or the
+/// Ask agent's `open` would take the window to a page of its own.
+fn rejoin_shown_page(state: &AppState) {
+    let shown = state.console.lock().ok().and_then(|console| {
+        let session = console.as_ref()?.session();
+        Some(PageNotice {
+            url: session.url.clone(),
+            sid: session.sid.clone(),
+            workflow: "implement".to_string(),
+        })
+    });
+    if let (Some(notice), Ok(guard)) = (shown, state.announce.lock()) {
+        if let Some(server) = guard.as_ref() {
+            server.remember(notice);
+        }
+    }
+}
+
 // Ask a question: an ordinary agent on the stopped phase that changes nothing.
 // It starts without the forget step, so its `open` joins the stopped screen's
 // session and the Ask tab comes online beside the buttons.
@@ -2085,6 +2104,7 @@ fn loop_fix(state: State<'_, AppState>) -> Result<(), String> {
 fn loop_ask(state: State<'_, AppState>) -> Result<(), String> {
     let last = last_loop(&state)?;
     let agent = current_agent(&state).ok_or("No agent is available")?;
+    rejoin_shown_page(&state);
     loop_driver::start_asking(&agent, &last.launch, loop_driver::ask_prompt(&last.spec))
 }
 
@@ -3021,6 +3041,34 @@ mod tests {
             .stop_left("new", move |sid| log.lock().unwrap().push(sid.into()));
         state.announced.finish_stops();
         assert_eq!(*stopped.lock().unwrap(), vec![sid]);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    /// Continue building forgot the stop screen's session, and its run ended
+    /// before a page opened: that screen is still the window's own.
+    #[test]
+    fn asking_after_a_run_with_no_page_joins_the_stop_screen_still_up() {
+        let Some(_env) = console_test_env() else {
+            return;
+        };
+        let project = std::env::temp_dir().join(format!("p2c-rejoin-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let state = state_for("project-a");
+        announce_page(&state, "older-page");
+        let current = || {
+            let guard = state.announce.lock().unwrap();
+            guard.as_ref().unwrap().current().map(|notice| notice.sid)
+        };
+        let shown = ConsoleSupervisor::start(project, app_origin().to_string()).unwrap();
+        let sid = shown.session().sid.clone();
+        *state.console.lock().unwrap() = Some(shown);
+
+        rejoin_shown_page(&state);
+        assert_eq!(current().as_deref(), Some("older-page"), "never replaced");
+        forget_session_hook(&state)();
+        assert_eq!(current(), None);
+        rejoin_shown_page(&state);
+        assert_eq!(current(), Some(sid));
         let _ = state.console.lock().unwrap().take().unwrap().stop();
     }
 

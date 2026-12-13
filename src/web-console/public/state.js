@@ -187,6 +187,9 @@ export const page = {
   dashPick: null,
   // The confirm pane's Loop tick, reset whenever `dashPick` changes.
   dashLoop: false,
+  // The id of a button that gets the focus back once it can be pressed again,
+  // unless the person has moved on by then (withFocus() in screens/core.js).
+  refocus: null,
   // The `@name` suggestions popover, owned by whichever box last asked for it.
   mentionPop: null,
   // The pose pane on screen when a render began, held back from the clear so

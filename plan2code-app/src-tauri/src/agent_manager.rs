@@ -513,8 +513,9 @@ impl AgentManager {
 
     /// Offer the agent a `stop` ended for New Session again, on the launch
     /// choice it had, with `reason` for the bar: the dashboard a loop's end
-    /// screen opens has no agent behind it, and an idle manager gives the
-    /// person no way to start one. Nothing starts here. False, and nothing
+    /// screen opens has no agent behind it, nor has the page a loop leaves up
+    /// when it ends before opening one of its own, and an idle manager gives
+    /// the person no way to start one. Nothing starts here. False, and nothing
     /// changes, when an agent is there already or none was ever stopped.
     pub fn offer_restart(&self, reason: &str) -> bool {
         let mut inner = lock(&self.shared.inner);
@@ -525,8 +526,9 @@ impl AgentManager {
             return false;
         };
         inner.last_start = Some((choice, None));
+        // The bar puts the reason inside a sentence of its own.
         inner.state = AgentState::Ended {
-            reason: reason.to_string(),
+            reason: reason.trim_end_matches('.').to_string(),
         };
         self.shared.emit(&inner);
         true

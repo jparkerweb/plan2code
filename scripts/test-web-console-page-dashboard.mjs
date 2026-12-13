@@ -559,6 +559,52 @@ test("a handoff's Delete asks once in its own dialog and sends a delete naming t
   assert.deepEqual({ type: action?.type, handoff: action?.handoff, spec: action?.spec }, { type: "delete", handoff: made.id, spec: undefined });
 });
 
+// A dashboard with no agent behind it (the one after a loop, or an agent that
+// ended): a pick there was saved and then read by nobody.
+test("with the agent closed, Start, a handoff's pick-up and the deletes are off with New Session beside them", async (t) => {
+  const { s, main, chip } = await openHandoffMenu(t, { PLAN2CODE_IN_APP: "1" });
+  const app = await frameInFakeApp(s);
+  await chip.click();
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  assert.equal(await button("Pick it up here").isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".confirm-closed").waitFor();
+  assert.equal(await button("Pick it up here").isDisabled(), true);
+  assert.equal(await button("Delete").isDisabled(), true);
+  assert.equal(await button("Read it all").isDisabled(), false, "reading needs no agent");
+  await main.locator(".confirm-closed button").click();
+  assert.equal(await s.page.evaluate(() => window.__told.filter((m) => m.plan2code === "new-session").length), 1);
+
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await main.locator(".confirm-closed").waitFor({ state: "detached" });
+  assert.equal(await button("Pick it up here").isDisabled(), false, "a fresh agent takes picks again");
+});
+
+test("with the agent closed, Implement's Start is off until its Loop box is ticked, which the app can run by itself", async (t) => {
+  const project = tempProject({
+    "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
+    "specs/ready/overview.md": "# Overview\n\n## Phase Checklist\n\n- [ ] Phase 1: One\n",
+    "specs/ready/phase-1.md": "# Phase 1\n\n- [ ] **Task 1.1:** One\n",
+  });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project, env: { PLAN2CODE_IN_APP: "1" } });
+  const main = await toTheMenu(s);
+  const app = await frameInFakeApp(s);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".spec-chip-del").waitFor();
+  assert.equal(await main.locator(".spec-chip-del").isDisabled(), true, "no agent to delete a spec");
+  assert.equal(await s.page.locator("#btn-stop").getAttribute("aria-disabled"), "true", "a stop nobody collects would hold the loop back");
+  await lightOf(main, "/plan2code-3-implement").click();
+  const start = main.locator(".confirm-actions .btn.primary");
+  await start.waitFor();
+  assert.equal(await start.isDisabled(), true);
+  assert.equal(await main.locator(".confirm-closed").isVisible(), true);
+  await main.locator(".confirm-loop input").check();
+  assert.equal(await start.isDisabled(), false);
+  assert.equal(await main.locator(".confirm-closed").isVisible(), false);
+  await start.click();
+  await main.getByRole("heading", { name: "Set up the loop" }).waitFor();
+});
+
 // A newer release on record, so a console that boots now has an update to
 // announce (the check reads this file for an hour instead of asking the
 // network). The file is put back as the suite had it.

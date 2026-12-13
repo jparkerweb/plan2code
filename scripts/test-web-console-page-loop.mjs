@@ -629,6 +629,72 @@ test("a stopped loop that asked nothing still says how to ask", async (t) => {
   assert.equal(aside.boxes, 0);
 });
 
+// Seen in the real app: the bar's button sent to the loop's agent, which is
+// gone, so nothing followed its confirm, and Stop did the same.
+test("on a loop's end screen the top bar's Back to the dashboard is the screen's own button, and Stop is gone", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  const home = s.page.locator("#btn-home");
+  const told = () => s.page.evaluate(() => window.__told.filter((m) => m.plan2code === "loop-dashboard").length);
+  for (const [i, end] of [STOPPED, { ...STOPPED, kind: "finished", line: "All phases done", can: ["finalize", "dashboard"] }].entries()) {
+    s.post({ loopEnd: end, agent: { status: "waiting" } });
+    await s.page.locator(".loop-end").getByText(end.line).first().waitFor();
+    assert.equal(await s.page.locator("#btn-stop").isVisible(), false);
+    assert.equal(await home.getAttribute("aria-disabled"), null);
+    await home.click();
+    assert.equal(await told(), i + 1, "the app is asked, as the screen's own button asks it");
+    assert.equal(await s.page.locator("#home-modal").isVisible(), false, "nothing is left to save");
+    assert.equal(await home.getAttribute("aria-disabled"), "true", "held while the app opens it");
+    await s.page.locator(".loop-end button", { hasText: "Opening the dashboard…" }).waitFor();
+    await app({ plan2code: "loop-dashboard-result", ok: false, error: "The console did not start." });
+    await s.page.getByText("The console did not start.").waitFor();
+    assert.equal(await home.getAttribute("aria-disabled"), null, "an error gives it back");
+  }
+  assert.equal(s.wait(1).code, 10, "nothing was sent to an agent that is gone");
+
+  // Pressed from another tab, it goes to the screen that says how it went.
+  await s.page.evaluate(async () => {
+    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+    page.view = "ask";
+    redraw();
+  });
+  await s.page.locator(".loop-end").waitFor({ state: "detached" });
+  await home.click();
+  await s.page.locator(".loop-end button", { hasText: "Opening the dashboard…" }).waitFor();
+});
+
+test("canceling Continue building in the app's confirm gives the stop screen its buttons back", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  s.post({ loopEnd: STOPPED, agent: { status: "waiting" } });
+  const go = s.page.locator(".loop-end button", { hasText: "Continue building" });
+  await go.click();
+  await s.page.locator(".loop-end button", { hasText: "Continuing…" }).waitFor();
+  await app({ plan2code: "loop-resume-result", ok: true, started: false, error: null });
+  await go.waitFor();
+  assert.equal(await go.isDisabled(), false);
+  assert.equal(await s.page.locator("#btn-home").getAttribute("aria-disabled"), null);
+  assert.equal(await s.page.locator(".loop-end .loop-error").count(), 0);
+});
+
+test("a loop that ends before it opens a page says why on the setup screen, and Start works again", async (t) => {
+  const s = await openStrengthSetup(t);
+  const app = await frameInFakeApp(s);
+  const start = s.page.locator("#loop-start");
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await app({ plan2code: "loop-start-result", ok: true, started: true, error: null });
+  await s.page.getByText("The loop is starting...").waitFor();
+  assert.equal(await start.isDisabled(), true);
+  await app({ plan2code: "agent-state", state: "idle", generation: 3 });
+  await app({ plan2code: "agent-state", state: "ended", generation: 3, reason: "Phase 1 stopped: the agent never opened the console after one retry" });
+  const line = s.page.locator(".loop-start .loop-error");
+  await line.waitFor();
+  assert.match(await textOf(line), /^The loop ended before it opened a page\. Phase 1 stopped: the agent never opened the console after one retry\. /);
+  assert.equal(await s.page.getByText("The loop is starting...").count(), 0);
+  assert.equal(await start.isDisabled(), false);
+  await s.page.locator("#agent-text").getByRole("button", { name: "New Session" }).waitFor();
+});
+
 // After extra review rounds the window shows the last round's page, so that is
 // where the app posts how the loop ended.
 test("a loop that stops after an extra review round draws its stop screen on the round's page, and keeps it when the server is started again", async (t) => {
@@ -1051,6 +1117,36 @@ test("a posted suggestion fills the rows with a reason each, frees the field, an
   assert.deepEqual(await s.page.locator(".loop-strength-why").allInnerTexts(), ["A new parser with many edge cases."], "row 1 was changed by hand");
   await s.page.locator("#loop-strength-all").selectOption("match");
   assert.equal(await s.page.locator(".loop-strength-why").count(), 0, "Set all to replaces every pick, and every reason with it");
+});
+
+// The answer draws the screen more than once within a few milliseconds, so the
+// focus has to outlive every redraw, and never come back over the person's own.
+test("focus goes back to Suggest for me through every redraw that follows, and stays where the person puts it", async (t) => {
+  const s = await openSuggestSetup(t);
+  const seen = await s.page.evaluate(async () => {
+    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+    const at = () => (document.activeElement && document.activeElement.id) || "";
+    const got = {};
+    document.activeElement.blur();
+    page.refocus = "loop-strength-suggest";
+    page.pendingResult = true;
+    redraw();
+    got.off = at();
+    page.pendingResult = false;
+    redraw();
+    got.on = at();
+    redraw();
+    redraw();
+    got.later = at();
+    document.getElementById("loop-quickcheck").focus();
+    page.refocus = "loop-strength-suggest";
+    redraw();
+    document.activeElement.blur();
+    redraw();
+    got.moved = at();
+    return got;
+  });
+  assert.deepEqual(seen, { off: "", on: "loop-strength-suggest", later: "loop-strength-suggest", moved: "" });
 });
 
 test("an answer for an older request, or for another spec, is never applied", async (t) => {

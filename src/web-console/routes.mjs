@@ -30,7 +30,7 @@ import {
 } from "./files.mjs";
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
-import { checkDocument, cleanupFindings, listOverviews, listPrototypes, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
+import { checkDocument, cleanupFindings, insideGitRepo, listOverviews, listPrototypes, pendingFiles, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
 import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
@@ -2236,6 +2236,14 @@ function resolvedStrengthsFor(agentId) {
   return resolveStrengths({ shipped: owned(shippedFile), user: owned(savedFile), models, hasEffort });
 }
 
+// Uncommitted files as they are now: the dashboard's scan is as old as the
+// agent's last look, and a dashboard with no agent never gets another. Null
+// where git cannot say, and then the app's own check at Start decides.
+function uncommittedNow(ctx) {
+  const root = ctx.worktree() || ctx.project;
+  return insideGitRepo(root) ? pendingFiles(root) : null;
+}
+
 function loopSetupGet(req, res, ctx, url) {
   const answer = readLoopSetup(loopProject(ctx), (s) => phasesLeftOf(loopProject(ctx), s));
   const spec = url && url.searchParams.get("spec");
@@ -2243,7 +2251,9 @@ function loopSetupGet(req, res, ctx, url) {
   if (!/^specs\/[^/\\]+$/.test(spec) || /^specs\/\./.test(spec)) return json(res, 400, { error: "spec must be a folder directly under specs/" });
   const state = ctx.readState() || {};
   const phasesLeft = phasesLeftOf(loopProject(ctx), spec) || [];
-  const pending = state.scan && Number.isInteger(state.scan.pending) ? state.scan.pending : null;
+  const agent = url.searchParams.get("agent");
+  // A read for an agent's strengths follows the screen's own, which counted.
+  const pending = agent ? null : uncommittedNow(ctx);
   // What to prefill an empty quick check with: the project's own build, then
   // lint, script. Text only; nothing here runs it.
   let suggestedQuickCheck = "";
@@ -2254,7 +2264,6 @@ function loopSetupGet(req, res, ctx, url) {
   } catch {
     /* no package.json, or not JSON: no suggestion */
   }
-  const agent = url.searchParams.get("agent");
   const picks = Array.isArray(answer.strengths[spec]) ? answer.strengths[spec] : [];
   return json(res, 200, { ...answer, phasesLeft, branch: state.branch || "", pending, suggestedQuickCheck, picks, resolved: resolvedStrengthsFor(agent) });
 }
@@ -2286,8 +2295,7 @@ function reviewLoopSetupGet(req, res, ctx, url) {
   }
   if (url && url.searchParams.get("facts") === "1") {
     const state = ctx.readState() || {};
-    const pending = state.scan && Number.isInteger(state.scan.pending) ? state.scan.pending : null;
-    answer = { ...answer, branch: state.branch || "", pending };
+    answer = { ...answer, branch: state.branch || "", pending: uncommittedNow(ctx) };
   }
   const agent = url && url.searchParams.get("agent");
   if (agent) answer = { ...answer, resolved: resolvedStrengthsFor(agent) };

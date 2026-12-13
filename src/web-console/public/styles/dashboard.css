@@ -391,6 +391,7 @@
 .confirm-review { display: flex; gap: calc(8px * var(--density)); align-items: center; margin: calc(4px * var(--density)) 0 calc(8px * var(--density)); color: var(--ink-2); cursor: pointer; }
 .confirm-review input { accent-color: var(--accent, currentColor); }
 .confirm-loop.is-off { color: var(--ink-3); cursor: default; }
+.confirm-closed { margin: calc(8px * var(--density)) 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .confirm-loop-off { margin: calc(-6px * var(--density)) 0 calc(8px * var(--density)); font-size: var(--fs-xs); color: var(--ink-3); font-style: italic; }
 .confirm-cmd { margin: calc(2px * var(--density)) 0 0; }
 .confirm-cmd code {

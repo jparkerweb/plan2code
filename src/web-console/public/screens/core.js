@@ -1106,6 +1106,7 @@ function withFocus(fn) {
   // A Markdown field surfaces as its host: its facade (.field) is what keeps
   // the caret, and what the restore below focuses.
   const box = a && a.field ? a.field : a;
+  const button = a && a.tagName === "BUTTON" && a.id ? a.id : null;
   const keep =
     a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT") && a.id
       ? { id: a.id, start: box.selectionStart, end: box.selectionEnd }
@@ -1126,6 +1127,21 @@ function withFocus(fn) {
         f.setSelectionRange(keep.start, keep.end);
       } catch {}
     }
+  }
+  // A button that was redrawn away dropped the focus on the body; one the draw
+  // gave to something else stays there. Never scrolled to: it may be pressed
+  // and then read past.
+  const dropped = () => !document.activeElement || document.activeElement === document.body;
+  const refocus = (id) => {
+    const n = $(id);
+    if (n && !n.disabled) n.focus({ preventScroll: true });
+    return Boolean(n);
+  };
+  if (button && dropped()) refocus(button);
+  if (page.refocus) {
+    // Kept only while its button is there and cannot take the focus yet.
+    const there = dropped() && refocus(page.refocus);
+    if (!there || !dropped()) page.refocus = null;
   }
 }
 

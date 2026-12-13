@@ -3481,6 +3481,11 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
     // The strip goes at once, so a new Start in the gap while this stop is
     // written is not hidden by this loop's late event.
     (ctx.hooks.emit)(LoopStateEvent::ended());
+    // A run that ended before any agent opened a page has none to tell: the bar
+    // says why, beside New Session. At once, since a notification below can be slow.
+    if rec.last_sid.is_none() {
+        ctx.agent.offer_restart(&one_line(&line));
+    }
     let mut rec = rec;
     let at = rec.current;
     // A phase already built and recorded (Stop after this phase) adds only the
@@ -6051,6 +6056,44 @@ second line"
         assert_eq!(
             entry.line,
             "Phase 2 stopped: the agent never opened the console"
+        );
+    }
+
+    /// The dashboard (or the last end screen) is still up then, and no page is
+    /// told: without an ended agent the window has no New Session to press.
+    #[test]
+    fn a_loop_that_ends_before_any_page_opens_offers_its_agent_again_and_says_why() {
+        if !harness_ready("no page") {
+            return;
+        }
+        let ended_after = |last_sid: Option<&str>| {
+            let name = if last_sid.is_some() { "told" } else { "untold" };
+            let repo = throwaway_repo(&format!("no-page-{name}"));
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            start_with(&ctx.agent, &ctx.launch, "go".into()).unwrap();
+            {
+                let mut guard = lock(&ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                rec.sid = None;
+                rec.last_sid = last_sid.map(String::from);
+                rec.stop_now = true;
+            }
+            assert!(!tick(&ctx), "the loop is over");
+            assert_eq!(last_entry_saved(&home, &repo).result, EntryResult::Stopped);
+            let seen = ctx.agent.snapshot().state;
+            end_the_test(&ctx);
+            seen
+        };
+        assert_eq!(
+            ended_after(None),
+            AgentState::Ended {
+                reason: "Stopped during Phase 2. This phase's changes stay uncommitted".into()
+            }
+        );
+        assert_eq!(
+            ended_after(Some("s1")),
+            AgentState::Idle,
+            "a page that was told has its own buttons"
         );
     }
 

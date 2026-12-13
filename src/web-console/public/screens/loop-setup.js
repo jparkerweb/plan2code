@@ -11,12 +11,13 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
+import { AGENT_CLOSED_WHY, agentClosed } from "../selectors.js";
 import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
+// Suggest for me. Its busy look drops the focus, so once it has come back
+// (answer, time-out or failed send) the next draw hands it back (page.refocus).
+const SUGGEST_ID = "loop-strength-suggest";
 let justPicked = ""; // the strength node picked a moment ago, which alone plays its grow
-// Suggest for me was pressed and has just come back (answer, time-out or failed
-// send): the next draw puts focus back on the button the busy redraw replaced.
-let refocusSuggest = false;
 
 const LEVELS = [
   ["critical", "Critical"],
@@ -349,7 +350,7 @@ function watchStrengthLine(grid) {
  * phase files and posts `loopSuggest` back, which applySuggestion() fills in.
  */
 async function askForSuggestion(s, words) {
-  if (s.suggest || page.pendingResult || page.gone) return;
+  if (s.suggest || page.pendingResult || page.gone || agentClosed()) return;
   const id = "ls-" + Date.now().toString(36);
   const mine = { id, timer: 0 };
   s.suggest = mine;
@@ -357,7 +358,7 @@ async function askForSuggestion(s, words) {
   mine.timer = setTimeout(() => {
     if (s.suggest !== mine) return;
     s.suggest = null;
-    refocusSuggest = true;
+    page.refocus = SUGGEST_ID;
     s.suggestNote = "The agent did not answer in time. Your picks are as they were.";
     redraw();
   }, SUGGEST_WAIT_MS);
@@ -383,7 +384,7 @@ async function askForSuggestion(s, words) {
     if (s.suggest !== mine) return;
     clearTimeout(mine.timer);
     s.suggest = null;
-    refocusSuggest = true;
+    page.refocus = SUGGEST_ID;
     s.suggestNote = "The agent could not be asked just now. Try again in a moment.";
     redraw();
   }
@@ -393,7 +394,7 @@ async function askForSuggestion(s, words) {
 function applySuggestion(s, answer, resolved) {
   clearTimeout(s.suggest.timer);
   s.suggest = null;
-  refocusSuggest = true;
+  page.refocus = SUGGEST_ID;
   s.why = {};
   const picks = Array.isArray(answer.picks) ? answer.picks : [];
   for (const p of s.facts.phasesLeft) {
@@ -465,19 +466,11 @@ export function strengthField(s, redo) {
   const words = STRENGTH_WORDS.map(([word]) => word).filter((word) => resolved[word]);
   const suggest = el("button", "btn loop-strength-suggest", "Suggest for me");
   suggest.type = "button";
-  suggest.id = "loop-strength-suggest";
-  suggest.title = "The agent reads each phase and picks a strength for it";
-  suggest.disabled = busy || page.pendingResult || page.gone || !s.facts.phasesLeft.length;
+  suggest.id = SUGGEST_ID;
+  suggest.title = agentClosed() ? AGENT_CLOSED_WHY : "The agent reads each phase and picks a strength for it";
+  suggest.disabled = busy || page.pendingResult || page.gone || agentClosed() || !s.facts.phasesLeft.length;
   suggest.addEventListener("click", () => askForSuggestion(s, words));
   all.appendChild(suggest);
-  if (refocusSuggest && !busy) {
-    refocusSuggest = false;
-    // Only when nothing else took focus meanwhile: the busy redraw dropped it on the body.
-    requestAnimationFrame(() => {
-      const a = document.activeElement;
-      if (suggest.isConnected && (!a || a === document.body)) suggest.focus();
-    });
-  }
   box.appendChild(all);
   if (s.suggestNote && !busy) box.appendChild(el("p", "loop-hint loop-suggest-note", s.suggestNote));
 
@@ -684,6 +677,8 @@ function drawBody(pane, s) {
 function gitButton() {
   const b = el("button", "btn", "Open the Git board");
   b.type = "button";
+  b.disabled = agentClosed();
+  if (b.disabled) b.title = AGENT_CLOSED_WHY;
   b.addEventListener("click", () => {
     const entry = SKILL_CATALOG.find((e) => e.skill === "plan2code-git");
     if (entry) hooks.launchSkill(entry);

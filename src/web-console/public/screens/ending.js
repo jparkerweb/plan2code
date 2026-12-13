@@ -47,6 +47,7 @@ import {
   sessionEnded,
   markEnded,
   agentAdrift,
+  AGENT_CLOSED_WHY,
   agentClosed,
   agentDiedSince,
   agentGeneration,
@@ -67,7 +68,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
-import { renderReviewLoopEnd, reviewPressQuiet } from "../review-loop-end.js";
+import { renderReviewLoopEnd, reviewEndHome, reviewPressQuiet } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -272,6 +273,65 @@ function loopEndKey(end) {
   return `${end.kind}|${end.line}|${end.reason || ""}`;
 }
 
+// How the press made on this ending stands: which button is waiting (on the
+// app's answer, and then for an ok answer to anything but Ask on the page it
+// opens), and whether the agent it started is gone or has opened no page.
+function loopPress(key) {
+  const canceled = Boolean(page.loopAction && page.loopAction.canceled);
+  const mine = loopPressedKey === key && !canceled ? loopPressed : null;
+  // The press started an agent and that agent is gone: no page is coming.
+  const went = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok);
+  const died = went && agentDiedSince(loopPressedGeneration);
+  // Or it is there and no page has come: the buttons come back, and a page that
+  // opens after all still takes this screen's place.
+  const quiet = went && !died && loopPressQuiet();
+  const busyKey = LOOP_BUTTONS.map(([k, message]) => {
+    const waiting = mine === message && !page.loopAction;
+    const started = mine === message && k !== "ask" && !died && !quiet && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    return waiting || started ? k : null;
+  }).find(Boolean);
+  return { died, quiet, busyKey };
+}
+
+// One press at a time: another button waits until this one's request fails.
+const loopHeld = (k, busyKey) => Boolean(busyKey) && (busyKey === k || (busyKey !== "ask" && k !== "ask"));
+
+function pressLoopEnd(message, key) {
+  // Any press but Ask's own replaces the Ask agent, so its button must ask
+  // again on the next stop, even one that reads the same.
+  askUpFor = null;
+  loopDetailsOpen = null;
+  loopPressed = message;
+  loopPressedKey = key;
+  loopPressedGeneration = agentGeneration();
+  loopPressedAt = Date.now();
+  page.loopAction = null;
+  tellApp(message);
+  redraw();
+}
+
+// The loop's end screen when it is what the page shows, as paintMain() decides it.
+const loopEndShown = () => (page.S && page.S.loopEnd && !finish() && !isDashboard() ? page.S.loopEnd : null);
+
+// The top bar's Back to the dashboard on that screen does what the screen's own
+// button does: the app opens the dashboard, since the loop's agent is gone.
+// `why` is what holds it, `hidden` a screen with no such button.
+function loopEndHome(end) {
+  if (end.kind === "review") return reviewEndHome(end);
+  if (!Array.isArray(end.can) || !end.can.includes("dashboard")) return { hidden: true };
+  const key = loopEndKey(end);
+  const { busyKey } = loopPress(key);
+  const held = loopHeld("dashboard", busyKey);
+  return {
+    why: !held ? "" : busyKey === "dashboard" ? LOOP_BUSY.dashboard[0] : "Your choice on this page is on its way.",
+    // On the end screen itself, which is where a refusal is said.
+    press: () => {
+      page.view = "questions";
+      pressLoopEnd("loop-dashboard", key);
+    },
+  };
+}
+
 /**
  * How the Implementation Loop ended, drawn from the app's `loopEnd`: a stop
  * (why, what was committed, what is left uncommitted, what can be done next) or
@@ -369,21 +429,8 @@ export function renderLoopEnd(end) {
   // takes files back out of the index.
   if (!finished && can.length) card.appendChild(el("p", "loop-end-safe", "Nothing is lost. Your work stays on disk."));
 
-  const mine = loopPressedKey === key ? loopPressed : null;
-  // The press started an agent and that agent is gone: no page is coming.
-  const went = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok);
-  const died = went && agentDiedSince(loopPressedGeneration);
-  // Or it is there and no page has come: the buttons come back, and a page that
-  // opens after all still takes this screen's place.
-  const quiet = went && !died && loopPressQuiet();
+  const { died, quiet, busyKey } = loopPress(key);
   const actions = el("div", "loop-end-actions");
-  // A press waits for the app's answer, and then (an ok answer to anything but
-  // Ask) for the page to move on; only an error frees the buttons again.
-  const busyKey = LOOP_BUTTONS.map(([k, message]) => {
-    const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && !died && !quiet && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
-    return waiting || started ? k : null;
-  }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {
     if (!can.includes(k)) continue;
     const choice = el("div", "loop-end-choice" + (k === recommended ? " is-recommended" : ""));
@@ -397,25 +444,14 @@ export function renderLoopEnd(end) {
       b.append(spin, document.createTextNode(busy[0]));
       b.setAttribute("aria-busy", "true");
     }
-    // One press at a time: another button waits until this one's request fails.
-    b.disabled = page.gone || (!asked && Boolean(busyKey) && (busyKey === k || (busyKey !== "ask" && k !== "ask")));
+    b.disabled = page.gone || (!asked && loopHeld(k, busyKey));
     b.addEventListener("click", () => {
       if (asked) {
         page.view = "ask";
         redraw();
         return;
       }
-      // Any other press replaces the Ask agent, so its button must ask again on
-      // the next stop, even one that reads the same.
-      askUpFor = null;
-      loopDetailsOpen = null;
-      loopPressed = message;
-      loopPressedKey = key;
-      loopPressedGeneration = agentGeneration();
-      loopPressedAt = Date.now();
-      page.loopAction = null;
-      tellApp(message);
-      redraw();
+      pressLoopEnd(message, key);
     });
     choice.appendChild(b);
     const hint = el("p", "loop-end-hint", busy ? busy[1] : loopButtonLine(k, stoppedPhase, asked));
@@ -1030,7 +1066,9 @@ export function renderStopButton() {
   // The slot is hidden before the first state and on an agent-less page
   // (agentlessChrome() in core.js runs after this), so every other render
   // shows it again.
-  $("stop-slot").hidden = !page.S;
+  // A loop's end screen has no session left to stop: its own buttons are the way on.
+  const ended = loopEndShown();
+  $("stop-slot").hidden = !page.S || Boolean(ended);
   // A finished session shows a quiet marker in Stop's place: "Stopped" for a
   // pause, "Finished" otherwise. It shares Stop's cell, so nothing slides.
   mark.hidden = !fin;
@@ -1040,7 +1078,7 @@ export function renderStopButton() {
     const word = finishPaused(fin) ? "Stopped" : "Finished";
     if (mark.textContent !== word) mark.textContent = word;
   }
-  if (!page.S || fin) {
+  if (!page.S || fin || ended) {
     b.hidden = true;
     return;
   }
@@ -1058,8 +1096,11 @@ export function renderStopButton() {
   // A way home in flight holds Stop back too, unless the agent went quiet
   // after collecting it: Stop's resume screen is then the only way out.
   // Locked with aria-disabled, never disabled: a press still lands and says why.
-  const locked = Boolean(gate) || (Boolean(page.local.homeward) && !agentAdrift()) || loopDriving();
-  b.title = loopDriving() ? LOOP_LOCK_TITLE : {
+  // On a dashboard with no agent nothing has started, and a stop nobody
+  // collects would hold back the loop the app can still run from there.
+  const nobody = isDashboard() && agentClosed();
+  const locked = nobody || Boolean(gate) || (Boolean(page.local.homeward) && !agentAdrift()) || loopDriving();
+  b.title = loopDriving() ? LOOP_LOCK_TITLE : nobody ? AGENT_CLOSED_WHY : {
     gone: NOT_CONNECTED,
     pending: "Your last answers are still being picked up. You can stop once they have been.",
     waiting: "Plan2Code is working on your answers. You can stop once it replies.",
@@ -1145,6 +1186,15 @@ function agentHasTheBall() {
 // them locks all three (afterFinishButton).
 export function renderHomeButton() {
   const b = $("btn-home");
+  const loopEnd = loopEndShown();
+  if (loopEnd) {
+    const home = loopEndHome(loopEnd);
+    b.hidden = Boolean(home.hidden);
+    const why = page.gone ? NOT_CONNECTED : home.why;
+    b.title = why || "Back to the dashboard. Your work stays as it is.";
+    setLocked(b, why || "");
+    return;
+  }
   const fin = page.S && finish();
   const st = homeButtonState({
     workflow: page.S && page.S.workflow,
@@ -1454,7 +1504,12 @@ export function wireEnding() {
   // there is nothing left to save. Mid-workflow it asks first.
   $("btn-home").addEventListener(
     "click",
-    whenOpen($("btn-home"), () => (page.S && finish() ? sendAfterBuild("dashboard") : openHomeConfirm()))
+    whenOpen($("btn-home"), () => {
+      const loopEnd = loopEndShown();
+      if (loopEnd) loopEndHome(loopEnd).press();
+      else if (page.S && finish()) sendAfterBuild("dashboard");
+      else openHomeConfirm();
+    })
   );
   $("home-cancel").addEventListener("click", () => $("home-modal").close());
   $("home-go").addEventListener("click", goHome);

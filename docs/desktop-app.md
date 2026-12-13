@@ -118,7 +118,7 @@ me** under **User Preferences → System → Desktop app** (shown only inside th
 [plan2code-app/README.md](../plan2code-app/README.md#agents-and-the-taskbar).
 
 A slim top bar reads, left to right: the project folder's name, a menu holding its full path and
-**Change project**; **New Session**, whenever an agent is running or has ended, also on the dashboard a loop's end screen opens; the agent's own menu, with a dot for its
+**Change project**; **New Session**, whenever an agent is running or has ended, also on the dashboard a loop's end screen opens and after a loop that ended before it opened a page; the agent's own menu, with a dot for its
 state, the model (and effort, when it takes one) it was started on, when you picked one, an amber **checks off** badge while permission checks are off, and **Change agent** once it has
 ended; a short line (why the agent ended, a New Session's brief, or what went wrong); and, at the right
 end, the one next step for the console or the skills when there is one (**Reconnect the console**,
@@ -263,7 +263,9 @@ evidence, when:
 
 A crashed or silent agent gets exactly one retry per phase when the retry tick is on, and none when it is off.
 It never retries a real failure. On a stop screen, **Ask a question** (first in the row, offered whenever Continue building is) wakes an ordinary agent on the stopped phase on the same page, so the Ask tab answers; it starts no loop and changes nothing, and **Continue building** is still there afterwards (pressing Ask again only opens the Ask tab). **Continue building** carries on unattended from the stopped
-phase and **Fix together with an agent** opens an ordinary Implement session on it. The stop screen leads with a short reason, puts one line under each button saying what it does, and highlights one: Continue building after a crash, a silence or your own stop, Fix together after a failed check, a blocked task, a refused commit or a question. The phase list and uncommitted files sit under **Details**.
+phase and **Fix together with an agent** opens an ordinary Implement session on it. The stop screen leads with a short reason, puts one line under each button saying what it does, and highlights one: Continue building after a crash, a silence or your own stop, Fix together after a failed check, a blocked task, a refused commit or a question. The phase list and uncommitted files sit under **Details**. The top bar's **Dashboard** does what the screen's own **Back to the dashboard** does, and Stop is not shown: the loop has already ended its agent.
+
+A loop that ends before its agent opens a page has no stop screen to show. The setup screen says why it ended and its **Start the loop** works again, with **New Session** in the bar; after **Continue building**, the stop screen you pressed it on gives its buttons back the same way. The Review Loop does the same.
 
 **The report.** One report follows the whole build, across stops and Continue building. For every phase it says what
 was built and committed, the tests, the findings fixed, the findings it chose not to fix and why, the
@@ -324,7 +326,7 @@ findings still open, including ones an earlier round could not fix. From there:
 - **Sign off** finishes the run, with or without picks. For a spec's work the report is also saved as
   `specs/<feature>/REVIEW-LOOP-<date>.md`.
 - Then **PR Prep**, or **Fix what's left by hand** (a Quick task with the open findings), or back to the
-  dashboard.
+  dashboard, from the screen or from **Dashboard** in the top bar, which stays locked until you sign off.
 
 ## Keep it up to date
 

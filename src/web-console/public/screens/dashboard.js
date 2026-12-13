@@ -1,6 +1,8 @@
 // Plan2Code Web Console - the dashboard: cards, the spec picker, handoff chips, delete, and the first-open wake-up; defines only.
 
 import {
+  AGENT_CLOSED_WHY,
+  agentClosed,
   selHandoff,
   scan,
   selSpec,
@@ -23,6 +25,7 @@ import { needsRoleNudge, ROLE_NOT_SET } from "../starters.js";
 import { looks, saveLooks } from "../looks.js";
 import { RED_BANNER, RED_BANNER_IN_APP } from "../meter.js";
 import { steadyColumns } from "../card-rows.js";
+import { newSessionButton } from "../continue-button.js";
 import {
   dashNoteKind,
   defaultSpec,
@@ -592,9 +595,9 @@ function renderSpecPicker(specs) {
       const del = fixed ? el("button", "spec-chip-del-label", "Delete") : el("button", "spec-chip-del");
       if (!fixed) del.appendChild(icon("close"));
       del.type = "button";
-      del.title = `Delete ${spec.dir}/`;
+      del.title = agentClosed() ? AGENT_CLOSED_WHY : `Delete ${spec.dir}/`;
       del.setAttribute("aria-label", `Delete the spec ${spec.name}`);
-      del.disabled = deleting || Boolean(page.local.deleting) || page.gone || page.pendingResult || Boolean(page.local.launching);
+      del.disabled = deleting || Boolean(page.local.deleting) || page.gone || agentClosed() || page.pendingResult || Boolean(page.local.launching);
       del.addEventListener("click", () => openDeleteConfirm(spec));
       wrap.appendChild(del);
     }
@@ -649,7 +652,7 @@ function renderHandoffPreview(h) {
     box.appendChild(el("p", "handoff-preview-label", "Next task"));
     box.appendChild(el("p", "handoff-preview-next", h.next));
   }
-  const busy = Boolean(page.local.launching || page.local.deleting) || page.gone || page.pendingResult;
+  const busy = Boolean(page.local.launching || page.local.deleting) || page.gone || page.pendingResult || agentClosed();
   const actions = el("div", "handoff-preview-actions");
   const go = el("button", "btn primary", "Pick it up here");
   go.type = "button";
@@ -675,6 +678,7 @@ function renderHandoffPreview(h) {
   del.addEventListener("click", () => openHandoffDelete(h));
   actions.append(go, read, copy, del);
   box.appendChild(actions);
+  if (agentClosed()) box.appendChild(closedOffer());
   return box;
 }
 
@@ -709,7 +713,7 @@ async function copyHandoffText(text, id, label) {
 // CLI reads the stored skill and spec, marks the handoff used and falls back
 // to Quick Task if either is gone.
 async function pickUpHandoff(h) {
-  if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
+  if (page.gone || agentClosed() || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(h.spec || "");
   const mark = pressMark();
@@ -1148,7 +1152,6 @@ export function renderConfirm(main, entry) {
   const actions = el("div", "confirm-actions");
   const start = el("button", "btn primary", "Start " + entry.title);
   start.type = "button";
-  start.disabled = page.gone || page.pendingResult;
   start.addEventListener("click", () => {
     if (!looping()) return launchSkill(launchVariant(entry, Boolean(review) && review.checked));
     if (entry.loop === "plan2code-loop") hooks.openLoopSetup(selSpec());
@@ -1163,17 +1166,22 @@ export function renderConfirm(main, entry) {
   });
   actions.appendChild(back);
   actions.appendChild(start);
+  // Off with no agent to take the pick; a loop is the app's own to start.
+  const offer = agentClosed() ? closedOffer() : null;
+  if (offer) tail.appendChild(offer);
   tail.appendChild(actions);
   pane.appendChild(tail);
   // A ticked Loop box hands Start to the loop's setup screen: the Review box
   // grays (the loop setup has its own review choice) and the command and
   // Start name the loop. Run once here so a re-render keeps the tick's look.
   function showLoop() {
+    start.disabled = page.gone || page.pendingResult || (Boolean(offer) && !looping());
+    if (offer) offer.hidden = looping();
     if (review) review.disabled = looping();
     cmdCode.textContent = looping() ? "Desktop app only" : launchVariant(entry, !review || review.checked).command;
     start.textContent = looping() ? "Set up " + loopEntry.name : "Start " + entry.title;
   }
-  if (loopEntry) showLoop();
+  showLoop();
 
   main.appendChild(pane);
   // Focus lands on START after a pick (the clicked control was rebuilt away,
@@ -1182,8 +1190,16 @@ export function renderConfirm(main, entry) {
   // in the Notebook box gets its focus back instead.
   if (document.activeElement === document.body) {
     const held = note && note.key === noteKey(entry) && note.focus ? pane.querySelector(`[data-note-focus="${note.focus}"]`) : null;
-    (held && !held.disabled ? held : start).focus();
+    (held && !held.disabled ? held : start.disabled ? back : start).focus();
   }
+}
+
+// In place of a press that only the agent could act on, once it has closed.
+function closedOffer() {
+  const line = el("p", "confirm-closed");
+  line.setAttribute("role", "status");
+  line.append("The agent has closed, so nothing would act on this. Press ", newSessionButton(), " for a fresh one.");
+  return line;
 }
 
 // A pick is a send like a brief or a stop: it names no question, so `__launch`
@@ -1191,6 +1207,10 @@ export function renderConfirm(main, entry) {
 // through the same wait loop. The dashboard reads `skill` off it.
 export async function launchSkill(entry) {
   if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
+  if (agentClosed()) {
+    hooks.banner(AGENT_CLOSED_WHY, "warn");
+    return;
+  }
   const target = launchTarget(entry, selSpec());
   // The card was clickable, so this should never fire — but a spec picked in
   // one tab could have shifted the ground under a stale render in another.
@@ -1295,7 +1315,7 @@ let deleteWarnDefault = null;
 // A handoff's Delete reuses the same dialog in one step: no name to type, and
 // the warning says where the file lives instead of what git does not track.
 function openHandoffDelete(h) {
-  if (page.gone || page.pendingResult || page.local.launching || page.local.deleting) return;
+  if (page.gone || agentClosed() || page.pendingResult || page.local.launching || page.local.deleting) return;
   deleteTarget = { handoff: h };
   $("delete-title").textContent = "Delete this handoff?";
   $("delete-blurb").textContent = "This handoff will be deleted from ~/.plan2code/handoffs/.";
@@ -1324,7 +1344,7 @@ function openHandoffDelete(h) {
 }
 
 function openDeleteConfirm(spec) {
-  if (!isDeletableSpecDir(spec.dir) || page.gone || page.pendingResult || page.local.launching || page.local.deleting) return;
+  if (!isDeletableSpecDir(spec.dir) || page.gone || agentClosed() || page.pendingResult || page.local.launching || page.local.deleting) return;
   deleteTarget = spec;
   // A finished spec (a fixed bug, a done upgrade): one confirm, and a warning that says so.
   const fixed = Boolean(stateFor(spec.state)?.finished);
@@ -1368,6 +1388,13 @@ function openDeleteConfirm(spec) {
 function deleteStep() {
   const go = $("delete-go");
   if (!deleteTarget) return;
+  // It closed with this dialog open.
+  if (agentClosed()) {
+    deleteTarget = null;
+    $("delete-modal").close();
+    hooks.banner(AGENT_CLOSED_WHY, "warn");
+    return;
+  }
   if (deleteTarget.handoff) return sendDeleteHandoff(deleteTarget.handoff);
   if (stateFor(deleteTarget.state)?.finished) return sendDelete(deleteTarget);
   if ($("delete-confirm").hidden) {

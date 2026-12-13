@@ -15,7 +15,7 @@ import { RESET_UNDO_MS } from "../prefs.js";
 import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
-import { pressMark } from "../selectors.js";
+import { AGENT_CLOSED_WHY, agentClosed, pressMark } from "../selectors.js";
 import { page, redraw, saveNow } from "../state.js";
 
 const $ = (id) => document.getElementById(id);
@@ -581,6 +581,11 @@ function launchAskNode() {
 async function sendThemesLaunch(task, theme) {
   const entry = skillByName(THEMES_SKILL);
   if (!entry) return;
+  if (agentClosed()) {
+    launchError = AGENT_CLOSED_WHY;
+    drawDetail();
+    return;
+  }
   if (page.gone || page.pendingResult || page.local.launching) {
     launchError = "Your last send is still being picked up. Try again in a moment.";
     drawDetail();

@@ -15,7 +15,7 @@ import { el, icon, md, mdInto, lightDismiss } from "../render.js";
 import { postJson } from "../net.js";
 import { sendState, suggestState } from "../send-state.js";
 import { threadWho, threadText } from "../answers.js";
-import { loopDriving, isOpen, stagedCount, learningBusyNow } from "../selectors.js";
+import { AGENT_CLOSED_WHY, agentClosed, loopDriving, isOpen, stagedCount, learningBusyNow } from "../selectors.js";
 
 const TOP_STATES = new Set(["off", "paused"]);
 
@@ -44,6 +44,7 @@ function shortDate(iso) {
  */
 export function learningBlocked() {
   if (page.gone) return NOT_CONNECTED;
+  if (agentClosed()) return AGENT_CLOSED_WHY;
   if (page.pendingResult) return "Plan2Code is still picking up your last choice.";
   if (page.local && page.local.launching) return "A skill is starting.";
   if (loopDriving()) return "The Implementation Loop is running.";

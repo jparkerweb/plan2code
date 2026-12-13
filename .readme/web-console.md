@@ -493,7 +493,9 @@ finished or stopped, its actions sit beside a **Back to the dashboard** button t
 a fresh dashboard in the frame, and its status line marks it
 as your move rather than leaving a stale "starting" line behind. The loop ended
 its agent, so that dashboard has none yet: press **New Session** to start one
-with the same agent, model and permission mode, then pick a skill.
+with the same agent, model and permission mode, then pick a skill. Until then
+starting a skill, picking up a handoff, deleting and Learning's changes are off,
+since no agent would read them; a loop can still be started, because the app runs it.
 
 The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
 press **Set up Review Loop**. It reviews and fixes a

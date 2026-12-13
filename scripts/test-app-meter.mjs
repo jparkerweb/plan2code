@@ -1573,7 +1573,26 @@ test("app.js tells the page its agent's state on the hello and on every change, 
   assert.match(apply, /updateBadge\(\);\s+tellAgentState\(\);\s+\}/, "on every change");
   const tell = APP_JS.slice(APP_JS.indexOf("function tellAgentState"), APP_JS.indexOf("function tellAgentState") + 600);
   assert.match(tell, /loopRunning && agent\.state === 'ended' \? 'running' : agent\.state/);
+  // Run as the app does: the page reads the reason of a loop it was never told of.
+  const told = new Function(
+    `let agent, loopRunning = false, toldAgent = '';
+     const sent = [];
+     const frame = { contentWindow: { postMessage: (message) => sent.push(message) } };
+     ${APP_JS.slice(APP_JS.indexOf("function tellAgentState"), APP_JS.indexOf("// The short line after the agent's menu"))}
+     agent = { state: 'running', generation: 3 }; tellAgentState();
+     loopRunning = true;
+     agent = { state: 'ended', generation: 3, reason: 'exited with code 1' }; tellAgentState();
+     loopRunning = false;
+     agent = { state: 'ended', generation: 4, reason: 'Phase 1 stopped' }; tellAgentState();
+     return sent;`
+  )();
+  assert.deepEqual(told.map((m) => [m.state, m.generation, m.reason]), [["running", 3, null], ["ended", 4, "Phase 1 stopped"]]);
   assert.match(APP_JS, /if \(!agentActive\(\)\) \{\s+setAgentStatus\(WAKE_NO_AGENT_TEXT, \{ error: true \}\);/, "a wake with no agent says why");
+});
+
+test("app.js says when Continue building was canceled, so the stop screen does not wait for a page", () => {
+  const branch = APP_JS.slice(APP_JS.indexOf("kind === 'loop-resume' ||"), APP_JS.indexOf("kind === 'loop-dashboard'"));
+  assert.match(branch, /started: started !== false/);
 });
 
 test("friendlyError maps each known raw message to a sentence with a next step and keeps the raw text for Details", () => {

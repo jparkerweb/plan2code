@@ -280,6 +280,7 @@ function applyAgentState(next, { skipReset } = {}) {
 // The console page cannot see the agent's process, only its silence, so the
 // app tells it: on its hello (`force`) and on every change. While a loop runs
 // an agent that ended is the app's own to replace, never the end of the road.
+// `reason` is why it ended: after a loop no page was told of, that is the stop.
 let toldAgent = '';
 
 function tellAgentState(force = false) {
@@ -287,7 +288,7 @@ function tellAgentState(force = false) {
   const told = `${state}|${agent.generation}`;
   if (!force && toldAgent === told) return;
   toldAgent = told;
-  if (frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'agent-state', state, generation: agent.generation }, '*');
+  if (frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'agent-state', state, generation: agent.generation, reason: (state === 'ended' && agent.reason) || null }, '*');
 }
 
 // The short line after the agent's menu: an ended agent's reason or a
@@ -1209,7 +1210,8 @@ window.addEventListener('message', (event) => {
     const source = event.source;
     const command = { 'loop-resume': 'loop_resume', 'loop-ask': 'loop_ask', 'loop-fix': 'loop_fix', 'loop-finalize': 'loop_finalize' }[kind];
     invoke(command)
-      .then(() => source.postMessage({ plan2code: `${kind}-result`, ok: true, error: null }, '*'))
+      // Continue building can be canceled in its confirm: nothing started then.
+      .then((started) => source.postMessage({ plan2code: `${kind}-result`, ok: true, started: started !== false, error: null }, '*'))
       .catch((error) => source.postMessage({ plan2code: `${kind}-result`, ok: false, error: String(error) }, '*'));
   } else if (kind === 'loop-dashboard') {
     // The loop end screen's way home: a fresh dashboard session in the frame.
