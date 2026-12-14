@@ -1044,6 +1044,24 @@ test("under the app, Implement's Loop box is enabled, grays the Review box and s
   assert.equal(await main.getByRole("button", { name: "Set up Implementation Loop" }).count(), 0);
 });
 
+test("each checkbox on Implement's and Review's cards has its icon before the words", async (t) => {
+  const { s, main } = await openLoopMenu(t, { inApp: true });
+  for (const id of ["ci-review", "ci-loop"]) {
+    assert.equal(await s.page.locator(`symbol#${id}`).count(), 1, `${id} is drawn in the icon sheet`);
+  }
+  // The icon a checkbox's label draws, which sits between the box and its text.
+  const iconOf = (name) =>
+    main.getByRole("checkbox", { name }).evaluate((input) => input.nextElementSibling?.querySelector("use")?.getAttribute("href") ?? null);
+
+  await openPane(main, "/plan2code-3-implement");
+  assert.equal(await iconOf(REVIEW_BOX), "#ci-review", "a magnifying glass before Review");
+  assert.equal(await iconOf(IMPLEMENT_LOOP_BOX), "#ci-loop", "looping arrows before Loop");
+  await backToMenu(main);
+
+  await openPane(main, "/plan2code-review");
+  assert.equal(await iconOf(REVIEW_LOOP_BOX), "#ci-loop", "the same arrows on Review's card");
+});
+
 test("under the app, Start on Implement with Loop ticked opens the Implementation Loop setup for the picked spec", async (t) => {
   const { s, main } = await openLoopMenu(t, { inApp: true });
   await openPane(main, "/plan2code-3-implement");

@@ -1159,7 +1159,7 @@ export function renderConfirm(main, entry) {
       page.dashReview = review.checked;
       cmdCode.textContent = launchVariant(entry, review.checked).command;
     });
-    label.append(review, el("span", null, "Review each phase with a fresh agent before sign-off"));
+    label.append(review, icon("review"), el("span", null, "Review each phase with a fresh agent before sign-off"));
     pane.appendChild(label);
   }
 
@@ -1180,7 +1180,7 @@ export function renderConfirm(main, entry) {
       page.dashLoop = loop.checked;
       showLoop();
     });
-    label.append(loop, el("span", null, `${LOOP_BOX_TEXT[loopEntry.skill] || "Run unattended"} (${loopEntry.name})`));
+    label.append(loop, icon("loop"), el("span", null, `${LOOP_BOX_TEXT[loopEntry.skill] || "Run unattended"} (${loopEntry.name})`));
     pane.appendChild(label);
     if (!box.on && box.reason) pane.appendChild(el("p", "confirm-loop-off", box.reason));
   }
