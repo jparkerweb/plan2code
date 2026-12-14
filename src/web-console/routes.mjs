@@ -58,7 +58,7 @@ import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
-import { DEFAULT_THEME_ID, ThemeError, activeTheme, builtinShelf, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -146,6 +146,7 @@ const ROUTES = [
   { match: (p) => Object.hasOwn(WORKSPACE_EDITS, p), method: "POST", origin: true, run: workspaceEdit },
   { path: "/workspace/scope", method: "POST", origin: true, run: workspaceScope },
   { path: "/workspace/browse", method: "POST", origin: true, run: workspaceBrowse },
+  { path: "/workspace/open", method: "POST", origin: true, run: workspaceOpen },
   { path: "/loop-setup", method: "GET", run: loopSetupGet },
   { path: "/loop-setup", method: "POST", origin: true, run: loopSetupPost },
   { path: "/review-loop-setup", method: "GET", run: reviewLoopSetupGet },
@@ -901,10 +902,8 @@ function themesGet(req, res) {
     id: e.id,
     group: e.group,
     name: e.name,
-    // The theme's own line about itself, and a built-in's shelf (starter,
-    // quiet or lively), for the first-run setup's detail and headings.
+    // The theme's own line about itself, for the first-run setup's detail.
     description: e.theme && typeof e.theme.description === "string" ? e.theme.description : "",
-    shelf: e.group === "builtin" ? builtinShelf(e.id.slice("builtin/".length)) : null,
     broken: e.broken,
     warnings: e.warnings,
     clashes: e.clashes,
@@ -2363,6 +2362,22 @@ function workspaceScope(req, res, ctx) {
 function workspaceBrowse(req, res, ctx) {
   return readBody(req, res, () => {
     ctx.workspace.browse().then(([code, body]) => json(res, code, body));
+  });
+}
+
+// Shows a folder of the list in the file manager, by its id: `{ ok: true }`,
+// or `{ ok: false, reason, path }` when nothing opened.
+function workspaceOpen(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err && err.tooBig) return json(res, 413, { error: "too large" });
+    if (err || !body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "bad" });
+    let opening;
+    try {
+      opening = ctx.workspace.openFolder(ctx.workspace.workspaceNow(), body);
+    } catch (e) {
+      return json(res, 500, { error: String(e.message) });
+    }
+    opening.then(([code, answer]) => json(res, code, answer));
   });
 }
 

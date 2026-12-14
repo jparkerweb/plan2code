@@ -100,3 +100,54 @@ test("an @ in a note offers the workspace's folders, and picking one writes its 
   await s.page.keyboard.press("Escape");
   await pop.waitFor({ state: "detached" });
 });
+
+// What a person sees break: an Open folder button in the wrong place, a press
+// that says nothing, or a failure that names the wrong thing.
+test("Open folder sits before Copy path, says why nothing opened, flashes Opened on success, and is disabled for a folder gone from disk", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  const dir = datasetsFolder();
+  await addFolderFromDialog(s, dir);
+  const row = s.page.locator("#workspace-list .ws-entry").filter({ hasText: "@datasets" });
+  assert.deepEqual(await row.locator(".ws-path-row button").allTextContents(), ["Open folder", "Copy path", "Remove"]);
+
+  // The test console runs with PLAN2CODE_NO_BROWSER: the real route answers
+  // the honest refusal, worded for a folder.
+  const open = row.locator(".ws-open");
+  await open.click();
+  const mark = row.locator(".ws-open-failed");
+  await mark.waitFor();
+  assert.equal(
+    await textOf(mark),
+    "This folder could not open: opening apps from the console is turned off here (NO_BROWSER is set). Copy the path and open it yourself."
+  );
+
+  await s.page.route(/\/workspace\/open$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
+  await open.click();
+  await s.page.waitForFunction(() => {
+    const b = [...document.querySelectorAll("#workspace-list .ws-open")].find((x) => x.closest(".ws-entry").textContent.includes("@datasets"));
+    return b && b.textContent === "Opened" && b.disabled;
+  });
+  assert.equal(await mark.count(), 0, "a press that worked clears the old failure");
+  await s.page.waitForFunction(
+    () => [...document.querySelectorAll("#workspace-list .ws-open")].every((b) => b.textContent === "Open folder"),
+    null,
+    { timeout: 5000 }
+  );
+  await s.page.unroute(/\/workspace\/open$/);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+  await s.page.locator("#workspace-done").click();
+  await s.page.locator("#workspace-modal[open]").waitFor({ state: "detached" });
+  await s.page.locator("#footer-where").click();
+  await row.locator(".ws-mark.is-missing").waitFor();
+  assert.equal(await open.isDisabled(), true, "a folder gone from disk cannot be opened");
+});
+
+test("Open folder is hidden when the session looks remote, as Browse… is", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: { SSH_CONNECTION: "1 2 3 4" } });
+  await s.page.locator("#footer-where").click();
+  await s.page.locator("#workspace-modal[open]").waitFor();
+  await s.page.locator("#workspace-list .ws-entry").first().waitFor();
+  assert.equal(await s.page.locator("#workspace-browse").isHidden(), true);
+  assert.equal(await s.page.locator("#workspace-list .ws-open").first().isHidden(), true);
+});

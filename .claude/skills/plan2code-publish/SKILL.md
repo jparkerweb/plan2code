@@ -95,6 +95,12 @@ Check the install command against the README's "See it" line before publishing; 
 
 **The highlights** (written fresh for each release, from `$SECTION`): a `### Highlights` heading and exactly three bullets, each one plain sentence about what a person can now do or no longer trips over (no file names, no internal terms). The full list follows below them. When `$SECTION` already opens with its own `### Highlights` block (the changelog format from 3.1.0 on), reuse those bullets as they are: add no second Highlights block.
 
+**What's New check (warn, never stop):** if `$CHANGELOG_VERSION` is a minor release (its patch number is `0`), look in `src/web-console/public/whats-new.js` for an entry with `version: "$CHANGELOG_VERSION"`. If there is none, add this line at the top of the confirm message below:
+
+> ⚠️ No What's New note for $CHANGELOG_VERSION in `src/web-console/public/whats-new.js`: people updating to it will see no What's New dialog. Adding one now means another PR to `main` before publishing; publishing without it is your call.
+
+A patch release needs no note, so skip the check for one. Never edit the file from this skill.
+
 Present all three to the user and wait for an explicit answer before any write. Offer the optional decorative title suffix — a plain `vX.Y.Z` title is the default, but a release may append one (e.g. `v1.14.0 - 🔍 Review workflow`):
 
 > 🚀 [Publish Plan2Code Release]

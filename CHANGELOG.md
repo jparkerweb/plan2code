@@ -18,6 +18,9 @@ All notable changes to Plan2Code will be documented in this file.
 - **Review**: findings left open in one round are carried forward as a Still open from earlier rounds list, and the closing summary counts every round.
 - **Review**: in the terminal, `/plan2code-review` takes a reply of `review` after its fixes to run another round over the same scope.
 - **Web console**: the dashboard and the left rail open with a Local skills group when the repository keeps skills of its own (in `.claude/skills/` or `.agents/skills/`), and each one launches right there in the same session.
+- **Web console**: every folder in the Workspace dialog has an Open folder button beside Copy path that shows it in File Explorer, Finder or your file manager (hidden when the console is reached from another machine).
+- **Web console**: after updating, the first dashboard shows What's New for 3.4.0 (Review again, Local skills and the Workspace's Open folder), and Help's See what's new opens it again.
+- **For contributors**: `npm test` fails when `version.json` is a minor release with no What's New note in `src/web-console/public/whats-new.js`, and the publish skill warns before releasing one without it.
 
 ### 🐛 Fixed
 
@@ -25,6 +28,8 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### 🔧 Changed
 
+- **Web console**: the built-in themes are listed in a new order in User Preferences, Appearance and in the first-run Welcome, with Default still first.
+- **Web console**: the Pixel Garden theme has a dark half, a night garden with a navy sky, dim clouds and the moon in Planny's column, so it follows Light or dark like the other built-ins.
 - **Web console**: while a Visual overview is drawing, its button shows a small spinning ring in front of "Drawing…", the same one the Ask and Subagents tabs use, so a long drawing no longer looks stuck.
 - **Web console**: the Random button in User Preferences, Appearance shows the same die as Activities instead of an emoji.
 - **Web console**: the Review and Loop checkboxes on the Implement and Review cards have an icon before their words, a magnifying glass and two looping arrows.

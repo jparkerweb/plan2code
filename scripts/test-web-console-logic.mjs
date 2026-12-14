@@ -3266,6 +3266,17 @@ test("what's new: every release note is well formed, newest first, and none is a
   }
 });
 
+// A minor release always has news to tell: without a note, everyone updating
+// to it sees nothing. 3.4.0 was nearly released without one.
+test("what's new: a minor release (x.y.0) in version.json has a release note", () => {
+  const current = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
+  if (!/^\d+\.\d+\.0$/.test(current)) return;
+  assert.ok(
+    WHATS_NEW.some((e) => e.version === current),
+    `version.json is ${current}, a minor release, but WHATS_NEW in src/web-console/public/whats-new.js has no entry for it: add one from the CHANGELOG's Highlights`,
+  );
+});
+
 test("cardModel layers a pattern over the background, takes only data: art and keeps generic fonts unquoted", () => {
   const art = (name) => `data:image/svg+xml;charset=utf-8,${name}`;
   const entry = {

@@ -277,6 +277,48 @@ test("workspace: browse returns the picked folder, or canceled, and is hidden wh
   }
 });
 
+test("workspace: open shows a folder by id in the file manager, and refuses an unknown id, a folder gone from disk and a remote session", async () => {
+  const s = consoleSession(["--workflow", "plan"]);
+  const remote = consoleSession(["--workflow", "plan"], { env: { SSH_CONNECTION: "1 2 3 4" } });
+  const extra = tempFolder();
+  const gone = tempFolder();
+  try {
+    // The tests run with PLAN2CODE_NO_BROWSER, so nothing launches: the answer
+    // is the honest "could not open" with the reason and the folder's path.
+    const original = await s.send("/workspace/open", { id: "f0" });
+    assert.equal(original.status, 200);
+    const said = await original.json();
+    assert.equal(said.ok, false);
+    assert.match(said.reason, /turned off/);
+    assert.equal(said.path, ROOT);
+
+    const id = (await addFolder(s, { path: extra })).body.id;
+    const added = await (await s.send("/workspace/open", { id })).json();
+    assert.equal(added.path, extra, "the folder comes from the workspace, by id");
+
+    const unknown = await s.send("/workspace/open", { id: "f99", path: extra });
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await unknown.json(), { reason: "unknown" }, "a path from the page is never opened");
+
+    const goneId = (await addFolder(s, { path: gone })).body.id;
+    fs.rmSync(gone, { recursive: true, force: true });
+    const missing = await s.send("/workspace/open", { id: goneId });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { reason: "missing" });
+
+    assert.equal((await remote.get("/workspace")).remote, "SSH_CONNECTION");
+    const far = await remote.send("/workspace/open", { id: "f0" });
+    assert.equal(far.status, 404);
+    assert.deepEqual(await far.json(), { reason: "no-opener" });
+
+    assert.equal(wsFile(s).folders.length, 3, "opening changes nothing in the workspace");
+  } finally {
+    for (const x of [s, remote]) cli(["stop", "--session", x.sid, "--force"]);
+    fs.rmSync(extra, { recursive: true, force: true });
+    fs.rmSync(gone, { recursive: true, force: true });
+  }
+});
+
 test("workspace: a folder deleted on disk is marked missing once, and found again when it returns", async () => {
   const s = consoleSession(["--workflow", "plan"]);
   const gone = tempFolder();

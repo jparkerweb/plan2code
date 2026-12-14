@@ -235,6 +235,10 @@ context for this console session.
   already taken are each refused with a message (a taken name comes with a
   **Use @name-2** button); a folder inside another one in the list is
   accepted, with a note.
+- **Open folder** beside each folder's **Copy path** shows it in your file
+  manager (File Explorer, Finder, or your Linux desktop's own). Like Browse…,
+  it is hidden when the page looks like it is being reached from another
+  machine; when nothing opens, the folder's row says why.
 - **Every folder has an `@name`** (lowercase letters, numbers and hyphens) and
   an optional one-line *What is it?*. Type `@` in the Ask box, a note or a
   typed answer and a list of names pops up; the agent reads `@shared-ui` as
@@ -680,7 +684,7 @@ links to the Releases page.
 
 ### Themes
 
-The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
+The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default first) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
 
 The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme from the same cards, for a person still on Default.
 

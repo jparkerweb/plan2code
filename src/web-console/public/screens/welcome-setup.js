@@ -29,7 +29,7 @@ const WIDTH_SCREEN_PX = 1600;
 const MODE_WORDS = { system: "following your system", light: "light", dark: "dark" };
 // The headings over the theme cards, as User Preferences, Appearance has
 // them: the built-ins in GET /themes's order, then the person's own.
-const SHELVES = [
+const THEME_GROUPS = [
   { id: "builtin", label: "Built-in" },
   { id: "yours", label: "Yours" },
 ];
@@ -59,7 +59,7 @@ function inUse() {
   return { name: looks.themeId === DEFAULT_THEME_ID ? "Default" : "your theme", halves: ["light", "dark"] };
 }
 
-// "Pixel Garden is drawn for light only, so the page stays light while you use
+// "Day Only is drawn for light only, so the page stays light while you use
 // it." for a one-half theme, else "".
 function oneHalfNote(name, halves) {
   if (!Array.isArray(halves) || halves.length !== 1) return "";
@@ -168,7 +168,7 @@ async function loadThemes() {
 }
 
 // The group a listed theme sits under: Built-in or Yours.
-const shelfOf = (entry) => (entry.group === "builtin" ? "builtin" : "yours");
+const groupOf = (entry) => (entry.group === "builtin" ? "builtin" : "yours");
 
 function drawThemes() {
   const list = $("welcome-theme-list");
@@ -186,8 +186,8 @@ function drawThemes() {
   const current = entryOf(looks.themeId) ? looks.themeId : null;
   const groups = [];
   let first = null;
-  for (const shelf of SHELVES) {
-    const entries = themes.filter((t) => shelfOf(t) === shelf.id);
+  for (const heading of THEME_GROUPS) {
+    const entries = themes.filter((t) => groupOf(t) === heading.id);
     if (!entries.length) continue;
     const cards = entries.map((entry) =>
       themeCardNode(entry, { selected: entry.id === current, active: entry.id === current, mode: half, onPick: pickTheme })
@@ -196,9 +196,9 @@ function drawThemes() {
     const group = document.createElement("div");
     group.className = "theme-group";
     group.setAttribute("role", "group");
-    const label = el("p", shelf.label);
+    const label = el("p", heading.label);
     label.className = "theme-group-label";
-    label.id = `welcome-shelf-${shelf.id}`;
+    label.id = `welcome-group-${heading.id}`;
     group.setAttribute("aria-labelledby", label.id);
     const row = document.createElement("div");
     row.className = "theme-list";
