@@ -34,6 +34,7 @@ const buttonState = (s) =>
     text: b.textContent.trim(),
     title: b.title,
     busy: b.getAttribute("aria-busy") === "true",
+    spin: Boolean(b.querySelector(".spinner")),
   }));
 
 const shown = () => !document.getElementById("btn-overview").hidden;
@@ -259,6 +260,13 @@ test("a drawing patch alone reads Drawing…", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "pathfinder", payload: QUESTION });
   s.post({ overview: { state: "drawing", picture: "map" } });
   await waitFor(s, () => document.getElementById("btn-overview").textContent.trim() === "Drawing…", "Drawing…");
+  assert.equal((await buttonState(s)).spin, true, "a ring spins in front of Drawing…");
+  // A redraw keeps the same ring, so its turn never restarts: tag it, change
+  // only the activity, and the tagged ring is still the one there.
+  await button(s).evaluate((b) => (b.querySelector(".spinner").dataset.keep = "1"));
+  s.post({ agent: { status: "working", activity: "Still drawing the map" } });
+  await waitFor(s, () => document.getElementById("btn-overview").title === "Still drawing the map", "the new activity title");
+  assert.equal(await button(s).evaluate((b) => Boolean(b.querySelector(".spinner[data-keep]"))), true, "the ring was not rebuilt");
 });
 
 test("a done patch opens the picture once with `drawn`, shows Open again and the gap line, and a reload does not open it again", async (t) => {
@@ -269,7 +277,9 @@ test("a done patch opens the picture once with `drawn`, shows Open again and the
   s.post({ overview: { state: "done", picture: "map", file: "map.html", where: "spec", drawn: DRAWN, gaps: 2 } });
   await waitFor(s, () => /Opened the map picture in your browser/.test(document.getElementById("banner").textContent), "the opened notice");
   assert.match(await textOf(banner(s)), /The check found 2 gaps; they are listed at the top of the page\./);
-  assert.equal((await buttonState(s)).text, "Visual overview", "the button is lit again");
+  const after = await buttonState(s);
+  assert.equal(after.text, "Visual overview", "the button is lit again");
+  assert.equal(after.spin, false, "the ring is gone once the picture is done");
   assert.deepEqual(opened, [{ spec: "", where: "spec", name: "map.html", drawn: DRAWN }]);
   // Open again posts the same body without `drawn`.
   await banner(s).getByRole("button", { name: "Open again" }).click();

@@ -65,6 +65,9 @@
 .overview-btn[hidden] { display: none; }
 .overview-btn:hover { color: var(--accent); border-color: var(--accent-line); }
 .overview-btn[aria-busy="true"] { color: var(--accent); border-color: var(--accent-line); }
+/* The tabs' tiny ring in front of Drawing…; three classes so it beats
+   .spinner.tiny's zero margin. */
+.overview-btn .spinner.tab-spin { display: inline-block; margin-right: calc(7px * var(--density)); vertical-align: -1px; }
 
 /* Back to the dashboard: a quiet text button like Stop beside it, reading
    "Dashboard" at every width; locked, it fades like any .btn.is-locked. */

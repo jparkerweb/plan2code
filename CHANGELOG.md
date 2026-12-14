@@ -17,10 +17,15 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: a Review again button on every Check the fixes card (Review, a quick task's review, and the final reviews in Finalize and Dead code) runs a new review round over the same files with the fixes included, then the fix pick and the card again, for as long as you keep pressing it.
 - **Review**: findings left open in one round are carried forward as a Still open from earlier rounds list, and the closing summary counts every round.
 - **Review**: in the terminal, `/plan2code-review` takes a reply of `review` after its fixes to run another round over the same scope.
+- **Web console**: the dashboard and the left rail open with a Local skills group when the repository keeps skills of its own (in `.claude/skills/` or `.agents/skills/`), and each one launches right there in the same session.
 
 ### 🐛 Fixed
 
 - **Desktop app**: a dashboard the app brings back on its own (after a reconnect, a loop's ending, its first start or the setup page) now knows it is in the app's window, so the Implementation Loop and Review Loop boxes no longer go gray with "Runs only in the Plan2Code desktop app."
+
+### 🔧 Changed
+
+- **Web console**: while a Visual overview is drawing, its button shows a small spinning ring in front of "Drawing…", the same one the Ask and Subagents tabs use, so a long drawing no longer looks stuck.
 
 ## v3.3.1 (2026-12-10)
 
