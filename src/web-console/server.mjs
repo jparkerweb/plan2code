@@ -45,7 +45,7 @@ import {
 } from "./inbox.mjs";
 import { serverWorkspace } from "./workspace.mjs";
 import { serverSubagents } from "./settings.mjs";
-import { inAppSignal } from "./in-app.mjs";
+import { servesAppWindow } from "./in-app.mjs";
 import { chatAnswering, chatOffline } from "./public/chat.js";
 import { isAgentless } from "./public/skills.js";
 import { meterView } from "./public/meter.js";
@@ -255,12 +255,14 @@ function ensureConversation(state) {
 // writer, this server.
 const subagents = serverSubagents({ dir: DIR, worktree: sessionWorktree });
 
-// Whether the agent driving this session is the desktop app: fixed for the
-// process's whole life (the env var that says so is set once, at spawn), so
-// read once rather than on every frame. The page uses it to drop advice that
+// Whether this server's page is in the desktop app's window: started by an
+// agent the app runs, or by the app itself (its first dashboard, the setup
+// page, a reconnect, a loop's resume; servesAppWindow() in in-app.mjs). Fixed for the process's whole life (the env var that says so
+// is set once, at spawn), so read once rather than on every frame. The page
+// also lights the Loop boxes from it, and uses it to drop advice that
 // only makes sense in a plain terminal (a command to copy into a new
 // conversation) in favor of the app's own Restart and Update skills buttons.
-const IN_APP = Boolean(inAppSignal());
+const IN_APP = servesAppWindow();
 
 // What the page needs to draw itself, in the shape of the SSE state frame.
 // `have` names that exact view, for the page to hand back when it opens its

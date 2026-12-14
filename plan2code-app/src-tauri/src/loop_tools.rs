@@ -689,15 +689,20 @@ pub fn console_post(console_dir: &Path, sid: &str, patch: &serde_json::Value) ->
 }
 
 /// `node console.mjs open --resume <sid> --no-open`: the console holding a
-/// session again after it went away, without a browser. It names no workflow:
-/// one other than the page's own would start the page over. The window shows
-/// the server this starts, so it carries what `open_session`'s does.
+/// session again after it went away, without a browser.
 pub fn console_resume(console_dir: &Path, sid: &str) -> ToolRun {
+    run_limited(resume_command(console_dir, sid), None, QUICK_LIMIT)
+}
+
+/// The command `console_resume` runs. It names no workflow: one other than the
+/// page's own would start the page over. The window shows the server this
+/// starts, so it carries what the console supervisor's does (`console_env`).
+fn resume_command(console_dir: &Path, sid: &str) -> Command {
     let mut cmd = Command::new("node");
     cmd.arg(console_dir.join("console.mjs"))
         .args(["open", "--resume", sid, "--no-open"]);
-    console_env(&mut cmd, app_origin(), true);
-    run_limited(cmd, None, QUICK_LIMIT)
+    console_env(&mut cmd, app_origin());
+    cmd
 }
 
 /// The person's quick check through the platform shell, in `project`.
@@ -743,25 +748,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_console_a_loop_brings_back_carries_the_apps_flag_and_its_frame() {
-        if Command::new("node").arg("--version").output().is_err() {
-            assert!(std::env::var_os("CI").is_none(), "node is not on PATH");
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("p2c-loop-resume-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("console.mjs"),
-            "const { PLAN2CODE_IN_APP: flag, PLAN2CODE_EMBED_ORIGIN: origin } = process.env;\n\
-             console.log([flag, origin, ...process.argv.slice(2)].join(\" \"));\n",
-        )
-        .unwrap();
-        let run = console_resume(&dir, "s1");
+    fn a_loop_resume_starts_a_console_that_serves_the_app_window() {
+        let cmd = resume_command(Path::new("console"), "sid-1");
+        let env: Vec<(String, Option<String>)> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        let get = |name: &str| {
+            env.iter()
+                .find(|(k, _)| k == name)
+                .and_then(|(_, v)| v.clone())
+        };
+        assert_eq!(get("PLAN2CODE_APP_SERVER").as_deref(), Some("1"));
+        assert_eq!(get("PLAN2CODE_EMBED_ORIGIN").as_deref(), Some(app_origin()));
+        // Never the agent's signal: that would announce and adopt a session.
+        assert_eq!(get("PLAN2CODE_IN_APP"), None);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         assert_eq!(
-            run.output.trim(),
-            format!("1 {} open --resume s1 --no-open", app_origin())
+            &args[1..],
+            ["open", "--resume", "sid-1", "--no-open"],
+            "a workflow other than the page's own would start the page over"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

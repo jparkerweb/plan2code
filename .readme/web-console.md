@@ -119,6 +119,7 @@ The **Ask** tab is a chat beside the cards, for a quick question at any point. W
 
 The easy way in is the dashboard: type `/plan2code` in your agent, or run `plan2code` in your project. A page opens with every skill as a card (the setup pair, the pipeline in order, the utilities alongside), a note about what it made of your project, and a *Suggested* flag on the card it would pick. Click a card and the same page becomes that skill's console, already running.
 
+- **Local skills.** When your repository keeps skills of its own, in `.claude/skills/` or `.agents/skills/`, a **Local skills** group comes first on the dashboard and at the top of the left rail, one card per skill (a name found in both folders shows once; a skill marked `user-invocable: false` is left out). Its **Start** pane has an optional **Starting input** box: what you type there reaches the skill as if typed after its command. A local skill always runs as your repository's own, even when it shares a name with a Plan2Code skill, and runs on the page: its questions come as cards. When it asks for a password, token or key, the page tells you to type it in the terminal, and it never appears on the page. Only the repository's folders are read: skills installed for your whole machine (your home folder's skills) are not listed. Stopped with a handoff, a local skill is picked up in Quick task with the note, since a handoff cannot find the skill's folder again.
 - **Specs and their states.** The picker at the top chooses the spec. A diagnosed bug reads *Bug diagnosed* (Quick task suggested, Plan lit), then *Bug fixed* once Quick task has fixed it; a held-back upgrade from Update dependencies reads *Upgrade ready*, then *Upgrade done*. A finished one can be archived, or deleted from its chip.
 - **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below), by the Handoff skill, and by the desktop app's **New Session** when you pick **With a handoff** in its confirm.
 - **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete; outside a repository it offers to start one. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
@@ -234,6 +235,10 @@ context for this console session.
   already taken are each refused with a message (a taken name comes with a
   **Use @name-2** button); a folder inside another one in the list is
   accepted, with a note.
+- **Open folder** beside each folder's **Copy path** shows it in your file
+  manager (File Explorer, Finder, or your Linux desktop's own). Like Browse…,
+  it is hidden when the page looks like it is being reached from another
+  machine; when nothing opens, the folder's row says why.
 - **Every folder has an `@name`** (lowercase letters, numbers and hyphens) and
   an optional one-line *What is it?*. Type `@` in the Ask box, a note or a
   typed answer and a list of names pops up; the agent reads `@shared-ui` as
@@ -441,6 +446,14 @@ turns into the `/plan2code-review` command to run in the terminal.
 
 Implement + Review shows neither: it reviews every phase before sign-off
 already.
+
+Where fixes land outside a sign-off (Review, a quick task's review, and the
+final reviews in Finalize and Dead code), a *Check the fixes* card asks whether
+they look right. Its **Review again** button runs a new review round over the
+same files, fixes included: pick what to fix, and the card comes back, with
+anything you left open carried forward. Keep pressing it until a round comes
+back clean or you are happy. In the terminal, `/plan2code-review` takes a reply
+of `review` instead of `approved`.
 
 ### When a session ends
 
@@ -679,7 +692,7 @@ links to the Releases page.
 
 ### Themes
 
-The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default plus shelves of quiet and lively ones) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
+The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default first) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
 
 The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme from the same cards, for a person still on Default.
 

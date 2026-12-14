@@ -102,7 +102,7 @@ On it, in this turn:
 
 The page shows a getting-ready screen from the click until the resume lands, then the skill's own starting screen until its first payload — so resume first, and post before anything slow; an `activity` line says what you are doing meanwhile.
 
-If `skill` is not in the table below, say so on the page and stay the dashboard.
+A `workflow: "local-skill"` launch is a skill the repository keeps for itself (`skill` its name, `local` its folder, `input` its argument), never in the table below: hand it over the same way. Run `resume`, read <D>/notes/local-skill.md, then read `skillFile` with your file-read tool (never `~/.agents/skills/<skill>/`, whatever its name) and follow it as those notes say. Any other `skill` not in the table below: say so on the page and stay the dashboard.
 
 | skill | workflow | | skill | workflow |
 | --- | --- | --- | --- | --- |
@@ -124,38 +124,15 @@ A handoff chip's **Pick it up here** sends `__pickup` with `resume`, `skillFile`
 
 ## A delete arrives
 
-The ✕ on a picker chip asks for that spec to go, after a two-step confirm on the page: a `__delete` action with `spec`. The page never deletes; you do, through the console's checked command, never your own `rm`:
-
-1. `node "<D>/console.mjs" delete-spec --spec <action.spec>` from the project root. Exit 0 → `{ ok, removed }`. Exit 3 → refused, `message` says why (not `specs/<name>`, a link, missing); nothing was touched.
-2. `node "<D>/console.mjs" open --resume <sid> --no-open --workflow dashboard`, which rescans `specs/`.
-3. Post the menu again with `--wait`; the note says what was deleted, or why it was not. Stay the dashboard.
-
-A `fixed` or `upgraded` spec is deleted after one confirm on the page (its own Delete button, no name to type); your steps are the same.
-
-A handoff's Delete is the same `__delete` with `handoff` (an id) instead of `spec`: run `node "<D>/console.mjs" delete-handoff --handoff <action.handoff>`, then steps 2 and 3.
+The ✕ on a picker chip (after a two-step confirm on the page; a `fixed` or `upgraded` spec's own Delete button after one) sends `__delete` with `spec`, or with `handoff` for a handoff. No hop: you stay the dashboard and delete through the console's checked command (`delete-spec`, or `delete-handoff` for a handoff), never your own `rm`, then rescan and post the menu again. Steps: console-launches.md, A delete.
 
 ## A Learning action arrives
 
-The Learning row and banner send a `__learning` action with `do`. It is no hop: no `resume`, you stay the dashboard. Run `node "<S>/lessons.mjs"` (`<S>`: scripts/ beside this SKILL.md) as `references/lessons.md` says:
-
-- `switch-on`: `switch on`; when it returns `offerLogMove`, say so in the next menu's `note` ("To move the failure log into lessons: More, then Move the failure log into lessons."). The dashboard shows no question, so never ask it here.
-- `switch-off`: `switch off`.
-- `move-log`: `list --log-all`, then the card below.
-- `remove`: `remove --confirm` (the page already asked).
-- `tidy`: while Learning is On, `tidy-input`, then up to 10 proposals, each `note --type tidy --change merge|reword|retire|move --targets <ids> --reason "<one sentence>" --skill dashboard` (`--text` for a merge or reword, `--area` for a move; one change each, nothing for lessons that are fine). A retire's reason is what you saw: git marks it and the code no longer does this, or `followed` 0 and none in 90 days (a hint only, never alone for a lesson that is not marked). Then the `review` check step with `check-input --tidy`, `list --check <checkId>` and the card below. No proposals: say so in the menu's `note`. In `decide`'s results a tidy-up's `outOfDate` is gone (its lesson changed since), and `applied` and `left` need no follow-up.
-- `review`: the check step from `references/lessons.md` End (check-input, the checker, check-record), with an `activity` line ("Checking 4 lessons") posted while it runs, then `list --check <checkId>` (`list` when there was nothing to check), then the card below. While the state is `not-set-up`, `list --first-ask` instead: a `firstAsk` goes up as the reference's The first ask card (never `decide --file` before it), then `decide --first-ask yes` or `decide --first-ask no --skill dashboard`; on Yes, the card below from the list it returns.
-
-The card: post `list`'s `card` as one `lessons` item with `--wait` (the page shows it over the menu; give it a new `id` when an earlier lessons card is in the session). Write the reply's `Decisions:` JSON to a file in the session folder, adding what End step 6 says a choice still needs, run `decide --file <that file>`, and handle its results as End step 7 does. An empty `card` needs no post. The lessons card is the only question the dashboard shows: where End says to ask (a Move's `why` and `about`, or once more for an item), take `about` from the files the line names and post that row again as a new lessons card with the choices `Reword and move` and `Leave` (other rows: their own choices), its `note` saying what is needed.
-
-Then `node "<D>/console.mjs" open --resume <sid> --no-open --workflow dashboard` to rescan, and post the menu again with `"settle":true` and `--wait`, its note saying what changed (after the card, `decide`'s `closing` line). Never stage or commit.
+The Learning row and banner send a `__learning` action with `do`. No hop: you stay the dashboard and run `node "<S>/lessons.mjs"` (`<S>`: scripts/ beside this SKILL.md) as `references/lessons.md` says. Steps: console-launches.md, A Learning action.
 
 ## A strength suggestion arrives
 
-The loop setup's **Suggest for me** sends `__loopSuggest` with `id`, `spec`, `phases` (`[{ n, name }]`, the phases left) and `strengths` (the words mapped for the loop's agent). No hop: you stay the dashboard and the setup screen stays up. The page gives up after two minutes, so answer before anything else:
-
-1. Read `<spec>/overview.md` and each phase file in `phases`: its tasks, the files it touches, what later phases build on it.
-2. Pick one word per phase, from `strengths` only: `thrifty` for small, mechanical or copy-only work; `balanced` for an ordinary feature; `best` for tricky logic, a wide refactor, security, concurrency or data migrations. `""` (Match my session) when none fits.
-3. Post with `--wait`: `{"loopSuggest":{"id":"<the send's id>","spec":"<spec>","picks":[{"n":1,"strength":"thrifty","why":"Label and copy changes only."}]},"agent":{"status":"waiting"}}`, one pick per phase, `why` one plain line the person reads under the row. The page fills the rows; the person can still change any of them.
+The loop setup's **Suggest for me** sends `__loopSuggest` with `id`, `spec`, `phases` and `strengths`. No hop: you stay the dashboard, and the page gives up after two minutes, so answer before anything else. Steps: console-launches.md, A strength suggestion.
 
 ## Coming back from another skill
 

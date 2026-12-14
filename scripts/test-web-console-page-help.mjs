@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, tempProject, textOf, drawn, fillBox, itemCard, boxValue, skipWake } from "./page-test-helpers.mjs";
-import { HOME, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
+import { HOME, THEMES_DIR, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { HELP_TABS } from "../src/web-console/public/help.js";
 import { CATALOG_GROUPS, SKILL_CATALOG } from "../src/web-console/public/answers.js";
 import { GONE_AFTER_MS } from "../src/web-console/public/screens/core.js";
@@ -35,6 +35,17 @@ function savedLooks(t, looks) {
   else fs.rmSync(LOOKS_FILE, { force: true });
   t.after(() => fs.rmSync(LOOKS_FILE, { force: true }));
 }
+
+// Themes of the person's own for one test, in Yours (THEMES_DIR), gone after it.
+function stageYours(t, files) {
+  fs.rmSync(THEMES_DIR, { recursive: true, force: true });
+  fs.mkdirSync(THEMES_DIR, { recursive: true });
+  for (const [name, theme] of Object.entries(files)) fs.writeFileSync(path.join(THEMES_DIR, name), JSON.stringify(theme));
+  t.after(() => fs.rmSync(THEMES_DIR, { recursive: true, force: true }));
+}
+const DEFAULT_THEME_FILE = JSON.parse(fs.readFileSync(new URL("../src/web-console/themes/builtin/default.json", import.meta.url), "utf8"));
+// A theme drawn for light only: no built-in is one any more.
+const DAY_ONLY = { format: 1, name: "Day Only", light: { colors: DEFAULT_THEME_FILE.light.colors } };
 
 const RELEASES_URL = "https://github.com/jparkerweb/plan2code/releases/";
 
@@ -202,6 +213,7 @@ test("the Welcome shows on a first dashboard, saves that it was seen, and Help's
 
 test("the Welcome walks a person who never picked a theme through Light or dark, a theme and a last step, saving each choice at once", async (t) => {
   savedLooks(t, null);
+  stageYours(t, { "day-only.json": DAY_ONLY });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
   await toTheDashboard(s);
   const welcome = s.page.locator("#welcome-modal");
@@ -227,19 +239,24 @@ test("the Welcome walks a person who never picked a theme through Light or dark,
   const cards = s.page.locator("#welcome-theme-list .theme-card");
   await cards.first().waitFor();
   const names = await s.page.locator("#welcome-theme-list .theme-card-name").allInnerTexts();
-  assert.deepEqual(names.slice(0, 4), ["Default", "Campfire", "Arcade", "Pixel Garden"]);
+  assert.deepEqual(names.slice(0, 4), ["Default", "Outrun", "Evergreen", "Fjord"]);
   assert.equal(names.includes("Phosphor") || names.includes("High Contrast"), false, "the removed themes are gone");
   assert.equal(await s.page.locator('#welcome-theme-list .theme-card[aria-checked="true"]').getAttribute("data-theme-id"), "builtin/default");
   await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/campfire"]').click();
   assert.ok(await until(async () => (await saved()).themeId === "builtin/campfire"), "Campfire was saved");
   await s.page.locator("#welcome-theme-detail").filter({ hasText: "Campfire: Warm and soft" }).waitFor();
   // A one-half theme says so, and the page wears its half.
-  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/pixel-garden"]').click();
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="yours/day-only.json"]').click();
   await s.page.locator("#welcome-theme-detail").filter({ hasText: "drawn for light only" }).waitFor();
-  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "light")), "Pixel Garden forced the light half");
+  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "light")), "Day Only forced the light half");
+  // Pixel Garden has both halves, so the page goes back to the Dark picked in step 1.
+  await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/pixel-garden"]').click();
+  assert.ok(await until(async () => (await saved()).themeId === "builtin/pixel-garden"), "Pixel Garden was saved");
+  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "dark")), "Pixel Garden follows the Dark picked");
+  assert.ok(await until(async () => !(await textOf(s.page.locator("#welcome-theme-detail"))).includes("drawn for")), "no one-half note");
   // The arrows move between the cards.
   await s.page.keyboard.press("ArrowLeft");
-  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/arcade");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/blueprint");
   await welcome.getByRole("button", { name: "Next", exact: true }).click();
 
   // Step 3: the card width, Ultra wide (the default) marked, saved as picked.
@@ -257,7 +274,7 @@ test("the Welcome walks a person who never picked a theme through Light or dark,
 
   // Step 4: the summary, the Moving art switch, and Start building.
   await s.page.locator("#welcome-progress").filter({ hasText: "Step 4 of 4" }).waitFor();
-  assert.match(await textOf(s.page.locator("#welcome-ready-summary")), /^Pixel Garden, light only, Wide cards\./);
+  assert.match(await textOf(s.page.locator("#welcome-ready-summary")), /^Pixel Garden, dark, Wide cards\./);
   assert.equal(await welcome.getByRole("button", { name: "Skip and start building" }).isVisible(), false);
   await welcome.getByRole("checkbox", { name: "Let the theme's art move" }).uncheck();
   assert.ok(await until(async () => (await saved()).movingArt === false), "Moving art off was saved");
@@ -345,7 +362,8 @@ test("the setup's last step offers the highlight colors under a theme that uses 
   await welcome.getByRole("button", { name: "Back", exact: true }).click();
   await s.page.locator('#welcome-theme-list .theme-card[data-theme-id="builtin/pixel-garden"]').click();
   assert.ok(await until(async () => (await saved()).themeId === "builtin/pixel-garden"));
-  assert.ok(await until(() => s.page.evaluate(() => document.documentElement.dataset.theme === "light")), "the server has answered for Pixel Garden");
+  // Its own gold highlight (light or dark half) is on the page once the server has answered.
+  assert.ok(await until(() => s.page.evaluate(() => ["#7a4f00", "#f2c94c"].includes(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()))), "the server has answered for Pixel Garden");
   await welcome.getByRole("button", { name: "Next", exact: true }).click();
   await welcome.getByRole("button", { name: "Next", exact: true }).click();
   await row.waitFor({ state: "hidden" });
@@ -387,13 +405,16 @@ test("What's New shows once after an update, saves the version on close, and sta
   await dlg.waitFor({ state: "hidden" });
 });
 
-test("What's New's Pick a theme opens the setup on Light or dark, for someone updating from before it existed", async (t) => {
-  savedLooks(t, { welcomeSeen: true });
+test("What's New's Pick a theme opens the setup on Light or dark", async (t) => {
+  // Seen the release just before the note that carries the button, so the
+  // dialog lists that note whichever release is the latest.
+  const withSetup = WHATS_NEW.find((e) => e.items.some((i) => i.action === "setup"));
+  const [major, minor] = withSetup.version.split(".").map(Number);
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: `${major}.${minor - 1}.0` });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
   await toTheDashboard(s);
   const dlg = s.page.locator("#whats-new-modal");
   await dlg.waitFor();
-  assert.equal(await textOf(s.page.locator("#whats-new-title")), latestNotes(CONSOLE_VERSION)[0].title, "only the latest note for an update from before What's New");
   await dlg.getByRole("button", { name: "Pick a theme" }).click();
   await dlg.waitFor({ state: "hidden" });
   const welcome = s.page.locator("#welcome-modal");

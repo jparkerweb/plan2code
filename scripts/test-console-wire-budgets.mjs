@@ -39,13 +39,14 @@ export const BUDGETS = {
     "handoff.md": 300,
     "implement.md": 6416, // raised by the Changes tab's lines only
     "init.md": 300,
+    "local-skill.md": 1700, // its written size (1,480 bytes) plus 10 percent, rounded up to the next 100
     "loop.md": 11857, // raised by the failed report's nextStep line's and the Changes tab line's bytes only
     "pathfinder.md": 2622, // raised by the UI prototype line's bytes only
     "plan.md": 1023, // raised by the UI prototype line's bytes only
     "pr-prep.md": 4500,
     "quick-task.md": 5238, // raised by the UI prototype line's, the prototype recap line's, the prototype archive wording's, the lessons card line's, the Changes tab lines' and the post-build cards' nothingYet bytes only
     "review-loop.md": 4000, // its written size (3,564 bytes) plus 10 percent, rounded up to the next 100
-    "review.md": 1190, // raised by the lessons card line's bytes, then the Review Loop pointer line's bytes only
+    "review.md": 1700, // raised by the lessons card line's bytes, the Review Loop pointer line's, then the Review again verdict (1,457 bytes, plus 10 percent)
     "revise-plan.md": 1422, // raised by the UI prototype line's bytes only
     "test.md": 5540, // raised by the lessons card line's bytes only
     "themes.md": 1500, // its written size (1,304 bytes) plus 10 percent, rounded up to the next 100

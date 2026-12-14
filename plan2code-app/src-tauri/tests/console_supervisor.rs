@@ -92,28 +92,6 @@ fn console(project: &Path, args: &[&str], stdin: &str) {
     );
 }
 
-/// The page a session's address signs in to, as a browser gets it.
-fn page_at(url: &str) -> String {
-    const SIGN_IN: &str = r#"
-        const url = process.argv[1];
-        const first = await fetch(url, { redirect: "manual" });
-        const cookie = first.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-        const next = new URL(first.headers.get("location") ?? "", url);
-        console.log(await (await fetch(next, { headers: { cookie } })).text());
-    "#;
-    let output = Command::new("node")
-        .args(["--input-type=module", "-e", SIGN_IN, url])
-        .output()
-        .expect("fetch the page");
-    let page = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(
-        page.contains("\"inApp\":"),
-        "no page state at {url}: {page} {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    page
-}
-
 /// The detached server can take a beat to bind or die; ask until `want` holds.
 fn until_health(sup: &ConsoleSupervisor, want: bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -172,33 +150,70 @@ fn a_killed_console_is_dead_and_restarts() {
     sup.stop().expect("stop");
 }
 
+/// What the console's `GET /state` says about `inApp`, signed in with the
+/// session's own link (`http://127.0.0.1:<port>/s/<token>/`): `None` when the
+/// server did not answer or the frame has no such field.
+fn state_in_app(url: &str) -> Option<bool> {
+    use std::io::Read;
+    let rest = url.strip_prefix("http://127.0.0.1:")?;
+    let (port, path) = rest.split_once('/')?;
+    let token = path.strip_prefix("s/")?.trim_end_matches('/');
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>().ok()?)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let request = format!(
+        "GET /state HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nCookie: p2c_console_{port}={token}\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).ok()?;
+    let body = response.split_once("\r\n\r\n")?.1;
+    let frame: serde_json::Value = serde_json::from_str(body).ok()?;
+    frame.get("inApp")?.as_bool()
+}
+
 #[test]
-fn a_console_the_app_started_or_brought_back_knows_it_is_in_the_app() {
+fn a_console_the_app_starts_or_restarts_says_it_is_in_the_app() {
     let Some(project) = setup() else { return };
     let origin = app_origin().to_string();
-    let in_app = |sup: &ConsoleSupervisor| {
-        assert!(until_health(sup, true), "the console URL never answered");
-        page_at(&sup.session().url).contains("\"inApp\":true")
-    };
-
     let mut sup = ConsoleSupervisor::start(project.clone(), origin.clone()).expect("start");
-    assert!(in_app(&sup), "a dashboard the app opened");
+    assert!(until_health(&sup, true), "the console URL never answered");
+    assert_eq!(
+        state_in_app(&sup.session().url),
+        Some(true),
+        "a console the app started serves the app's window"
+    );
+
+    // The reconnect path: the agent that opened the console is gone, so the
+    // app's own `open` starts the server, without the agent's variables.
     kill_pid(sup.session().pid);
     assert!(
         until_health(&sup, false),
-        "the killed console still answers"
+        "a killed console still looked alive"
     );
-    assert!(sup.restart_if_dead().expect("restart"), "nothing restarted");
-    assert!(in_app(&sup), "a session the app brought back");
+    assert!(sup.restart_if_dead().expect("restart"));
+    assert!(
+        until_health(&sup, true),
+        "the restarted console never answered"
+    );
+    assert_eq!(
+        state_in_app(&sup.session().url),
+        Some(true),
+        "the restarted console still serves the app's window, so the Loop boxes stay on"
+    );
     sup.stop().expect("stop");
 
-    let mut setup_page =
-        ConsoleSupervisor::start_with_workflow(project, origin, SETUP).expect("start setup");
+    let mut setup_page = ConsoleSupervisor::start_with_workflow(project, origin, SETUP)
+        .expect("start the setup page");
     assert!(
-        !in_app(&setup_page),
-        "the setup page has no agent behind it"
+        until_health(&setup_page, true),
+        "the setup page never answered"
     );
-    setup_page.stop().expect("stop setup");
+    assert_eq!(
+        state_in_app(&setup_page.session().url),
+        Some(true),
+        "and so does the setup page, though no agent stands behind it"
+    );
+    setup_page.stop().expect("stop the setup page");
 }
 
 #[test]

@@ -96,12 +96,12 @@ test("a broken theme is never applied", async (t) => {
   // Built-in first, then Yours A to Z.
   const builtins = await s.page.locator("#theme-list-builtin .theme-card .theme-card-name").allInnerTexts();
   assert.deepEqual(builtins, [
-    "Default", "Campfire", "Arcade", "Pixel Garden",
-    "Slate", "Graphite", "Paper", "Solstice", "Fjord", "Evergreen", "Groove", "Mirage", "Blueprint", "Skyline",
-    "Meadow", "Tidepool", "Canopy", "Maplewood", "Bamboo Grove",
-    "Honeybee", "Winter Wonderland", "Book Nook", "Sweater Weather", "Boba", "Rubber Duck", "Toadstool", "Lo-Fi", "Up and Away", "Lanterns",
-    "Warcamp", "Dragon Hoard", "Elvenwood", "Deep Forge", "Wizard Tower", "Alchemist", "Crypt", "Faerie Ring", "Tavern", "Old Map",
-    "Ink Wave", "Rosewood", "Macaron", "Sakura", "Nightshade", "Deep Sea", "Aurora", "Orbit", "Outrun",
+    "Default", "Outrun", "Evergreen", "Fjord", "Blueprint", "Pixel Garden", "Graphite", "Mirage",
+    "Skyline", "Elvenwood", "Honeybee", "Canopy", "Paper", "Solstice", "Arcade", "Tidepool",
+    "Groove", "Meadow", "Campfire", "Boba", "Slate", "Toadstool", "Winter Wonderland", "Maplewood",
+    "Bamboo Grove", "Book Nook", "Sweater Weather", "Rubber Duck", "Lo-Fi", "Up and Away", "Lanterns", "Rosewood",
+    "Warcamp", "Dragon Hoard", "Orbit", "Deep Forge", "Wizard Tower", "Alchemist", "Tavern", "Crypt",
+    "Old Map", "Macaron", "Sakura", "Nightshade", "Deep Sea", "Aurora", "Faerie Ring", "Ink Wave",
   ]);
   const yours = await s.page.locator("#theme-list-yours .theme-card .theme-card-name").allInnerTexts();
   assert.deepEqual(yours, ["Forest", "Neon Night"]);
@@ -253,12 +253,12 @@ test("a card click applies with Undo", async (t) => {
   assert.equal(await card(s, "builtin/default").getAttribute("aria-checked"), "true");
 
   // From the keyboard: arrows move between the cards, Enter applies, and focus
-  // stays on the card through the redraw the server's answer brings. Outrun
-  // is the last built-in, so the next card is the first of Yours.
+  // stays on the card through the redraw the server's answer brings. Ink
+  // Wave is the last built-in, so the next card is the first of Yours.
   await card(s, "builtin/default").focus();
   await s.page.keyboard.press("ArrowRight");
-  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/campfire");
-  await card(s, "builtin/outrun").focus();
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/outrun");
+  await card(s, "builtin/ink-wave").focus();
   await s.page.keyboard.press("ArrowRight");
   assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "yours/forest.json");
   await s.page.keyboard.press("Enter");
@@ -266,7 +266,7 @@ test("a card click applies with Undo", async (t) => {
   await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
   await s.page.waitForFunction(() => document.activeElement && document.activeElement.dataset.themeId === "yours/forest.json");
   await s.page.keyboard.press("ArrowLeft");
-  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/outrun", "the arrows still work after the redraw");
+  assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/ink-wave", "the arrows still work after the redraw");
 });
 
 test("a Themes skill draft goes up live, and Use Default takes it down", async (t) => {
@@ -331,7 +331,11 @@ test("the Themes picture card shows the Attach file row only when marked attach"
 });
 
 test("a theme card is a large mini-page of its theme", async (t) => {
-  stageThemes(t, { "forest.json": FOREST, "night-only.json": { format: 1, name: "Night Only", dark: FOREST.dark } });
+  stageThemes(t, {
+    "forest.json": FOREST,
+    "night-only.json": { format: 1, name: "Night Only", dark: FOREST.dark },
+    "day-only.json": { format: 1, name: "Day Only", light: FOREST.light },
+  });
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await lightPage(s);
   await openAppearance(s);
@@ -346,9 +350,10 @@ test("a theme card is a large mini-page of its theme", async (t) => {
   assert.match(await styleOf(part("builtin/campfire", "text"), "font-family"), /^"?Nunito/, "the body font");
   assert.equal(await card(s, "builtin/campfire").locator(".theme-mini-dot").count(), 3);
   assert.equal(await styleOf(part("builtin/campfire", "dot").first(), "background-color"), "rgb(61, 110, 47)", "the done color");
-  assert.equal(await card(s, "builtin/pixel-garden").locator(".theme-tag").innerText(), "Light only");
+  assert.equal(await card(s, "yours/day-only.json").locator(".theme-tag").innerText(), "Light only");
   assert.equal(await card(s, "builtin/campfire").locator(".theme-tag").count(), 0);
-  assert.match(await card(s, "builtin/pixel-garden").getAttribute("aria-label"), /, light only/, "the tag is read out too");
+  assert.equal(await card(s, "builtin/pixel-garden").locator(".theme-tag").count(), 0, "Pixel Garden has both halves");
+  assert.match(await card(s, "yours/day-only.json").getAttribute("aria-label"), /, light only/, "the tag is read out too");
   assert.match(await image("yours/forest.json", "art"), /none/, "a theme of Yours without art");
   assert.match(await styleOf(card(s, "builtin/pixel-garden").locator(".theme-card-face"), "background-image"), /gradient/, "the page gradient");
   assert.equal(await styleOf(part("builtin/campfire", "art"), "transform"), "matrix(0.25, 0, 0, 0.25, 0, 0)", "art shrunk with the page");

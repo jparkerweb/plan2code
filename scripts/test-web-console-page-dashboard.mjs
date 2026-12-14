@@ -1097,6 +1097,24 @@ test("under the app, Implement's Loop box is enabled, grays the Review box and s
   assert.equal(await main.getByRole("button", { name: "Set up Implementation Loop" }).count(), 0);
 });
 
+test("each checkbox on Implement's and Review's cards has its icon before the words", async (t) => {
+  const { s, main } = await openLoopMenu(t, { inApp: true });
+  for (const id of ["ci-review", "ci-loop"]) {
+    assert.equal(await s.page.locator(`symbol#${id}`).count(), 1, `${id} is drawn in the icon sheet`);
+  }
+  // The icon a checkbox's label draws, which sits between the box and its text.
+  const iconOf = (name) =>
+    main.getByRole("checkbox", { name }).evaluate((input) => input.nextElementSibling?.querySelector("use")?.getAttribute("href") ?? null);
+
+  await openPane(main, "/plan2code-3-implement");
+  assert.equal(await iconOf(REVIEW_BOX), "#ci-review", "a magnifying glass before Review");
+  assert.equal(await iconOf(IMPLEMENT_LOOP_BOX), "#ci-loop", "looping arrows before Loop");
+  await backToMenu(main);
+
+  await openPane(main, "/plan2code-review");
+  assert.equal(await iconOf(REVIEW_LOOP_BOX), "#ci-loop", "the same arrows on Review's card");
+});
+
 test("under the app, Start on Implement with Loop ticked opens the Implementation Loop setup for the picked spec", async (t) => {
   const { s, main } = await openLoopMenu(t, { inApp: true });
   await openPane(main, "/plan2code-3-implement");
@@ -1183,4 +1201,116 @@ test("while a loop runs, both Loop boxes are grayed with the running line", asyn
     await reason.waitFor({ state: "detached" });
     await backToMenu(main);
   }
+});
+
+// A set-up project carrying the repository's own skills: two in
+// .claude/skills/ (one whose name is markup) and one in .agents/skills/.
+const LOCAL_PROJECT = {
+  "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
+  ".claude/skills/demo/SKILL.md": '---\nname: demo\ndescription: Runs the demo.\nargument-hint: "[a file]"\n---\n\n# demo\n',
+  ".claude/skills/markup/SKILL.md": "---\nname: <b>bold</b>\ndescription: A name that looks like HTML.\n---\n\n# markup\n",
+  ".agents/skills/other/SKILL.md": "---\nname: other\ndescription: Another one.\n---\n\n# other\n",
+};
+
+test("local skills show first on the dashboard and the rail as text, and Start sends a local-skill launch with the input", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(LOCAL_PROJECT) });
+  const main = await toTheMenu(s);
+
+  const groups = main.locator(".dash-group");
+  await groups.first().waitFor();
+  assert.equal(await groups.first().locator(".dash-group-title").textContent(), "Local skills", "the Local skills group comes first");
+  const cards = groups.first().locator(".dash-card");
+  assert.equal(await cards.count(), 3, "one card per local skill");
+  // The markup name is drawn as its characters, never as a <b>.
+  const markup = cards.filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/markup$/ }) });
+  assert.equal(await textOf(markup.locator(".dash-card-title")), "<b>bold</b>");
+  assert.equal(await main.locator(".dash-group b").count(), 0, "no element made from a skill's name");
+
+  const rail = s.page.locator("#sidebar");
+  assert.equal(await rail.locator(".rail-group").first().locator(".rail-title").textContent(), "Local skills", "the rail's first group is Local skills");
+  assert.equal(await rail.locator(".rail-group").first().locator(".rail-item").count(), 3);
+
+  // Its Start pane offers the input box, with the skill's argument-hint as the placeholder.
+  await cards.filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/demo$/ }) }).click();
+  const box = main.getByRole("textbox", { name: "Starting input (optional)" });
+  assert.equal(await box.getAttribute("placeholder"), "[a file]");
+  await box.fill("  the README  ");
+  await main.getByRole("button", { name: "Start demo" }).click();
+
+  const got = collect(s);
+  const launch = got.actions.find((a) => a.i === "__launch");
+  assert.ok(launch, `the send carries a launch: ${JSON.stringify(got.actions)}`);
+  assert.deepEqual(
+    { workflow: launch.workflow, local: launch.local, skill: launch.skill, input: launch.input, spec: launch.spec },
+    { workflow: "local-skill", local: ".claude/skills/demo", skill: "demo", input: "the README", spec: undefined }
+  );
+  assert.match(got.resume, /--workflow local-skill$/, `the resume opens the local-skill workflow: ${got.resume}`);
+});
+
+// A local skill's Start is the same send as a built-in's, so it follows the
+// agent the same way: dropped, the menu comes back; closed, the button is off.
+test("a local skill's Start comes back when the agent drops it and is off once the agent closes, with the typed input kept", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(LOCAL_PROJECT), env: { PLAN2CODE_IN_APP: "1" } });
+  const main = await toTheMenu(s);
+  const app = await frameInFakeApp(s);
+  const pick = () => main.locator(".dash-card").filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/demo$/ }) }).click();
+  const box = main.getByRole("textbox", { name: "Starting input (optional)" });
+  const start = main.getByRole("button", { name: "Start demo" });
+  await pick();
+  await box.fill("the README");
+  await start.click();
+  await main.getByRole("heading", { name: /^Waking up / }).waitFor();
+  collect(s);
+  s.post(MENU);
+  await s.page.locator("#banner").getByText("demo did not start. Pick it again when you are ready.").waitFor();
+
+  await pick();
+  assert.equal(await box.inputValue(), "the README");
+  assert.equal(await start.isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".confirm-closed").waitFor();
+  assert.equal(await start.isDisabled(), true, "no agent to run it");
+  assert.equal(await box.inputValue(), "the README");
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await main.locator(".confirm-closed").waitFor({ state: "detached" });
+  assert.equal(await start.isDisabled(), false, "a fresh agent takes picks again");
+});
+
+test("a project with no local skills shows no Local skills group on the dashboard or the rail", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  const main = await toTheMenu(s);
+  await main.locator(".dash-group").first().waitFor();
+  const titles = await main.locator(".dash-group-title").allTextContents();
+  assert.ok(titles.length > 0 && !titles.includes("Local skills"), `no Local skills group: ${titles.join(", ")}`);
+  const rail = await s.page.locator("#sidebar .rail-title").allTextContents();
+  assert.ok(rail.length > 0 && !rail.some((r) => r.includes("Local skills")), `no Local skills on the rail: ${rail.join(", ")}`);
+});
+
+test("a local skill named like a built-in lights only its own card and rail item when picked and launched", async (t) => {
+  const project = tempProject({
+    ...DRAFT_PROJECT,
+    ".claude/skills/plan2code-1-plan/SKILL.md": "---\nname: plan2code-1-plan\ndescription: The repository's own plan skill.\n---\n\n# plan\n",
+  });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
+  const main = await toTheMenu(s);
+  const rail = s.page.locator("#sidebar");
+  const localRail = rail.locator(".rail-group").first().locator(".rail-item");
+  await localRail.first().waitFor();
+  const builtinRail = rail.locator(".rail-item").filter({ has: s.page.locator("span", { hasText: /^Plan$/ }) });
+
+  // Picked from the rail: only the local item is current, and the Start pane is the local one.
+  await localRail.first().click();
+  await main.getByRole("textbox", { name: "Starting input (optional)" }).waitFor();
+  assert.equal(await localRail.first().getAttribute("aria-current"), "true", "the local rail item is picked");
+  assert.equal(await rail.locator('.rail-item[aria-current="true"]').count(), 1, "no built-in rail item is picked with it");
+  assert.equal(await builtinRail.count(), 1, "the built-in Plan rail item is drawn");
+
+  await main.getByRole("button", { name: "Start plan2code-1-plan" }).click();
+  const got = collect(s);
+  const launch = got.actions.find((a) => a.i === "__launch");
+  assert.deepEqual({ workflow: launch.workflow, local: launch.local, spec: launch.spec }, { workflow: "local-skill", local: ".claude/skills/plan2code-1-plan", spec: undefined });
+  // Only the local item shows as starting; the built-in Plan item does not.
+  await rail.locator(".rail-mark.staged").first().waitFor();
+  assert.equal(await rail.locator(".rail-mark.staged").count(), 1, "one rail item is starting");
+  assert.equal(await builtinRail.locator(".rail-mark.staged").count(), 0, "the built-in Plan item is not starting");
 });

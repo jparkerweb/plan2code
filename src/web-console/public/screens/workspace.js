@@ -78,6 +78,25 @@ const BROWSE_UNAVAILABLE = "Browse is not available here: type or paste the path
 // The folder whose Remove is waiting on its inline confirm, by id.
 let wsConfirm = null;
 
+// Why a folder's Open folder press opened nothing, by id, shown as a mark on
+// its row until the dialog opens again or the next press works.
+const openFailed = new Map();
+
+// Folders whose Open folder just worked, by id: the button reads "Opened" and
+// stays disabled for a moment, so a window opening behind the browser does
+// not draw a second press.
+const openedNow = new Set();
+const OPENED_MS = 1500;
+
+// Folders whose Open folder request is still on its way, by id.
+const openingNow = new Set();
+
+const OPEN_REFUSED = {
+  missing: "This folder could not open: it is no longer on disk.",
+  "no-opener": "This folder could not open: the console is not on this computer's screen.",
+  unknown: "This folder could not open: it is no longer in the list.",
+};
+
 let wsBusy = false;
 
 export async function openWorkspace() {
@@ -87,6 +106,7 @@ export async function openWorkspace() {
     if (res.ok) page.wsFrame = await res.json();
   } catch {}
   wsConfirm = null;
+  openFailed.clear();
   setAddMsg("");
   renderWorkspace();
   if (!dlg.open) dlg.showModal();
@@ -112,7 +132,9 @@ export function renderWorkspace() {
     list.replaceChildren(...folders.map(workspaceRow));
   }
   folders.forEach((f, i) => paintWorkspaceRow(list.children[i], f));
-  $("workspace-browse").hidden = Boolean(page.wsFrame && page.wsFrame.remote);
+  const remote = Boolean(page.wsFrame && page.wsFrame.remote);
+  $("workspace-browse").hidden = remote;
+  for (const b of list.querySelectorAll(".ws-open")) b.hidden = remote;
   $("workspace-scope").textContent = workspaceScopeText();
   // The loop's agents were started with this workspace; changing it now would
   // reach nobody (FR-15). Reading and copying paths stays.
@@ -134,6 +156,31 @@ function workspaceRow(f) {
   const pathRow = el("div", "ws-path-row");
   const code = el("code", "ws-path");
   pathRow.appendChild(code);
+  // Open folder: the server shows it in File Explorer, Finder or the file
+  // manager, by id. Hidden when the session looks remote, as Browse… is.
+  const reveal = el("button", "btn sm ws-open", "Open folder");
+  reveal.type = "button";
+  reveal.title = "Show this folder in File Explorer, Finder or your file manager";
+  reveal.addEventListener("click", async () => {
+    reveal.disabled = true;
+    openingNow.add(f.id);
+    const { status, body } = await postJson("workspace/open", { id: f.id });
+    openingNow.delete(f.id);
+    reveal.disabled = false;
+    if (status === 200 && body.ok !== false) {
+      openFailed.delete(f.id);
+      openedNow.add(f.id);
+      setTimeout(() => {
+        openedNow.delete(f.id);
+        renderWorkspace();
+      }, OPENED_MS);
+    } else if (status === 200) {
+      const why = String(body.reason || "nothing opened it.");
+      openFailed.set(f.id, `This folder could not open: ${why.charAt(0).toLowerCase() + why.slice(1)} Copy the path and open it yourself.`);
+    } else openFailed.set(f.id, OPEN_REFUSED[body.reason] || "This folder could not open. Try again.");
+    renderWorkspace();
+  });
+  pathRow.appendChild(reveal);
   const copy = el("button", "btn sm", "Copy path");
   copy.type = "button";
   copy.addEventListener("click", async () => {
@@ -231,6 +278,9 @@ function paintWorkspaceRow(li, f) {
   const missing = (page.wsFrame.missing || []).includes(f.id);
   const issue = (page.wsFrame.issues || []).find((x) => x.name === f.name);
   li.classList.toggle("is-missing", missing);
+  const reveal = li.querySelector(".ws-open");
+  reveal.disabled = missing || openingNow.has(f.id) || openedNow.has(f.id);
+  reveal.textContent = openedNow.has(f.id) ? "Opened" : "Open folder";
   li.querySelector(".ws-chip").textContent = "@" + f.name;
   li.querySelector(".ws-path").textContent = f.path;
   for (const input of li.querySelectorAll("input[data-field]")) {
@@ -240,6 +290,7 @@ function paintWorkspaceRow(li, f) {
   const marks = li.querySelector(".ws-marks");
   marks.replaceChildren();
   if (missing) marks.appendChild(el("p", "ws-mark is-missing", "This folder no longer exists"));
+  if (openFailed.has(f.id)) marks.appendChild(el("p", "ws-mark is-issue ws-open-failed", openFailed.get(f.id)));
   if (issue) {
     marks.appendChild(el("p", "ws-mark is-issue", "The agent cannot read this yet: " + issue.reason));
     if (issue.hint) {

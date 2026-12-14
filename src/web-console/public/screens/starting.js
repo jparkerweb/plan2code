@@ -4,7 +4,7 @@ import { page, redraw } from "../state.js";
 import { el, approvalTip } from "../render.js";
 import { startPose, startingHint, staleLaunchFeedback, workflowTitle } from "../answers.js";
 import { continueButton, newSessionButton } from "../continue-button.js";
-import { skillByName } from "../skills.js";
+import { isGeneric, skillByName } from "../skills.js";
 import { agentAdrift, agentClosed, doingNow, docs, loopDriving } from "../selectors.js";
 import { skyStars } from "../art.js";
 
@@ -110,7 +110,8 @@ function posePane(main, cls, workflow) {
 // while the hint points at the terminal, which narrates the same hand-off.
 export function renderLaunching(main) {
   const l = page.local.launching || {};
-  const pane = posePane(main, "launching", l.skill && skillByName(l.skill)?.workflow);
+  // A local skill's name may match a built-in's; its pose is the generic one.
+  const pane = posePane(main, "launching", l.local ? "local-skill" : l.skill && skillByName(l.skill)?.workflow);
 
   const stale = staleLaunchFeedback(l.title, agentAdrift(), page.inApp, agentClosed(), !page.pendingResult);
   pane.appendChild(el("p", "card-kicker", stale ? stale.kicker : "On it"));
@@ -177,6 +178,8 @@ function startingElapsed() {
 // itself. The status line beside Planny says the same (core.js renderStatus).
 function renderStartingStuck(main) {
   const title = workflowTitle(page.S.workflow);
+  // A local skill's card carries the skill's own name, which this page never heard.
+  const card = isGeneric(page.S.workflow) ? "it" : title;
   const closed = agentClosed();
   const pane = posePane(main, "launching start-stuck", page.S.workflow);
   pane.appendChild(el("p", "card-kicker", page.gone ? "Not connected" : closed ? "The agent has closed" : "Taking longer than usual"));
@@ -188,7 +191,7 @@ function renderStartingStuck(main) {
       page.gone
         ? "This page cannot reach Plan2Code, so nothing new can appear here."
         : closed
-          ? `The agent ended before it put anything here. Start a new session, then pick ${title} again.`
+          ? `The agent ended before it put anything here. Start a new session, then pick ${card} again.`
           : "The agent has not checked in. Look at its terminal: it may be waiting on a sign-in, a trust question or a permission approval, or it may have stopped."
     )
   );

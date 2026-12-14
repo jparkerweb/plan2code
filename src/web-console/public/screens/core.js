@@ -24,6 +24,8 @@ import {
   APPROVAL_HINT_IN_APP,
   cardAvailability,
   cardPresentation,
+  LOCAL_GROUP,
+  localSkillCards,
   finishPaused,
   handoffText,
   indentReply,
@@ -1789,6 +1791,41 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
+    // The repository's own skills, first, as on the dashboard: a click opens
+    // the same Start pane as their card. Every string is the repository's, so
+    // it goes in as text.
+    const locals = localSkillCards(scan());
+    if (locals.length) {
+      const box = el("div", "rail-group");
+      const head = el("p", "rail-title");
+      head.appendChild(el("span", null, LOCAL_GROUP.title));
+      box.appendChild(head);
+      for (const e of locals) {
+        const b = el("button", "rail-item");
+        b.type = "button";
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
+        if (e.fullBlurb) b.title = e.fullBlurb;
+        const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
+        const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
+        b.setAttribute("aria-current", String(isPicked));
+        b.appendChild(
+          stateMark(
+            "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
+            isGoing ? "half" : isPicked ? "dot" : "circle",
+            isGoing ? "starting" : isPicked ? "picked" : "pick to start"
+          )
+        );
+        b.appendChild(el("span", null, e.title));
+        b.addEventListener("click", () => {
+          page.dashPick = e;
+          page.dashLoop = false;
+          page.view = "questions";
+          render();
+        });
+        box.appendChild(b);
+      }
+      rail.appendChild(box);
+    }
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1805,9 +1842,9 @@ export function renderSidebar() {
         b.type = "button";
         b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || !av.on;
         if (!av.on && av.reason) b.title = av.reason;
-        b.setAttribute("aria-current", String(Boolean(page.dashPick && page.dashPick.skill === e.skill)));
-        const isGoing = page.local.launching && (page.local.launching.skill === e.skill || page.local.launching.skill === e.review);
-        const isPicked = page.dashPick && page.dashPick.skill === e.skill;
+        const isGoing = page.local.launching && !page.local.launching.local && (page.local.launching.skill === e.skill || page.local.launching.skill === e.review);
+        const isPicked = Boolean(page.dashPick && !page.dashPick.local && page.dashPick.skill === e.skill);
+        b.setAttribute("aria-current", String(isPicked));
         b.appendChild(
           stateMark(
             "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
@@ -1960,7 +1997,12 @@ function paintMain(main) {
       // A spec-switch under an open confirm can gray the pick out. Rather
       // than offer START on a card that cannot launch, drop back to the
       // menu — the picker's new selection speaks for itself there.
-      if (cardAvailability(page.dashPick, scan(), selSpec()).on) renderConfirm(main, page.dashPick);
+      // A local skill stays pickable while the scan still lists its folder.
+      const pick = page.dashPick;
+      const pickable = pick.local
+        ? localSkillCards(scan()).some((e) => e.dir === pick.dir)
+        : cardAvailability(pick, scan(), selSpec()).on;
+      if (pickable) renderConfirm(main, pick);
       else {
         page.dashPick = null;
         page.dashLoop = false;
@@ -2724,9 +2766,9 @@ export function wireChrome() {
 
   // Under the app, a link off the page goes to the default browser through
   // the console: the app's window opens no new ones, so the click alone would
-  // do nothing. Capture phase, ahead of any handler on the link itself. The
-  // setup page runs in the app's frame without the in-app flag (the app starts
-  // its console without it), so a framed page counts too.
+  // do nothing. Capture phase, ahead of any handler on the link itself. A
+  // framed page counts too: an app older than 3.4.0 starts its setup page
+  // without the in-app flag.
   document.addEventListener(
     "click",
     (e) => {

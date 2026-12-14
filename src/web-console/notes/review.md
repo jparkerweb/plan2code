@@ -4,7 +4,7 @@ Standalone with nothing named: first a `choice` "What should I review?" from a q
 
 Findings are doc `report`; the fix menu is a `multi` or `choice` keyed by finding id with `"doc":"report"`, settled (`"settle":true`) in the post that takes the picks up.
 
-Closing gate: `review` "Check the fixes", `"doc":"report"`, `"nothingYet":false`, verdicts `approve`, `changes`.
+Closing gate: `review` "Check the fixes", `"doc":"report"`, `"nothingYet":false`, verdicts `approve`, `again` ("Review again"), `changes`. `again`: another round over the same scope, fixes included, as `building-review.md` → "Review again" says, but here the doc is `report` and its in-build rules (no commit) do not apply; a clean round goes to the lessons card, then the finish.
 
 Lessons first: with lessons to offer (`references/lessons.md`, End), post its `card` as one `lessons` item with `--wait` before the finish.
 

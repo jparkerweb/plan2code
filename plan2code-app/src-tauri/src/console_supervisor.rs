@@ -118,23 +118,21 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 /// The variables on a console this app starts itself: the frame origin it must
-/// allow, and, with `in_app`, the flag an agent's own console gets
-/// (`AnnounceServer::agent_env`). The server reads both once, when it starts,
-/// and without the flag its page words everything for a browser and drops the
-/// app's own buttons.
+/// allow, and `PLAN2CODE_APP_SERVER`, which the server `open` spawns inherits
+/// and reads once. It says the server serves the app's window, as one an agent
+/// in the app opened does; without it the page words everything for a browser,
+/// drops the app's own buttons and turns the Loop boxes off.
 ///
-/// The window's address, token and session never go along, even when this app
-/// was itself started from an app's terminal and inherited them: the caller
-/// reads the page's address from `open`'s output, and an `open` that could ask
-/// a window would join or announce to that one.
-pub fn console_env(command: &mut Command, embed_origin: &str, in_app: bool) {
-    command.env("PLAN2CODE_EMBED_ORIGIN", embed_origin);
-    if in_app {
-        command.env("PLAN2CODE_IN_APP", "1");
-    } else {
-        command.env_remove("PLAN2CODE_IN_APP");
-    }
+/// The agent's own variables (`AnnounceServer::agent_env`) never go along, even
+/// when this app was itself started from an app's terminal and inherited them:
+/// `PLAN2CODE_IN_APP` would make `open` join or announce to that window, while
+/// the caller reads the page's address from `open`'s output.
+pub fn console_env(command: &mut Command, embed_origin: &str) {
+    command
+        .env("PLAN2CODE_EMBED_ORIGIN", embed_origin)
+        .env("PLAN2CODE_APP_SERVER", "1");
     for name in [
+        "PLAN2CODE_IN_APP",
         "PLAN2CODE_APP_ANNOUNCE",
         "PLAN2CODE_APP_TOKEN",
         "PLAN2CODE_CONSOLE_SID",
@@ -347,9 +345,7 @@ impl ConsoleSupervisor {
             Some(sid) => command.args(["--resume", sid, "--no-open"]),
             None => command.args(["--workflow", workflow, "--no-open"]),
         };
-        // Not the setup page: no agent stands behind it, so it keeps the plain
-        // wording, and only the frame tells it where it is.
-        console_env(&mut command, embed_origin, workflow != SETUP);
+        console_env(&mut command, embed_origin);
         let output = command.current_dir(project_dir).output().map_err(err)?;
         if !output.status.success() {
             return Err(format!(
@@ -1158,38 +1154,28 @@ mod tests {
         sup.stopped = true;
     }
 
-    fn env_of(in_app: bool) -> Vec<(String, Option<String>)> {
+    #[test]
+    fn a_console_the_app_starts_serves_its_window_and_never_claims_one() {
         let mut command = Command::new("node");
-        console_env(&mut command, "tauri://localhost", in_app);
-        command
+        console_env(&mut command, "tauri://localhost");
+        let env: Vec<(String, Option<String>)> = command
             .get_envs()
             .map(|(k, v)| {
                 let text = |s: &std::ffi::OsStr| s.to_string_lossy().into_owned();
                 (text(k), v.map(text))
             })
-            .collect()
-    }
-
-    #[test]
-    fn a_console_the_app_starts_is_in_the_app_and_never_claims_a_window() {
-        let gone = |name: &str| (name.to_string(), None);
-        let set = |name: &str, value: &str| (name.to_string(), Some(value.to_string()));
-        let window = [
-            gone("PLAN2CODE_APP_ANNOUNCE"),
-            gone("PLAN2CODE_APP_TOKEN"),
-            gone("PLAN2CODE_CONSOLE_SID"),
-        ];
-        let origin = set("PLAN2CODE_EMBED_ORIGIN", "tauri://localhost");
-        for (in_app, flag) in [
-            (true, set("PLAN2CODE_IN_APP", "1")),
-            (false, gone("PLAN2CODE_IN_APP")),
+            .collect();
+        for (name, value) in [
+            ("PLAN2CODE_EMBED_ORIGIN", Some("tauri://localhost")),
+            ("PLAN2CODE_APP_SERVER", Some("1")),
+            // Taken off, not only left out: the app may have inherited them.
+            ("PLAN2CODE_IN_APP", None),
+            ("PLAN2CODE_APP_ANNOUNCE", None),
+            ("PLAN2CODE_APP_TOKEN", None),
+            ("PLAN2CODE_CONSOLE_SID", None),
         ] {
-            let env = env_of(in_app);
-            assert!(env.contains(&flag), "{env:?}");
-            assert!(env.contains(&origin), "{env:?}");
-            for name in &window {
-                assert!(env.contains(name), "{name:?} in {env:?}");
-            }
+            let want = (name.to_string(), value.map(String::from));
+            assert!(env.contains(&want), "{want:?} in {env:?}");
         }
     }
 

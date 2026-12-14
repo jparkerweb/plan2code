@@ -91,7 +91,14 @@ export function renderOverviewButton() {
     return;
   }
   if (drawingNow()) {
-    btn.textContent = "Drawing…";
+    // The tabs' tiny ring in front of the label, built once so a redraw does
+    // not restart its turn; the not-drawing branch's textContent drops it.
+    if (!btn.querySelector(".tab-spin")) {
+      const spin = document.createElement("span");
+      spin.className = "spinner tiny tab-spin";
+      spin.setAttribute("aria-hidden", "true");
+      btn.replaceChildren(spin, "Drawing…");
+    }
     btn.setAttribute("aria-busy", "true");
     btn.title = activityLine() || "Drawing the picture";
   } else {

@@ -695,6 +695,18 @@ test("a start whose agent has closed says so in the pane, and a fresh agent take
   await main.getByRole("heading", { name: /^Starting / }).waitFor();
 });
 
+// A local skill's workflow is "Local skill", but no card is called that.
+test("a start whose agent has closed names the card to pick, and no card for a local skill", async (t) => {
+  for (const [workflow, again] of [["implement", "then pick Implement again."], ["local-skill", "then pick it again."]]) {
+    const s = await openSession(await suite.browser(), { t, workflow, env: IN_APP });
+    const app = await underApp(s);
+    await app.agent("ended", 1);
+    const hint = s.page.locator("#main .launch-hint", { hasText: "The agent ended before it put anything here." });
+    await hint.waitFor();
+    assert.ok((await textOf(hint)).endsWith(again), workflow);
+  }
+});
+
 test("a send the agent closed on says a new session does not read it, and Send stays off", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION, env: IN_APP });
   const app = await underApp(s);
