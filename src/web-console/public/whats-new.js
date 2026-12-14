@@ -11,6 +11,16 @@
 
 export const WHATS_NEW = Object.freeze([
   {
+    version: "3.4.1",
+    title: "A fix for linked folders on a Mac",
+    items: [
+      {
+        title: "continue web console finds its session",
+        text: "On a Mac, Devin missed the hint that picks up a waiting answer when you type continue web console, if the project sat behind a linked folder. It finds the session again now.",
+      },
+    ],
+  },
+  {
     version: "3.4.0",
     title: "Review again, and your own skills",
     items: [
@@ -87,7 +97,7 @@ export function compareVersions(a, b) {
 // - Never seen any: a person who has not had the Welcome yet is new, and the
 //   Welcome speaks for this version (it marks it seen when closed), so
 //   nothing; a person who has had it updated from before What's New existed
-//   and gets the latest release's note only.
+//   and gets the latest release line's notes only (currentLine()).
 // - Seen an older one: every release after it, up to this one; none of them
 //   with an entry means a quiet mark.
 export function whatsNewPlan({ seen, welcomeSeen, current, list = WHATS_NEW }) {
@@ -99,14 +109,25 @@ export function whatsNewPlan({ seen, welcomeSeen, current, list = WHATS_NEW }) {
     return newer.length ? { show: sortNewest(newer) } : { mark: true };
   }
   if (welcomeSeen !== true) return {};
-  const latest = sortNewest(known)[0];
-  return latest ? { show: [latest] } : { mark: true };
+  const line = currentLine(known);
+  return line.length ? { show: line } : { mark: true };
 }
 
-// The note Help's "See what's new" opens: the latest release up to this one.
+// The notes Help's "See what's new" opens: the latest release line up to
+// this one (currentLine()).
 export function latestNotes(current, list = WHATS_NEW) {
-  if (!isVersion(current)) return sortNewest(list.filter((e) => isVersion(e.version))).slice(0, 1);
-  return sortNewest(list.filter((e) => isVersion(e.version) && compareVersions(e.version, current) <= 0)).slice(0, 1);
+  const valid = list.filter((e) => isVersion(e.version));
+  return currentLine(isVersion(current) ? valid.filter((e) => compareVersions(e.version, current) <= 0) : valid);
+}
+
+// The newest note and every other note of its major.minor, newest first: a
+// patch's small note (3.4.1) travels with its minor release's (3.4.0), so
+// someone who missed the minor one never gets the patch's alone.
+function currentLine(entries) {
+  const sorted = sortNewest(entries);
+  if (!sorted.length) return [];
+  const line = (v) => v.split(".").slice(0, 2).join(".");
+  return sorted.filter((e) => line(e.version) === line(sorted[0].version));
 }
 
 function sortNewest(entries) {

@@ -3246,6 +3246,25 @@ test("what's new: the plan shows each release since the one seen, marks quietly 
   assert.deepEqual(latestNotes("3.4.9", list).map((e) => e.version), ["3.4.0"]);
 });
 
+test("what's new: a patch's note travels with its minor release's for anyone who missed the minor one", () => {
+  const list = [
+    { version: "3.4.1", title: "Patch", items: [] },
+    { version: "3.4.0", title: "Minor", items: [] },
+    { version: "3.3.0", title: "Older", items: [] },
+  ];
+  const plan = (seen, current) => whatsNewPlan({ seen, welcomeSeen: true, current, list });
+  // Updated from before What's New: the whole 3.4 line, newest first, not 3.3.
+  assert.deepEqual(plan(undefined, "3.4.1").show.map((e) => e.version), ["3.4.1", "3.4.0"]);
+  // Updated from 3.3.x: both 3.4 notes, as releases since the one seen.
+  assert.deepEqual(plan("3.3.0", "3.4.1").show.map((e) => e.version), ["3.4.1", "3.4.0"]);
+  // Already saw 3.4.0: only the patch's note.
+  assert.deepEqual(plan("3.4.0", "3.4.1").show.map((e) => e.version), ["3.4.1"]);
+  // Help's See what's new: the current line, and only up to the running version.
+  assert.deepEqual(latestNotes("3.4.1", list).map((e) => e.version), ["3.4.1", "3.4.0"]);
+  assert.deepEqual(latestNotes("3.4.0", list).map((e) => e.version), ["3.4.0"]);
+  assert.deepEqual(latestNotes("3.3.5", list).map((e) => e.version), ["3.3.0"]);
+});
+
 test("what's new: every release note is well formed, newest first, and none is ahead of version.json", () => {
   const current = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
   const versions = WHATS_NEW.map((e) => e.version);

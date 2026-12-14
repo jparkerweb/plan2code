@@ -4,6 +4,17 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.4.1 (2026-12-13)
+
+### 🐛 Fixed
+
+- **Web console**: on a Mac, typing continue web console in Devin picks up a waiting answer again when the project sits behind a linked folder (the prompt hook now compares real paths, so `/var` and `/private/var` are the same folder).
+
+### 🔧 Changed
+
+- **Web console**: What's New shows a patch release's note together with its minor release's (3.4.1 with 3.4.0) for anyone who missed the minor one, and Help's See what's new opens both.
+- **For contributors**: a hook test opens a session through a symlinked folder (a junction on Windows), so the macOS-only failure shows on every system.
+
 ## v3.4.0 (2026-12-13)
 
 ### Highlights
