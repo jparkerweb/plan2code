@@ -58,10 +58,19 @@ function cwdHash(dir) {
   return crypto.createHash("sha1").update(dir.toLowerCase()).digest("hex").slice(0, 8);
 }
 
-// The project is `cwd` itself or one of its parents (case-insensitive on Windows).
+// The project is `cwd` itself or one of its parents (case-insensitive on Windows). Both sides
+// are compared as real paths: process.cwd(), the fallback when the prompt JSON has no `cwd`,
+// comes back with symlinks resolved (macOS reports /var/... as /private/var/...), while a
+// session's project keeps the path it was opened with. A path that cannot be resolved (gone,
+// unreadable) is compared as it is.
 function holds(project, cwd) {
   const fold = (p) => {
-    const resolved = path.resolve(p);
+    let resolved = path.resolve(p);
+    try {
+      resolved = fs.realpathSync.native(resolved);
+    } catch {
+      // Keep the plain path.
+    }
     return process.platform === "win32" ? resolved.toLowerCase() : resolved;
   };
   const rel = path.relative(fold(project), fold(cwd));
