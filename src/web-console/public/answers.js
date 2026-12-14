@@ -11,7 +11,7 @@
 // belongs in app.js instead.
 
 import { NOT_CONNECTED } from "./labels.js";
-import { FIXED_REASON, FLOW_SKILLS, SKILLS, labelFor, skillByName, skillFor } from "./skills.js";
+import { FIXED_REASON, FLOW_SKILLS, SKILLS, isGeneric, labelFor, skillByName, skillFor } from "./skills.js";
 import { SPEC_STATES, stateFor } from "./spec-states.js";
 
 /* ----------------------------------------------------- the sent answer */
@@ -636,9 +636,10 @@ export function resumeCommand({ workflow, specDir } = {}) {
   const dir = /^specs\/[a-z0-9][a-z0-9._-]*$/i.test(raw) ? raw : "";
   // What follows the command is the entry's `resume` (skills.js). A workflow
   // the console does not know (an old session's, or an agent-less one like
-  // setup, which has no command) resumes as Pathfinder.
+  // setup, which has no command) resumes as Pathfinder. A generic one (a local
+  // skill) goes back to the dashboard, where its card is.
   let entry = skillFor(workflow);
-  if (!entry || !entry.command) entry = skillFor("pathfinder");
+  if (!entry || !entry.command) entry = isGeneric(workflow) ? { command: DASHBOARD_COMMAND } : skillFor("pathfinder");
   if (dir && entry.resume === "overview") return `${entry.command} ${dir}/overview.md`;
   if (dir && entry.resume === "folder") return `${entry.command} ${dir}/pathfinder`;
   return entry.command;
@@ -1006,6 +1007,9 @@ export function launchTarget(entry, sel) {
 }
 
 export function cardPresentation(entry, scan, sel, menu = {}) {
+  // A local skill is there because the scan found it: no spec, no
+  // recommendation, and no rule written for a built-in of the same name.
+  if (entry && entry.local === true) return { on: true, recommended: false, detail: "" };
   const availability = cardAvailability(entry, scan, sel);
   const first = defaultSpec(scan && scan.specs);
   const initial = first ? Boolean(sel && sel.dir === first.dir) : !sel;
@@ -1034,6 +1038,51 @@ export function cardPresentation(entry, scan, sel, menu = {}) {
 export function launchReply(entry, spec) {
   const target = spec && spec.dir ? ` for ${spec.dir}` : "";
   return `Start ${entry.title} (${entry.command})${target}, right here in this session.`;
+}
+
+/* ------------------------------------------------ the repo's local skills */
+
+// The group the repository's own skills (the scan's `localSkills`) are drawn
+// in, first on the dashboard and the rail. Not one of CATALOG_GROUPS, so the
+// loops over the built-in cards stay as they are.
+export const LOCAL_GROUP = { id: "local", title: "Local skills" };
+
+// A description cut at the last space before `max` characters, with an
+// ellipsis; one that fits comes back whole.
+function trimmed(text, max) {
+  const s = typeof text === "string" ? text.trim() : "";
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return (space > 0 ? cut.slice(0, space) : cut).trimEnd() + "…";
+}
+
+/**
+ * One card entry per skill in the scan's `localSkills`, in the scan's order,
+ * or [] when the scan has none. Each launches the generic `local-skill`
+ * workflow on its own folder.
+ */
+export function localSkillCards(scan) {
+  if (!scan || !Array.isArray(scan.localSkills)) return [];
+  return scan.localSkills.map((s) => ({
+    local: true,
+    workflow: "local-skill",
+    skill: s.name,
+    dir: s.dir,
+    title: s.name,
+    blurb: trimmed(s.description, 300),
+    fullBlurb: s.description,
+    hint: s.hint,
+    icon: "local",
+    group: LOCAL_GROUP.id,
+  }));
+}
+
+/** What a local skill's Start reaches the agent as: the line, plus the typed input when there is one. */
+export function localLaunchReply(entry, input) {
+  const line = `Start the local skill ${entry.title} (${entry.dir}), right here in this session.`;
+  const typed = typeof input === "string" ? input.trim() : "";
+  return typed ? `${line}\nWith: ${typed}` : line;
 }
 
 /**

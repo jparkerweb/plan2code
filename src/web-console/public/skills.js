@@ -51,6 +51,9 @@
 //              list derived from the workflows (WORKFLOWS, the meter, the
 //              resume command, Help's card list) holds it. `skill` is an id
 //              only; `workflow` is null. Use FLOW_SKILLS for those lists.
+//   generic    an entry with an agent but no skill of its own (Local skill):
+//              it runs whatever skill file its launch names, so it has no
+//              command, no card and no resume. Checked through isGeneric().
 
 // Shared by Implement and Implement + Review.
 const BUILD_HELPERS =
@@ -629,6 +632,25 @@ export const SKILLS = Object.freeze([
     greyed: null,
     card: null,
   }),
+  // A skill the repository keeps for itself (.claude/skills/ or
+  // .agents/skills/), started from the dashboard's Local skills group. The
+  // launch names the folder, and the hop hands the agent that folder's
+  // SKILL.md (cmd-post-wait.mjs): `generic`, so no command, no card, no
+  // resume, metered false and no Subagents switch.
+  skill({
+    skill: null,
+    workflow: "local-skill",
+    generic: true,
+    label: "Local skill",
+    name: "a local skill",
+    pose: null,
+    builds: false, phased: false, metered: false, templates: false,
+    weight: null, started: null, ran: null, resume: null,
+    subagents: null,
+    states: null,
+    greyed: null,
+    card: null,
+  }),
   skill({
     skill: "plan2code",
     workflow: "dashboard",
@@ -649,7 +671,8 @@ export const SKILLS = Object.freeze([
 export const FLOW_SKILLS = Object.freeze(SKILLS.filter((s) => !s.appOnly));
 
 const BY_WORKFLOW = new Map(FLOW_SKILLS.map((s) => [s.workflow, s]));
-// Entries with no skill (the agent-less setup page) are not looked up by one.
+// Entries with no skill (the agent-less setup page, a local skill) are not
+// looked up by one.
 const BY_SKILL = new Map(FLOW_SKILLS.filter((s) => s.skill).map((s) => [s.skill, s]));
 
 // Every workflow name the console knows, in SKILLS order.
@@ -676,6 +699,10 @@ export const isMetered = (workflow) => Boolean(skillFor(workflow)?.metered);
 export const takesTemplates = (workflow) => Boolean(skillFor(workflow)?.templates);
 /** A session with no agent behind it: silence states, Ask and helpers stay off. */
 export const isAgentless = (workflow) => Boolean(skillFor(workflow)?.agentless);
+/** A workflow with an agent but no skill of its own: it runs the skill file its launch names. */
+export function isGeneric(workflow) {
+  return Boolean(skillFor(workflow)?.generic);
+}
 
 /** The Subagents switch's instruction for a workflow, or null when it is not offered. */
 export function subagentsFor(workflow) {

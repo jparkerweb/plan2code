@@ -7,6 +7,13 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: Unasked Restart handoffs piled up as dashboard chips the person had to delete by hand.
 - Noted: 2026-12-08, quick-task
 
+### A raw TcpStream GET to the console in a Rust test sends HTTP/1.0: the server answers HTTP/1.1 chunked, so the body never parses as JSON.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/tests/console_supervisor.rs
+- Why: The first state_in_app() helper sent HTTP/1.1, got a chunked body and read None, which looked like a failing test for the wrong reason.
+- Shows in: plan2code-app/src-tauri/tests/console_supervisor.rs | should match | GET /state HTTP/1.0
+- Noted: 2026-12-13, quick-task
+
 ### An extra review round in a loop phase reaches the driver through loop_driver::note_page: a Review page goes to rec.round_wait, because rec.sid still holds the phase's own session.
 - Kind: how-it-works
 - About: plan2code-app/src-tauri/src/loop_driver.rs

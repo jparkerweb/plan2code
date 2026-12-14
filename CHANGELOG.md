@@ -4,6 +4,36 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.4.0 (2026-12-13)
+
+### Highlights
+
+- Every *Check the fixes* card has a **Review again** button: a new review round over the same files, fixes included, as many times as you like.
+- Findings you leave open in one round carry forward to the next, and the closing summary counts every round.
+- The terminal `/plan2code-review` loops the same way: reply `review` after its fixes.
+
+### ✨ Added
+
+- **Web console**: a Review again button on every Check the fixes card (Review, a quick task's review, and the final reviews in Finalize and Dead code) runs a new review round over the same files with the fixes included, then the fix pick and the card again, for as long as you keep pressing it.
+- **Review**: findings left open in one round are carried forward as a Still open from earlier rounds list, and the closing summary counts every round.
+- **Review**: in the terminal, `/plan2code-review` takes a reply of `review` after its fixes to run another round over the same scope.
+- **Web console**: the dashboard and the left rail open with a Local skills group when the repository keeps skills of its own (in `.claude/skills/` or `.agents/skills/`), and each one launches right there in the same session.
+- **Web console**: every folder in the Workspace dialog has an Open folder button beside Copy path that shows it in File Explorer, Finder or your file manager (hidden when the console is reached from another machine).
+- **Web console**: after updating, the first dashboard shows What's New for 3.4.0 (Review again, Local skills and the Workspace's Open folder), and Help's See what's new opens it again.
+- **For contributors**: `npm test` fails when `version.json` is a minor release with no What's New note in `src/web-console/public/whats-new.js`, and the publish skill warns before releasing one without it.
+
+### 🐛 Fixed
+
+- **Desktop app**: a dashboard the app brings back on its own (after a reconnect, a loop's ending, its first start or the setup page) now knows it is in the app's window, so the Implementation Loop and Review Loop boxes no longer go gray with "Runs only in the Plan2Code desktop app."
+
+### 🔧 Changed
+
+- **Web console**: the built-in themes are listed in a new order in User Preferences, Appearance and in the first-run Welcome, with Default still first.
+- **Web console**: the Pixel Garden theme has a dark half, a night garden with a navy sky, dim clouds and the moon in Planny's column, so it follows Light or dark like the other built-ins.
+- **Web console**: while a Visual overview is drawing, its button shows a small spinning ring in front of "Drawing…", the same one the Ask and Subagents tabs use, so a long drawing no longer looks stuck.
+- **Web console**: the Random button in User Preferences, Appearance shows the same die as Activities instead of an emoji.
+- **Web console**: the Review and Loop checkboxes on the Implement and Review cards have an icon before their words, a magnifying glass and two looping arrows.
+
 ## v3.3.1 (2026-12-10)
 
 ### ✨ Added

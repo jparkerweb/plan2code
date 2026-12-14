@@ -68,6 +68,11 @@
 - Why: A run put the returning-context line in finish.command and the finish screen offered to re-run the skill as the next step.
 - Noted: 2026-12-09, quick-task
 
+### skillPath() reads ~/.agents/skills/ only in an installed console, so a test that a name never reaches the store runs skills/_console/<version>/console.mjs with HOME and USERPROFILE at a temp home.
+- Kind: how-it-works
+- About: src/web-console/cmd-post-wait.mjs
+- Noted: 2026-12-13, implement-review
+
 ### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
 - Kind: how-it-works
 - About: src/web-console/public/screens/agents

@@ -8,8 +8,27 @@
 //   PLAN2CODE_APP_TOKEN     the token that URL wants
 //
 // Every value belongs to one app window, so two windows never meet.
+//
+// One more variable is for the server alone, never for `open`:
+//
+//   PLAN2CODE_APP_SERVER    "1" on every `open` the app runs itself: its
+//                           console supervisor (the first dashboard, the setup
+//                           page, a reconnect after the agent's server died)
+//                           and a loop's resume. The server `open` spawns
+//                           inherits it and says it serves the app's window;
+//                           `open` ignores it, so it announces nothing and
+//                           adopts no session.
 
 import http from "node:http";
+
+/**
+ * Whether a console server's page belongs in the app's window: the agent's
+ * signal, or the app's own server variable. Read once by server.mjs (the page
+ * then offers the app's own buttons and the Loop boxes).
+ */
+export function servesAppWindow(env = process.env) {
+  return Boolean(inAppSignal(env)) || env.PLAN2CODE_APP_SERVER === "1";
+}
 
 /** The signal, or null outside the app. */
 export function inAppSignal(env = process.env) {

@@ -630,7 +630,8 @@ const STARTER_DEFAULTS = {
 };
 const FIXED_HIGHLIGHT = ["fjord", "blueprint", "nightshade", "deep-sea", "outrun", "pixel-garden"];
 // The built-ins drawn for one half only, by design: that half and nothing else.
-const ONE_HALF = { "pixel-garden": ["light"] };
+// None today (Pixel Garden gained its night half); a one-half built-in joins here.
+const ONE_HALF = {};
 
 test("themes: every built-in passes with no warnings, has both halves unless it is a one-half theme, and the starters' clashes are pinned", () => {
   const dir = path.join(CONSOLE_DIR, "themes", "builtin");
@@ -713,8 +714,13 @@ test("a card's art follows the saved highlight, and a one-half theme sends one h
   assert.match(decodeURIComponent(maroon.light.corner), new RegExp(ACCENTS.maroon.light[0], "i"), "the corner in the saved highlight");
   assert.doesNotMatch(decodeURIComponent(coral.light.corner), new RegExp(ACCENTS.maroon.light[0], "i"), "another highlight, another corner");
   assert.notEqual(maroon.dark.corner, coral.dark.corner);
-  // Pixel Garden is drawn for light only.
+  // Pixel Garden has both halves: a night sky and clouds in each half's panel color.
   const garden = themeCard(builtin("pixel-garden"));
-  assert.ok(garden.light);
-  assert.equal(garden.dark, undefined);
+  assert.ok(garden.light && garden.dark, "both halves are sent");
+  assert.notEqual(garden.dark.bgImage, garden.light.bgImage, "a night sky of its own");
+  assert.notEqual(garden.dark.pattern, garden.light.pattern, "the clouds follow the half");
+  // A theme drawn for one half sends only that half.
+  const night = themeCard(checkTheme({ format: 1, name: "Night", dark: builtin("arcade").dark }).theme);
+  assert.ok(night.dark);
+  assert.equal(night.light, undefined);
 });

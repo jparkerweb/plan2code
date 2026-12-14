@@ -18,6 +18,7 @@ import {
   WORKFLOWS,
   isWorkflow,
   isAgentless,
+  isGeneric,
 } from "../src/web-console/public/skills.js";
 import * as ANSWERS from "../src/web-console/public/answers.js";
 import { cardAvailability, CONSOLE_WORKFLOWS, loopBoxState, loopFor, OUTSIDE_APP_LINE, SKILL_CATALOG, catalogEntry, launchVariant, START_POSES, WORKFLOW_LABEL, dashNoteKind, onInitialPick, startPose, startingHint } from "../src/web-console/public/answers.js";
@@ -89,6 +90,19 @@ test("the derived exports agree with each entry", () => {
       assert.equal(s.metered, LAUNCH_COUNTED.has(w), `${w}: metered`);
       continue;
     }
+    // A local skill runs whatever SKILL.md its launch names: an agent, but no
+    // skill of its own, so nothing for a card, command, meter or switch.
+    if (s.generic) {
+      for (const f of ["label", "name"]) assert.ok(typeof s[f] === "string" && s[f].trim(), `${w}: ${f} must be filled in`);
+      assert.equal(s.skill, null, `${w}: generic has no skill`);
+      assert.equal(s.command, null, `${w}: generic has no command`);
+      assert.equal(s.card, null, `${w}: generic has no card`);
+      assert.equal(s.metered, false, `${w}: generic is not metered`);
+      assert.equal(LAUNCH_COUNTED.has(w), false, `${w}: generic launch is not counted`);
+      assert.equal(s.subagents, null, `${w}: generic has no Subagents switch`);
+      assert.equal(s.label, WORKFLOW_LABEL[w], `${w}: label`);
+      continue;
+    }
     for (const f of ["skill", "workflow", "label", "name"]) assert.ok(typeof s[f] === "string" && s[f].trim(), `${w}: ${f} must be filled in`);
     assert.equal(s.command, "/" + s.skill, `${w}: command`);
     assert.equal(s.label, WORKFLOW_LABEL[w], `${w}: label`);
@@ -113,6 +127,12 @@ test("the derived exports agree with each entry", () => {
   // Every pose in the page's list belongs to an entry.
   for (const pose of START_POSES) assert.ok(SKILLS.some((s) => s.pose === pose), `${pose} belongs to a skill`);
   for (const w of PROGRESS_WORKFLOWS) assert.ok(isPhased(w), `${w} counts its tasks`);
+});
+
+test("isGeneric() is true for local-skill alone", () => {
+  assert.equal(isGeneric("local-skill"), true);
+  for (const w of WORKFLOWS.filter((x) => x !== "local-skill")) assert.equal(isGeneric(w), false, `${w} is not generic`);
+  assert.equal(isGeneric("no-such-workflow"), false);
 });
 
 test("the entries are frozen data", () => {
@@ -192,6 +212,7 @@ function poseProblems(skills, drawn) {
 
 // Every skill workflow the console can open has its notes behind
 // `console.mjs help`; agent-less pages are opened by the launcher, not picked.
+// The generic local-skill workflow counts too: notes/local-skill.md is its topic.
 function helpProblems(skills, topics) {
   return skills.filter((s) => !s.agentless && !Object.hasOwn(topics, s.workflow)).map((s) => `${s.skill} (${s.workflow}) has no help topic in console.mjs`);
 }
@@ -316,7 +337,9 @@ test("docs: console.md's open step names every workflow", () => {
   const m = text.match(/`<w>` is one of ([\s\S]*?)\. Launched from the dashboard/);
   assert.ok(m, "console.md: the open step's `<w>` sentence is not where the test looks");
   const said = [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]);
-  assert.deepEqual(listProblems("src/web-console/console.md", said, WORKFLOWS.filter((w) => !isAgentless(w))), []);
+  // A local skill is never opened fresh: the dashboard's launch hands it over
+  // through `resume`, so the card's open step does not list it.
+  assert.deepEqual(listProblems("src/web-console/console.md", said, WORKFLOWS.filter((w) => !isAgentless(w) && !isGeneric(w))), []);
 });
 
 test("docs: the dashboard skill's launch table maps every skill to its workflow", () => {

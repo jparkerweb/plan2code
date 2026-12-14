@@ -312,9 +312,16 @@ impl ConsoleSupervisor {
             Some(sid) => command.args(["--resume", sid, "--no-open"]),
             None => command.args(["--workflow", workflow, "--no-open"]),
         };
+        // PLAN2CODE_APP_SERVER, on every open here (the first dashboard, the
+        // setup page, a reconnect): the server `open` spawns inherits it and
+        // says it serves the app's window (Restart buttons, the Loop boxes), as
+        // a server an agent in the app opened does. `open` itself ignores it, so this
+        // never announces a page or adopts the window's session; the agent's
+        // PLAN2CODE_IN_APP would do both.
         let output = command
             .current_dir(project_dir)
             .env("PLAN2CODE_EMBED_ORIGIN", embed_origin)
+            .env("PLAN2CODE_APP_SERVER", "1")
             .output()
             .map_err(err)?;
         if !output.status.success() {

@@ -87,7 +87,7 @@ const AMBIENT_ENV_KEYS = [
 // would otherwise frame every plain-browser test as in the app. Dropped from
 // this process too, so what a test works out in-process (terminalLine(), the
 // cookie a server would set) matches the servers and CLIs it starts.
-const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN"];
+const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_APP_SERVER", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN"];
 for (const k of APP_ENV_KEYS) delete process.env[k];
 const scrubbed = { ...process.env };
 for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];

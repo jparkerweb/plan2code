@@ -10,9 +10,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { CONSOLE_CLI, ENV, HOME, cli, until } from "./web-console-test-helpers.mjs";
+import { CONSOLE_CLI, ENV, HOME, cli, sessionUrl, until } from "./web-console-test-helpers.mjs";
 import { openSession, pageSuite } from "./page-test-helpers.mjs";
-import { announcePage, inAppSignal } from "../src/web-console/in-app.mjs";
+import { announcePage, inAppSignal, servesAppWindow } from "../src/web-console/in-app.mjs";
 
 // A stand-in for the app's announce endpoint: records every POST it accepts.
 // `current` is the session the window shows now: what `GET /session` answers.
@@ -225,6 +225,61 @@ test("without the signal, open still launches the browser and reports nothing ab
     assert.match(calls[0], /^http:\/\/127\.0\.0\.1:\d+\/s\//);
   } finally {
     cli(["stop", "--session", res.json.sid, "--force"], { cwd, expectFail: true });
+  }
+});
+
+test("servesAppWindow is true under the agent's signal or the app's own server variable, and false bare", () => {
+  assert.equal(servesAppWindow({}), false);
+  assert.equal(servesAppWindow({ PLAN2CODE_APP_SERVER: "0" }), false);
+  assert.equal(servesAppWindow({ PLAN2CODE_APP_SERVER: "1" }), true);
+  assert.equal(servesAppWindow({ PLAN2CODE_IN_APP: "1" }), true);
+});
+
+// What the page's state frame says about the app, read the way the page does.
+async function frameInApp(url) {
+  const s = sessionUrl(url);
+  const res = await fetch(`${s.base}/state`, { headers: { cookie: s.cookie, connection: "close" } });
+  return (await res.json()).inApp;
+}
+
+test("a console the app opens itself serves the window, yet open neither announces nor adopts a session", async () => {
+  const cwd = project("app-server");
+  // A window showing another session, with everything an agent's open would
+  // need to adopt it and announce to it, except PLAN2CODE_IN_APP itself: only
+  // that variable may do either, so this open must ignore all of it.
+  const other = cli(["open", "--workflow", "dashboard", "--no-open"], { cwd });
+  const app = await announceServer("tok", { sid: other.json.sid, url: other.json.url, workflow: "dashboard" });
+  const browser = browserRecorder();
+  // No --no-open: a plain open launches the browser, while one under the
+  // agent's signal never does, so a launch proves the plain path ran.
+  const res = await openAsync(["open", "--workflow", "dashboard"], {
+    cwd,
+    env: {
+      ...withBrowser(browser),
+      PLAN2CODE_APP_SERVER: "1",
+      PLAN2CODE_CONSOLE_SID: other.json.sid,
+      PLAN2CODE_APP_ANNOUNCE: app.url,
+      PLAN2CODE_APP_TOKEN: "tok",
+    },
+  });
+  try {
+    assert.equal(res.status, 0);
+    assert.notEqual(res.json.sid, other.json.sid, "open starts its own session, not the window's");
+    assert.equal(res.json.inApp, undefined, "open reports nothing about an app");
+    assert.equal(res.json.announced, undefined);
+    assert.deepEqual(app.seen, [], "and announces to no window");
+    assert.equal(await frameInApp(res.json.url), true, "the server it started serves the app's window");
+    assert.equal(await frameInApp(other.json.url), false, "a plain open's server does not");
+    let calls = [];
+    for (let i = 0; i < 30 && calls.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      calls = browser.calls();
+    }
+    assert.ok(calls.length >= 1, "the browser launched, as on any plain open");
+  } finally {
+    app.close();
+    cli(["stop", "--session", res.json.sid, "--force"], { cwd, expectFail: true });
+    cli(["stop", "--session", other.json.sid, "--force"], { cwd, expectFail: true });
   }
 });
 

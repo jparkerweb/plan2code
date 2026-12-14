@@ -360,6 +360,9 @@ test("the page's own resume command is built only from what the session says", (
   assert.equal(resumeCommand({ workflow: "document" }), "/plan2code-2-document");
   assert.equal(resumeCommand({ workflow: "review" }), "/plan2code-review");
   assert.equal(resumeCommand({ workflow: "handoff" }), "/plan2code-handoff");
+  // A local skill has no command of its own: back to the dashboard, never Pathfinder.
+  assert.equal(resumeCommand({ workflow: "local-skill" }), "/plan2code");
+  assert.equal(resumeCommand({ workflow: "local-skill", specDir: "specs/x" }), "/plan2code");
 });
 
 // resumeCommand() reads the entry's `resume`: one case per kind.
@@ -3261,6 +3264,17 @@ test("what's new: every release note is well formed, newest first, and none is a
       assert.doesNotMatch(item.title + item.text, /\u2014/, "no em dashes in the page's voice");
     }
   }
+});
+
+// A minor release always has news to tell: without a note, everyone updating
+// to it sees nothing. 3.4.0 was nearly released without one.
+test("what's new: a minor release (x.y.0) in version.json has a release note", () => {
+  const current = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
+  if (!/^\d+\.\d+\.0$/.test(current)) return;
+  assert.ok(
+    WHATS_NEW.some((e) => e.version === current),
+    `version.json is ${current}, a minor release, but WHATS_NEW in src/web-console/public/whats-new.js has no entry for it: add one from the CHANGELOG's Highlights`,
+  );
 });
 
 test("cardModel layers a pattern over the background, takes only data: art and keeps generic fonts unquoted", () => {
