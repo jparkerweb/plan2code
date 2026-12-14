@@ -9,13 +9,13 @@
 // in dashboard.js, reached through hooks: a screen never imports another),
 // and is disabled whenever a card would be.
 
-import { NOT_CONNECTED } from "../labels.js";
+import { AGENT_CLOSED_WHY, NOT_CONNECTED } from "../labels.js";
 import { page, redraw, hooks, stage } from "../state.js";
 import { el, icon, md, mdInto, lightDismiss } from "../render.js";
 import { postJson } from "../net.js";
 import { sendState, suggestState } from "../send-state.js";
 import { threadWho, threadText } from "../answers.js";
-import { AGENT_CLOSED_WHY, agentClosed, loopDriving, isOpen, stagedCount, learningBusyNow } from "../selectors.js";
+import { agentClosed, loopDriving, isOpen, stagedCount, learningBusyNow } from "../selectors.js";
 
 const TOP_STATES = new Set(["off", "paused"]);
 

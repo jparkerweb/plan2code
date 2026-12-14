@@ -23,6 +23,7 @@
 import {
   BRANCH_TYPES,
   GIT_TABS,
+  AGENT_CLOSED_WHY,
   NOT_CONNECTED,
   PR_HOST_LABELS,
   boardActions,
@@ -176,7 +177,7 @@ function header(ctx) {
     if (remotes.length > 1 && cur && cur.upstreamRemote) row.appendChild(h.el("span", "pill is-accent is-caps badge", cur.upstreamRemote));
   }
   const done = control(ctx, "button", "btn sm git-done", "Done with git", { role: "done", onClick: () => ctx.on.send("done") });
-  if (ctx.mode === "offline") done.title = ctx.offlineReason === "pending" ? "Your last click is still being picked up." : NOT_CONNECTED;
+  if (ctx.mode === "offline") done.title = { pending: "Your last click is still being picked up.", closed: AGENT_CLOSED_WHY }[ctx.offlineReason] || NOT_CONNECTED;
   row.appendChild(done);
   box.appendChild(row);
 

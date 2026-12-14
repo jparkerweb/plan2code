@@ -15,7 +15,8 @@ import { RESET_UNDO_MS } from "../prefs.js";
 import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
-import { AGENT_CLOSED_WHY, agentClosed, pressMark } from "../selectors.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
+import { agentClosed, pressMark } from "../selectors.js";
 import { page, redraw, saveNow } from "../state.js";
 
 const $ = (id) => document.getElementById(id);

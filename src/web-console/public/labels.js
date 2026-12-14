@@ -19,6 +19,9 @@ export const NOT_CONNECTED = "Not connected right now.";
 export const NOT_CONNECTED_KEPT = "Your text is kept and saves when it is back.";
 export const notConnected = (tail) => (tail ? `${NOT_CONNECTED} ${tail}` : NOT_CONNECTED);
 
+/** Why a button that only the agent could act on is off once it has closed. */
+export const AGENT_CLOSED_WHY = "The agent has closed, so nothing would act on this. Press New Session for a fresh one.";
+
 const PHASE_TASK = /^Task (\d+)\.(\d+) of (\d+)/;
 
 export function taskLabel(text) {

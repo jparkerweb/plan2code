@@ -8,7 +8,7 @@
 import { page } from "./state.js";
 import { startNewSession, tellApp } from "./app-bridge.js";
 import { el } from "./render.js";
-import { agentClosed, sessionEnded } from "./selectors.js";
+import { agentAbsent, agentClosed, sessionEnded } from "./selectors.js";
 
 // Held off for a few seconds after a press, so a double press does not send it twice.
 const CONTINUE_HOLD_MS = 4000;
@@ -53,11 +53,11 @@ export function newSessionButton(cls = "agent-key agent-key-btn") {
  * Session once the agent has closed), and
  * under a browser a line telling the person to type continue web console in
  * their terminal.
- * Null when there is nothing to offer, as on an ended session: no agent is
- * left to wake.
+ * Null when there is nothing to offer, as on an ended session or a loop's end
+ * screen: no agent is left to wake.
  */
 export function reconnectOffer(cls = "reconnect-offer") {
-  if (sessionEnded()) return null;
+  if (sessionEnded() || agentAbsent()) return null;
   if (agentClosed()) return newSessionButton("btn sm " + cls);
   if (page.inApp) return continueButton("Reconnect to agent", "btn sm " + cls);
   const note = el("p", cls + " help");

@@ -1637,7 +1637,7 @@ export function renderStatus() {
   if (agentAdrift()) {
     return say(
       "adrift",
-      quietLead("Plan2Code is not running right now.") + " Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
+      quietLead(agentWorking() ? "Plan2Code has gone quiet." : "Plan2Code is not running right now.") + " Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
       "",
       false,
       true

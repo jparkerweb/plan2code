@@ -3259,15 +3259,17 @@ fn report_section(outcome: &Outcome, entry: Option<&Value>) -> String {
     };
     md.push_str(&format!("- Tests: {tests}\n"));
     if let Some(review) = &outcome.review {
-        let what = if review.fix_unchecked {
-            "Found and fixed in the last review round, not checked since"
+        let Left {
+            critical,
+            warning,
+            suggestion,
+        } = review.left;
+        // A round never fixes a Suggestion: the Warnings line below has those.
+        md.push_str(&if review.fix_unchecked {
+            format!("- Found and fixed in the last review round, not checked since: {critical} Critical, {warning} Warning\n")
         } else {
-            "Left after the review"
-        };
-        md.push_str(&format!(
-            "- {what}: {} Critical, {} Warning, {} Suggestion\n",
-            review.left.critical, review.left.warning, review.left.suggestion
-        ));
+            format!("- Left after the review: {critical} Critical, {warning} Warning, {suggestion} Suggestion\n")
+        });
     }
     if let Some(note) = outcome.review.as_ref().and_then(suggestion_warning) {
         md.push_str(&format!("- Warnings: {note}\n"));
@@ -8522,6 +8524,7 @@ second line"
         write_session(&home, json!({ "loopOutcome": findings_report(2) }));
         let mut fixer = round_json(1, "fixer", 0, 1);
         fixer["review"]["fixed"] = json!([{ "title": "Close the handle", "file": "work.txt" }]);
+        fixer["review"]["suggestion"] = json!(2);
         let player = play_rounds(
             &ctx,
             vec![
@@ -8540,10 +8543,44 @@ second line"
         );
         let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
         assert!(
-            posts.contains("Found and fixed in the last review round, not checked since: 0 Critical, 1 Warning"),
+            posts.contains("Found and fixed in the last review round, not checked since: 0 Critical, 1 Warning\\n"),
             "the evidence under the line says the same: {posts}"
         );
+        assert!(
+            posts.contains("Warnings: 2 Suggestions left unfixed"),
+            "a round never fixes those: {posts}"
+        );
         assert!(!posts.contains("Left after the review"), "{posts}");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_clean_last_round_is_never_reported_as_a_fix_nobody_checked() {
+        if !harness_ready("extra rounds clean then stopped") {
+            return;
+        }
+        let (mut ctx, _repo, home) = built_phase("extra-rounds-clean-then-stopped");
+        ctx.console_dir = recording_console(&home);
+        lock(&ctx.slot).as_mut().unwrap().setup.quick_check = "exit 1".into();
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let mut clean = round_json(2, "reviewer", 0, 0);
+        clean["review"]["suggestion"] = json!(2);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+                (2, "reviewer", clean),
+            ],
+        );
+        assert!(!tick(&ctx), "the quick check stops the phase");
+        player.join().unwrap();
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        assert!(
+            posts.contains("Left after the review: 0 Critical, 0 Warning, 2 Suggestion"),
+            "{posts}"
+        );
+        assert!(!posts.contains("not checked since"), "{posts}");
         end_the_test(&ctx);
     }
 

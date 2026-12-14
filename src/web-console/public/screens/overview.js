@@ -5,6 +5,7 @@
 // draws the spec's overview.md under that name.
 
 import { agentAdrift, agentClosed, docs, finish, loadPrototypes, pressMark, workingSilent } from "../selectors.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
 import { hooks, page, redraw } from "../state.js";
 import { fetchOverviewList, localTime, openAndTell } from "../overviews.js";
 
@@ -149,7 +150,9 @@ function fillPop(picture) {
   const line = $("overview-drawing");
   line.hidden = !drawing;
   if (drawing) line.textContent = "Drawing now: " + (activityLine() || "the picture");
-  $("overview-draw").disabled = drawing;
+  const draw = $("overview-draw");
+  draw.disabled = drawing || agentClosed();
+  draw.title = agentClosed() ? AGENT_CLOSED_WHY : "";
   popExisting = existingFor(picture, popList);
   $("overview-existing").hidden = !popExisting;
   if (popExisting) $("overview-existing-text").textContent = `A picture drawn ${localTime(popExisting.saved)} already exists`;
@@ -191,7 +194,7 @@ export function overviewPhrase(picture, note) {
 
 async function sendOverview() {
   const offer = overviewOffer();
-  if (!offer.picture || drawingNow()) return;
+  if (!offer.picture || drawingNow() || agentClosed()) return;
   // The same guard Write a brief uses: two turns in flight is the one thing
   // this protocol will not do.
   if (page.gone || page.pendingResult) {

@@ -663,6 +663,30 @@ test("on a loop's end screen the top bar's Back to the dashboard is the screen's
   await s.page.locator(".loop-end button", { hasText: "Opening the dashboard…" }).waitFor();
 });
 
+// The loop ended its own agent, so the app has none to wake and no New Session
+// to point at: Reconnect to agent was a button that led nowhere.
+test("on a loop's end screen the Ask tab offers no agent to reconnect to, and one there brings it back", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  const ask = s.page.locator(".ask-pane");
+  for (const [end, words] of [
+    [STOPPED, ASK_HINT],
+    [{ ...STOPPED, kind: "finished", line: "All phases done", can: ["finalize", "dashboard"] }, "No agent is running, so nobody can answer here."],
+  ]) {
+    s.post({ loopEnd: end, agent: { status: "waiting" } });
+    await app({ plan2code: "agent-state", state: "idle", generation: 4 });
+    await s.page.evaluate(async () => {
+      const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+      page.view = "ask";
+      redraw();
+    });
+    await ask.getByText(words).waitFor();
+    assert.equal(await ask.locator(".ask-reconnect").count(), 0);
+  }
+  await app({ plan2code: "agent-state", state: "running", generation: 5 });
+  await ask.getByText("No agent is running").waitFor({ state: "detached" });
+});
+
 test("canceling Continue building in the app's confirm gives the stop screen its buttons back", async (t) => {
   const s = await openLoopPage(t);
   const app = await frameInFakeApp(s);
@@ -1117,6 +1141,23 @@ test("a posted suggestion fills the rows with a reason each, frees the field, an
   assert.deepEqual(await s.page.locator(".loop-strength-why").allInnerTexts(), ["A new parser with many edge cases."], "row 1 was changed by hand");
   await s.page.locator("#loop-strength-all").selectOption("match");
   assert.equal(await s.page.locator(".loop-strength-why").count(), 0, "Set all to replaces every pick, and every reason with it");
+});
+
+test("the setup's Open the Git board is off once the agent has closed, with the reason", async (t) => {
+  const s = await openStrengthSetup(t);
+  const app = await frameInFakeApp(s);
+  await s.page.evaluate(async () => {
+    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+    page.loopSetup.facts.pending = 2;
+    redraw();
+  });
+  const git = s.page.getByRole("button", { name: "Open the Git board" });
+  await git.waitFor();
+  assert.equal(await git.isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await s.page.locator("#agent-text").getByRole("button", { name: "New Session" }).waitFor();
+  assert.equal(await git.isDisabled(), true);
+  assert.match(await git.getAttribute("title"), /^The agent has closed/);
 });
 
 // The answer draws the screen more than once within a few milliseconds, so the

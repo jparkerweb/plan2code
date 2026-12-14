@@ -1,6 +1,6 @@
 // Plan2Code Web Console - how a session ends: the finished screen, its offers, Stop and the way home; defines only.
 
-import { NOT_CONNECTED } from "../labels.js";
+import { AGENT_CLOSED_WHY, NOT_CONNECTED } from "../labels.js";
 import { el, md, copyButton, copyText, selectContents, textWithCode, SVG_NS } from "../render.js";
 import {
   finishPaused,
@@ -47,7 +47,6 @@ import {
   sessionEnded,
   markEnded,
   agentAdrift,
-  AGENT_CLOSED_WHY,
   agentClosed,
   agentDiedSince,
   agentGeneration,
@@ -819,7 +818,7 @@ function renderReviewOffer(offer) {
   const box = el("section", "review-offer");
   box.appendChild(el("p", "handoff-label", "Before you go"));
   box.appendChild(el("h3", "review-offer-title", offer.label));
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "review", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("review");
 
   if (page.gone) {
     box.appendChild(
@@ -861,7 +860,7 @@ function renderReviewOffer(offer) {
   if (!asked) {
     const no = el("button", "btn ghost", "No thanks, I am done");
     no.type = "button";
-    no.disabled = disabled;
+    no.disabled = finishOffer("done").disabled;
     no.addEventListener("click", () => sendAfterBuild("done"));
     row.appendChild(no);
   }
@@ -882,7 +881,7 @@ function renderCommitOffer() {
       "Git reads what changed, drafts the message and asks before it commits. It opens right here, on the git board."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "commit", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("commit");
   const row = el("div", "btn-row");
   const go = el("button", "btn primary commit-go", asked ? "Opening Git…" : "Commit it now");
   go.type = "button";
@@ -907,7 +906,7 @@ function continueLive() {
 // conversation.
 function renderContinueOffer(next) {
   const box = el("div", "continue-offer");
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "launch", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("launch");
   const go = el("button", "btn primary continue-go", asked ? "Starting the next skill…" : "Continue here");
   go.type = "button";
   go.disabled = disabled;
@@ -931,7 +930,7 @@ function renderChangelogOffer() {
       "Changelog works out the version and the entries for this change, then offers to commit. It opens right here."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "changelog", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("changelog");
   const row = el("div", "btn-row");
   const go = el("button", "btn", asked ? "Opening Changelog…" : "Update CHANGELOG first");
   go.type = "button";
@@ -977,7 +976,7 @@ function renderDashboardOffer(primary) {
     box.appendChild(row);
     return box;
   }
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("dashboard");
   const go = el(
     "button",
     primary ? "btn primary dashboard-go" : "btn dashboard-go",
@@ -998,8 +997,12 @@ function renderDashboardOffer(primary) {
 // server hand the agent a `resume`.
 const AFTER_FINISH_REPLIES = { review: REVIEW_REPLY, done: DONE_REPLY, dashboard: DASHBOARD_REPLY, commit: COMMIT_REPLY, changelog: CHANGELOG_REPLY };
 
+// How one of those offers stands. Off once the agent has closed, all but the
+// plain "done", which the console records by itself.
+const finishOffer = (kind) => afterFinishButton(page.local.afterBuild, kind, page.pendingResult, sessionEnded() || (agentClosed() && kind !== "done"));
+
 async function sendAfterBuild(kind, launch = null) {
-  if (page.gone || page.pendingResult || page.local.afterBuild) return;
+  if (page.gone || page.pendingResult || page.local.afterBuild || (agentClosed() && kind !== "done")) return;
   const mark = pressMark();
   try {
     const res = await fetch("submit", {
@@ -1212,8 +1215,14 @@ export function renderHomeButton() {
     warned: Boolean(page.S) && Boolean(stopWarning()),
   });
   b.hidden = st.hidden;
+  // Nobody is left to save the place or open the dashboard from here.
+  if (agentClosed()) {
+    b.title = AGENT_CLOSED_WHY;
+    setLocked(b, AGENT_CLOSED_WHY);
+    return;
+  }
   if (fin) {
-    const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+    const { asked, disabled } = finishOffer("dashboard");
     // This page's own press also reads as a pending send, so it is named first:
     // "your last answers are still being picked up" would be about nothing.
     const answered = Boolean(page.local.afterBuild) && !page.gone && dashboardLive(fin);
@@ -1249,6 +1258,12 @@ function openHomeConfirm() {
 }
 
 async function goHome() {
+  // It closed with this dialog open.
+  if (agentClosed()) {
+    $("home-modal").close();
+    hooks.banner(AGENT_CLOSED_WHY, "warn");
+    return;
+  }
   const go = $("home-go");
   go.disabled = true;
   const payload = hooks.stagedPayload();
@@ -1492,7 +1507,7 @@ export function renderFooterDashboard() {
   const fin = page.S && finish();
   b.hidden = !(fin && dashboardLive(fin) && !page.gone && !sessionEnded());
   if (b.hidden) return;
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("dashboard");
   b.disabled = disabled;
   b.textContent = asked ? "Opening the dashboard…" : "Back to the dashboard";
 }

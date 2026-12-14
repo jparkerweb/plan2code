@@ -11,7 +11,8 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
-import { AGENT_CLOSED_WHY, agentClosed } from "../selectors.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
+import { agentClosed } from "../selectors.js";
 import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 // Suggest for me. Its busy look drops the focus, so once it has come back

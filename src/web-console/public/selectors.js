@@ -304,8 +304,12 @@ export function agentAdrift() {
 export const agentClosed = () =>
   Boolean(page.agentProcess && page.agentProcess.state === "ended") && !loopDriving() && !isAgentless(page.S && page.S.workflow);
 
-/** Why a button that only the agent could act on is off once it has closed. */
-export const AGENT_CLOSED_WHY = "The agent has closed, so nothing would act on this. Press New Session for a fresh one.";
+/**
+ * True when the app says there is no agent at all, not even one that ended: a
+ * loop ended its own and told its page, whose buttons are the way on. Nothing
+ * is there to wake, and the bar has no New Session to press.
+ */
+export const agentAbsent = () => Boolean(page.agentProcess && page.agentProcess.state === "idle") && !loopDriving();
 
 /** Which agent the app has started last, as a number: what a press that starts one is held against. */
 export const agentGeneration = () => (page.agentProcess ? page.agentProcess.generation : 0);

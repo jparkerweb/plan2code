@@ -730,6 +730,56 @@ test("a finish outlives its agent: done says to start a New Session, a pause kee
   await lineSays(s, /^Stopped\. Your place is saved/);
 });
 
+test("with the agent closed, a finish's offers are off and No thanks still ends the session", async (t) => {
+  const finish = { headline: "Phase 1 is built", command: "/plan2code-5-git", review: true, commit: true, dashboard: true };
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { finish, agent: { status: "waiting" } }, env: IN_APP });
+  const app = await underApp(s);
+  const button = (name) => s.page.locator("#main").getByRole("button", { name, exact: true });
+  await app.agent("running");
+  const offers = ["Review it now", "Commit it now", "Back to the dashboard"];
+  for (const name of offers) assert.equal(await button(name).isDisabled(), false, name);
+  await app.agent("ended");
+  await lineSays(s, /^All done, and the agent has closed\./);
+  for (const name of offers) assert.equal(await button(name).isDisabled(), true, name);
+  assert.match(await s.page.locator("#btn-home").getAttribute("title"), /^The agent has closed/);
+  // The console records this one itself, so it needs no agent.
+  await button("No thanks, I am done").click();
+  await lineSays(s, /^This session has ended\./);
+});
+
+test("with the agent closed, the top bar's Dashboard, a brief and a Draw are off; Stop still gives the command to carry on", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "pathfinder", payload: { ...PLAN_QUESTION, agent: { status: "waiting" } }, env: IN_APP });
+  const app = await underApp(s);
+  const home = s.page.locator("#btn-home");
+  const brief = s.page.locator("#btn-brief");
+  const draw = s.page.locator("#overview-draw");
+  await app.agent("running");
+  await s.page.locator("#btn-overview").click();
+  await draw.waitFor();
+  assert.deepEqual([await home.getAttribute("aria-disabled"), await brief.isDisabled(), await draw.isDisabled()], [null, false, false]);
+  await app.agent("ended");
+  await lineSays(s, /^The agent has closed/);
+  assert.deepEqual([await home.getAttribute("aria-disabled"), await brief.isDisabled(), await draw.isDisabled()], ["true", true, true]);
+  for (const b of [home, draw]) assert.match(await b.getAttribute("title"), /^The agent has closed/);
+  assert.equal(await s.page.locator("#btn-stop").getAttribute("aria-disabled"), null);
+  assert.equal(s.wait(1).code, 10, "nothing was sent");
+  await app.agent("running", 2);
+  await lineSays(s, /^Your turn/);
+  assert.equal(await home.getAttribute("aria-disabled"), null, "a fresh agent takes presses again");
+});
+
+test("a Dashboard confirm left open while the agent closes sends nothing and says why", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await s.page.locator("#btn-home").click();
+  await app.agent("ended");
+  await s.page.locator("#home-go").click();
+  await bannerSays(s, /^The agent has closed, so nothing would act on this\./);
+  assert.equal(await s.page.locator("#home-modal").isVisible(), false);
+  assert.equal(s.wait(1).code, 10, "nothing was sent");
+});
+
 test("a quiet agent the app says is running is never called not running", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION, env: IN_APP });
   const app = await underApp(s);
@@ -757,13 +807,13 @@ test("Still working on it gives way after eight more minutes, on top of the quie
   await plain.page.clock.fastForward(9 * 60_000);
   await lineSays(plain, /^Still working on it\./);
   await plain.page.clock.fastForward(90_000);
-  await lineSays(plain, /^Plan2Code is not running right now\./);
+  await lineSays(plain, /^Plan2Code has gone quiet\. Anything you answer here is saved\./);
 
   const build = await openSession(await suite.browser(), { t, workflow: "implement", clock: true, payload: { ...working, agent: { ...working.agent, quietMinutes: 30 } } });
   await build.page.clock.fastForward(37 * 60_000);
   await lineSays(build, /^Still working on it\./);
   await build.page.clock.fastForward(90_000);
-  await lineSays(build, /^Plan2Code is not running right now\./);
+  await lineSays(build, /^Plan2Code has gone quiet\./);
 });
 
 // Presses the agent collected and then did not carry out. Each used to hold its

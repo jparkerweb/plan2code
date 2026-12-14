@@ -1,7 +1,6 @@
 // Plan2Code Web Console - the dashboard: cards, the spec picker, handoff chips, delete, and the first-open wake-up; defines only.
 
 import {
-  AGENT_CLOSED_WHY,
   agentClosed,
   selHandoff,
   scan,
@@ -17,7 +16,7 @@ import {
   learningBusyLimit,
   pressMark,
 } from "../selectors.js";
-import { whenTitle, whenWords } from "../labels.js";
+import { AGENT_CLOSED_WHY, whenTitle, whenWords } from "../labels.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
 import { postJson } from "../net.js";
 import { el, approvalTip, mdInto, releasesLink, copyButton, lightDismiss, icon, SVG_NS } from "../render.js";
