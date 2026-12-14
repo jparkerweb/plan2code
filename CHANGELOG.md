@@ -26,6 +26,7 @@ All notable changes to Plan2Code will be documented in this file.
 ### 🔧 Changed
 
 - **Web console**: while a Visual overview is drawing, its button shows a small spinning ring in front of "Drawing…", the same one the Ask and Subagents tabs use, so a long drawing no longer looks stuck.
+- **Web console**: the Random button in User Preferences, Appearance shows the same die as Activities instead of an emoji.
 
 ## v3.3.1 (2026-12-10)
 

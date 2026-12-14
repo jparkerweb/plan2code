@@ -164,6 +164,9 @@
 .theme-group[hidden] { display: none; }
 .prefs-setup { display: flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--density)) calc(12px * var(--density)); margin-bottom: calc(12px * var(--density)); }
 .prefs-setup .help { margin: 0; }
+/* Random's die: the top bar's drawing, in the label's color. */
+#looks-random svg { width: 18px; height: 18px; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#looks-random svg .dc-pip { fill: currentColor; stroke: none; }
 .prefs-setup .prefs-random-note { flex-basis: 100%; }
 .theme-head { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
 .theme-head:not(:has(> :not([hidden]))) { display: none; }

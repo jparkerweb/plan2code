@@ -4302,7 +4302,18 @@
                    place (screens/theme-picker.js). -->
               <div class="prefs-setup">
                 <button type="button" class="btn sm" id="looks-setup">Run the guided setup</button>
-                <button type="button" class="btn sm" id="looks-random"><span aria-hidden="true">🎲</span> Random</button>
+                <button type="button" class="btn sm" id="looks-random">
+                  <!-- The same die as #btn-activities in the top bar. -->
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <rect class="dc-body" x="3" y="3" width="18" height="18" rx="4" />
+                    <circle class="dc-pip" cx="8" cy="8" r="1.3" />
+                    <circle class="dc-pip" cx="16" cy="8" r="1.3" />
+                    <circle class="dc-pip" cx="12" cy="12" r="1.3" />
+                    <circle class="dc-pip" cx="8" cy="16" r="1.3" />
+                    <circle class="dc-pip" cx="16" cy="16" r="1.3" />
+                  </svg>
+                  Random
+                </button>
                 <p class="help">Mode, theme, card width and the rest, one step at a time, as on your first visit, or roll a random light or dark look as often as you like.</p>
                 <p class="help prefs-random-note" id="looks-random-note" role="status" hidden></p>
               </div>
