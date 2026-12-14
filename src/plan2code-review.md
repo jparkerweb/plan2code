@@ -172,7 +172,9 @@ Run every finding through the false-positive detection shortcuts before presenti
 2. **Apply** -- read target files completely, implement precisely, update related docs. Track: `**Fix Progress: X/Y addressed**`.
 3. **Verify** -- build and run the tests covering the fixed files (per `references/test-runs.md`; ask the person when you cannot tell which tests cover a fix), re-read every modified file, check for introduced issues.
 
-> Reply **approved** to commit, or request changes. Never auto-approve.
+> Reply **approved** to commit, **review** for another round, or request changes. Never auto-approve.
+
+**Another round** (`review`): back to Step 3 over the same scope, this round's fixes included, without asking about scope again. Name last round's still-open findings so they are not reported as new, and list them at the end of the new summary as still open; then Step 5 and this flow as usual. It repeats for as long as the person replies `review`, and Session End counts every round.
 
 ## Session End
 

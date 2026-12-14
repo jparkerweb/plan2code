@@ -8,6 +8,7 @@ import { defaultName, freeName, nameProblem } from "./public/workspace.js";
 import { ensureDir, fileStamp, HOME_DIR, nowIso, readJson, withStateLock, writeJsonAtomic } from "./files.mjs";
 import { remoteWarning } from "./sessions.mjs";
 import { WORKSPACE_PICKER_PROMPT, pickFolder, pickerCommand } from "./picker.mjs";
+import { openFile } from "./open-link.mjs";
 
 export const WORKSPACE_FILE = "workspace.json";
 
@@ -470,6 +471,25 @@ export function serverWorkspace(ctx) {
       });
   }
 
+  // Shows one folder of the list in the system's file manager (File Explorer,
+  // Finder, xdg-open), as [status, body]. The folder comes from the workspace
+  // by id, never from a path the page sends. A remote session has no screen
+  // here to show it on. `{ ok: false, reason, path }` when nothing opened, so
+  // the page can say why and offer the path.
+  function openFolder(ws, body) {
+    const entry = ws.folders.find((f) => f.id === body.id);
+    if (!entry) return Promise.resolve([404, { reason: "unknown" }]);
+    if (ws.remote) return Promise.resolve([404, { reason: "no-opener" }]);
+    if (!isFolder(entry.path)) return Promise.resolve([404, { reason: "missing" }]);
+    // openFile() words its NO_BROWSER refusal for a browser; this opens a folder.
+    if (process.env.NO_BROWSER || process.env.PLAN2CODE_NO_BROWSER) {
+      return Promise.resolve([200, { ok: false, reason: "Opening apps from the console is turned off here (NO_BROWSER is set).", path: entry.path }]);
+    }
+    return openFile(entry.path)
+      .then((opened) => [200, opened.ok ? { ok: true } : { ok: false, reason: opened.reason, path: entry.path }])
+      .catch(() => [200, { ok: false, reason: "The file manager could not be started.", path: entry.path }]);
+  }
+
   function bootWorkspace() {
     // Nothing to check yet: the first read once the state is written makes it.
     if (!sessionWorktree() && !fileStamp(WORKSPACE_PATH)) return;
@@ -493,6 +513,7 @@ export function serverWorkspace(ctx) {
     editFolder,
     removeFolder,
     browse,
+    openFolder,
     bootWorkspace,
     // The stamp of the read the cache holds, for the frame's `have` key.
     stamp: () => workspaceSeen.stamp,

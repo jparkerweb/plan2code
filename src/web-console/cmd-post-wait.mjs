@@ -36,6 +36,7 @@ import { RUN_EVENTS, TASK_EVENTS, MAX_COMMITS, MAX_TASKS, isTaskCount, progressE
 import { blockFor, offered } from "./public/subagents.js";
 import { changeLine } from "./public/workspace.js";
 import { duePointers, pointersForSend, rememberPointers } from "./pointers.mjs";
+import { resolveLocalSkill } from "./local-skills.mjs";
 
 // The CLI's own pieces, handed over by console.mjs through useCli() before
 // any command runs: console.mjs runs on import, so it cannot be imported back.
@@ -668,7 +669,7 @@ function consume(dir, resultPath, result, url, chat = []) {
   const withChat = { reply: chat.length ? [result.reply, chatReplyLines(chat)].filter(Boolean).join("\n") : result.reply };
   const [withWs, changes] = withWorkspace(dir, withChat);
   const [out, subCursor] = withSubagents(dir, withWs);
-  const hop = hopFor(path.basename(dir), result);
+  const hop = hopFor(dir, result);
   const session = sessionActions(result);
   const seqs = chatSeqs(chat);
   // Read before markWorking() below: a __dashboard asks for the finish topic
@@ -743,7 +744,10 @@ function markWaiting(dir) {
 // it and the skill file to follow after, so the agent copies instead of
 // assembling `open --resume …` from the action's fields.
 const HOP_ACTIONS = {
-  launch: (a) => ({ workflow: a.workflow, spec: a.spec, skill: a.skill }),
+  // A local skill is named by its folder, never by its name: the name must
+  // not reach skillPath(), or an installed skill of the same name would be
+  // handed over in place of the repository's own (hopFor() resolves `local`).
+  launch: (a) => (a.workflow === "local-skill" ? { workflow: "local-skill", local: a.local, skill: undefined } : { workflow: a.workflow, spec: a.spec, skill: a.skill }),
   dashboard: () => ({ workflow: "dashboard", skill: "plan2code" }),
   commit: () => ({ workflow: "git", skill: "plan2code-git" }),
   changelog: () => ({ workflow: "changelog", skill: "plan2code-changelog" }),
@@ -774,7 +778,9 @@ function pickupHop(action) {
   if (!meta) return quick;
   if (typeof meta.workflow !== "string" || !/^[a-z-]+$/.test(meta.workflow)) return quick;
   // The Handoff skill's own handoff: resuming it would only write another one.
-  if (meta.workflow === "handoff") return quick;
+  // A local skill's: a handoff keeps no folder, so its SKILL.md cannot be found
+  // again by folder, and its name alone could reach an installed skill.
+  if (meta.workflow === "handoff" || meta.workflow === "local-skill") return quick;
   if (typeof meta.skill !== "string" || !/^[a-z0-9-]+$/.test(meta.skill)) return quick;
   const specGone =
     typeof meta.spec === "string" && meta.spec && (!SAFE_SPEC.test(meta.spec) || !fs.existsSync(path.join(meta.worktree || "", meta.spec)));
@@ -813,12 +819,20 @@ const SAFE_SPEC = /^specs\/[^/\\"'`$;&|<>(){}*?!#~\r\n]+$/;
 // The send's `__` actions, whole, for the agent: the docs dispatch on them by
 // `i` (`__delete` and `__learning` with every field, a `__launch` with its
 // `fromBanner`). A `type` that only repeats `i` ("__stop" and "stop") is left out. The
-// card answers, comments and skips are already in `reply`.
+// card answers, comments and skips are already in `reply`. A `__launch`'s
+// free-text `input` (a local skill's starting argument) reaches the agent as a
+// string of at most LAUNCH_INPUT_MAX characters, or not at all.
+export const LAUNCH_INPUT_MAX = 2000;
+
 export function sessionActions(result) {
   const actions = (result && Array.isArray(result.actions) && result.actions) || [];
   const kept = actions
     .filter((a) => a && typeof a.i === "string" && a.i.startsWith("__"))
     .map((a) => {
+      if (a.i === "__launch" && Object.hasOwn(a, "input")) {
+        const { input, ...others } = a;
+        a = typeof input === "string" ? { ...others, input: input.slice(0, LAUNCH_INPUT_MAX) } : others;
+      }
       if (a.type !== a.i.slice(2)) return a;
       const { type, ...rest } = a;
       return rest;
@@ -826,16 +840,34 @@ export function sessionActions(result) {
   return kept.length ? kept : undefined;
 }
 
-function hopFor(sid, result) {
+// A local-skill launch's SKILL.md: resolved by folder against the scan this
+// dashboard session wrote (state.json's `scan.localSkills`), so only a skill
+// the page listed can be handed over. Any refusal leaves it out; never
+// skillPath(), whatever the skill is called.
+function localSkillFile(dir, local) {
+  try {
+    const state = readJson(path.join(dir, "state.json")) || {};
+    const list = state.scan && state.scan.localSkills;
+    return resolveLocalSkill(state.worktree, local, list);
+  } catch {
+    return undefined;
+  }
+}
+
+function hopFor(dir, result) {
+  const sid = path.basename(dir);
   const actions = (result && Array.isArray(result.actions) && result.actions) || [];
   const action = actions.find((a) => a && Object.hasOwn(HOP_ACTIONS, a.type) && typeof a.i === "string" && a.i.startsWith("__"));
   if (!action) return {};
-  const { workflow, spec, skill, handoffFile, fallback } = HOP_ACTIONS[action.type](action);
+  const { workflow, spec, skill, local, handoffFile, fallback } = HOP_ACTIONS[action.type](action);
   if (typeof workflow !== "string" || !/^[a-z-]+$/.test(workflow)) return {};
   const quote = (v) => (/[\s"]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v);
   const specArg = typeof spec === "string" && SAFE_SPEC.test(spec) ? ` --spec ${quote(spec)}` : "";
   const out = { resume: `node "${path.join(HERE, "console.mjs")}" open --resume ${sid} --no-open --workflow ${workflow}${specArg}` };
-  if (typeof skill === "string" && /^[a-z0-9-]+$/.test(skill)) {
+  if (workflow === "local-skill") {
+    const file = typeof local === "string" ? localSkillFile(dir, local) : undefined;
+    if (typeof file === "string") out.skillFile = file;
+  } else if (typeof skill === "string" && /^[a-z0-9-]+$/.test(skill)) {
     const file = skillPath(skill);
     if (fs.existsSync(file)) out.skillFile = file;
   }

@@ -11,6 +11,28 @@
 
 export const WHATS_NEW = Object.freeze([
   {
+    version: "3.4.0",
+    title: "Review again, and your own skills",
+    items: [
+      {
+        title: "Review as many rounds as you like",
+        text: "Every Check the fixes card has a Review again button. It reviews the same files with your fixes in, then offers the fix pick and the card again.",
+      },
+      {
+        title: "Nothing left behind",
+        text: "Findings you leave open in one round carry forward to the next, and the closing summary counts every round.",
+      },
+      {
+        title: "Your project's own skills",
+        text: "When a project keeps skills of its own in .claude/skills or .agents/skills, the dashboard and the left rail list them under Local skills and start them right there.",
+      },
+      {
+        title: "Open a Workspace folder",
+        text: "Each folder in the Workspace dialog has an Open folder button that shows it in File Explorer, Finder or your file manager.",
+      },
+    ],
+  },
+  {
     version: "3.3.0",
     title: "Themes, and a picture of the work",
     items: [
