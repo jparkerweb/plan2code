@@ -63,19 +63,22 @@ You also need Node.js 18 or newer (the app checks at start and says what to inst
 ## Start it
 
 Run `plan2code` in your project, as always. When the app is installed and a window can open,
-`plan2code` asks which agent and model (as before) and then opens the app on that folder instead of
+`plan2code` asks which agent, whether to turn its permission prompts off, and which model (as before), and then opens the app on that folder instead of
 running the agent in your terminal. The desktop shortcut the installer can create runs the same
 command, so it opens the app too; it asks for the folder first, with **Choose a folder** at the top and the folders you opened lately under it (with none yet, it goes straight to the folder dialog).
 
 You can also start the app file itself: double-click it in `~/.plan2code/app/`, or run it from a terminal. Nothing adds it to the Start menu, the Dock or a launcher menu, so pin the file yourself if you want a shortcut. It asks for a folder the same way: **Choose a folder** first, then your recent folders, newest first. It no longer reopens the last folder on its own.
 
-Three things keep today's terminal flow:
+These keep today's terminal flow:
 
 - **`plan2code --classic`** runs the agent in your terminal even when the app is installed.
 - **No display.** On Linux without a display (over SSH, in a container) `plan2code` falls back to the
   terminal flow by itself.
 - **An SSH or service session on macOS or Windows.** The same fallback applies there, since neither
   has a desktop to open a window on either.
+- **An app too old for your answer.** If you keep the prompts on (answer `n`, pass
+  `--keep-permissions`, or run with no keyboard to ask on) and the installed app is older than 3.4.4, which would turn them off anyway, the agent runs in your terminal with its prompts
+  on; `plan2code update` brings the app up to date.
 - **Not a project folder.** If the folder is not a git repository and has no `AGENTS.md` or `specs/`,
   `plan2code` asks you to confirm before opening the app on it.
 
@@ -375,7 +378,8 @@ plain way, where the same question defaults to prompts off: the agent starts wit
 `--permission-mode bypass` in Devin, `--dangerously-bypass-approvals-and-sandbox` in Codex), reading,
 writing and running commands in your project folder without asking; the agent's amber **checks off** badge in
 the top bar says so while that agent runs. Untick it before pressing Start agent to keep the agent's normal approval prompts instead.
-New Session keeps the same choice. Work in a folder you are happy for the agent to change, and keep it under
+New Session keeps the same choice. Started from `plan2code`, the app skips the card and uses your answer to
+the launcher's own permission question instead. Work in a folder you are happy for the agent to change, and keep it under
 version control.
 
 ## Remove it

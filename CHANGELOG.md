@@ -4,6 +4,14 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
+## v3.4.4 (2026-12-15)
+
+### 🐛 Fixed
+
+- **launcher**: with the desktop app installed, `plan2code` and the desktop shortcut ask again whether to turn the agent's permission prompts off (right after the agent pick, Enter still turning them off), and the app starts the agent on your answer. Before, the question was skipped and the app always started the agent with checks off. If you keep the prompts on (answer `n`, pass `--keep-permissions`, or run with no keyboard) and the installed app is older than 3.4.4, the run stays in the terminal with its prompts on, with a line saying so.
+
+- **Desktop app**: a permission choice that comes from the launcher is never read as checks off by mistake: a value it does not know keeps the checks on. After an Implementation Loop ends, the loop setup's Start button is no longer grayed out with "needs permission checks off" when the loop itself ran with checks off.
+
 ## v3.4.3 (2026-12-15)
 
 ### ✨ Added

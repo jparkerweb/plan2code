@@ -19,7 +19,8 @@
  * `[agent default]`: the agent picks), and `--model` (or Codex's `-m`) skips the question. Right after the agent is chosen, when it has a
  * flag for skipping permission prompts (every built-in does; a custom agent only with bypassArgs),
  * it asks at a keyboard, on every launch, whether to turn them off, Yes by default and nothing
- * remembered (Codex's question also names its sandbox, which the flag turns off too).
+ * remembered (Codex's question also names its sandbox, which the flag turns off too). The answer
+ * also goes to the desktop app when it takes over, as `--permissions checked|bypass`.
  *
  * Permission flags (never forwarded to the CLI):
  *   --bypass-permissions   turn the agent's permission prompts off without asking; the only way
@@ -51,8 +52,9 @@
  * offer it opens the picker straight away.
  *
  * When the desktop app is installed (~/.plan2code/app/) and a display exists, `plan2code` opens
- * the app on the chosen folder, agent and model instead of running the agent in this terminal.
- * `--classic` (never forwarded to the CLI), no app, and no display on Linux keep the flow above.
+ * the app on the chosen folder, agent, model and permission choice instead of running the agent
+ * in this terminal. `--classic` (never forwarded to the CLI), no app, no display on Linux, and an
+ * app too old to keep the prompts on (`appReadsPermissions`) keep the flow above.
  *
  * When no agent can run at all, a person with a window gets the console's agent-less setup
  * page instead of only the printed install steps: the app on its Set up an agent card when it
@@ -102,6 +104,10 @@ const BYPASS_PERMISSIONS_FLAG = '--bypass-permissions';
 // Where install.js puts the desktop app, and the one file in it the launcher starts.
 // PLAN2CODE_APP names a different executable (the tests start a stand-in this way).
 const APP_DIR = path.join(os.homedir(), '.plan2code', 'app');
+// The first release whose app reads `--permissions`. An older app starts the agent with checks
+// off whatever it is passed, so a "keep the prompts" answer is never handed to one.
+const APP_PERMISSIONS_SINCE = '3.4.4';
+const INSTALL_RECORD_FILE = path.join(os.homedir(), '.plan2code', 'install.json');
 const APP_FILE = IS_WINDOWS ? 'plan2code-app.exe' : 'plan2code-app';
 // How long a freshly started app may take to fall over before the launcher calls it started.
 const APP_START_GRACE_MS = 1200;
@@ -1396,6 +1402,17 @@ function findApp() {
   }
 }
 
+/**
+ * Whether the app can be trusted with a "keep the prompts on" answer: true only when the install
+ * record names an app release that reads `--permissions`, or `PLAN2CODE_APP` names the app
+ * (a build being tested). A missing record or version counts as too old.
+ */
+function appReadsPermissions(record, override) {
+  if (override) return true;
+  const cmp = compareVersions(record && record.appVersion, APP_PERMISSIONS_SINCE);
+  return cmp !== null && cmp >= 0;
+}
+
 /** The model the forwarded arguments pick (`--model x`, `--model=x`, Codex's `-m x`), or null. */
 function modelFrom(args, cliId) {
   for (let i = 0; i < args.length; i++) {
@@ -1409,16 +1426,25 @@ function modelFrom(args, cliId) {
 }
 
 /**
- * Start the desktop app on the folder, agent (when there is one) and model, and let it run on
- * its own. Resolves true once it has started, false (after one line saying why) when it could
- * not, so the caller can carry on with today's terminal flow.
+ * Start the desktop app on the folder, agent (when there is one), model and permission choice
+ * (`--permissions`, left out for an agent with no bypass flag), and let it run on its own.
+ * Resolves true once it has started, false (after one line saying why) when it could not, so the
+ * caller can carry on with today's terminal flow.
  */
-function startApp(app, { cwd, cliId, model, dropped = [] }) {
+function startApp(app, { cwd, cliId, model, permissions = null, dropped = [] }) {
   // No cliId (a run with no agent at all) opens the app on its launch card, where its own
-  // Set up an agent button takes over from there.
-  const args = ['--project', cwd, ...(cliId ? ['--agent', cliId] : []), ...(model ? ['--model', model] : [])];
+  // Set up an agent button takes over from there. `permissions` ('checked' or 'bypass') is the
+  // answer to the permission question, null for an agent with no flag to turn them off: the
+  // app then keeps its own default, as its launch card does.
+  const args = [
+    '--project',
+    cwd,
+    ...(cliId ? ['--agent', cliId] : []),
+    ...(model ? ['--model', model] : []),
+    ...(cliId && permissions ? ['--permissions', permissions] : []),
+  ];
   // Said before the start: a fallback to the terminal flow below still forwards them.
-  if (dropped.length > 0) console.log(c.dim(`The app opens with the folder, agent and model only, so these are not passed on: ${dropped.join(' ')}`));
+  if (dropped.length > 0) console.log(c.dim(`The app opens with the folder, agent, model and permission choice only, so these are not passed on: ${dropped.join(' ')}`));
   return new Promise((resolve) => {
     let child;
     try {
@@ -1914,8 +1940,9 @@ function installedVersion() {
 }
 
 /**
- * The arguments the desktop app is not given: it takes only the folder, the agent and the model,
- * so every other forwarded argument (the model flag's own forms aside) is dropped when it opens.
+ * The arguments the desktop app is not given: it takes only the folder, the agent, the model
+ * and the permission choice, so every other forwarded argument (the model flag's own forms
+ * aside) is dropped when it opens.
  */
 function droppedForApp(args, cliId) {
   const dropped = [];
@@ -2019,13 +2046,20 @@ async function launch() {
   }
   saveState({ lastCli: cli.id });
 
-  // The app has its own permission tick on its launch card, so the question is only for the
-  // terminal flow (asked late if the app fails to start). An agent the setup page started runs
-  // in this terminal even with the app installed: the waiting setup tab is owed the hand-over.
-  // Arguments after a bare `--` are for the agent itself, which the app cannot pass on, so
-  // such a run stays in this terminal too.
-  const app = !setup && !classic && passThrough.length === 0 && hasDisplay() ? findApp() : null;
-  let bypass = app ? null : await chooseBypass(cli, permissions);
+  // Asked whether the app or this terminal runs the agent: the app starts the agent at once on
+  // what the launcher passes it, so its launch card's tick is never shown on this path. An
+  // agent the setup page started runs in this terminal even with the app installed: the waiting
+  // setup tab is owed the hand-over. Arguments after a bare `--` are for the agent itself,
+  // which the app cannot pass on, so such a run stays in this terminal too.
+  let app = !setup && !classic && passThrough.length === 0 && hasDisplay() ? findApp() : null;
+  const bypass = await chooseBypass(cli, permissions);
+  const hasBypassFlag = Boolean(cli.bypassArgs && cli.bypassArgs.length);
+  // An app too old to read the answer would turn the prompts off anyway: keep them on by
+  // running in this terminal instead.
+  if (app && hasBypassFlag && !bypass && !appReadsPermissions(readJsonFile(INSTALL_RECORD_FILE), process.env.PLAN2CODE_APP)) {
+    console.log(c.dim('The installed app is too old to keep the permission prompts on, so this runs in the terminal (run `plan2code update` to update the app).'));
+    app = null;
+  }
 
   if (!cwdSettled) {
     const picked = await projectCwd(fromShortcut);
@@ -2044,11 +2078,10 @@ async function launch() {
   }
 
   // The app takes over from here when it is installed, a window can open and --classic is absent.
-  if (app && (await startApp(app, { cwd, cliId: cli.id, model: modelFrom(extraArgs, cli.id), dropped: droppedForApp(extraArgs, cli.id) }))) {
+  if (app && (await startApp(app, { cwd, cliId: cli.id, model: modelFrom(extraArgs, cli.id), permissions: hasBypassFlag ? (bypass ? 'bypass' : 'checked') : null, dropped: droppedForApp(extraArgs, cli.id) }))) {
     console.log(`Opened the Plan2Code app in ${c.cyan(cwd)} ${c.dim('(run `plan2code --classic` to stay in this terminal)')}`);
     return process.exit(0);
   }
-  if (bypass === null) bypass = await chooseBypass(cli, permissions);
 
   const args = cli.args(extraArgs, { bypass });
   const options = { cwd, stdio: 'inherit', ...(cli.fullPath ? { fromFullPath: true } : {}) };
@@ -2085,4 +2118,4 @@ async function launch() {
 // Run only when invoked directly; requiring the file (the tests do) is load-only.
 if (require.main === module) launch();
 
-module.exports = { nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder, pickerCancelled };
+module.exports = { appReadsPermissions, nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder, pickerCancelled };
