@@ -10,6 +10,8 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Web console**: the **Folder** value in the dashboard's *Delete this spec?* dialog is now a link that shows that folder in File Explorer, Finder or your file manager, the way **Open folder** does in the Workspace dialog. If nothing opens, the dialog says why and gives the full path; over a remote session it stays plain text.
 
+- **Web console**: *User Preferences → Appearance* has a new box, **Pick a random theme each time the console opens** (off by default). With it ticked, each new session opens in another working theme (yours included, never a broken one), drawn that way from the first paint, so you can try themes you would not pick yourself. Your Mode is kept, a note names the theme with an **Undo**, and a theme you pick by hand stays until the next session.
+
 ### 🐛 Fixed
 
 - **Web console**: with **Ask for suggestions automatically** on, a question the agent has already given its suggestion on, without being asked, is no longer asked again, so its notes no longer show the same suggestion twice.

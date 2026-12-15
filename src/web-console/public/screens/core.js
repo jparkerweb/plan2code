@@ -84,7 +84,7 @@ import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
 import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, tellApp } from "../app-bridge.js";
 import { openPrefs as openPrefsDialog } from "./prefs-dialog.js";
-import { noticeThemeDraft, noticeThemeReset, useDefault } from "./theme-picker.js";
+import { noticeRandomRoll, noticeThemeDraft, noticeThemeReset, useDefault } from "./theme-picker.js";
 import { isDefaultThemeKey } from "../themes.js";
 import { continueButton } from "../continue-button.js";
 import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
@@ -339,6 +339,8 @@ export function adopt(body) {
   noticeThemeReset(body.state && body.state.theme, firstLoad);
   // A Themes skill draft going up or coming down swaps the theme link.
   noticeThemeDraft(body.state && body.state.theme, firstLoad);
+  // A first page the server drew in a random theme says which, with Undo.
+  if (firstLoad) noticeRandomRoll();
   page.agentLastSeen = body.agentLastSeen || null;
   page.pendingResult = Boolean(body.pendingResult);
   // A "still being picked up" banner is over once the send is: it said a

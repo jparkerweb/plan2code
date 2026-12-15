@@ -4330,6 +4330,14 @@
                 </button>
                 <p class="help">Mode, theme, card width and the rest, one step at a time, as on your first visit, or roll a random light or dark look as often as you like.</p>
                 <p class="help prefs-random-note" id="looks-random-note" role="status" hidden></p>
+                <!-- Rolled by the server as it draws a session's first page
+                     (routes.mjs renderIndex(), themes/store.mjs randomThemeRoll()).
+                     A div, not a fieldset: Reset this tab marks the panel's
+                     first fieldset, which stays Mode. -->
+                <div class="modal-ranges prefs-random-each" id="looks-random-each-row">
+                  <label><input type="checkbox" id="looks-random-each" /> <span>Pick a random theme each time the console opens</span></label>
+                  <p class="help">Try a new look every session. Built-in themes and yours, never a broken one; your Mode stays as you set it.</p>
+                </div>
               </div>
               <p class="modal-blurb">
                 Kept on this machine, for every session you open here. Role only puts the

@@ -58,7 +58,7 @@ import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
-import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, randomThemeRoll, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -377,6 +377,28 @@ const escHtml = (s) =>
 
 let indexTemplate = null;
 
+// Roll and save, or null. Only a session's first page may roll: every
+// session this server has drawn is marked, whatever the switch said then, so
+// ticking the box mid-session waits for the next session, and another session
+// rolling meanwhile (looks.json remembers only the latest) re-rolls nothing.
+// A roll that cannot be saved is dropped, so a reload never lands on a theme
+// looks.json does not hold.
+const drawnSessions = new Set();
+function rollRandomTheme(looks, ctx) {
+  const sid = ctx && ctx.sid;
+  if (!sid || drawnSessions.has(sid)) return null;
+  drawnSessions.add(sid);
+  const roll = randomThemeRoll(looks, sid);
+  if (!roll) return null;
+  try {
+    ensureDir(path.dirname(LOOKS_FILE));
+    writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks: roll.looks });
+  } catch {
+    return null;
+  }
+  return roll;
+}
+
 // The Themes skill's draft on preview (`console.mjs theme --draft`): served in
 // place of the saved theme while state.theme.draft names a readable, unbroken
 // file directly in this session's folder, built with the person's highlight.
@@ -482,7 +504,10 @@ function themeInfo(looks, ctx) {
 function renderIndex(ctx) {
   if (indexTemplate === null) indexTemplate = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
   const state = ctx.readState();
-  const looks = savedLooks();
+  // Random theme each time the console opens: this session's first page rolls
+  // and saves a new theme before anything below reads the looks.
+  const roll = rollRandomTheme(savedLooks(), ctx);
+  const looks = roll ? roll.looks : savedLooks();
   // The theme in use (Default when none is saved or the saved one is broken),
   // or a Themes skill draft on preview.
   const theme = themeInfo(looks, ctx);
@@ -492,6 +517,8 @@ function renderIndex(ctx) {
     looks,
     theme,
   };
+  // Only the page that rolled says so: its "picked at random" note and Undo.
+  if (roll) boot.randomRoll = { name: roll.name, from: roll.from };
   let htmlAttrs = "";
   // A one-half theme forces its half, whatever Mode says; otherwise Mode's
   // light or dark choice, as before.
@@ -866,7 +893,7 @@ function cleanLooks(input) {
       if (isThemeId(v)) out[k] = v;
       continue;
     }
-    if (k === "movingArt") {
+    if (k === "movingArt" || k === "randomTheme") {
       if (typeof v === "boolean") out[k] = v;
       continue;
     }

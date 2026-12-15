@@ -30,6 +30,11 @@ Paths: src/web-console/public/**
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
 
+### Reset this tab puts its Undo mark on the Appearance panel's first fieldset, so a new row placed above Mode must be a div, with its Saved mark aimed at that div.
+- Kind: how-it-works
+- About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
+- Noted: 2026-12-15, quick-task
+
 ### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
