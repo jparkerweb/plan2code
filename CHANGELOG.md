@@ -6,6 +6,10 @@ All notable changes to Plan2Code will be documented in this file.
 
 ## v3.4.2 (2026-12-14)
 
+### ✨ Added
+
+- **Web console**: User Preferences, System has a new **Ask for suggestions automatically** switch (off by default). While it is on, the page presses Ask for suggestions for you as soon as it can be pressed: on questions with options to pick, on the lessons card and in the dashboard's lessons dialog. It asks once per question and one question at a time, and leaves a question alone while you are typing a note on it.
+
 ### 🐛 Fixed
 
 - **launcher**: the OpenCode starter template opens the dashboard again on OpenCode 2. It now starts with `Use the plan2code skill`, which OpenCode submits on its own; `@plan2code` waited in the mention popover until you pressed Enter. It no longer passes `--model`, which OpenCode 2 refuses. An OpenCode agent saved from the old template keeps its old prompt: edit it in User Preferences → Agents & models, or remove it and add it again.

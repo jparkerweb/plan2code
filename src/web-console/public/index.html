@@ -2054,7 +2054,9 @@
           asks Plan2Code what it would pick and why, on its own: anything you
           already ticked stays as it is, and anything typed in the note box goes
           along with it. The answer appears in the same panel, and sometimes the
-          question comes back reworded.
+          question comes back reworded. To have it asked for you on every
+          such question, switch on <strong>Ask for suggestions automatically</strong>
+          in User Preferences, System.
         </p>
         <h4>Attaching a file</h4>
         <p>Three ways, whichever is handiest:</p>
@@ -4429,6 +4431,11 @@
                   <button type="button" class="btn sm danger" id="cleanup-delete" hidden>Delete these</button>
                   <span class="help" id="cleanup-status" role="status"></span>
                 </div>
+              </fieldset>
+              <fieldset data-section="suggestions" class="modal-ranges looks-suggestions">
+                <legend>Suggestions</legend>
+                <label><input type="checkbox" id="looks-auto-suggest" /> <span>Ask for suggestions automatically</span></label>
+                <p class="help">Presses <strong>Ask for suggestions</strong> for you, once per question, as soon as it can be pressed: on questions with options to pick and on the lessons card. A question you already asked about is never asked again.</p>
               </fieldset>
               <!-- Only inside the desktop app (framed()): the app saves the switch in its own app.json. -->
               <fieldset data-section="desktop" class="modal-ranges looks-desktop" id="looks-desktop" hidden>

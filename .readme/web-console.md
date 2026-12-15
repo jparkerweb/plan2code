@@ -81,7 +81,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 ## What you get
 
 - **Every question laid out**, with the trade-offs next to each option, a progress bar ("4 of 9 settled") and Previous and Next under each card.
-- **Help with the answer.** An *Autofill suggestion* button puts an example in the box for you to edit, and *Ask for suggestions* in the notes panel asks Plan2Code what it would pick and why (on the lessons card, its pick for each lesson is outlined with a dashed ring, never chosen for you). Some pick lists open with the suggestion already ticked; an empty pick is an answer too.
+- **Help with the answer.** An *Autofill suggestion* button puts an example in the box for you to edit, and *Ask for suggestions* in the notes panel asks Plan2Code what it would pick and why (on the lessons card, its pick for each lesson is outlined with a dashed ring, never chosen for you; User Preferences, System, *Ask for suggestions automatically* presses it for you on every such question). Some pick lists open with the suggestion already ticked; an empty pick is an answer too.
 - **Settled answers read as answers**: what you chose, in words, with the rest locked. A question you have sent is held until Plan2Code answers it, and the page carries on working meanwhile.
 - **Nothing is sent until you press Send**, and nothing gets lost: close the tab, reload, restart the machine, and your half-typed answers are still there.
 
@@ -711,10 +711,10 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 | --- | --- |
 | **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
-| **System** | Cleanup, and Desktop app (only inside the desktop app) |
+| **System** | Cleanup, Suggestions, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |
 
-On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System, which have nothing to reset.
+On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System: Agents & models has its own Save and Discard, and System's one switch (Ask for suggestions automatically) saves as you change it and is not reset by any tab.
 
 ### Agents & models
 
@@ -738,6 +738,8 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 ### System
 
 **Cleanup** lists what Plan2Code does not need in `~/.plan2code/`, with sizes, before anything is deleted (**Find files to clean up**, then tick what to delete and press **Delete N items**: sessions, named by skill, title and age, and strays start ticked, Notebooks and old completed specs start unticked); what it offers and what always stays is under *Or clean up on demand* below.
+
+**Suggestions** holds one switch, **Ask for suggestions automatically** (off by default, saved the moment you change it). While it is on, the page presses **Ask for suggestions** for you as soon as it can be pressed: in the Notes panel of a question with options to pick (a choice, a pick list, a yes or no, the lessons card) and in the dashboard's lessons dialog. Each question is asked once, one at a time; one you already asked about, by hand or automatically, is never asked again, and switching it on asks the open questions not yet asked. It never asks while the Implementation Loop drives the page.
 
 **Desktop app** appears only when the page is open inside the desktop app. Its switch, **Show on the taskbar when Plan2Code needs me** (on by default), controls the app's taskbar signal: on Windows a green dot on your move and a red one when it needs attention, plus one short burst of flashes when the window is not focused (the button stays lit until you look); on macOS a red `!` dock badge when it needs attention and one bounce; on Linux a badge where your desktop supports it. Turning it off clears the dot and stops flashes. The choice is kept by the app in its own `~/.plan2code/app.json`.
 

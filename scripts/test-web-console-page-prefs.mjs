@@ -1071,7 +1071,7 @@ test("a Preferences tab is named by its label alone, with the hint as its descri
     assert.equal(await s.page.getByRole("tab", { name, exact: true }).count(), 1, `a tab named ${name}`);
   }
   const tab = s.page.locator("#prefs-tab-system");
-  assert.equal(await textOf(s.page.locator("#" + (await tab.getAttribute("aria-describedby")))), "Cleanup, desktop app");
+  assert.equal(await textOf(s.page.locator("#" + (await tab.getAttribute("aria-describedby")))), "Cleanup, suggestions, desktop app");
 });
 
 // Read from the Subagents dialog at 1000 px before Preferences moved to tabs:
