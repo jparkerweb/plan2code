@@ -21,19 +21,24 @@ import {
   STALE_MS,
   agentRepliedAfterSend,
   approvalHint,
+  arrivalLanding,
   APPROVAL_HINT_IN_APP,
   cardAvailability,
   cardPresentation,
   LOCAL_GROUP,
   localSkillCards,
   finishPaused,
+  groupByTopic,
   handoffText,
   indentReply,
   lessonsReply,
+  listUntouched,
+  undoClearStaged,
   noteAction,
   noteReplyLines,
   progressTotal,
   pruneStaged,
+  railOrder,
   recordedAnswer,
   seedStaged,
   sentAnswer,
@@ -62,7 +67,7 @@ import { FOOTER_TIERS, footerLabel } from "../workspace.js";
 import {
   activity, agentAdrift, agentWorking, askBusy, loopDriving, loopWaiting, loopWaitingKey, asked, awaitingReply, byId, dashboardLive, docs, doingNow,
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
-  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded,
+  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded, unsentCount,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
@@ -323,11 +328,21 @@ export async function loadState() {
   }
 }
 
+// The sends seeding must leave alone: this tab's, and any the server still
+// shows with the agent by the page's own in-flight rule (awaitingReply), so a
+// taken-back or collected send is seeded again like any open card.
+// The cards seeding may stage: none once a finish is up, since nothing can be
+// sent then and a seed would read as an answer left unsent.
+const seedItems = () => (finish() ? [] : page.S.items || []);
+const seedSent = () => ({ ...(page.local.sent || {}), ...Object.fromEntries(awaitingReply().map((i) => [i.id, true])) });
+
 export function adopt(body) {
   const firstLoad = page.S === null;
   // What was already theirs to answer, measured BEFORE the new state lands,
   // so what is theirs afterwards can be told apart from what just arrived.
   const before = firstLoad ? null : new Set(myTurn().map((i) => i.id));
+  // Every question the rail already had, to tell an older card from a new one.
+  const knownBefore = firstLoad ? null : new Set(items().map((i) => i.id));
   const openBefore = firstLoad ? [] : openItems().map((i) => i.id);
   const wasFinished = Boolean(finish());
   const prevWorkflow = page.S ? page.S.workflow : null;
@@ -543,7 +558,8 @@ export function adopt(body) {
   }
   // A multi card that asks to start with ticks gets them staged once, as if the
   // person had ticked them (an `answer` on the item would settle it instead).
-  const seeding = seedStaged(page.S.items || [], page.local.staged, page.local.seeded || {}, page.local.sent || {});
+  // An open list card is staged with its own rows, by its own rule (seedList).
+  const seeding = seedStaged(seedItems(), page.local.staged, page.local.seeded || {}, seedSent());
   if (seeding.changed) {
     page.local.staged = seeding.staged;
     page.local.seeded = seeding.seeded;
@@ -569,6 +585,9 @@ export function adopt(body) {
   // with a follow-up, and not the first load, which has nothing to compare to.
   const arrived = before && !finish() ? myTurn().filter((i) => !before.has(i.id)) : [];
   let announce = null;
+  // The page landed on a question the rail already had (an older waiting one,
+  // or a re-asked one): that one is brought into view.
+  let landedAbove = false;
   if (arrived.length) {
     // Their turn again, announced by ear as well as by eye: the chime matters
     // most exactly when the banner is the fallback, because they are busy
@@ -591,9 +610,20 @@ export function adopt(body) {
       arrivalToken = banner(arrivalNotice, "info");
       clearTimeout(arrivalBannerTimer);
     } else {
-      page.selected = arrived[0].id;
+      // The landing rule, and why, is arrivalLanding()'s (answers.js).
+      const { land, waiting, inView } = arrivalLanding({
+        order: railOrder(asked()),
+        mine: myTurn().map((i) => i.id),
+        staged: page.local.staged,
+        arrived: arrived.map((i) => i.id),
+        selected: page.selected,
+        known: knownBefore,
+      });
+      page.selected = land;
       page.view = "questions";
-      announce = arrived;
+      landedAbove = inView;
+      // The overlay names where they landed, then counts what else waits.
+      announce = [byId(land), ...waiting.filter((id) => id !== land).map(byId)];
     }
   }
 
@@ -617,8 +647,10 @@ export function adopt(body) {
   if (firstLoad || page.S.workflow !== prevWorkflow || page.view === AGENTS_VIEW) loadAgentsDoc();
   if (announce) showArrival(announce);
   // New entries land at the bottom of the rail. Gliding down to them beats
-  // leaving the list parked where it was while it grew underneath.
-  if (arrived.length) scrollRail("end");
+  // leaving the list parked where it was while it grew underneath. Landed
+  // higher up instead: that question is brought into view.
+  if (landedAbove) scrollRailToSelected();
+  else if (arrived.length) scrollRail("end");
   // The ending item lands at the TOP of the rail, above a list that may be
   // scrolled well down, so the rail goes up to show the page now on screen.
   if (endLanded) scrollRail("top");
@@ -655,6 +687,13 @@ function adoptChat() {
       save();
     }
   }
+}
+
+// Brings the selected question's rail entry into view.
+function scrollRailToSelected() {
+  const b = $("sidebar").querySelector('.rail-item[aria-current="true"]');
+  if (!b) return;
+  b.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 // Top or bottom of the session outline, smoothly unless the person has asked
@@ -700,8 +739,9 @@ function typingHere() {
 // The moment the ball comes back.
 //
 // After Send the person has usually looked away: to the terminal, to another
-// window, to the doc tab. The page has already moved them to the first new
-// question; this is what makes the move legible instead of a page that
+// window, to the doc tab. The page has already moved them to the next question
+// waiting for them (a new one, or an older one ahead of it in the list); this
+// is what makes the move legible instead of a page that
 // silently changed while they were not looking. It covers everything
 // for a beat, says what happened, and gets out of the way by itself. Any
 // click or key dismisses it at once, and it never takes focus from a dialog.
@@ -719,7 +759,7 @@ function showArrival(arrived) {
   box.appendChild(el("p", "arrival-what", arrived[0].title));
   if (arrived.length > 1) {
     const more = arrived.length - 1;
-    box.appendChild(el("p", "arrival-more", `and ${more} more after it`));
+    box.appendChild(el("p", "arrival-more", `and ${more} more waiting`));
   }
   layer.appendChild(box);
   document.body.appendChild(layer);
@@ -1815,14 +1855,7 @@ export function renderSidebar() {
   // Nothing asked yet: the rail stays empty, with no placeholder line.
   if (!list.length) return;
 
-  const groups = new Map();
-  for (const item of list) {
-    const key = item.topic || "_";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  }
-
-  for (const [key, group] of groups) {
+  for (const [key, group] of groupByTopic(list)) {
     const topic = topics().find((t) => t.id === key);
     const box = el("div", "rail-group");
     const head = el("p", "rail-title");
@@ -2087,7 +2120,7 @@ export function renderFooter() {
     next.appendChild(el("strong", null, finishPaused(fin) ? "Stopped." : "All done."));
     next.appendChild(
       document.createTextNode(
-        n || notes.length
+        unsentCount() || notes.length
           ? " Anything still waiting here was never sent."
           : finishPaused(fin)
             ? " Run the command above to pick this up."
@@ -2507,7 +2540,13 @@ function tokenFor(item, v) {
   if (typeof v.ok === "boolean") parts.push(v.ok ? "confirmed" : "needs changes");
   if (v.state) parts.push(map[v.state] || STATE_WORDS[v.state] || v.state);
   if (Array.isArray(v.done) && v.done.length) parts.push(`did steps ${v.done.map((n) => n + 1).join(", ")}`);
-  if (Array.isArray(v.rows)) {
+  // A list sent as the agent proposed it (it starts answered that way,
+  // answers.js seedStaged): no need to read the agent its own rows back. With
+  // a note the note alone speaks ("Combine phases..." beside "kept as it is"
+  // would contradict itself), as it did before lists started answered.
+  if (Array.isArray(v.rows) && item.kind === "list" && listUntouched(item, v.rows)) {
+    if (!v.text) parts.push("kept as it is");
+  } else if (Array.isArray(v.rows)) {
     // What changed against the agent's rows, said in words: `reply` is what
     // the agent reads, and an order alone hides a rename or a removal. The
     // whole list always comes too, called a new order only when one moved.
@@ -2557,7 +2596,7 @@ function clearUnsent() {
   // A second Clear closes the first one's window.
   settleClear();
   const count = Object.keys(page.local.staged).length + pendingNotes().length;
-  const kept = { staged: page.local.staged, images: page.local.images, drafts: {} };
+  const kept = { staged: page.local.staged, seeded: { ...(page.local.seeded || {}) }, images: page.local.images, drafts: {} };
   page.local.staged = {};
   page.local.images = {};
   // Every typed box, the same set markSent clears: a draft left behind would
@@ -2568,6 +2607,11 @@ function clearUnsent() {
     kept.drafts[key] = page.local.drafts[key];
     delete page.local.drafts[key];
   }
+  // An open list card starts answered again at once (answers.js seedList),
+  // rather than sitting unanswered until the agent's next post seeds it.
+  const seeding = seedStaged(seedItems(), page.local.staged, page.local.seeded || {}, seedSent());
+  page.local.staged = seeding.staged;
+  page.local.seeded = seeding.seeded;
   saveNow();
   redraw();
   const undo = el("button", "btn xs soft banner-action", "Undo");
@@ -2585,7 +2629,15 @@ function undoClear() {
   if (!was) return;
   clearTimeout(was.timer);
   clearedUndo = null;
-  page.local.staged = { ...was.staged, ...page.local.staged };
+  // A list card re-seeds itself after the Clear; its set-aside answer wins back.
+  const back = undoClearStaged(was.staged, was.seeded, page.local.staged, page.local.seeded);
+  page.local.staged = back.staged;
+  page.local.seeded = back.seeded;
+  // A list the agent reposted during the window: a restored untouched answer
+  // takes its new rows now, not at the next frame.
+  const seeding = seedStaged(seedItems(), page.local.staged, page.local.seeded, seedSent());
+  page.local.staged = seeding.staged;
+  page.local.seeded = seeding.seeded;
   for (const [key, text] of Object.entries(was.drafts)) if (!(key in page.local.drafts)) page.local.drafts[key] = text;
   // Per note, so a picture attached during the window sits beside the restored ones.
   for (const [itemId, list] of Object.entries(was.images)) {

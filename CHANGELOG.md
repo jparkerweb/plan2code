@@ -16,6 +16,10 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Web console**: with **Ask for suggestions automatically** on, a question the agent has already given its suggestion on, without being asked, is no longer asked again, so its notes no longer show the same suggestion twice.
 
+- **Web console**: after you send your answers, the page now goes to the next question still waiting in the list, instead of jumping past it to one that just arrived. A question the agent asks again in its notes keeps you on it, and the list scrolls to wherever you land.
+
+- **Web console**: a list question, such as the Changelog's *Entries to add* or a plan's phase breakdown, now counts as answered as it stands, so **Send** works without touching it or pressing **No changes**; the agent hears that you kept it as it is, or reads only your note when you add one.
+
 ## v3.4.2 (2026-12-14)
 
 ### ✨ Added
