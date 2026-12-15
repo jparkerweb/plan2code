@@ -168,6 +168,10 @@
 #looks-random svg { width: 18px; height: 18px; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 #looks-random svg .dc-pip { fill: currentColor; stroke: none; }
 .prefs-setup .prefs-random-note { flex-basis: 100%; }
+/* Random each time the console opens: its own row under the buttons. With no
+   legend, its Saved mark sits just above the box rather than over it. */
+.prefs-setup .prefs-random-each { flex-basis: 100%; position: relative; }
+.prefs-random-each > .prefs-saved { top: auto; bottom: 100%; }
 .theme-head { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
 .theme-head:not(:has(> :not([hidden]))) { display: none; }
 .theme-cards { display: grid; gap: calc(12px * var(--density)); }

@@ -44,6 +44,7 @@ import {
   lessonEditField,
   lessonReworded,
   lessonSuggestion,
+  listUntouched,
   startsTicked,
 } from "../answers.js";
 import { el, hiddenText, icon, md, stateMark } from "../render.js";
@@ -407,6 +408,12 @@ export function renderCard(item) {
       if (!skipped) return skipAndMoveOn(item.id);
       // Keep a note typed with the skip: the box still shows it, so the send must carry it.
       const kept = page.local.staged[item.id];
+      const note = kept && kept.text ? { text: kept.text } : {};
+      // A list goes back to its own rows, still an answer (answers.js seedList).
+      if (item.kind === "list" && (item.rows || []).length) {
+        (page.local.seeded ||= {})[item.id] = "list";
+        return stage(item.id, { type: "answer", kind: "list", rows: item.rows.map((r) => ({ ...r })), ...note });
+      }
       stage(item.id, kept && kept.text ? { type: "answer", kind: item.kind, text: kept.text } : null);
     });
     // A one-answer card ends on its sticky Clear answer row, whose negative
@@ -1612,7 +1619,19 @@ function buildList(card, item, staged) {
   const keepFocus = (b) => b.addEventListener("mousedown", (e) => e.preventDefault());
   let dragIndex = null;
 
-  const commit = (next) => stage(item.id, withNote(item, { type: "answer", kind: "list", rows: next }));
+  // The card starts answered with its own rows (answers.js seedStaged), marked
+  // in `seeded` so a repost can move an untouched answer to new rows. Any real
+  // change makes the rows the person's, and drops the mark so a repost never
+  // replaces them; changed back to the card's own rows, they follow it again.
+  const markSeed = (next) => {
+    const seeded = (page.local.seeded ||= {});
+    if (listUntouched(item, next)) seeded[item.id] = "list";
+    else delete seeded[item.id];
+  };
+  const commit = (next) => {
+    markSeed(next);
+    stage(item.id, withNote(item, { type: "answer", kind: "list", rows: next }));
+  };
 
   rows.forEach((row, i) => {
     const li = el("li", "row-item");
@@ -1665,9 +1684,8 @@ function buildList(card, item, staged) {
       const at = next.findIndex((r) => r.id === row.id);
       if (at === -1) return;
       next[at] = { ...next[at], title: title.value.trim() };
-      const untouched =
-        next.length === (item.rows || []).length && next.every((r, i) => r.id === item.rows[i].id && r.title === item.rows[i].title);
-      stageQuiet(item.id, untouched && !page.local.staged[item.id] ? null : withNote(item, { type: "answer", kind: "list", rows: next }));
+      markSeed(next);
+      stageQuiet(item.id, withNote(item, { type: "answer", kind: "list", rows: next }));
       hooks.renderFooter();
       renderStagedMarks();
     });
@@ -1733,11 +1751,13 @@ function buildList(card, item, staged) {
     commit([...liveRows(), { id: "new-" + Date.now(), title: "New item", body: "" }])
   );
   row.appendChild(add);
-  if (staged) {
+  // Only once the rows differ from the card's: an untouched list is already
+  // staged as its answer, so there is nothing to put back.
+  if (staged && Array.isArray(staged.rows) && !listUntouched(item, staged.rows)) {
     const reset = el("button", "linky", "Put it back how it was");
     reset.type = "button";
-    // Puts the rows back; a note typed below stays.
-    reset.addEventListener("click", () => stage(item.id, withNote(item, null)));
+    // Puts the rows back, still the answer; a note typed below stays.
+    reset.addEventListener("click", () => commit((item.rows || []).map((r) => ({ ...r }))));
     row.appendChild(reset);
   }
   card.appendChild(row);

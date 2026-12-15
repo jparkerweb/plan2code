@@ -30,6 +30,9 @@ export const DEFAULT_LOOKS = {
   // The theme in use, by id (themes/store.mjs isThemeId()), and whether its art may move.
   themeId: "builtin/default",
   movingArt: true,
+  // Random theme each time the console opens: the server rolls one into a
+  // session's first page (routes.mjs) and records it in randomRolledFor.
+  randomTheme: false,
   accent: DEFAULT_ACCENT,
   sound: true,
   ...soundPrefs(null),
@@ -182,6 +185,7 @@ export function adoptLooks(saved) {
   // The server checks an id against the themes it has; here only its shape.
   if (typeof looks.themeId !== "string" || !looks.themeId) looks.themeId = DEFAULT_LOOKS.themeId;
   if (typeof looks.movingArt !== "boolean") looks.movingArt = DEFAULT_LOOKS.movingArt;
+  if (typeof looks.randomTheme !== "boolean") looks.randomTheme = DEFAULT_LOOKS.randomTheme;
   if (typeof looks.sound !== "boolean") looks.sound = DEFAULT_LOOKS.sound;
   Object.assign(looks, soundPrefs(looks));
   Object.assign(looks, soundFilePrefs(looks));
@@ -293,12 +297,14 @@ export async function reloadLooks() {
 // The mirror on the server. A failed POST costs nothing the next session would
 // notice on this port; the localStorage copy still covers the reload case. It
 // resolves with whether the write landed, for Preferences' Saved mark.
-function pushLooks() {
+function pushLooks(always = []) {
   try {
     // Only what this tab changed since it last synced, so a tab with stale
     // settings never overwrites another tab's change to a different key.
+    // `always` names keys sent even unchanged: an Undo's accent, which the
+    // server would otherwise replace with the restored theme's default.
     const set = {};
-    for (const [k, v] of Object.entries(looks)) if (!syncedLooks || syncedLooks[k] !== v) set[k] = v;
+    for (const [k, v] of Object.entries(looks)) if (!syncedLooks || syncedLooks[k] !== v || always.includes(k)) set[k] = v;
     const before = syncedLooks;
     const partial = Boolean(before);
     if (partial && !Object.keys(set).length) return Promise.resolve({ ok: true });
@@ -406,12 +412,12 @@ export function applyLooks() {
 
 // Resolves { ok: true } once the server has it (or there was nothing new to
 // send), or { ok: false, error } when the write did not land.
-export function saveLooks() {
+export function saveLooks(always = []) {
   try {
     localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
   } catch {}
   const relink = linkedFor !== linkKey();
-  const pushed = pushLooks().then((result) => {
+  const pushed = pushLooks(always).then((result) => {
     // A new theme or accent: the server built its stylesheet; follow it.
     if (relink && result && result.ok && result.themeCss) followThemeAnswer(result);
     return result;
@@ -501,6 +507,7 @@ export function renderSwatches() {
   $("looks-skip-intro").checked = looks.skipIntro;
   $("looks-auto-suggest").checked = looks.autoSuggest;
   $("looks-moving-art").checked = looks.movingArt;
+  $("looks-random-each").checked = looks.randomTheme;
   $("looks-activities").checked = !looks.hideActivities;
   // Like a cue, the game sounds keep their tick while Play sounds is off.
   $("looks-activity-sounds").checked = looks.activitySounds;

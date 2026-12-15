@@ -117,6 +117,12 @@ export function wireLooks() {
     looks.movingArt = e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());
   });
+  // Random theme each time the console opens: saved here; the next session's
+  // first page rolls it (routes.mjs), so nothing changes on this page.
+  $("looks-random-each").addEventListener("change", (e) => {
+    looks.randomTheme = e.target.checked;
+    hooks.markSaved(e.target.closest(".prefs-random-each"), saveLooks());
+  });
   $("looks-skip-intro").addEventListener("change", (e) => {
     looks.skipIntro = e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());
