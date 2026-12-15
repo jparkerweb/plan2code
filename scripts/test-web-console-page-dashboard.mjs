@@ -194,6 +194,47 @@ test("a fixed bug's Delete asks once with no name to type, while any other spec 
   assert.deepEqual({ type: action?.type, spec: action?.spec }, { type: "delete", spec: "specs/old-bug" });
 });
 
+// The Folder value opens the folder through /open-spec-folder. The page tests
+// run with PLAN2CODE_NO_BROWSER, so nothing launches and the dialog says why,
+// with the folder's full path, and stays open.
+test("the Delete dialog's Folder value is a link that asks the server to show the folder", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
+  const main = await toTheMenu(s);
+  await chipFor(main, "demo").waitFor();
+  await main.getByRole("button", { name: "Delete the spec demo" }).click({ force: true });
+  const dialog = s.page.locator("#delete-modal");
+  await dialog.waitFor();
+
+  assert.equal(await s.page.evaluate(() => document.activeElement?.id), "delete-cancel", "the dialog opens on Keep it, not the Folder link");
+  const link = dialog.getByRole("button", { name: "specs/demo/" });
+  assert.equal(await link.getAttribute("title"), "Show this folder in File Explorer, Finder or your file manager");
+  const asked = s.page.waitForRequest((r) => r.url().endsWith("/open-spec-folder") && r.method() === "POST");
+  await link.click();
+  assert.deepEqual((await asked).postDataJSON(), { spec: "specs/demo" }, "the page names the spec dir, never a path");
+
+  const said = dialog.locator(".delete-folder-said");
+  await said.waitFor();
+  assert.equal(await said.getAttribute("role"), "status", "a screen reader hears the answer");
+  assert.equal(await link.evaluate((n) => n === document.activeElement), true, "the link keeps the keyboard focus");
+  const text = await textOf(said);
+  assert.match(text, /^This folder could not open: opening apps from the console is turned off here/);
+  assert.match(text, /specs[\\/]demo\.$/, "the full path is given to open by hand");
+  assert.equal(await dialog.isVisible(), true, "the dialog stays open");
+});
+
+// Over a session that looks remote there is no screen of the person's to show
+// a folder on, so the Folder value stays plain text, as Open folder is hidden.
+test("the Delete dialog's Folder value is plain text when the session looks remote", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT), env: { SSH_CONNECTION: "1 2 3 4" } });
+  const main = await toTheMenu(s);
+  await chipFor(main, "demo").waitFor();
+  await main.getByRole("button", { name: "Delete the spec demo" }).click({ force: true });
+  const dialog = s.page.locator("#delete-modal");
+  await dialog.waitFor();
+  assert.equal(await dialog.locator(".delete-folder-link").count(), 0, "no link to press");
+  assert.match(await textOf(dialog.locator("#delete-facts")), /Folder\s+specs\/demo\//, "the folder is still named");
+});
+
 // A project holding an upgrade brief Update dependencies wrote for a ticked
 // Warning (newest on disk, so the picker opens on it) and an older one Quick
 // Task already applied and marked Done.

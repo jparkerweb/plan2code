@@ -1458,7 +1458,8 @@ function openDeleteConfirm(spec) {
     facts.appendChild(dd);
   };
   fact("Spec", spec.name);
-  fact("Folder", sum.folder);
+  facts.appendChild(el("dt", "", "Folder"));
+  facts.appendChild(specFolderFact(spec.dir, sum.folder));
   fact("Stage", sum.stage);
   fact("Files", sum.files);
   fact("Last changed", sum.touched ? whenWords(sum.touched) : "", sum.touched ? whenTitle(sum.touched) : "");
@@ -1470,6 +1471,62 @@ function openDeleteConfirm(spec) {
   go.classList.toggle("is-on", fixed);
   go.disabled = false;
   $("delete-modal").showModal();
+}
+
+// Why a spec folder did not open, by the route's 404 reason.
+const SPEC_FOLDER_REFUSED = {
+  missing: "This folder could not open: it is no longer on disk.",
+  "no-opener": "This folder could not open: the console is not on this computer's screen.",
+  unknown: "This folder could not open: the dashboard no longer lists it.",
+};
+
+// The Delete dialog's Folder value: a link that shows the folder in File
+// Explorer, Finder or the file manager (POST /open-spec-folder, by spec dir,
+// as the Workspace dialog's Open folder does by id), with what happened under
+// it. Plain text when the session looks remote, where Open folder is hidden.
+function specFolderFact(dir, label) {
+  const dd = el("dd", "");
+  if (page.wsFrame && page.wsFrame.remote) {
+    dd.textContent = label;
+    return dd;
+  }
+  const link = el("button", "delete-folder-link", label);
+  link.type = "button";
+  link.title = "Show this folder in File Explorer, Finder or your file manager";
+  // A live region from the start (empty, so it takes no room), so a screen
+  // reader hears Opened or the reason when it fills.
+  const said = el("span", "delete-folder-said");
+  said.setAttribute("role", "status");
+  // The Opened line's clear-up: canceled by every later line, so a quick
+  // second press that fails keeps its reason.
+  let clearing = null;
+  const say = (text, issue) => {
+    clearTimeout(clearing);
+    clearing = null;
+    said.textContent = text;
+    said.classList.toggle("is-issue", Boolean(issue));
+  };
+  // Busy by aria-disabled, not disabled: a disabled button drops the keyboard
+  // focus, and the link keeps it through the request.
+  let busy = false;
+  link.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    link.setAttribute("aria-disabled", "true");
+    say("", false);
+    const { status, body } = await postJson("open-spec-folder", { spec: dir });
+    busy = false;
+    link.removeAttribute("aria-disabled");
+    if (status === 200 && body && body.ok !== false) {
+      say("Opened", false);
+      clearing = setTimeout(() => say("", false), 2000);
+    } else if (status === 200 && body) {
+      const why = String(body.reason || "nothing opened it.");
+      say(`This folder could not open: ${why.charAt(0).toLowerCase() + why.slice(1)} It is at ${body.path || label}.`, true);
+    } else say(SPEC_FOLDER_REFUSED[body && body.reason] || "This folder could not open. Try again.", true);
+  });
+  dd.append(link, said);
+  return dd;
 }
 
 function deleteStep() {

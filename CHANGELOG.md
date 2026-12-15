@@ -2,7 +2,23 @@
 
 All notable changes to Plan2Code will be documented in this file.
 
-<!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
+<!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
+
+## v3.4.3 (2026-12-15)
+
+### ✨ Added
+
+- **Web console**: the **Folder** value in the dashboard's *Delete this spec?* dialog is now a link that shows that folder in File Explorer, Finder or your file manager, the way **Open folder** does in the Workspace dialog. If nothing opens, the dialog says why and gives the full path; over a remote session it stays plain text.
+
+- **Web console**: *User Preferences → Appearance* has a new box, **Pick a random theme each time the console opens** (off by default). With it ticked, each new session opens in another working theme (yours included, never a broken one), drawn that way from the first paint, so you can try themes you would not pick yourself. Your Mode is kept, a note names the theme with an **Undo**, and a theme you pick by hand stays until the next session.
+
+### 🐛 Fixed
+
+- **Web console**: with **Ask for suggestions automatically** on, a question the agent has already given its suggestion on, without being asked, is no longer asked again, so its notes no longer show the same suggestion twice.
+
+- **Web console**: after you send your answers, the page now goes to the next question still waiting in the list, instead of jumping past it to one that just arrived. A question the agent asks again in its notes keeps you on it, and the list scrolls to wherever you land.
+
+- **Web console**: a list question, such as the Changelog's *Entries to add* or a plan's phase breakdown, now counts as answered as it stands, so **Send** works without touching it or pressing **No changes**; the agent hears that you kept it as it is, or reads only your note when you add one.
 
 ## v3.4.2 (2026-12-14)
 

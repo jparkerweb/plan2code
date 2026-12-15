@@ -65,6 +65,8 @@ import {
   noteReplyLines,
   pruneStaged,
   seedStaged,
+  listUntouched,
+  undoClearStaged,
   suggestAction,
   suggestReplyLines,
   progressTotal,
@@ -95,6 +97,10 @@ import {
   verdictText,
   lastOpenCard,
   nextOpenAfter,
+  landingAfter,
+  arrivalLanding,
+  groupByTopic,
+  railOrder,
   answerLines,
   lessonDecision,
   lessonEditStart,
@@ -650,6 +656,92 @@ test("seedStaged stages a multi card's starting ticks once, in option order, nev
   const locked = seedStaged([multi("m3", [{ k: "A", text: "a", ticked: true, locked: true }, { k: "B", text: "b", ticked: true }])], {}, {});
   assert.deepEqual(locked.staged.m3.ks, ["B"]);
   assert.equal(seedStaged([multi("m4", [{ k: "A", text: "a", ticked: true, locked: true }])], {}, {}).changed, false);
+});
+
+test("seedStaged stages an open list card as kept as it is, again after a clear, and follows a repost until the person edits it", () => {
+  const rows = [{ id: "a", title: "Read the data", body: "x" }, { id: "b", title: "Write the file", body: "y" }];
+  const list = (extra = {}) => ({ id: "l1", kind: "list", status: "open", rows, ...extra });
+  const out = seedStaged([list()], {}, {});
+  assert.equal(out.changed, true);
+  assert.deepEqual(out.staged.l1, { type: "answer", kind: "list", rows });
+  assert.notEqual(out.staged.l1.rows, rows, "a copy, never the card's own rows");
+  assert.equal(out.seeded.l1, "list");
+  assert.equal(listUntouched(list(), out.staged.l1.rows), true);
+
+  // Cleared by Clear: seeded again, unlike a multi.
+  assert.deepEqual(seedStaged([list()], {}, out.seeded).staged.l1.rows, rows);
+
+  // The agent reposts the card with new rows: an untouched seed follows them, a note kept.
+  const newRows = [{ id: "a", title: "Read the audit log", body: "x" }];
+  const noted = { l1: { ...out.staged.l1, text: "no changes" } };
+  const moved = seedStaged([list({ rows: newRows })], noted, out.seeded);
+  assert.equal(moved.changed, true);
+  assert.deepEqual(moved.staged.l1, { type: "answer", kind: "list", rows: newRows, text: "no changes" });
+  assert.equal(seedStaged([list()], out.staged, out.seeded).changed, false, "nothing to do when the rows still match");
+
+  // Edited by the person (the seed mark gone): left exactly as they made it.
+  const edited = { l1: { type: "answer", kind: "list", rows: [rows[1], rows[0]] } };
+  assert.equal(listUntouched(list(), edited.l1.rows), false);
+  assert.deepEqual(seedStaged([list({ rows: newRows })], edited, {}).staged, edited);
+
+  // Left alone: sent, settled, skipped, or with no rows.
+  assert.equal(seedStaged([list()], {}, {}, { l1: { at: 1 } }).changed, false);
+  assert.equal(seedStaged([list({ status: "answered" })], {}, {}).changed, false);
+  assert.equal(seedStaged([list({ rows: [] })], {}, {}).changed, false);
+  const skipped = { l1: { skipped: true } };
+  assert.deepEqual(seedStaged([list()], skipped, out.seeded).staged, skipped);
+  // Reopened: seeded like an open one.
+  assert.equal(seedStaged([list({ status: "reopened" })], {}, {}).changed, true);
+});
+
+test("seedStaged never stages a list whose send is with the agent, and follows a repost that only rewrote a row's text", () => {
+  const rows = [{ id: "a", title: "Read the data", body: "x" }];
+  const list = (extra = {}) => ({ id: "l1", kind: "list", status: "open", rows, ...extra });
+  // The page passes the sends still in flight as `sent` (core.js seedSent),
+  // this tab's or the server's: a list among them is left alone.
+  const awaiting = list({ submitted: { at: "2026-12-15T10:00:00Z", value: { rows } } });
+  assert.equal(seedStaged([awaiting], {}, {}, { l1: true }).changed, false);
+  // Taken back or collected, it is no longer in flight: seeded like any open card.
+  assert.equal(seedStaged([awaiting], {}, {}, {}).changed, true);
+
+  // Same ids and names, a new body: an untouched seed takes the new text.
+  const first = seedStaged([list()], {}, {});
+  const newBody = [{ id: "a", title: "Read the data", body: "from the audit log" }];
+  const out = seedStaged([list({ rows: newBody })], first.staged, first.seeded);
+  assert.equal(out.changed, true);
+  assert.equal(out.staged.l1.rows[0].body, "from the audit log");
+});
+
+test("undoClearStaged brings Clear's answers back over a list's fresh seed, and keeps anything else staged since", () => {
+  const edited = { type: "answer", kind: "list", rows: [{ id: "b" }, { id: "a" }], text: "swap them" };
+  const fresh = { type: "answer", kind: "list", rows: [{ id: "a" }, { id: "b" }] };
+  const typed = { type: "answer", kind: "text", text: "new" };
+  // Before the Clear the person had edited l1 (no seed mark); a frame re-seeded it after.
+  const back = undoClearStaged({ l1: edited }, {}, { l1: fresh, q2: typed }, { l1: "list" });
+  assert.deepEqual(back.staged, { l1: edited, q2: typed });
+  assert.equal("l1" in back.seeded, false, "the edited rows are the person's again");
+  // An untouched seed with a note comes back with its mark.
+  const noted = { ...fresh, text: "fine" };
+  assert.deepEqual(undoClearStaged({ l1: noted }, { l1: "list" }, { l1: fresh }, { l1: "list" }), { staged: { l1: noted }, seeded: { l1: "list" } });
+  // A note typed on the fresh seed during the window rides on the restored rows.
+  const late = undoClearStaged({ l1: edited }, {}, { l1: { ...fresh, text: "and a late note" } }, { l1: "list" });
+  assert.deepEqual(late.staged.l1, { ...edited, text: "and a late note" });
+  // A Skip made after the Clear wins, like any answer staged since.
+  const skip = { type: "skip", skipped: true };
+  assert.deepEqual(undoClearStaged({ l1: edited }, {}, { l1: skip }, { l1: "list" }).staged.l1, skip);
+  // Something the person staged after the Clear still wins, as before.
+  assert.deepEqual(undoClearStaged({ q2: { type: "answer", kind: "text", text: "old" } }, {}, { q2: typed }, {}).staged, { q2: typed });
+});
+
+test("listUntouched compares ids, order and names, and answerLines says Kept as it is for an untouched list", () => {
+  const rows = [{ id: "a", title: "Read the data" }, { id: "b", title: "Write the file" }];
+  const item = { id: "l1", kind: "list", rows };
+  assert.equal(listUntouched(item, rows.map((r) => ({ ...r }))), true);
+  assert.equal(listUntouched(item, [rows[0]]), false, "a row removed");
+  assert.equal(listUntouched(item, [{ ...rows[0], title: "Read it" }, rows[1]]), false, "a row renamed");
+  assert.equal(listUntouched(item, [...rows, { id: "c", title: "New" }]), false, "a row added");
+  assert.deepEqual(answerLines(item, { type: "answer", kind: "list", rows }), ["Kept as it is"]);
+  assert.deepEqual(answerLines(item, { type: "answer", kind: "list", rows: [rows[1], rows[0]] }), ["2 steps, in the order you set"]);
 });
 
 test("answerLines says None ticked for an empty pick on a card that started ticked, and nothing new for other cards", () => {
@@ -2367,6 +2459,55 @@ test("skip: the last open card goes to Send, a middle one to the next unstaged, 
   assert.equal(nextOpenAfter(["q1"], {}, {}, "q1"), null);
   // A current card no longer in the list starts from the top.
   assert.equal(nextOpenAfter(open, { q1: {} }, {}, "gone"), "q2");
+});
+
+test("arrivals: the page lands on the next waiting question in the rail's order", () => {
+  // Grouped by topic, groups in the order their first item came.
+  const items = [
+    { id: "a1", topic: "a" },
+    { id: "b1", topic: "b" },
+    { id: "a2", topic: "a" },
+    { id: "u1" },
+  ];
+  assert.deepEqual(railOrder(items), ["a1", "a2", "b1", "u1"]);
+  assert.deepEqual([...groupByTopic(items).keys()], ["a", "b", "_"], "the rail's groups, in first-seen order");
+  const order = ["q1", "q2", "q3", "q4"];
+  // q1 was just sent; q2 waited since before; q4 just arrived: q2 first.
+  assert.equal(landingAfter(order, ["q2", "q3", "q4"], "q1"), "q2");
+  // Counted from the spot itself: a waiting card there is the answer.
+  assert.equal(landingAfter(order, ["q2", "q4"], "q2"), "q2");
+  // Wraps to an earlier one left unanswered.
+  assert.equal(landingAfter(order, ["q1"], "q3"), "q1");
+  // From nowhere in the list: the first waiting one.
+  assert.equal(landingAfter(order, ["q3", "q4"], null), "q3");
+  assert.equal(landingAfter(order, ["q3"], undefined), "q3");
+  assert.equal(landingAfter(order, [], "q1"), null);
+
+  // The whole rule, as adopt() asks it.
+  const land = (o) => arrivalLanding({ order, staged: {}, ...o }).land;
+  // The report: q1 sent and settled, q2 and q3 waiting, q4 new: q2.
+  assert.equal(land({ mine: ["q2", "q3", "q4"], arrived: ["q4"], selected: "q1" }), "q2");
+  // Still on an unanswered card: the new one is shown.
+  assert.equal(land({ mine: ["q2", "q3", "q4"], arrived: ["q4"], selected: "q2" }), "q4");
+  // The card they were on is re-asked, its old answer put back: they stay.
+  assert.equal(land({ mine: ["q1", "q2", "q3", "q4"], staged: { q1: { k: "A" } }, arrived: ["q1", "q4"], selected: "q1" }), "q1");
+  // Re-asked beside the settled card they were on: that one, not a wrap to q1.
+  assert.equal(land({ mine: ["q1", "q3"], staged: { q3: { k: "A" } }, arrived: ["q3"], selected: "q2" }), "q3");
+  // Everything else answered on the form: the first arrival.
+  assert.equal(land({ mine: ["q2", "q4"], staged: { q2: { k: "A" } }, arrived: ["q4"], selected: "q2" }), "q4");
+  // Brought into view only when the rail already had it: an older waiting
+  // card or a re-asked one, never the first of several new ones.
+  const known = new Set(["q1", "q2", "q3"]);
+  assert.equal(arrivalLanding({ order, staged: {}, mine: ["q2", "q3", "q4"], arrived: ["q4"], selected: "q1", known }).inView, true);
+  assert.equal(arrivalLanding({ order, staged: { q1: { k: "A" } }, mine: ["q1", "q4"], arrived: ["q1", "q4"], selected: "q1", known }).inView, true);
+  const five = ["q1", "q2", "q3", "q4", "q5"];
+  const many = arrivalLanding({ order: five, staged: {}, mine: ["q2", "q4", "q5"], arrived: ["q4", "q5"], selected: "q2", known });
+  assert.deepEqual([many.land, many.inView], ["q4", false]);
+  // What the overlay counts: staged cards left out, a re-asked one kept.
+  assert.deepEqual(
+    arrivalLanding({ order, mine: ["q1", "q2", "q3"], staged: { q1: { k: "A" }, q3: { k: "B" } }, arrived: ["q3"], selected: "q4" }).waiting,
+    ["q2", "q3"]
+  );
 });
 
 test("page: the Workspace dialog, meter pill and new modules are in the page, with no inline styles or scripts", () => {

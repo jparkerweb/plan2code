@@ -116,13 +116,15 @@ export function suggestState(item) {
 export const SUGGEST_KINDS = Object.freeze(["choice", "multi", "confirm", "lessons"]);
 
 // Whether suggestions were already asked for on `item`, by hand or by the
-// auto run: a request waiting, or one in its thread. The thread is the
+// auto run: a request waiting, or one in its thread. A reply from the agent
+// in the thread counts too: an agent that gave its suggestion unasked has
+// already answered, and asking again only repeats it. The thread is the
 // server's record, so a reload never asks a card twice.
 export function askedForSuggestions(item) {
   const n = item && item.sentNote;
   if (n && typeof n === "object" && n.suggest === true) return true;
   const thread = item && Array.isArray(item.thread) ? item.thread : [];
-  return thread.some((m) => m && m.suggest === true);
+  return thread.some((m) => m && (m.suggest === true || m.who === "agent"));
 }
 
 // The card Ask for suggestions automatically should ask next, or null: an

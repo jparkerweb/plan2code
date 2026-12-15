@@ -346,6 +346,14 @@
 .delete-facts { display: grid; grid-template-columns: auto 1fr; gap: calc(6px * var(--density)) calc(14px * var(--density)); margin: calc(14px * var(--density)) 0 0; font-size: var(--fs-md); }
 .delete-facts dt { color: var(--ink-3); }
 .delete-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* The Folder value: a link that shows the folder in the file manager. */
+.delete-folder-link { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.delete-folder-link:hover { text-decoration-color: currentColor; }
+.delete-folder-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.delete-folder-link[aria-disabled="true"] { cursor: progress; opacity: 0.7; }
+.delete-folder-said { display: block; margin-top: calc(4px * var(--density)); font-size: var(--fs-sm); color: var(--ink-3); }
+.delete-folder-said:empty { margin-top: 0; }
+.delete-folder-said.is-issue { color: var(--warn); }
 .delete-confirm { margin-top: calc(16px * var(--density)); display: flex; flex-direction: column; gap: calc(8px * var(--density)); font-size: var(--fs-md); }
 .delete-confirm[hidden] { display: none; }
 

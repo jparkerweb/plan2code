@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { listPrototypes, readPrototype, prototypeHtmlPath } from "../src/web-console/sessions.mjs";
-import { cliIn, sessionUrl } from "./web-console-test-helpers.mjs";
+import { spawnSync } from "node:child_process";
+import { CONSOLE_CLI, ENV, cliIn, sessionUrl } from "./web-console-test-helpers.mjs";
 
 const SPEC = "specs/picker";
 
@@ -132,6 +133,74 @@ test("/open-prototype under NO_BROWSER answers not opened, with the reason and t
     assert.equal(body.ok, false);
     assert.match(body.reason, /NO_BROWSER/);
     assert.equal(body.path, fs.realpathSync.native(path.join(root, SPEC, "prototypes", "picker.html")));
+  } finally {
+    if (sid) cliIn(root, ["stop", "--session", sid, "--force"]);
+    clean(base);
+  }
+});
+
+// The Delete dialog's Folder link: the dashboard names a spec dir, and the
+// server opens only one its own scan found. Under the helpers'
+// PLAN2CODE_NO_BROWSER nothing launches, so the answer is the honest "could
+// not open" with the reason and the folder's full path.
+test("/open-spec-folder opens only a spec the dashboard's scan found, and says why when nothing opened", async () => {
+  const { base, root } = project({ [`${SPEC}/overview.md`]: "# O\n", "specs/gone/PLAN-DRAFT-20261215.md": "# D\n" });
+  let sid;
+  try {
+    const open = cliIn(root, ["open", "--workflow", "dashboard", "--no-open"]);
+    sid = open.json.sid;
+    const s = sessionUrl(open.json.url);
+    const send = (spec) =>
+      fetch(`${s.base}/open-spec-folder`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: s.cookie, origin: s.base, connection: "close" },
+        body: JSON.stringify({ spec }),
+      });
+
+    const res = await send(SPEC);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, false);
+    assert.match(body.reason, /NO_BROWSER/);
+    assert.equal(fs.realpathSync.native(body.path), fs.realpathSync.native(path.join(root, SPEC)));
+
+    for (const spec of ["specs/nope", "specs/../secret.md", `${SPEC}/prototypes`, "specs/.hidden", "..", "", 7, null]) {
+      const refused = await send(spec);
+      assert.equal(refused.status, 404, `refused: ${JSON.stringify(spec)}`);
+      assert.deepEqual(await refused.json(), { reason: "unknown" });
+    }
+
+    fs.rmSync(path.join(root, "specs", "gone"), { recursive: true, force: true });
+    const missing = await send("specs/gone");
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { reason: "missing" }, "a scanned spec deleted since is not opened");
+  } finally {
+    if (sid) cliIn(root, ["stop", "--session", sid, "--force"]);
+    clean(base);
+  }
+});
+
+// A console that looks remote (here an SSH session) has no screen of the
+// person's to show a folder on: the route refuses before it looks on disk.
+test("/open-spec-folder refuses in a session that looks remote", async () => {
+  const { base, root } = project({ [`${SPEC}/overview.md`]: "# O\n" });
+  let sid;
+  try {
+    const run = spawnSync(process.execPath, [CONSOLE_CLI, "open", "--workflow", "dashboard", "--no-open"], {
+      cwd: root,
+      env: { ...ENV, SSH_CONNECTION: "1 2 3 4" },
+      encoding: "utf8",
+    });
+    const open = JSON.parse(run.stdout);
+    sid = open.sid;
+    const s = sessionUrl(open.url);
+    const res = await fetch(`${s.base}/open-spec-folder`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: s.cookie, origin: s.base, connection: "close" },
+      body: JSON.stringify({ spec: SPEC }),
+    });
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { reason: "no-opener" });
   } finally {
     if (sid) cliIn(root, ["stop", "--session", sid, "--force"]);
     clean(base);

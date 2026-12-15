@@ -167,6 +167,26 @@ export function activeTheme(looks) {
   return readThemeById(DEFAULT_THEME_ID);
 }
 
+// Random theme each time the console opens (looks.randomTheme): the looks a
+// session's first page should be drawn with, or null when nothing rolls (the
+// switch is off, this session already rolled, or no other working theme
+// exists). Any working theme but the one in use, its default highlight with
+// it as a picker click would bring; Mode is never touched. `randomRolledFor`
+// keeps the roll to once per session, and `from` is what Undo goes back to.
+export function randomThemeRoll(looks, sid, random = Math.random) {
+  if (!looks || looks.randomTheme !== true || !sid || looks.randomRolledFor === sid) return null;
+  const inUse = activeTheme(looks)?.id || DEFAULT_THEME_ID;
+  const choices = listThemes().filter((e) => !e.broken && e.theme && e.id !== inUse && e.id !== looks.themeId);
+  if (!choices.length) return null;
+  const entry = choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))];
+  const next = { ...looks, themeId: entry.id, randomRolledFor: sid };
+  const accent = highlightDefault(entry.theme);
+  if (accent) next.accent = accent;
+  const from = { themeId: looks.themeId || DEFAULT_THEME_ID };
+  if (typeof looks.accent === "string") from.accent = looks.accent;
+  return { looks: next, name: entry.name, from };
+}
+
 const YOURS_PREFIX = "yours/";
 
 // A file name made from a theme name: lowercase, spaces to hyphens, anything

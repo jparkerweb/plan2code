@@ -181,7 +181,7 @@ export function answerLines(item, v) {
     out.push(`Steps done: ${v.done.map((n) => n + 1).join(", ")}`);
   }
   if (Array.isArray(v.rows) && v.rows.length) {
-    out.push(`${v.rows.length} steps, in the order you set`);
+    out.push(item && item.kind === "list" && listUntouched(item, v.rows) ? "Kept as it is" : `${v.rows.length} steps, in the order you set`);
   }
   if (item && item.kind === "lessons") out.push(...lessonLines(item, v));
   return out;
@@ -1401,16 +1401,22 @@ export function startsTicked(item) {
  * The page does it, not the server, because an `answer` on the item would
  * settle the card. A card is seeded once: `seeded` remembers it, so a card the
  * person cleared is never ticked again by a redraw or a reload. Cards already
- * staged, already sent or no longer open are left alone. Returns new objects,
- * never changing the inputs: `{ staged, seeded, changed }`.
+ * staged, already sent or no longer open are left alone. A list card is seeded
+ * too, by its own rule (seedList, below). Returns new objects, never changing
+ * the inputs: `{ staged, seeded, changed }`.
  */
 export function seedStaged(items, staged, seeded, sent = {}) {
   const outStaged = { ...(staged || {}) };
   const outSeeded = { ...(seeded || {}) };
   let changed = false;
   for (const item of items || []) {
-    if (!item || !item.id || item.kind !== "multi" || !Array.isArray(item.options)) continue;
+    if (!item || !item.id) continue;
     if (item.status !== "open" && item.status !== "reopened") continue;
+    if (item.kind === "list") {
+      if (seedList(item, outStaged, outSeeded, sent)) changed = true;
+      continue;
+    }
+    if (item.kind !== "multi" || !Array.isArray(item.options)) continue;
     if (outStaged[item.id] || outSeeded[item.id] || (sent && sent[item.id])) continue;
     const ks = item.options.filter((o) => o && o.ticked === true && o.locked !== true).map((o) => o.k);
     if (!ks.length) continue;
@@ -1419,6 +1425,78 @@ export function seedStaged(items, staged, seeded, sent = {}) {
     changed = true;
   }
   return { staged: outStaged, seeded: outSeeded, changed };
+}
+
+/**
+ * A list card starts answered with its rows as sent, so a person happy with
+ * the breakdown can just press Send (the note box under it says Optional).
+ * Unlike a multi it is seeded again whenever nothing is staged (after Clear,
+ * whose Undo still brings the cleared answer back: undoClearStaged), since an
+ * untouched list is always a fair answer. Never while a send of it is with the
+ * agent: the caller's `sent` holds this tab's sends and those the server still
+ * shows in flight (core.js seedSent), so a reload on a new port or another
+ * device never stages a list already sent. `seeded[id] === "list"` marks a
+ * seed nobody has edited: a repost of the card with new rows (or new row
+ * text) moves it to those rows, a note typed on it kept. The list card drops
+ * the mark on the person's first edit, from which point the rows are theirs
+ * and are never replaced. Changes `staged` and `seeded`; returns whether it did.
+ */
+function seedList(item, staged, seeded, sent) {
+  const rows = Array.isArray(item.rows) ? item.rows : [];
+  if (!rows.length || (sent && sent[item.id])) return false;
+  const cur = staged[item.id];
+  const copy = () => rows.map((r) => ({ ...r }));
+  if (!cur) {
+    staged[item.id] = { type: "answer", kind: "list", rows: copy() };
+    seeded[item.id] = "list";
+    return true;
+  }
+  if (seeded[item.id] !== "list" || cur.skipped || !Array.isArray(cur.rows) || sameRows(rows, cur.rows)) return false;
+  staged[item.id] = { ...cur, rows: copy() };
+  return true;
+}
+
+/**
+ * Clear's Undo: the answers Clear set aside come back under anything staged
+ * since, except a list card's fresh seed (`seeded[id] === "list"`), which a
+ * state frame put there after the Clear and must not hide the person's edited
+ * rows or note. Those take back their own seed mark too, and keep a note typed
+ * on the seed during the Undo window. A Skip made in the window still wins.
+ * Returns new objects: `{ staged, seeded }`.
+ */
+export function undoClearStaged(cleared, clearedSeeded, staged, seeded) {
+  const outStaged = { ...(cleared || {}) };
+  const outSeeded = { ...(seeded || {}) };
+  for (const [id, v] of Object.entries(staged || {})) {
+    if (id in outStaged && outSeeded[id] === "list" && !(v && v.skipped)) {
+      if (v && v.text) outStaged[id] = { ...outStaged[id], text: v.text };
+      if (clearedSeeded && clearedSeeded[id] != null) outSeeded[id] = clearedSeeded[id];
+      else delete outSeeded[id];
+      continue;
+    }
+    outStaged[id] = v;
+  }
+  return { staged: outStaged, seeded: outSeeded };
+}
+
+// The same rows down to their text, so a repost that only rewrote a body
+// still moves an untouched seed to it.
+const sameRows = (a, b) => a.length === b.length && a.every((r, i) => r.id === b[i].id && (r.title || "") === (b[i].title || "") && (r.body || "") === (b[i].body || ""));
+
+/**
+ * Whether a staged value is only a list card's own seed (its rows as sent,
+ * no note, not skipped): nothing the person chose, so never counted as an
+ * answer they would lose (the finished screen's "never sent" line).
+ */
+export function bareListSeed(item, v, mark) {
+  return Boolean(item && item.kind === "list" && mark === "list" && v && !v.text && !v.skipped && Array.isArray(v.rows) && listUntouched(item, v.rows));
+}
+
+/** Whether `rows` are a list card's own rows: the same ids, order and names. */
+export function listUntouched(item, rows) {
+  const own = (item && Array.isArray(item.rows) && item.rows) || [];
+  if (!Array.isArray(rows) || rows.length !== own.length) return false;
+  return rows.every((r, i) => r && own[i] && r.id === own[i].id && (r.title || "") === (own[i].title || ""));
 }
 
 /* --------------------------------------------------------- stale picks */
@@ -1511,6 +1589,65 @@ export function nextOpenAfter(openIds, staged, sent, currentId) {
     if (id !== currentId && needsPerson(id, staged, sent)) return id;
   }
   return null;
+}
+
+/**
+ * The rail's groups: items by topic (`"_"` for none), the groups in the order
+ * their first item came, each group in the order sent. The rail draws these,
+ * and railOrder() reads them, so where the page lands always matches the list.
+ */
+export function groupByTopic(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = item.topic || "_";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+/** The rail's order of item ids, top to bottom. `items` is the asked list. */
+export function railOrder(items) {
+  return [...groupByTopic(items).values()].flat().map((item) => item.id);
+}
+
+/**
+ * Where the page lands when questions arrive: the first waiting card at or
+ * after `fromId` in `orderIds` (the rail's order), wrapping; from the top when
+ * `fromId` is not in the list; null when nothing waits. A question waiting
+ * since before the send comes ahead of one that just arrived below it.
+ */
+export function landingAfter(orderIds, waitingIds, fromId) {
+  const waiting = new Set(waitingIds);
+  const at = Math.max(0, orderIds.indexOf(fromId));
+  for (let step = 0; step < orderIds.length; step++) {
+    const id = orderIds[(at + step) % orderIds.length];
+    if (waiting.has(id)) return id;
+  }
+  return null;
+}
+
+/**
+ * Where the page lands when questions arrive and the person is not typing.
+ * `order` is the rail's order, `mine` the ids theirs to answer (myTurn),
+ * `staged` the answers on the form, `arrived` the ids that just became theirs,
+ * `selected` the card they were on. Done with that card (sent, answered or
+ * settled)? The next question still waiting in the rail from there, so one
+ * waiting above a new arrival comes first. Still on an unanswered card, the
+ * first arrival, as before. A re-asked question is waiting even with their old
+ * answer put back on the form: on it, they stay; elsewhere, it can be landed on.
+ * `known` holds the ids the rail had before this update. Returns
+ * `{ land, waiting, inView }`: where to land, the ids still waiting on the
+ * person (what the arrival overlay counts), and whether the landed card was
+ * already in the rail (an older or re-asked one, brought into view; brand-new
+ * ones are shown by gliding the rail to its end).
+ */
+export function arrivalLanding({ order, mine, staged, arrived, selected, known }) {
+  const fresh = new Set(arrived);
+  const waiting = mine.filter((id) => !(staged && staged[id]) || fresh.has(id));
+  const doneHere = !fresh.has(selected) && !waiting.includes(selected);
+  const land = fresh.has(selected) ? selected : (doneHere && landingAfter(order, waiting, selected)) || arrived[0] || null;
+  return { land, waiting, inView: Boolean(known && known.has(land)) };
 }
 
 /* ------------------------------------------------------------ approvals */
