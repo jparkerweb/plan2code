@@ -40,6 +40,24 @@ test("every skill with scripts ships common.mjs and version.json; the dashboard 
   assert.equal(JSON.parse(fs.readFileSync(path.join(SKILLS, "plan2code-4-finalize", "scripts", "version.json"), "utf8")).version, v);
 });
 
+test("only the dashboard lets a model start it; every other skill keeps disable-model-invocation", () => {
+  // OpenCode 2 hides a flagged skill from the model and Gemini CLI starts skills only through it,
+  // so the dashboard, the one skill started from outside, must stay unflagged and say when to run.
+  for (const s of skillNames()) {
+    const head = fs.readFileSync(path.join(SKILLS, s, "SKILL.md"), "utf8").split(/^---$/m)[1];
+    const description = JSON.parse(head.match(/^description: (.*)$/m)[1]);
+    const flagged = /^disable-model-invocation: true$/m.test(head);
+    if (s === "plan2code") {
+      assert.equal(flagged, false, "the dashboard has no disable-model-invocation");
+      assert.match(description, /Use when the person asks to start, open or launch Plan2Code/);
+      assert.doesNotMatch(description, /invoke autonomously/i);
+    } else {
+      assert.equal(flagged, true, `${s} keeps disable-model-invocation`);
+      assert.match(description, /do not invoke autonomously/i, s);
+    }
+  }
+});
+
 test("the Handoff skill writes through the console's handoff new, with no folder or gitignore step", () => {
   const skill = fs.readFileSync(path.join(SKILLS, "plan2code-handoff", "SKILL.md"), "utf8");
   assert.match(skill, /console\.mjs" handoff new/);

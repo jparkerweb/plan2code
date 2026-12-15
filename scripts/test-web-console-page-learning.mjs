@@ -784,6 +784,28 @@ test("lessons card: the dialog has Ask for suggestions, which sends one request 
   await dlg.locator(".lessons-suggestions", { hasText: "Keep it: a real trap." }).waitFor();
 });
 
+// What a person sees break: the saved switch leaving the dashboard's lessons
+// dialog unasked, or asking it again once the reply is in.
+test("lessons card: Ask for suggestions automatically asks the dialog's card once, as it opens", async (t) => {
+  const { s, dlg } = await reviewOpen(t);
+  s.wait(10);
+  // Switched on for this page only, so no saved looks reach another test.
+  await s.page.evaluate(async () => {
+    const { looks } = await import("/looks.js");
+    looks.autoSuggest = true;
+  });
+  postCard(s);
+  await dlg.locator(".lessons-row").waitFor();
+  const got = s.wait(10);
+  assert.equal(got.code, 0, "the dialog's card was not asked");
+  const sentAction = got.actions.find((a) => a.suggest === true);
+  assert.ok(sentAction, JSON.stringify(got.actions));
+  assert.equal(sentAction.i, "lessons");
+  s.post({ items: [{ id: "lessons", thread: [{ who: "agent", text: "1. Keep it: a real trap." }] }], agent: { status: "waiting" } });
+  await dlg.locator(".lessons-suggestions", { hasText: "Keep it: a real trap." }).waitFor();
+  assert.equal(s.wait(2).code, 10, "the dialog's card was asked again");
+});
+
 test("lessons card: Ask for suggestions spins until the reply lands, and the reply is as wide as its box", async (t) => {
   const { s, dlg } = await reviewOpen(t);
   s.wait(10);

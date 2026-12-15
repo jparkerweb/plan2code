@@ -1212,14 +1212,14 @@ const LOCAL_PROJECT = {
   ".agents/skills/other/SKILL.md": "---\nname: other\ndescription: Another one.\n---\n\n# other\n",
 };
 
-test("local skills show first on the dashboard and the rail as text, and Start sends a local-skill launch with the input", async (t) => {
+test("local skills show last on the dashboard and the rail as text, and Start sends a local-skill launch with the input", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(LOCAL_PROJECT) });
   const main = await toTheMenu(s);
 
   const groups = main.locator(".dash-group");
   await groups.first().waitFor();
-  assert.equal(await groups.first().locator(".dash-group-title").textContent(), "Local skills", "the Local skills group comes first");
-  const cards = groups.first().locator(".dash-card");
+  assert.equal(await groups.last().locator(".dash-group-title").textContent(), "Local skills", "the Local skills group comes last");
+  const cards = groups.last().locator(".dash-card");
   assert.equal(await cards.count(), 3, "one card per local skill");
   // The markup name is drawn as its characters, never as a <b>.
   const markup = cards.filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/markup$/ }) });
@@ -1227,8 +1227,8 @@ test("local skills show first on the dashboard and the rail as text, and Start s
   assert.equal(await main.locator(".dash-group b").count(), 0, "no element made from a skill's name");
 
   const rail = s.page.locator("#sidebar");
-  assert.equal(await rail.locator(".rail-group").first().locator(".rail-title").textContent(), "Local skills", "the rail's first group is Local skills");
-  assert.equal(await rail.locator(".rail-group").first().locator(".rail-item").count(), 3);
+  assert.equal(await rail.locator(".rail-group").last().locator(".rail-title").textContent(), "Local skills", "the rail's last group is Local skills");
+  assert.equal(await rail.locator(".rail-group").last().locator(".rail-item").count(), 3);
 
   // Its Start pane offers the input box, with the skill's argument-hint as the placeholder.
   await cards.filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/demo$/ }) }).click();
@@ -1294,7 +1294,7 @@ test("a local skill named like a built-in lights only its own card and rail item
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project });
   const main = await toTheMenu(s);
   const rail = s.page.locator("#sidebar");
-  const localRail = rail.locator(".rail-group").first().locator(".rail-item");
+  const localRail = rail.locator(".rail-group").last().locator(".rail-item");
   await localRail.first().waitFor();
   const builtinRail = rail.locator(".rail-item").filter({ has: s.page.locator("span", { hasText: /^Plan$/ }) });
 

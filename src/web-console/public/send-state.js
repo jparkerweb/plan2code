@@ -16,10 +16,11 @@ import {
   loopDriving,
   loopWaiting,
   sessionEnded,
+  isDashboard,
 } from "./selectors.js";
 import { finishPaused, noteAwaiting } from "./answers.js";
 import { page } from "./state.js";
-import { pendingNotes } from "./uploads.js";
+import { heldNotes, pendingNotes } from "./uploads.js";
 
 // `hasPayload` says whether there is something to send; left out, it is what
 // the main Send would carry. The suggestion chip passes `true`: its request is
@@ -114,4 +115,44 @@ export function suggestState(item) {
   if (note && note.suggest === true) return { disabled: true, why: "Plan2Code has your request for suggestions on this one." };
   const { disabled, why } = sendState(true);
   return { disabled, why: why || (disabled ? "" : "Ask Plan2Code what it would pick here, and why.") };
+}
+
+// The cards with options to pick from, where asking what Plan2Code would pick
+// makes sense: the Notes panel shows Ask for suggestions on these (ask.js).
+export const SUGGEST_KINDS = Object.freeze(["choice", "multi", "confirm", "lessons"]);
+
+// Whether suggestions were already asked for on `item`, by hand or by the
+// auto run: a request waiting, or one in its thread. The thread is the
+// server's record, so a reload never asks a card twice.
+export function askedForSuggestions(item) {
+  const n = item && item.sentNote;
+  if (n && typeof n === "object" && n.suggest === true) return true;
+  const thread = item && Array.isArray(item.thread) ? item.thread : [];
+  return thread.some((m) => m && m.suggest === true);
+}
+
+// The card Ask for suggestions automatically should ask next, or null: an
+// open card whose Ask for suggestions is drawn and live, never asked before
+// and not in `tried` (the ids this page already fired). In a skill that is
+// the Notes panel's chip; on the dashboard only the lessons dialog has one,
+// and only while the dialog is up. Never while a loop drives or has stopped,
+// and never while a request for suggestions on any card still waits for its
+// reply, so the requests go one at a time. A card with a note being typed (or
+// held for an upload) waits too: a manual press sends that note along, an
+// unasked one must not, so it is asked once the note is sent or cleared.
+export function autoSuggestTarget(tried = new Set()) {
+  if (!page.S || finish() || loopDriving() || page.S.loopEnd) return null;
+  const dash = isDashboard();
+  if (dash && (page.local.launching || page.loopSetup || page.reviewLoopSetup || page.dashPick)) return null;
+  const open = openItems();
+  if (open.some((i) => noteAwaiting(i)?.suggest === true)) return null;
+  const noted = new Set([...pendingNotes(), ...heldNotes()].map((n) => n.id));
+  for (const item of open) {
+    if (!SUGGEST_KINDS.includes(item.kind) || (dash && item.kind !== "lessons")) continue;
+    if (tried.has(item.id) || askedForSuggestions(item) || item.submitted || noted.has(item.id)) continue;
+    if (page.local.sent && page.local.sent[item.id]?.value) continue;
+    if (suggestState(item).disabled) continue;
+    return item;
+  }
+  return null;
 }

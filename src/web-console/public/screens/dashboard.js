@@ -302,19 +302,6 @@ export function renderDashboard(main) {
   const sel = selSpec();
   const available = (e) => cardPresentation(e, scan(), sel, menu).on;
   let shown = 0;
-  // The repository's own skills, first: always available, since the scan
-  // that lists them is their availability.
-  const locals = localSkillCards(scan());
-  if (locals.length) {
-    shown += locals.length;
-    const section = el("section", "dash-group");
-    section.appendChild(el("h3", "dash-group-title", LOCAL_GROUP.title));
-    section.appendChild(el("p", "dash-local-note", "Skills this repository keeps in .claude/skills and .agents/skills."));
-    const grid = el("div", "dash-grid");
-    for (const e of locals) grid.appendChild(localCard(e));
-    section.appendChild(grid);
-    wrap.appendChild(section);
-  }
   for (const g of CATALOG_GROUPS) {
     const entries = SKILL_CATALOG.filter((e) => e.group === g.id && (!hide || available(e)));
     if (!entries.length) continue;
@@ -323,6 +310,19 @@ export function renderDashboard(main) {
     section.appendChild(el("h3", "dash-group-title", g.title));
     const grid = el("div", "dash-grid");
     for (const e of entries) grid.appendChild(dashCard(e, menu));
+    section.appendChild(grid);
+    wrap.appendChild(section);
+  }
+  // The repository's own skills, last, after the built-in groups: always
+  // available, since the scan that lists them is their availability.
+  const locals = localSkillCards(scan());
+  if (locals.length) {
+    shown += locals.length;
+    const section = el("section", "dash-group");
+    section.appendChild(el("h3", "dash-group-title", LOCAL_GROUP.title));
+    section.appendChild(el("p", "dash-local-note", "Skills this repository keeps in .claude/skills and .agents/skills."));
+    const grid = el("div", "dash-grid");
+    for (const e of locals) grid.appendChild(localCard(e));
     section.appendChild(grid);
     wrap.appendChild(section);
   }

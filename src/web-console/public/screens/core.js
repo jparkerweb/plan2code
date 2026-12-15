@@ -76,7 +76,7 @@ import { attachFiles, findSetAside, heldNotes, noteImages, pendingNotes, purgeIm
 import { closeMentions } from "../mention-box.js";
 import { destroyFields } from "../md-field.js";
 import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
-import { sendState, suggestState } from "../send-state.js";
+import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
 import { drawingNow, renderOverviewButton } from "./overview.js";
 import { board, renderGitBoard, resetBoard } from "./git-host.js";
@@ -192,6 +192,9 @@ export function save() {
   } catch {}
   clearTimeout(draftTimer);
   draftTimer = setTimeout(pushDraft, 600);
+  // A note cleared from its box frees its card for the auto run, with no
+  // render to notice it otherwise.
+  autoSuggest();
 }
 
 function load() {
@@ -997,6 +1000,41 @@ export function render() {
   } finally {
     rendering = false;
   }
+  autoSuggest();
+}
+
+// Ask for suggestions automatically (User Preferences, System): after a
+// render, the next card the auto run should ask is asked, one request at a
+// time, each card once. A request that never went (the server held it back
+// while a send was being picked up, or the card changed before it fired) is
+// tried again at a later render; a sent or refused one is final for that card.
+// `autoShown` is the card last asked, until the session's state shows its
+// request (or the card is gone), so a render in between never asks another.
+const autoTried = new Set();
+let autoAsking = false;
+let autoShown = null;
+function autoSuggest() {
+  if (!looks.autoSuggest || autoAsking) return;
+  if (autoShown) {
+    const last = byId(autoShown);
+    if (last && isOpen(last) && !askedForSuggestions(last)) return;
+    autoShown = null;
+  }
+  const item = autoSuggestTarget(autoTried);
+  if (!item) return;
+  autoTried.add(item.id);
+  autoAsking = true;
+  // After this render, never inside it: askSuggestions() renders when done.
+  setTimeout(async () => {
+    let outcome = "failed";
+    try {
+      outcome = await askSuggestions(item.id);
+    } finally {
+      if (outcome === "pending" || outcome === "skipped") autoTried.delete(item.id);
+      else if (outcome === "ok") autoShown = item.id;
+      autoAsking = false;
+    }
+  }, 0);
 }
 
 // An agent-less session's top bar is down to Help: every button listed here
@@ -1796,41 +1834,6 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
-    // The repository's own skills, first, as on the dashboard: a click opens
-    // the same Start pane as their card. Every string is the repository's, so
-    // it goes in as text.
-    const locals = localSkillCards(scan());
-    if (locals.length) {
-      const box = el("div", "rail-group");
-      const head = el("p", "rail-title");
-      head.appendChild(el("span", null, LOCAL_GROUP.title));
-      box.appendChild(head);
-      for (const e of locals) {
-        const b = el("button", "rail-item");
-        b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
-        if (e.fullBlurb) b.title = e.fullBlurb;
-        const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
-        const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
-        b.setAttribute("aria-current", String(isPicked));
-        b.appendChild(
-          stateMark(
-            "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
-            isGoing ? "half" : isPicked ? "dot" : "circle",
-            isGoing ? "starting" : isPicked ? "picked" : "pick to start"
-          )
-        );
-        b.appendChild(el("span", null, e.title));
-        b.addEventListener("click", () => {
-          page.dashPick = e;
-          page.dashLoop = false;
-          page.view = "questions";
-          render();
-        });
-        box.appendChild(b);
-      }
-      rail.appendChild(box);
-    }
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1867,6 +1870,41 @@ export function renderSidebar() {
         }
         // Same as a card click: the pick goes to the confirm pane, never
         // straight to a launch. From the Overview tab too, so the pane shows.
+        b.addEventListener("click", () => {
+          page.dashPick = e;
+          page.dashLoop = false;
+          page.view = "questions";
+          render();
+        });
+        box.appendChild(b);
+      }
+      rail.appendChild(box);
+    }
+    // The repository's own skills, last, as on the dashboard: a click opens
+    // the same Start pane as their card. Every string is the repository's, so
+    // it goes in as text.
+    const locals = localSkillCards(scan());
+    if (locals.length) {
+      const box = el("div", "rail-group");
+      const head = el("p", "rail-title");
+      head.appendChild(el("span", null, LOCAL_GROUP.title));
+      box.appendChild(head);
+      for (const e of locals) {
+        const b = el("button", "rail-item");
+        b.type = "button";
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
+        if (e.fullBlurb) b.title = e.fullBlurb;
+        const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
+        const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
+        b.setAttribute("aria-current", String(isPicked));
+        b.appendChild(
+          stateMark(
+            "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
+            isGoing ? "half" : isPicked ? "dot" : "circle",
+            isGoing ? "starting" : isPicked ? "picked" : "pick to start"
+          )
+        );
+        b.appendChild(el("span", null, e.title));
         b.addEventListener("click", () => {
           page.dashPick = e;
           page.dashLoop = false;
@@ -2403,10 +2441,13 @@ export function clearSentNote(id, keys) {
 
 // The Ask for suggestions chip: one request for suggestions on one card, with
 // the card's ready note riding along. Its own send, beside Send: nothing
-// staged goes or is cleared, and the card stays open to answer.
+// staged goes or is cleared, and the card stays open to answer. Says how it
+// went: "ok", "pending" (a send still being picked up), "skipped" (nothing
+// tried: the card is gone or its chip is not live) or "failed".
 export async function askSuggestions(itemId) {
   const item = byId(itemId);
-  if (!item || suggestState(item).disabled) return;
+  if (!item || suggestState(item).disabled) return "skipped";
+  let outcome = "failed";
   const note = pendingNotes().find((n) => n.id === itemId);
   const text = note ? note.text : "";
   const images = note ? note.images : [];
@@ -2426,10 +2467,12 @@ export async function askSuggestions(itemId) {
         "info"
       );
       page.pendingResult = true;
+      outcome = "pending";
     } else if (!res.ok) {
       const body = await res.json().catch(() => null);
       banner(refusedLine({ status: res.status, reason: (body && (body.message || body.error)) || `error ${res.status}` }), "warn");
     } else {
+      outcome = "ok";
       // A note held back on an upload did not go, so it stays drafted.
       if (note) clearSentNote(itemId, new Set(images.map((i) => i.key)));
       save();
@@ -2441,6 +2484,7 @@ export async function askSuggestions(itemId) {
   } finally {
     render();
   }
+  return outcome;
 }
 
 // The menu card whose staged pick is an option marked `fresh`, if any.

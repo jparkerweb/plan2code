@@ -25,7 +25,7 @@ A rule stated in six files is read six times and still skipped. The console sees
 - **The page owns its stream.** The agent never writes timestamps, versions or `agent.status` for a turn: the server stamps them, and collecting a send already sets the page to working. A second source of truth for them would drift.
 - **Quoted heredoc.** Unquoted `<<EOF` lets the shell eat JSON backslashes. PowerShell has no heredoc and its pipe can mangle non-ASCII, so the patch goes through a file in the session folder, never in the project.
 - **No link in the app.** Inside the desktop app the page is already in the window; printing the link sends the person to a browser tab they do not need.
-- **Skill invocation tools.** Every skill below the dashboard ships `disable-model-invocation: true`, so a hop reads `skillFile` with a file tool and follows it.
+- **Skill invocation tools.** Every skill below the dashboard ships `disable-model-invocation: true`, so a hop reads `skillFile` with a file tool and follows it. The dashboard alone leaves the flag off, so agents that start a skill only through the model (OpenCode 2, Gemini CLI) can still open it.
 
 ## console-docs.md
 
