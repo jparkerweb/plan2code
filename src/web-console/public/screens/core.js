@@ -1687,41 +1687,6 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
-    // The repository's own skills, first, as on the dashboard: a click opens
-    // the same Start pane as their card. Every string is the repository's, so
-    // it goes in as text.
-    const locals = localSkillCards(scan());
-    if (locals.length) {
-      const box = el("div", "rail-group");
-      const head = el("p", "rail-title");
-      head.appendChild(el("span", null, LOCAL_GROUP.title));
-      box.appendChild(head);
-      for (const e of locals) {
-        const b = el("button", "rail-item");
-        b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
-        if (e.fullBlurb) b.title = e.fullBlurb;
-        const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
-        const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
-        b.setAttribute("aria-current", String(isPicked));
-        b.appendChild(
-          stateMark(
-            "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
-            isGoing ? "half" : isPicked ? "dot" : "circle",
-            isGoing ? "starting" : isPicked ? "picked" : "pick to start"
-          )
-        );
-        b.appendChild(el("span", null, e.title));
-        b.addEventListener("click", () => {
-          page.dashPick = e;
-          page.dashLoop = false;
-          page.view = "questions";
-          render();
-        });
-        box.appendChild(b);
-      }
-      rail.appendChild(box);
-    }
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1758,6 +1723,41 @@ export function renderSidebar() {
         }
         // Same as a card click: the pick goes to the confirm pane, never
         // straight to a launch. From the Overview tab too, so the pane shows.
+        b.addEventListener("click", () => {
+          page.dashPick = e;
+          page.dashLoop = false;
+          page.view = "questions";
+          render();
+        });
+        box.appendChild(b);
+      }
+      rail.appendChild(box);
+    }
+    // The repository's own skills, last, as on the dashboard: a click opens
+    // the same Start pane as their card. Every string is the repository's, so
+    // it goes in as text.
+    const locals = localSkillCards(scan());
+    if (locals.length) {
+      const box = el("div", "rail-group");
+      const head = el("p", "rail-title");
+      head.appendChild(el("span", null, LOCAL_GROUP.title));
+      box.appendChild(head);
+      for (const e of locals) {
+        const b = el("button", "rail-item");
+        b.type = "button";
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
+        if (e.fullBlurb) b.title = e.fullBlurb;
+        const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
+        const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
+        b.setAttribute("aria-current", String(isPicked));
+        b.appendChild(
+          stateMark(
+            "rail-mark " + (isGoing || isPicked ? "staged" : "open"),
+            isGoing ? "half" : isPicked ? "dot" : "circle",
+            isGoing ? "starting" : isPicked ? "picked" : "pick to start"
+          )
+        );
+        b.appendChild(el("span", null, e.title));
         b.addEventListener("click", () => {
           page.dashPick = e;
           page.dashLoop = false;
