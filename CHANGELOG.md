@@ -10,6 +10,10 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Web console**: the **Folder** value in the dashboard's *Delete this spec?* dialog is now a link that shows that folder in File Explorer, Finder or your file manager, the way **Open folder** does in the Workspace dialog. If nothing opens, the dialog says why and gives the full path; over a remote session it stays plain text.
 
+### 🐛 Fixed
+
+- **Web console**: with **Ask for suggestions automatically** on, a question the agent has already given its suggestion on, without being asked, is no longer asked again, so its notes no longer show the same suggestion twice.
+
 ## v3.4.2 (2026-12-14)
 
 ### ✨ Added
