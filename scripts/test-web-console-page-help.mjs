@@ -400,7 +400,9 @@ test("What's New shows once after an update, saves the version on close, and sta
   await s.page.getByRole("button", { name: "See what's new" }).click();
   await dlg.waitFor();
   assert.equal(await helpModal(s).isVisible(), false, "Help stepped aside");
-  assert.equal(await textOf(s.page.locator("#whats-new-title")), latestNotes(CONSOLE_VERSION)[0].title);
+  const latest = latestNotes(CONSOLE_VERSION);
+  assert.equal(await textOf(s.page.locator("#whats-new-title")), latest.length === 1 ? latest[0].title : "Since you last looked");
+  assert.equal(await dlg.locator(".whats-new-item").count(), latest.reduce((n, e) => n + e.items.length, 0), "the whole release line");
   await s.page.keyboard.press("Escape");
   await dlg.waitFor({ state: "hidden" });
 });

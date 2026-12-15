@@ -152,6 +152,20 @@ test("hook: prompt JSON without cwd (Devin) falls back to the folder the hook ru
   assert.equal(runHook(home, {}, [], { cwd: home }).stdout, "", "outside the project it stays silent");
 });
 
+// macOS reports process.cwd() with symlinks resolved (/var/... as /private/var/...), so a
+// session opened through a link must still match the folder the hook runs in. A junction on
+// Windows needs no admin rights, so this runs everywhere, not only on the macOS lane.
+test("hook: a project opened through a symlinked folder matches the hook's real working folder", (t) => {
+  const { home, project } = scratch(t);
+  const link = path.join(home, "linked");
+  fs.symlinkSync(project, link, process.platform === "win32" ? "junction" : "dir");
+  makeSession(home, SID, { project: link });
+  const r = runHook(home, {}, [], { cwd: path.join(project, "src") });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout, "the hook found the session opened through the link");
+  assert.ok(JSON.parse(r.stdout).hookSpecificOutput.additionalContext.includes(SID));
+});
+
 test("hook: a session in a sibling worktree is matched by its checkout, not the main repo root", (t) => {
   const { home, project } = scratch(t);
   const sibling = path.join(home, "project-feature");

@@ -4,7 +4,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
-## v3.4.1 (2026-12-13)
+## v3.4.2 (2026-12-14)
 
 A release about pages that looked stuck: the page now says when its agent has closed, a button whose press went nowhere works again, and a loop's end always shows on the page in the window.
 
@@ -33,6 +33,17 @@ A release about pages that looked stuck: the page now says when its agent has cl
 - **Web console**: when the agent picks up a press (a skill's Start, Dashboard, Stop, a finish button, a delete or a Visual overview) and drops it, the page says so and the button works again.
 - **Web console**: in a loop's setup, the count of uncommitted files is read again each time the screen opens, so Start no longer stays off after you commit.
 - **Web console**: keyboard focus stays on its button when the page redraws, such as after Suggest for me.
+
+## v3.4.1 (2026-12-13)
+
+### 🐛 Fixed
+
+- **Web console**: on a Mac, typing continue web console in Devin picks up a waiting answer again when the project sits behind a linked folder (the prompt hook now compares real paths, so `/var` and `/private/var` are the same folder).
+
+### 🔧 Changed
+
+- **Web console**: What's New shows a patch release's note together with its minor release's (3.4.1 with 3.4.0) for anyone who missed the minor one, and Help's See what's new opens both.
+- **For contributors**: a hook test opens a session through a symlinked folder (a junction on Windows), so the macOS-only failure shows on every system.
 
 ## v3.4.0 (2026-12-13)
 

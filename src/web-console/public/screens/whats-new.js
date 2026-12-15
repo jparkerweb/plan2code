@@ -82,7 +82,8 @@ function markSeen(version) {
   saveLooks();
 }
 
-// Help's "See what's new": the latest note up to the running version.
+// Help's "See what's new": the latest release line's notes up to the running
+// version (a patch's note with its minor release's).
 export function openWhatsNewFromHelp() {
   currentVersion().then((current) => {
     const entries = latestNotes(current);
