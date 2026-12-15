@@ -1,13 +1,13 @@
 {
   "kind": "install-ref",
-  "version": "3.4.3",
-  "sourceTag": "v3.4.3",
-  "sourceCommit": "b533a0635752a1bfe4db6921cf4f5d27d8529475",
+  "version": "3.4.4",
+  "sourceTag": "v3.4.4",
+  "sourceCommit": "3ec6d69111799f2e735a25e1a13213f107038783",
   "files": {
     "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "NOTICE": "6bba9f25892e3cdd053dca21b4315e2d169ea3015f6cfcc2ed278cf46e9b0e88",
     "install.js": "51e4ea57afe05e5437aae31b28ae61231cf3e175ea3be8789999fde7f460ce5b",
-    "package.json": "011b934e4b8e787e58e826a6d077bf10046ff383a9d34287c2af1c9505f0adc6",
+    "package.json": "4a5c100f1f82b7b42843b6992f685eb560b8aa880fe9bd8a686c13c635173b39",
     "src/installer/canonical-skills.js": "d23034407c14ba491cc95ad034dac1c897569741c8161ce0c7cd27db0afd7613",
     "src/installer/console-stage.js": "4dfeffeab5ad1c60fe266cb79e175537c7a1879deee64fdbfd9c4086bd55fafc",
     "src/installer/skills-cli.js": "b9fa16eacb5c80a537c8f563890da70b191b83f3f9300a74f570a2b2d42a0bf6",
@@ -15,7 +15,7 @@
     "src/launcher/agents.json": "1fe2d42800761eede97dd3d511afb1abe88da97f9e4fc6b8d4f7303e86eada56",
     "src/launcher/models.json": "5e0d395b5c97733e138fa794150e3af6e48a6a1e0206a2e69794020570c10fcc",
     "src/launcher/plan2code.ico": "08e45d570b49a8b71c22959f8a2c895ea8223fe165c53224f444702605b485a8",
-    "src/launcher/plan2code.js": "108bdeb7342fa93dde876dfc980991ac2dc944b1745e8259abc7a44102af8d05",
+    "src/launcher/plan2code.js": "3a9a24f1e841161d901b1eba1dd3f21bdfddde8ab8351207e46198a59554c019",
     "src/plan2code-0-pathfinder-references/brief.md": "31268d6628e26491b6ac559c22e5af8ec3343c756f404d83a5d790ee8318c4bb",
     "src/plan2code-0-pathfinder-references/chart.md": "c56967219130ff8ec0a9bf629efd0893fa5006374a6611fd566b8c62b2566577",
     "src/plan2code-0-pathfinder-references/github-issues.md": "df24c7f01fbf75afd5ac8459212232311d4e0f320557603d61a8b60ff0fb0941",
@@ -579,6 +579,6 @@
     "src/web-console/themes/svg-read.mjs": "ba6295c2105a51d784ae1c92de8ba5eab1ac310cdf62703e2632f49905c1ba9c",
     "src/web-console/update-check.mjs": "eec6edef80c97a5ca25252ea0338490d615594bcdc2418676a08126824111417",
     "src/web-console/workspace.mjs": "1d684457c27090d9bbbd89f29119b9634da083a83c839146a234bb667b7d35c7",
-    "version.json": "b9218c44d2dd5d31144b4a50890b762228ea40488bce2807e8efe205df3d7000"
+    "version.json": "47c734f2bdcdcaa2eaced3d0ff6a613e6a5a59940ad1ed52c0afd80a92c814cc"
   }
 }
