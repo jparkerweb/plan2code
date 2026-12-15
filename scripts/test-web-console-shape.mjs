@@ -193,7 +193,7 @@ const ROUTE_ORDER = [
   "/looks", "/looks", "/themes", "/themes/copy", "/themes/delete", "/subagents", "/learning/pause", "/learning/tidy-quiet", "/learning/state", "/learning/lessons", "/pr-host", "/models", "/models", "/agents", "/agents", "/agents/test", "/agents/use-path", "/cleanup", "/upload",
   "/notepad", "/notepad/text", "/notepad/image", "/notepad/thumb", "/notepad/image/delete", "/notepad/tab",
   "/notepad/tab/rename", "/notepad/tab/delete", "/notepad/tab/order", "/notepad/tab/last", "/notepad/tab/sent", "/notepad/images/",
-  "/attachments/", "/shots/", "/uploads/", "/submit", "/open-link", "/open-prototype", "/open-overview", "/chat", "/chat/decision", "/workspace",
+  "/attachments/", "/shots/", "/uploads/", "/submit", "/open-link", "/open-prototype", "/open-overview", "/open-spec-folder", "/chat", "/chat/decision", "/workspace",
   "WORKSPACE_EDITS", "/workspace/scope", "/workspace/browse", "/workspace/open", "/loop-setup", "/loop-setup", "/review-loop-setup", "/review-loop-setup", "/spec-carry", "/cancel", "/ping", "/bye",
 ];
 

@@ -30,7 +30,7 @@ import {
 } from "./files.mjs";
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
-import { checkDocument, cleanupFindings, listOverviews, listPrototypes, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
+import { checkDocument, cleanupFindings, listOverviews, listPrototypes, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, remoteWarning, removeCleanup } from "./sessions.mjs";
 import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
@@ -47,7 +47,7 @@ import {
   savePrHost,
   writeSubagentSetting,
 } from "./settings.mjs";
-import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, workflowLabel, workflowTitle } from "./public/answers.js";
+import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, isDeletableSpecDir, workflowLabel, workflowTitle } from "./public/answers.js";
 import { CHAT_LIMIT, CHAT_MAX_CHARS } from "./public/chat.js";
 import { cleanSetting, offered } from "./public/subagents.js";
 import { ACCENTS, DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
@@ -140,6 +140,7 @@ const ROUTES = [
   { path: "/open-link", method: "POST", origin: true, run: openLinkRoute },
   { path: "/open-prototype", method: "POST", origin: true, run: openPrototypeRoute },
   { path: "/open-overview", method: "POST", origin: true, run: openOverviewRoute },
+  { path: "/open-spec-folder", method: "POST", origin: true, run: openSpecFolderRoute },
   { path: "/chat", method: "POST", origin: true, run: chat },
   { path: "/chat/decision", method: "POST", origin: true, run: chatDecision },
   { path: "/workspace", method: "GET", run: workspaceGet },
@@ -712,6 +713,36 @@ function openOverviewRoute(req, res, ctx) {
         return json(res, 200, { ok: true });
       })
       .catch(() => json(res, 500, { error: "no browser could be started" }));
+  });
+}
+
+// A spec's own folder (`specs/<name>/`), shown in File Explorer, Finder or the
+// file manager, for the Folder value in the dashboard's Delete dialog. The page
+// names only the spec dir; specInView() keeps it to one the dashboard's own
+// scan found (or the session's own spec elsewhere), so no other path on disk
+// can be opened this way. Answers as /workspace/open does: `{ ok: true }`, or
+// `{ ok: false, reason, path }` when nothing opened, and 404 `unknown`,
+// `missing` (gone from disk) or `no-opener` (the session looks remote).
+function openSpecFolderRoute(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const state = ctx.readState() || {};
+    const asked = body && typeof body === "object" ? body.spec : null;
+    if (!isDeletableSpecDir(asked) || specInView(state, asked) !== asked) return json(res, 404, { reason: "unknown" });
+    if (remoteWarning().remote) return json(res, 404, { reason: "no-opener" });
+    const folder = path.join(state.worktree || state.project, asked);
+    let isDir = false;
+    try {
+      isDir = fs.statSync(folder).isDirectory();
+    } catch {}
+    if (!isDir) return json(res, 404, { reason: "missing" });
+    // openFile() words its NO_BROWSER refusal for a browser; this opens a folder.
+    if (process.env.NO_BROWSER || process.env.PLAN2CODE_NO_BROWSER) {
+      return json(res, 200, { ok: false, reason: "Opening apps from the console is turned off here (NO_BROWSER is set).", path: folder });
+    }
+    openFile(folder)
+      .then((opened) => json(res, 200, opened.ok ? { ok: true } : { ok: false, reason: opened.reason, path: folder }))
+      .catch(() => json(res, 200, { ok: false, reason: "The file manager could not be started.", path: folder }));
   });
 }
 
