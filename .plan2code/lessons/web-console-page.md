@@ -24,6 +24,11 @@ Paths: src/web-console/public/**
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
+### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js
+- Noted: 2026-12-15, quick-task, checked 2026-12-15
+
 ### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
 - Kind: convention
 - About: src/web-console/public/screens/cards.js
