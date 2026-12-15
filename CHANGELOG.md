@@ -31,6 +31,7 @@ A release about pages that looked stuck: the page now says when its agent has cl
 - **Web console**: a skill that is slow to start says it is taking longer than usual and where to look after three silent minutes, instead of "Starting up" for good.
 - **Web console**: Visual overview stops saying "Drawing…" once its agent has closed or gone silent, or after ten minutes with nobody drawing.
 - **Web console**: when the agent picks up a press (a skill's Start, Dashboard, Stop, a finish button, a delete or a Visual overview) and drops it, the page says so and the button works again.
+- **Web console**: a finished screen whose press the agent picked up and then went silent on always shows its way out (Start a New Session, or the command to run), where a redraw in between could leave it hidden.
 - **Web console**: in a loop's setup, the count of uncommitted files is read again each time the screen opens, so Start no longer stays off after you commit.
 - **Web console**: keyboard focus stays on its button when the page redraws, such as after Suggest for me.
 

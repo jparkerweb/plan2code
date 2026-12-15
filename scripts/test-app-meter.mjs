@@ -246,7 +246,10 @@ test("wakeAgent stops typing when that agent is gone", async () => {
 
 // The real terminal.js on the vendored xterm: what wakeAgent reads must hold
 // with the panel collapsed (display: none) and lines scrolled off the top.
-test("the terminal shows wakeAgent an input box's echo and a menu's silence, with the panel collapsed", { skip: !findBrowser() && "needs Chrome or Edge" }, async () => {
+// ui/vendor/ is not in git: plan2code-app's `npm install` and scripts/vendor.mjs
+// put xterm there, so a checkout without the app's packages skips this.
+const VENDORED_XTERM = path.join(HERE, "../plan2code-app/ui/vendor/xterm.js");
+test("the terminal shows wakeAgent an input box's echo and a menu's silence, with the panel collapsed", { skip: (!findBrowser() && "needs Chrome or Edge") || (!fs.existsSync(VENDORED_XTERM) && "needs plan2code-app/ui/vendor/xterm.js (npm install, then node scripts/vendor.mjs, in plan2code-app)") }, async () => {
   const UI = path.join(HERE, "../plan2code-app/ui");
   const browser = await launchBrowser();
   try {

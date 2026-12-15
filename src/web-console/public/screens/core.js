@@ -955,6 +955,11 @@ export function render() {
   if (rendering) return;
   rendering = true;
   try {
+  // What this render draws for a finished screen's stranded press, so the clock's
+  // tick (startClock()) redraws on the next real flip. When only the tick set it,
+  // a render in between (the press being collected, say) left it describing a
+  // screen no longer drawn, and the way out never came back.
+  wasPressStranded = pressStranded();
   // A question opened by any route (the pager, a tab switch) loses its New mark.
   pruneNewQuestions();
   trackAbout();

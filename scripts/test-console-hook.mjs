@@ -28,8 +28,12 @@ function scratch(t) {
 // cwdHash() (imported from sessions.mjs, the console's own rule) names where a session's handle
 // lives under runtime/, so the hook's copy of that rule is checked against the real one.
 
-/** One session folder: its state.json, a handle unless `stopped`, and a result.json when `send` is given. */
-function makeSession(home, sid, { project, worktree, ended = false, stopped = false, send = "waiting", pid = 1, ...rest } = {}) {
+/**
+ * One session folder: its state.json, a handle unless `stopped`, and a result.json when `send` is given.
+ * The handle names this test's own process as the console, so the hook finds it alive on every
+ * system (pid 1 is alive on macOS and Linux but does not exist on Windows).
+ */
+function makeSession(home, sid, { project, worktree, ended = false, stopped = false, send = "waiting", pid = process.pid, ...rest } = {}) {
   const dir = path.join(home, "sessions", sid);
   fs.mkdirSync(dir, { recursive: true });
   const state = { schema: 1, sid, workflow: "plan", project, ...rest };

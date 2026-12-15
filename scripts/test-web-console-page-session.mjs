@@ -944,6 +944,30 @@ test("a finish's press the agent dropped gives the buttons back, and one it went
   assert.equal(s.wait().actions[0].i, "__commit");
 });
 
+// The tick redraws the card when the press flips to stranded. A render between two ticks (the
+// press collected) takes the way out down, and the next flip must still bring it back.
+test("a finish's way out comes back when the press is collected late and then goes silent", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });
+  await s.page.locator("#main").getByRole("button", { name: "Commit it now" }).click();
+  await lineSays(s, /^Opening Git…/);
+  const escape = s.page.locator("#main .stranded-escape");
+  // Uncollected for over a minute: stranded, with its way out. The clock stays paused from here,
+  // so no tick runs between the two renders below unless the test makes one.
+  await s.page.clock.pauseAt((await s.page.evaluate(() => Date.now())) + 70_000);
+  await escape.waitFor();
+  // Collected now: the page hears of it and draws the card without the way out.
+  assert.equal(s.wait().code, 0);
+  await escape.waitFor({ state: "detached" });
+  // Let the stream's last word on the collection land first: an event after the jump below
+  // would redraw the card by chance and hide the fault.
+  await new Promise((r) => setTimeout(r, 1500));
+  // Silent for three minutes after collecting it: stranded again.
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code picked up your choice, then stopped checking in\./);
+  await escape.waitFor({ timeout: 5000 });
+});
+
 test("under the app, a link off the page goes to the default browser through the console, not a new window", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: { PLAN2CODE_IN_APP: "1" }, init: FAKE_APP_FRAME });
   const asked = [];
