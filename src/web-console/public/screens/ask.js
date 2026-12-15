@@ -13,7 +13,7 @@ import { destroyFields, makeMdField } from "../md-field.js";
 import { pickerAccept, attachmentKind, noteAwaiting, threadWho, threadText } from "../answers.js";
 import { postJson } from "../net.js";
 import { reconnectOffer } from "../continue-button.js";
-import { suggestState } from "../send-state.js";
+import { SUGGEST_KINDS, suggestState } from "../send-state.js";
 import { CHECKIN_LINE, helperRows, showSwitch, switchLabel, defaultInstruction, PATHFINDER_RESEARCH_LINE, STRENGTHS, DEFAULT_STRENGTH, STRENGTH_HELP } from "../subagents.js";
 
 const $ = (id) => document.getElementById(id);
@@ -911,10 +911,6 @@ export function renderAside() {
   aside.appendChild(wrap);
   aside.scrollTop = place;
 }
-
-// The cards with options to pick from, where asking what Plan2Code would pick
-// makes sense.
-const SUGGEST_KINDS = ["choice", "multi", "confirm", "lessons"];
 
 // Ask for suggestions: its own send, beside the main one (core.js). Focus
 // stays in the panel: on the chip when it is live again, else the note box.

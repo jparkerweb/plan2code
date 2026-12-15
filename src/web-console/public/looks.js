@@ -44,6 +44,9 @@ export const DEFAULT_LOOKS = {
   hideUnavailable: true,
   // Skip the wake-up intro: never play the dashboard's first-open wake-up (Planny asleep), off by default.
   skipIntro: false,
+  // Ask for suggestions automatically (System tab): the page presses Ask for
+  // suggestions itself, once per card, whenever it is live. Off by default.
+  autoSuggest: false,
   // First launch: set once a skill has been launched from this machine, and
   // never cleared (not by Back to default either). Until then the dashboard
   // holds the optional extras (the role banner, Learning at the top).
@@ -187,6 +190,7 @@ export function adoptLooks(saved) {
   looks.textSize = textSize(looks.textSize);
   looks.asideHeight = asideHeightOf(looks.asideHeight);
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
+  if (typeof looks.autoSuggest !== "boolean") looks.autoSuggest = DEFAULT_LOOKS.autoSuggest;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
   // The version whose What's New was last seen (screens/whats-new.js); kept
@@ -495,6 +499,7 @@ export function renderSwatches() {
   for (const button of document.querySelectorAll("button[data-sound-play]")) button.disabled = !looks.sound;
   $("looks-role").value = looks.role ?? ROLE_NOT_SET;
   $("looks-skip-intro").checked = looks.skipIntro;
+  $("looks-auto-suggest").checked = looks.autoSuggest;
   $("looks-moving-art").checked = looks.movingArt;
   $("looks-activities").checked = !looks.hideActivities;
   // Like a cue, the game sounds keep their tick while Play sounds is off.

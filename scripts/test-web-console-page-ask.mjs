@@ -7,10 +7,12 @@
 // scripts/page-test-helpers.mjs: one browser for the file, a fresh console
 // session per test.
 
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, itemCard, textOf , fillBox, boxValue, sendAsk, settled } from "./page-test-helpers.mjs";
-import { reportedHelper } from "./web-console-test-helpers.mjs";
+import { HOME, reportedHelper, until } from "./web-console-test-helpers.mjs";
 import { readChat } from "../src/web-console/inbox.mjs";
 
 const suite = pageSuite(test);
@@ -527,6 +529,129 @@ test("a request for suggestions shows tagged and waiting, and the chip comes bac
   await s.page.locator("#aside .msg", { hasText: "I would pick JSON" }).waitFor();
   await s.page.waitForFunction(() => document.getElementById("suggest-c1") && !document.getElementById("suggest-c1").disabled);
   assert.equal(await s.page.locator("#aside .msg.you .suggest-tag").count(), 1, "the request keeps its tag once answered");
+});
+
+// What a person sees break: the switch asks nothing, asks a card twice, sends
+// a second request before the agent answered the first, or misses a new card.
+test("Ask for suggestions automatically asks each open card once, one at a time, and new cards as they come", async (t) => {
+  const looksFile = path.join(HOME, "looks.json");
+  fs.rmSync(looksFile, { force: true });
+  t.after(() => fs.rmSync(looksFile, { force: true }));
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    payload: {
+      items: [
+        { id: "c1", kind: "choice", title: "Export format", body: "Which format?", options: [opt("A", "CSV"), opt("B", "JSON")] },
+        { id: "t1", kind: "text", title: "What to call it", body: "A name.", required: false },
+        { id: "c2", kind: "choice", title: "Where it goes", body: "Where?", options: [opt("A", "Email"), opt("B", "Slack")] },
+      ],
+      agent: { status: "waiting" },
+    },
+  });
+  await itemCard(s.page, "c1").waitFor();
+  assert.equal(s.wait(1).code, 10, "something was asked while the switch was off");
+
+  await s.page.click("#btn-looks");
+  await s.page.getByRole("tab", { name: "System", exact: true }).click();
+  await s.page.getByLabel("Ask for suggestions automatically").check();
+  assert.ok(
+    await until(() => fs.existsSync(looksFile) && (JSON.parse(fs.readFileSync(looksFile, "utf8")).looks || {}).autoSuggest === true, 5000),
+    "the switch was saved"
+  );
+  await s.page.locator("#looks-done").click();
+
+  const asked = (got) => {
+    assert.equal(got.actions.length, 1, `one request: ${JSON.stringify(got.actions)}`);
+    assert.equal(got.actions[0].suggest, true);
+    return got.actions[0].i;
+  };
+  let got = collect(s);
+  assert.equal(asked(got), "c1");
+  assert.ok(got.reply.startsWith("Suggestions wanted on Export format: (no note)"), got.reply);
+  assert.equal(s.wait(2).code, 10, "a second request went before the agent answered the first");
+
+  s.post({ items: [{ id: "c1", stands: true, thread: [{ who: "agent", text: "I would pick JSON." }] }], agent: { status: "waiting" } });
+  assert.equal(asked(collect(s)), "c2", "the text card is skipped and the next choice is asked");
+
+  s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
+  await s.page.waitForFunction(async () => {
+    const { page } = await import("/state.js");
+    const c2 = (page.S.items || []).find((i) => i.id === "c2");
+    return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
+  });
+  assert.equal(s.wait(2).code, 10, "a card already answered was asked again");
+
+  s.post({ items: [{ id: "y1", kind: "confirm", title: "Keep going", body: "Carry on?" }], agent: { status: "waiting" } });
+  assert.equal(asked(collect(s)), "y1", "a new card is asked as it arrives");
+});
+
+// What a person sees break: a switch saved on that asks nothing on the next
+// page, a note they are typing sent off unasked, or a reload that asks again.
+test("Ask for suggestions automatically, saved on: asks at load, waits out a typed note, and never asks again after a reload", async (t) => {
+  const looksFile = path.join(HOME, "looks.json");
+  fs.writeFileSync(looksFile, JSON.stringify({ looks: { autoSuggest: true } }));
+  t.after(() => fs.rmSync(looksFile, { force: true }));
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    payload: {
+      items: [
+        { id: "c1", kind: "choice", title: "Export format", body: "Which format?", options: [opt("A", "CSV"), opt("B", "JSON")] },
+        { id: "c2", kind: "choice", title: "Where it goes", body: "Where?", options: [opt("A", "Email"), opt("B", "Slack")] },
+      ],
+      agent: { status: "waiting" },
+    },
+  });
+  let got = collect(s);
+  assert.equal(got.actions[0].i, "c1", "the saved switch asks at load");
+
+  // c2 holds a note being typed when c1's reply lands: it is not asked yet.
+  await goTo(s, "c2", "Where it goes");
+  await fillBox(s.page.locator("#thread-c2"), "Half a thought");
+  await s.page.waitForFunction(async () => {
+    const { page } = await import("/state.js");
+    return page.local.drafts["thread-c2"] === "Half a thought";
+  });
+  s.post({ items: [{ id: "c1", stands: true, thread: [{ who: "agent", text: "I would pick JSON." }] }], agent: { status: "waiting" } });
+  assert.equal(s.wait(2).code, 10, "a card holding a typed note was asked");
+  assert.equal(await boxValue(s.page.locator("#thread-c2")), "Half a thought", "the note stays in its box");
+
+  // The note cleared, the card is asked, with nothing typed riding along.
+  await fillBox(s.page.locator("#thread-c2"), "");
+  got = collect(s);
+  assert.equal(got.actions[0].i, "c2");
+  assert.equal(got.actions[0].text, "");
+
+  s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
+  await s.page.waitForFunction(async () => {
+    const { page } = await import("/state.js");
+    const c2 = (page.S.items || []).find((i) => i.id === "c2");
+    return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
+  });
+  await s.page.reload({ waitUntil: "domcontentloaded" });
+  await itemCard(s.page, "c1").waitFor();
+  assert.equal(s.wait(2).code, 10, "a reload asked an answered card again");
+});
+
+// What a person sees break: the saved switch sending past the Implementation
+// Loop, which answers for the agent while it drives.
+test("Ask for suggestions automatically asks nothing while the loop drives", async (t) => {
+  const looksFile = path.join(HOME, "looks.json");
+  fs.writeFileSync(looksFile, JSON.stringify({ looks: { autoSuggest: true } }));
+  t.after(() => fs.rmSync(looksFile, { force: true }));
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "implement",
+    open: ["--loop"],
+    env: { PLAN2CODE_IN_APP: "1" },
+    payload: {
+      items: [{ id: "c1", kind: "choice", title: "Export format", body: "Which format?", options: [opt("A", "CSV"), opt("B", "JSON")] }],
+      agent: { status: "waiting" },
+    },
+  });
+  await itemCard(s.page, "c1").getByLabel("JSON").waitFor();
+  assert.equal(s.wait(2).code, 10, "a request went while the loop drives");
 });
 
 // What a person sees break: a pick on an option the agent took away still

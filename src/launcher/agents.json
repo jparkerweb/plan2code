@@ -109,10 +109,10 @@
       "kind": "template",
       "command": "opencode",
       "helpers": false,
-      "prompt": "@plan2code",
+      "prompt": "Use the plan2code skill",
       "args": ["{model}", "--prompt", "{prompt}"],
       "bypassArgs": ["--auto"],
-      "modelArgs": ["--model", "{model}"]
+      "modelArgs": []
     },
     {
       "id": "gemini",

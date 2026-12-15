@@ -18,6 +18,12 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - Why: A first run has no Skip button, so tests that clicked it timed out.
 - Noted: 2026-12-08, quick-task
 
+### A page test's s.post() is held to the agent's rules: a fourth open required question, or a new question while a card the person just noted has no stands, reword or _delete, is refused with exit 3.
+- Kind: how-it-works
+- About: scripts/page-test-helpers.mjs
+- Why: The auto-suggest page test failed three times on refused posts before the test, not the page, was found at fault.
+- Noted: 2026-12-14, quick-task
+
 ### A test that needs a linked folder on Windows makes it with fs.symlinkSync(target, at, 'junction'), which needs no admin rights; a file symlink fails with EPERM there, so its case must t.skip.
 - Kind: how-it-works
 - About: scripts/test-web-console-local-skills.mjs

@@ -1043,7 +1043,7 @@ export function launchReply(entry, spec) {
 /* ------------------------------------------------ the repo's local skills */
 
 // The group the repository's own skills (the scan's `localSkills`) are drawn
-// in, first on the dashboard and the rail. Not one of CATALOG_GROUPS, so the
+// in, last on the dashboard and the rail. Not one of CATALOG_GROUPS, so the
 // loops over the built-in cards stay as they are.
 export const LOCAL_GROUP = { id: "local", title: "Local skills" };
 

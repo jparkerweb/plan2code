@@ -121,6 +121,12 @@ export function wireLooks() {
     looks.skipIntro = e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());
   });
+  // Switched on, the next render asks every open card not yet asked.
+  $("looks-auto-suggest").addEventListener("change", (e) => {
+    looks.autoSuggest = e.target.checked;
+    hooks.markSaved(fieldsetOf(e.target), saveLooks());
+    redraw();
+  });
   $("looks-activities").addEventListener("change", (e) => {
     looks.hideActivities = !e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());

@@ -51,6 +51,11 @@
 - Why: A project/specs/ folder in a fixture is ignored by git, so the test passes locally and fails on CI.
 - Noted: 2026-12-06, implement-review
 
+### For an ad hoc browser script (a screenshot, a quick look at a page), import launchBrowser() from scripts/browser.mjs: the repo installs playwright-core only, so importing playwright fails.
+- Kind: command
+- About: scripts/browser.mjs
+- Noted: 2026-12-14, quick-task
+
 ### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js
