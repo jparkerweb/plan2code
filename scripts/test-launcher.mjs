@@ -908,7 +908,8 @@ test("launcher app: with the app and a display it starts the app on the folder, 
   // The launcher runs in the sandbox folder, so that folder is the project.
   assert.equal(appArgs[0], "--project");
   assert.equal(fs.realpathSync(appArgs[1]), fs.realpathSync(box.dir));
-  assert.deepEqual(appArgs.slice(2), ["--agent", "codex", "--model", "gpt-5"]);
+  // No keyboard to ask on, so the prompts stay on, as in the terminal flow.
+  assert.deepEqual(appArgs.slice(2), ["--agent", "codex", "--model", "gpt-5", "--permissions", "checked"]);
   assert.equal(box.argsOf("claude"), null);
   assert.equal(box.argsOf("codex"), null);
   assert.match(result.stdout, /Opened the Plan2Code app/);
@@ -920,7 +921,33 @@ test("launcher app: a model is left out of the app's arguments when none was cho
   const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
   const result = box.run([], { PLAN2CODE_APP: box.appFile, ...display });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude"]);
+  assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude", "--permissions", "checked"]);
+});
+
+test("launcher app: at a keyboard it asks about permission prompts and passes the answer to the app", async (t) => {
+  const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
+  // A fresh sandbox per answer: the stand-in app starts detached, so a reused one could show the last record.
+  for (const [send, mode] of [["n\n", "checked"], ["\n", "bypass"]]) {
+    const box = sandbox(["claude"]);
+    t.after(box.cleanup);
+    const result = await runAtTerminal(box, ["--model", "opus"], [{ when: /Turn permission prompts off\? \[Y\/n\]: $/, send }], {
+      env: { PLAN2CODE_APP: box.appFile, ...display },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.sent, 1, "the permission question was never asked");
+    assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude", "--model", "opus", "--permissions", mode]);
+    assert.equal(box.argsOf("claude"), null);
+  }
+});
+
+test("launcher app: --keep-permissions and --bypass-permissions answer for the app without asking", (t) => {
+  const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
+  for (const [flags, mode] of [[["--bypass-permissions"], "bypass"], [["--bypass-permissions", "--keep-permissions"], "checked"]]) {
+    const box = sandbox(["claude"]);
+    t.after(box.cleanup);
+    assert.equal(box.run(flags, { PLAN2CODE_APP: box.appFile, ...display }).status, 0);
+    assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude", "--permissions", mode]);
+  }
 });
 
 test("launcher app: an app that cannot start falls back to the terminal flow", (t) => {
@@ -1147,6 +1174,63 @@ test("launcher agents: a custom agent with no bypassArgs is never asked about pr
   assert.doesNotMatch(result.stdout, /permission prompts off/);
 });
 
+test("launcher app: a custom agent with no bypassArgs is handed to the app with no permission flag", (t) => {
+  const box = sandbox(["goose"]);
+  t.after(box.cleanup);
+  writeAgents(box, goose({ bypassArgs: [] }));
+  const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
+  assert.equal(box.run(["--cli", "goose"], { PLAN2CODE_APP: box.appFile, ...display }).status, 0);
+  // No question applies, so the app keeps its own default (as its launch card does).
+  assert.deepEqual(box.appArgs().slice(2), ["--agent", "goose"]);
+});
+
+// The app found at ~/.plan2code/app/ with a 3.4.3 install record: a "keep the prompts" answer must
+// never reach it, while an Enter still may. On Windows the stand-in is no real program, so a start
+// attempt falls back to the terminal; the "too old" line is what tells the two paths apart there.
+test("launcher app: an n answer never goes to an app too old to read it, and an Enter still does", async (t) => {
+  const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
+  const oldApp = () => {
+    const box = sandbox(["claude"]);
+    t.after(box.cleanup);
+    const appDir = path.join(box.home, ".plan2code", "app");
+    fs.mkdirSync(appDir, { recursive: true });
+    const file = path.join(appDir, IS_WINDOWS ? "plan2code-app.exe" : "plan2code-app");
+    fs.copyFileSync(box.appFile, file);
+    fs.chmodSync(file, 0o755);
+    fs.writeFileSync(path.join(box.home, ".plan2code", "install.json"), JSON.stringify({ version: "3.4.3", pieces: ["app"], appVersion: "3.4.3" }));
+    return box;
+  };
+  const question = /Turn permission prompts off\? \[Y\/n\]: $/;
+
+  const kept = oldApp();
+  const no = await runAtTerminal(kept, ["--model", "opus"], [{ when: question, send: "n\n" }], { env: display });
+  assert.equal(no.status, 0, no.stderr);
+  assert.match(no.stdout, /too old to keep the permission prompts on/);
+  assert.equal(kept.appExists(), false);
+  assert.deepEqual(kept.argsOf("claude"), ["/plan2code", "--model", "opus"]);
+
+  const dropped = oldApp();
+  const enter = await runAtTerminal(dropped, ["--model", "opus"], [{ when: question, send: "\n" }], { env: display });
+  assert.equal(enter.status, 0, enter.stderr);
+  assert.doesNotMatch(enter.stdout, /too old to keep the permission prompts on/);
+  if (!IS_WINDOWS) {
+    assert.deepEqual(dropped.appArgs().slice(-2), ["--permissions", "bypass"]);
+    assert.equal(dropped.argsOf("claude"), null);
+  }
+});
+
+test("launcher app: appReadsPermissions trusts only an app release that reads --permissions", () => {
+  const { appReadsPermissions } = require(LAUNCHER);
+  // 3.4.3 is published and still starts the agent with checks off whatever it is passed.
+  assert.equal(appReadsPermissions({ appVersion: "3.4.3" }), false);
+  assert.equal(appReadsPermissions({ appVersion: "3.4.4" }), true);
+  assert.equal(appReadsPermissions({ appVersion: "4.0.0" }), true);
+  assert.equal(appReadsPermissions({ pieces: ["app"] }), false);
+  assert.equal(appReadsPermissions(null), false);
+  assert.equal(appReadsPermissions({ appVersion: "nightly" }), false);
+  assert.equal(appReadsPermissions(null, "/some/app"), true);
+});
+
 test("launcher agents: the last pick can be a custom id, and the --cli error names custom ids", (t) => {
   const box = sandbox(["claude", "goose"]);
   t.after(box.cleanup);
@@ -1254,7 +1338,7 @@ test("launcher agents: the app hand-over passes a custom id and its model unchan
   const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
   const result = box.run(["--cli", "goose", "--model", "m2"], { PLAN2CODE_APP: box.appFile, ...display });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(box.appArgs().slice(2), ["--agent", "goose", "--model", "m2"]);
+  assert.deepEqual(box.appArgs().slice(2), ["--agent", "goose", "--model", "m2", "--permissions", "checked"]);
   assert.equal(box.argsOf("goose"), null);
   assert.equal(JSON.parse(fs.readFileSync(box.stateFile, "utf8")).lastCli, "goose");
 });
@@ -1783,7 +1867,7 @@ test("launcher app: arguments the app does not take are named in one line", (t) 
   const display = process.platform === "linux" ? { DISPLAY: ":0" } : {};
   const result = box.run(["--model", "opus", "--verbose"], { PLAN2CODE_APP: box.appFile, ...display });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude", "--model", "opus"]);
+  assert.deepEqual(box.appArgs().slice(2), ["--agent", "claude", "--model", "opus", "--permissions", "checked"]);
   assert.match(result.stdout, /not passed on: --verbose$/m);
 });
 

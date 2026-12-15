@@ -31,7 +31,12 @@ file directly after checking it against the release's checksum list.
       and places it in `~/.plan2code/app/`
 - [ ] A deliberately corrupted download is rejected with the checksum message, and the skills and
       the `plan2code` command are still installed
-- [ ] `plan2code` in a project asks for the agent and model, then opens the app on that folder
+- [ ] `plan2code` in a project asks for the agent, whether to turn its permission prompts off, and
+      the model, then opens the app on that folder
+- [ ] Answering `n` to the permission question starts the agent with its approval prompts on and no
+      checks-off note in the bar; Enter starts it with checks off and the note shown
+- [ ] With an app older than the launcher (install.json's `appVersion` below 3.4.4), answering `n`
+      runs the agent in the terminal with the prompts on, never in the old app
 - [ ] The agent and model picked in the launcher are the ones the app starts at once, with no
       launch card or checklist shown first, and New Session keeps them
 - [ ] `plan2code --classic` runs the agent in the terminal with the app installed
