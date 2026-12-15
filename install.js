@@ -186,6 +186,11 @@ const SOURCE_PROMPTS = [
     bare: true,
     displayName: 'Dashboard Mode',
     description: 'Open the web console dashboard and launch any Plan2Code skill from the menu',
+    // The one skill a model may start: agents that start skills only through the model (Gemini
+    // CLI, and OpenCode 2 from a launch prompt) leave a `disable-model-invocation` skill out of
+    // what the model is shown. Every other skill is started from here by reading its SKILL.md.
+    modelInvocable: true,
+    skillDescription: "opens the Plan2Code dashboard, a card menu that starts any Plan2Code workflow (Pathfinder, Plan, Implement, Review and more). Use when the person asks to start, open or launch Plan2Code or its dashboard, or says to use the plan2code skill. Not for questions about Plan2Code's own source code.",
     scripts: ['lessons.mjs', 'glob.mjs', 'test-map.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
@@ -610,14 +615,16 @@ function generateStepLabel(prompt) {
   return `Step ${prompt.stepNumber}`;
 }
 
-// Helper function to generate YAML frontmatter for SKILL.md files
-function generateSkillHeader(prompt, disableModelInvocation = false) {
-  const lines = [
-    '---',
-    `name: ${generateSkillName(prompt)}`,
-    `description: "Plan2Code ${generateStepLabel(prompt)}: ${prompt.skillDescription ? `${prompt.skillDescription} User-initiated only; do not invoke autonomously.` : `${prompt.displayName} - user-initiated workflow step. Do not invoke autonomously.`}"`,
-  ];
-  if (disableModelInvocation) lines.push('disable-model-invocation: true');
+// Helper function to generate YAML frontmatter for SKILL.md files. A `modelInvocable` prompt
+// (the dashboard) gets its description as written and no `disable-model-invocation`.
+function generateSkillHeader(prompt) {
+  const label = `Plan2Code ${generateStepLabel(prompt)}`;
+  let description;
+  if (prompt.modelInvocable) description = `${label}: ${prompt.skillDescription}`;
+  else if (prompt.skillDescription) description = `${label}: ${prompt.skillDescription} User-initiated only; do not invoke autonomously.`;
+  else description = `${label}: ${prompt.displayName} - user-initiated workflow step. Do not invoke autonomously.`;
+  const lines = ['---', `name: ${generateSkillName(prompt)}`, `description: ${JSON.stringify(description)}`];
+  if (!prompt.modelInvocable) lines.push('disable-model-invocation: true');
   lines.push('---');
   return lines.join('\n');
 }
@@ -915,9 +922,9 @@ function computeExpectedSkills() {
     }
 
     const skillName = generateSkillName(prompt);
-    // disable-model-invocation is always set: these are user-initiated workflow steps, and
-    // one SKILL.md now serves every agent, so the strictest setting is the correct one.
-    const skillContent = generateSkillHeader(prompt, true) + '\n\n' + sourceContent;
+    // disable-model-invocation is set on every skill but the dashboard: they are user-initiated
+    // workflow steps, and one SKILL.md serves every agent, so the strictest setting is the right one.
+    const skillContent = generateSkillHeader(prompt) + '\n\n' + sourceContent;
     // Buffers, not utf8 strings: reference dirs can hold binary files (the
     // console's chime mp3s), and a utf8 round-trip would mangle them.
     expected.set(`${SKILLS_DIR_NAME}/${skillName}/SKILL.md`, Buffer.from(skillContent));
