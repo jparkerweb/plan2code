@@ -4,6 +4,18 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
 
+## v3.4.2 (2026-12-14)
+
+### 🐛 Fixed
+
+- **launcher**: the OpenCode starter template opens the dashboard again on OpenCode 2. It now starts with `Use the plan2code skill`, which OpenCode submits on its own; `@plan2code` waited in the mention popover until you pressed Enter. It no longer passes `--model`, which OpenCode 2 refuses. An OpenCode agent saved from the old template keeps its old prompt: edit it in User Preferences → Agents & models, or remove it and add it again.
+- **Skills**: the `plan2code` dashboard skill can now be started by the agent's model, with a description that limits it to a person asking for Plan2Code. OpenCode 2 hid it from the model, and agents that start skills only through the model, such as Gemini CLI, could not open it. Every other skill is still started from the dashboard only.
+
+### 🔧 Changed
+
+- **Web console**: the Local skills group is now the last group on the dashboard and in the left rail, after the built-in groups.
+- **For contributors**: a skill-scripts test holds the split (only the dashboard drops `disable-model-invocation`), and the launcher-update skill checks each template's first prompt by driving the agent in a pseudo-terminal.
+
 ## v3.4.1 (2026-12-13)
 
 ### 🐛 Fixed

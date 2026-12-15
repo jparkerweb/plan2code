@@ -210,11 +210,11 @@ The canonical store is `~/.agents/skills/<skill-name>/` for a global install. Co
 |------|-------|
 | Path | `skills/<skill-name>/SKILL.md` |
 | Skill name | `generateSkillName(prompt)`, such as `plan2code-1-plan` or `plan2code-init` |
-| Frontmatter | `name`, `description`, `disable-model-invocation: true` |
+| Frontmatter | `name`, `description`, and `disable-model-invocation: true` on every skill but the dashboard (`plan2code`) |
 | Reference files | `skills/<skill-name>/references/<path>`, copied from `src/<prompt>-references/` and `additionalReferences` (any file type; every skill bundles `web-console/`, and a skill with scripts also gets `scripts/version.json`) |
 | Scripts | `skills/<skill-name>/scripts/<file>.mjs`, plus `common.mjs` and a generated `version.json` (see Skill Scripts in the architecture doc) |
 
-`disable-model-invocation: true` is unconditional because these workflows are user-initiated. Agents that do not recognize the field ignore it.
+`disable-model-invocation: true` marks the workflows as user-initiated; agents that do not recognize the field ignore it. The dashboard alone leaves it off (`modelInvocable: true` in `SOURCE_PROMPTS`, with its `skillDescription` used as written), because some agents start a skill only through the model and hide a flagged skill from it: OpenCode 2 reads the flag as `autoinvoke: false` and leaves the skill out of the model's skill list, and Gemini CLI has no by-name start. Its description limits it to a person asking for Plan2Code. Every other skill is started from the dashboard by reading its SKILL.md, so it keeps the flag. `scripts/test-skill-scripts.mjs` holds both rules.
 
 ## Editing Workflow Prompts
 
