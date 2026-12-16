@@ -1043,6 +1043,33 @@ test("a mode change shows Saved level with the Mode legend, outside the fieldset
   assert.equal(new Set(tops).size, 1, `the mode choices sit on one row: ${tops}`);
 });
 
+test("the random-theme box saves with its own Saved mark, and Reset this tab unticks it with the mark beside Mode", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  const box = s.page.locator("#looks-random-each");
+  assert.equal(await box.isChecked(), false, "off by default");
+  const saved = s.page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/looks"));
+  await box.check();
+  // Nothing saved yet, so this first save sends the page's whole looks.
+  const body = (await saved).postDataJSON();
+  assert.equal((body.set || body.looks).randomTheme, true, "ticking saves the switch");
+  await s.page.locator("#looks-random-each-row > .prefs-saved").filter({ hasText: "Saved" }).waitFor();
+  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+
+  // Reset this tab: the box goes off, and its "Reset. Undo" sits on the panel's
+  // first fieldset, Mode, never on the box's row.
+  await s.page.click("#looks-reset");
+  await s.page.waitForFunction(() => !document.getElementById("looks-random-each").checked);
+  const reset = s.page.locator('fieldset[data-section="mode"] > .prefs-saved.is-reset');
+  await reset.waitFor();
+  assert.equal(await s.page.locator("#looks-random-each-row .prefs-saved.is-reset").count(), 0, "the reset mark is not on the box's row");
+  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === false);
+  await reset.getByRole("button", { name: "Undo" }).click();
+  await s.page.waitForFunction(() => document.getElementById("looks-random-each").checked);
+  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+});
+
 test("a save the server refuses shows its error in the Saved mark's place, until a save lands", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });

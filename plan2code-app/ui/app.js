@@ -2387,11 +2387,16 @@ changeProjectBtn.onclick = () => {
 };
 
 // The launcher passed `--agent`: start it at once, on its model, with the
-// same bypass flags the terminal launcher itself always runs that agent with
-// (it offers no permission-mode choice of its own).
+// permission choice the person answered in the launcher (`--permissions`).
+// A launcher too old to ask passes none and always ran the agent with checks
+// off, so that stays the default.
 async function autoStartAgent(state) {
   launchAgentEl.value = state.autoStart;
   if (typeof state.launchModel === 'string' && state.launchModel) launchModelEl.value = state.launchModel;
+  const mode = state.launchMode === 'checked' ? 'checked' : 'bypass';
+  // The launch card shows the same choice if the start fails and it comes up.
+  launchBypassEl.checked = mode === 'bypass';
+  launchBypassWarningEl.hidden = !launchBypassEl.checked;
   setAgentStatus('');
   beginWait('Starting the agent...');
   const { cols, rows } = terminal.size();
@@ -2400,7 +2405,7 @@ async function autoStartAgent(state) {
       kind: state.autoStart,
       model: state.launchModel || null,
       effort: null,
-      mode: 'bypass',
+      mode,
       cols,
       rows,
     });

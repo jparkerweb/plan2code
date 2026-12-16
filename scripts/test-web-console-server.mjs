@@ -1646,6 +1646,98 @@ test("Moving art off reaches the first paint as html.art-still; on or unsaved wr
   });
 });
 
+test("Random theme on: a new session's first page rolls a working theme other than the one in use, once per session, keeping Mode", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks, readLooks, putTheme, post, sid }) => {
+    putTheme("bad.json", { format: 1, name: "Bad, broken" });
+    const page = async () => {
+      const html = await (await fetch(base + "/", { headers: { cookie } })).text();
+      const boot = JSON.parse(html.match(/id="boot">([\s\S]*?)<\/script>/)[1]);
+      const tag = html.match(/<html\b[^>]*>/)[0];
+      return { tag, id: (tag.match(/data-theme-id="([^"]+)"/) || [])[1] || "builtin/default", boot };
+    };
+
+    // A session of its own (each runs its own server), and its first page.
+    const openSession = () => {
+      const opened = cli(["open", "--workflow", "review", "--no-open"]);
+      const [, origin, key] = opened.json.url.match(/^(http:\/\/127\.0\.0\.1:\d+)\/s\/([^/]+)\//);
+      const load = async () => {
+        const html = await (await fetch(origin + "/", { headers: { cookie: cookieFor(origin, key) } })).text();
+        const tag = html.match(/<html\b[^>]*>/)[0];
+        return { tag, id: (tag.match(/data-theme-id="([^"]+)"/) || [])[1] || "builtin/default" };
+      };
+      return { sid: opened.json.sid, load, stop: () => cli(["stop", "--session", opened.json.sid, "--force"]) };
+    };
+
+    // On: this session's first page is drawn in another working theme, saved.
+    saveLooks({ theme: "dark", themeId: "builtin/default", accent: "violet", randomTheme: true });
+    const first = await page();
+    assert.notEqual(first.id, "builtin/default", "a theme other than the one in use");
+    assert.notEqual(first.id, "yours/bad.json", "never a broken theme");
+    assert.match(first.tag, /data-theme="dark"|data-theme="light"/, "Mode stays, or a one-half theme forces its half");
+    const rolled = readLooks();
+    assert.equal(rolled.themeId, first.id, "looks.json holds the rolled theme");
+    assert.equal(rolled.theme, "dark", "Mode is never rolled");
+    assert.equal(rolled.randomTheme, true, "the box stays ticked");
+    assert.equal(rolled.randomRolledFor, sid, "the roll is recorded against this session");
+    assert.equal(first.boot.randomRoll.from.themeId, "builtin/default", "the boot data says what Undo goes back to");
+    assert.equal(first.boot.randomRoll.from.accent, "violet");
+    assert.equal(typeof first.boot.randomRoll.name, "string");
+    assert.ok(first.boot.randomRoll.name.length > 0);
+
+    // A second page in the same session keeps it, and says nothing.
+    const again = await page();
+    assert.equal(again.id, first.id, "a reload in the same session keeps the rolled theme");
+    assert.equal(again.boot.randomRoll, undefined, "only the page that rolled says so");
+
+    // Another session rolling meanwhile (looks.json now names it) does not
+    // re-roll this one on its next reload.
+    saveLooks({ ...readLooks(), randomRolledFor: "20250101-000000-ffffff" });
+    assert.equal((await page()).id, first.id, "another session's roll leaves this session's theme alone");
+    assert.equal(readLooks().randomRolledFor, "20250101-000000-ffffff", "and writes nothing");
+
+    // A hand pick in this session sticks until the next session.
+    await (await post("/looks", { set: { themeId: "builtin/default" } })).arrayBuffer();
+    assert.equal((await page()).id, "builtin/default", "a hand pick is not rolled over in the same session");
+
+    // Each new session rolls again: never the theme in use, never a broken one.
+    let current = readLooks().themeId;
+    for (let i = 0; i < 4; i++) {
+      const other = openSession();
+      try {
+        const { id } = await other.load();
+        assert.notEqual(id, current, "a new session moves off the theme in use");
+        assert.notEqual(id, "yours/bad.json", "never a broken theme");
+        assert.equal(readLooks().randomRolledFor, other.sid);
+        current = id;
+      } finally {
+        other.stop();
+      }
+    }
+
+    // Off: a new session's first paint is exactly what is saved, and ticking
+    // the box mid-session waits for the next session.
+    saveLooks({ theme: "dark", themeId: "builtin/default" });
+    const off = openSession();
+    try {
+      assert.equal((await off.load()).tag, '<html lang="en" data-theme="dark">', "off: nothing rolls");
+      assert.deepEqual(readLooks(), { theme: "dark", themeId: "builtin/default" }, "off: looks.json is left alone");
+      saveLooks({ theme: "dark", themeId: "builtin/default", randomTheme: true });
+      assert.equal((await off.load()).id, "builtin/default", "ticked mid-session: no roll until the next session");
+      assert.equal(readLooks().randomRolledFor, undefined);
+    } finally {
+      off.stop();
+    }
+
+    // The switch is kept only as true or false.
+    const notBoolean = await post("/looks", { set: { randomTheme: "yes" } });
+    await notBoolean.arrayBuffer();
+    assert.equal(notBoolean.status, 400, "a non-boolean alone is refused");
+    assert.equal(readLooks().randomTheme, true, "a non-boolean leaves the saved switch alone");
+    await (await post("/looks", { set: { randomTheme: false } })).arrayBuffer();
+    assert.equal(readLooks().randomTheme, false);
+  });
+});
+
 test("the theme in use reaches the first paint, the boot data and both /looks answers", async () => {
   await withThemeServer(async ({ base, cookie, putTheme, post }) => {
     const darkHalf = { colors: { page: "#101418", panel: "#182028", ink: "#e8eef4", line: "#2a3644", ok: "#7fc79a", warn: "#f08a7c", working: "#e3b85c" } };

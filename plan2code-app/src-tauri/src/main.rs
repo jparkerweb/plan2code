@@ -1133,6 +1133,9 @@ fn app_state(state: State<'_, AppState>) -> serde_json::Value {
         "projectDirSource": project.as_ref().map(|p| p.source),
         "lastAgent": last_agent,
         "launchModel": state.launch.model,
+        // The launcher's permission answer ("checked" or "bypass"), null from a launcher too
+        // old to ask it: the auto-start below runs the agent on it.
+        "launchMode": state.launch.mode.map(|mode| mode.id()),
         // The Node check runs after the window opens: `nodeChecked` is false
         // until it finishes, then `node-status` is emitted with the same
         // fields. A failure shows its dialog and ends the app.
@@ -1621,7 +1624,17 @@ fn loop_facts(state: State<'_, AppState>) -> LoopFacts {
         agent_label: agent.as_ref().map(|a| a.label().to_string()),
         model: state.launch.model.clone(),
         effort: None,
-        permission_mode: None,
+        // After a loop the agent has stopped; Start runs on the last loop's mode, so report it.
+        permission_mode: loop_driver::idle_permission_mode(
+            state
+                .last_loop
+                .lock()
+                .ok()
+                .as_ref()
+                .and_then(|last| last.as_ref()),
+            state.launch.mode,
+        )
+        .map(|mode| mode.id().to_string()),
         prompt_support: agent.as_ref().is_none_or(loop_driver::prompt_support),
         running,
     }

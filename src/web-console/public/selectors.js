@@ -5,7 +5,7 @@
 
 import { page, redraw, saveNow } from "./state.js";
 import { boardAwaiting } from "./git-board.js";
-import { defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs, STALE_MS } from "./answers.js";
+import { bareListSeed, defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs, STALE_MS } from "./answers.js";
 import { isAgentless } from "./skills.js";
 import { activityLabel, workingLine } from "./labels.js";
 import { ASK_BUSY_MS, chatAnswering } from "./chat.js";
@@ -98,6 +98,13 @@ export const asked = () => items().filter((i) => i.kind !== "notice");
 export const openItems = () => asked().filter(isOpen);
 
 export const stagedCount = () => Object.keys(page.local.staged).length;
+
+// Staged answers the person would lose if this page closed: a list card's own
+// seed (answers.js bareListSeed) is none of theirs, so it is left out.
+export const unsentCount = () => {
+  const seeded = page.local.seeded || {};
+  return Object.entries(page.local.staged).filter(([id, v]) => !bareListSeed(byId(id), v, seeded[id])).length;
+};
 
 // The one thing the page could never know before: this session is OVER, and
 // the agent said so rather than the page inferring it. Everything else here is

@@ -269,6 +269,32 @@ test("a card click applies with Undo", async (t) => {
   assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/ink-wave", "the arrows still work after the redraw");
 });
 
+test("the random roll's note offers Undo, which saves the highlight from before even when the roll kept it", async (t) => {
+  stageThemes(t, { "forest.json": FOREST });
+  // Forest names no highlight, so a roll onto it keeps violet; Default names
+  // ocean, which the server would apply to an Undo that sent only themeId.
+  fs.writeFileSync(LOOKS_FILE, JSON.stringify({ looks: { themeId: "yours/forest.json", accent: "violet" } }));
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // The page as the server draws it right after a roll onto Forest.
+  const roll = { name: "Forest", from: { themeId: "builtin/default", accent: "violet" } };
+  await s.page.route(
+    (url) => url.pathname.endsWith("/") && !url.search,
+    async (route) => {
+      const res = await route.fetch();
+      const html = (await res.text()).replace('<script type="application/json" id="boot">{', () => `<script type="application/json" id="boot">{"randomRoll":${JSON.stringify(roll)},`);
+      await route.fulfill({ response: res, body: html });
+    }
+  );
+  await s.page.reload({ waitUntil: "domcontentloaded" });
+  const note = s.page.locator("#theme-toast");
+  await note.filter({ hasText: "Opened in Forest, picked at random." }).waitFor();
+  const saved = s.page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/looks"));
+  await note.getByRole("button", { name: "Undo" }).click();
+  assert.deepEqual((await saved).postDataJSON().set, { themeId: "builtin/default", accent: "violet" }, "the Undo sends the highlight even though it did not change");
+  await s.page.waitForFunction(async () => (await (await fetch("looks")).json()).looks.themeId === "builtin/default");
+  assert.equal(JSON.parse(fs.readFileSync(LOOKS_FILE, "utf8")).looks.accent, "violet", "the highlight from before the roll is kept, not Default's own");
+});
+
 test("a Themes skill draft goes up live, and Use Default takes it down", async (t) => {
   stageThemes(t, {});
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });

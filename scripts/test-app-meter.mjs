@@ -1877,3 +1877,14 @@ test("the terminal pastes once and in brackets, copies on select only by prefere
   assert.match(APP_JS, /terminal\.setCopyOnSelect\(Boolean\(state\.copyOnSelect\)\)/);
   assert.match(APP_JS, /invoke\('save_copy_on_select', \{ on \}\)|invoke\('set_copy_on_select', \{ on \}\)/);
 });
+
+test("the launcher's permission answer reaches the auto-started agent, never a hard-coded bypass", () => {
+  const start = APP_JS.indexOf("async function autoStartAgent(");
+  assert.ok(start >= 0, "autoStartAgent is gone");
+  const body = APP_JS.slice(start, APP_JS.indexOf("\n}\n", start));
+  assert.match(body, /const mode = state\.launchMode === 'checked' \? 'checked' : 'bypass';/);
+  assert.match(body, /invoke\('agent_start', \{[^}]*\bmode,/);
+  assert.doesNotMatch(body, /mode: 'bypass'/);
+  const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
+  assert.match(main, /"launchMode": state\.launch\.mode\.map\(\|mode\| mode\.id\(\)\)/);
+});

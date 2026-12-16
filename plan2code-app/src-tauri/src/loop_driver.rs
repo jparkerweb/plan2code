@@ -743,6 +743,15 @@ pub struct LastLoop {
     pub confirmed_notify: String,
 }
 
+/// The permission mode the loop setup reports while no agent runs: the last loop's (it is what
+/// `loop_start` falls back to), then the launcher's answer, then none.
+pub fn idle_permission_mode(
+    last_loop: Option<&LastLoop>,
+    launcher: Option<PermissionMode>,
+) -> Option<PermissionMode> {
+    last_loop.map(|last| last.launch.3).or(launcher)
+}
+
 pub type LoopSlot = Arc<Mutex<Option<RunningRecord>>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3958,6 +3967,32 @@ pub fn summary_markdown(rec: &RunningRecord, date: &str, finalize: &FinalizeNote
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn the_idle_permission_mode_is_the_last_loops_before_the_launchers() {
+        let last = LastLoop {
+            project: PathBuf::from("."),
+            spec: "specs/x".to_string(),
+            launch: (
+                Agent::Builtin(crate::agents::builtin_entry("claude").unwrap()),
+                None,
+                None,
+                PermissionMode::Bypass,
+            ),
+            confirmed_check: String::new(),
+            confirmed_notify: String::new(),
+        };
+        // The person answered n in the launcher, then looped on a New Session with checks off.
+        assert_eq!(
+            idle_permission_mode(Some(&last), Some(PermissionMode::Checked)),
+            Some(PermissionMode::Bypass)
+        );
+        assert_eq!(
+            idle_permission_mode(None, Some(PermissionMode::Checked)),
+            Some(PermissionMode::Checked)
+        );
+        assert_eq!(idle_permission_mode(None, None), None);
+    }
 
     fn setup() -> LoopSetup {
         LoopSetup {

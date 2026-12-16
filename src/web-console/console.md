@@ -66,7 +66,7 @@ Every item: `id` (new for each question, whole session), `kind`, `title` (2 to 4
 | `multi` | any number of several | `options`, `presets:[{label,ks}]` | `{ks,text?}` |
 | `review` | read, then approve | `doc` (required), `summary`, `verdicts:[{id,label,danger?}]`, `nothingYet` (false once the change is on disk) | `{verdict,text?}` |
 | `checklist` | steps only they can do | `steps`, `valuesLabel` | `{done?,state?,text?}` |
-| `list` | reorder or edit a breakdown | `rows:[{id,title,body}]` | `{rows}` or `{text}` |
+| `list` | reorder or edit a breakdown | `rows:[{id,title,body}]` | `{rows,text?}` (untouched: "kept as it is") |
 | `lessons` | approve lessons | `rows`, `opening`, `firstAsk` (`lessons.mjs list`), `suggested` | `{decisions}` or `{firstAsk}` |
 | `notice` | read, no answer | none | none |
 

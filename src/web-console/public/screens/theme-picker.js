@@ -17,7 +17,7 @@ import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
 import { AGENT_CLOSED_WHY } from "../labels.js";
 import { agentClosed, pressMark } from "../selectors.js";
-import { page, redraw, saveNow } from "../state.js";
+import { bootData, page, redraw, saveNow } from "../state.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -222,6 +222,29 @@ export function noticeThemeReset(theme, firstLoad) {
           }
         : null
     );
+  });
+}
+
+// Random theme each time the console opens: the page whose first paint the
+// server rolled (boot data `randomRoll`, routes.mjs) names the theme once,
+// with Undo back to the theme and highlight from before the roll. The roll is
+// recorded against this session, so the Undo holds until the next one.
+let rollNoticed = false;
+export function noticeRandomRoll() {
+  if (rollNoticed) return;
+  rollNoticed = true;
+  const boot = bootData();
+  const roll = boot && boot.randomRoll;
+  if (!roll || typeof roll.name !== "string" || !roll.from || typeof roll.from.themeId !== "string") return;
+  const from = roll.from;
+  showWayBack(`Opened in ${roll.name}, picked at random.`, () => {
+    selectedId = from.themeId;
+    looks.themeId = from.themeId;
+    // Sent even when the roll left it alone, or the server would put the
+    // restored theme's own default highlight in its place.
+    if (typeof from.accent === "string") looks.accent = from.accent;
+    saveLooks(typeof from.accent === "string" ? ["accent"] : []);
+    if (listed) drawPicker();
   });
 }
 

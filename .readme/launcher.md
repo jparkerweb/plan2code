@@ -12,7 +12,10 @@ Claude Code, Devin or Codex CLI on your `PATH`. After you pick the agent it asks
 permission prompts off (Yes by default; `--permission-mode bypassPermissions` in Claude Code, `--permission-mode bypass`
 in Devin, `--dangerously-bypass-approvals-and-sandbox` in Codex, a custom agent's bypass arguments, and no question for a
 custom agent that has none; for Codex the question names its sandbox, which that flag turns off too). It asks on every
-launch and remembers no answer. `plan2code --keep-permissions` keeps the prompts without asking, and
+launch and remembers no answer, and when the desktop app takes over it starts the agent on that answer too (when the prompts stay on, by an `n`,
+`--keep-permissions` or a run with no keyboard, an app too old to keep them on is skipped: that run stays in the
+terminal, with a line saying so).
+`plan2code --keep-permissions` keeps the prompts without asking, and
 `plan2code --bypass-permissions` turns them off without asking. With no terminal to ask on (a script or a pipe) the
 prompts stay on unless `--bypass-permissions` is given. The installer then offers a desktop shortcut (answer `y`),
 which opens a folder menu first: Choose a folder, with the project folders you opened lately under it (with none yet, it goes straight to the folder dialog). In a terminal, `plan2code` offers the same recent folders as a numbered menu. Uninstalling (`U`, or `plan2code uninstall` from any terminal) removes both.

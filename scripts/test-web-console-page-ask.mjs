@@ -634,6 +634,40 @@ test("Ask for suggestions automatically, saved on: asks at load, waits out a typ
   assert.equal(s.wait(2).code, 10, "a reload asked an answered card again");
 });
 
+// What a person sees break: the agent answers one card and, in the same post,
+// gives its suggestion on the next card unasked; the auto run then asked that
+// card too, and the agent answered it a second time.
+test("Ask for suggestions automatically skips a card the agent already replied on", async (t) => {
+  const looksFile = path.join(HOME, "looks.json");
+  fs.writeFileSync(looksFile, JSON.stringify({ looks: { autoSuggest: true } }));
+  t.after(() => fs.rmSync(looksFile, { force: true }));
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "pathfinder",
+    payload: {
+      items: [
+        { id: "c1", kind: "choice", title: "Export format", body: "Which format?", options: [opt("A", "CSV"), opt("B", "JSON")] },
+        { id: "c2", kind: "choice", title: "Where it goes", body: "Where?", options: [opt("A", "Email"), opt("B", "Slack")] },
+        { id: "c3", kind: "choice", title: "How often", body: "How often?", options: [opt("A", "Daily"), opt("B", "Weekly")] },
+      ],
+      agent: { status: "waiting" },
+    },
+  });
+  let got = collect(s);
+  assert.equal(got.actions[0].i, "c1", "the saved switch asks at load");
+
+  s.post({
+    items: [
+      { id: "c1", stands: true, thread: [{ who: "agent", text: "I would pick JSON." }] },
+      { id: "c2", stands: true, thread: [{ who: "agent", text: "My suggestion here too, to save you asking: Slack." }] },
+    ],
+    agent: { status: "waiting" },
+  });
+  got = collect(s);
+  assert.equal(got.actions[0].i, "c3", "the card the agent already replied on is skipped and the next one is asked");
+  assert.equal(got.actions.length, 1);
+});
+
 // What a person sees break: the saved switch sending past the Implementation
 // Loop, which answers for the agent while it drives.
 test("Ask for suggestions automatically asks nothing while the loop drives", async (t) => {

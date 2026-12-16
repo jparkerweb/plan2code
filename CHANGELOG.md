@@ -2,30 +2,22 @@
 
 All notable changes to Plan2Code will be documented in this file.
 
-<!-- Format from 3.1.0 on: `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". Older headings have no date and are not backfilled. -->
+<!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
-## v3.4.2 (2026-12-14)
+## v3.4.5 (2026-12-15)
 
 A release about pages that looked stuck: the page now says when its agent has closed, a button whose press went nowhere works again, and a loop's end always shows on the page in the window.
 
-### ✨ Added
-
-- **Web console**: User Preferences, System has a new **Ask for suggestions automatically** switch (off by default). While it is on, the page presses Ask for suggestions for you as soon as it can be pressed: on questions with options to pick, on the lessons card and in the dashboard's lessons dialog. It asks once per question and one question at a time, and leaves a question alone while you are typing a note on it.
-
 ### 🔧 Changed
 
-- **Web console**: the Local skills group is now the last group on the dashboard and in the left rail, after the built-in groups.
 - **Web console**: an answer you type in the terminal is recorded on the page too, so the question closes instead of staying open (Claude Code, Codex, Gemini CLI and Devin, through Plan2Code's prompt hook).
 - **Web console**: "Still working on it" gives way after eight more minutes of silence, on top of any quiet time the agent asked for, to a line that says Plan2Code has gone quiet and where to look.
 - **Desktop app**: on a loop's end screen, Dashboard in the top bar does the same as the screen's own Back to the dashboard (locked in a Review Loop until you sign off), and Stop is no longer shown, since the loop has already ended its agent.
 - **Implementation Loop**: an answer you gave that the agent never picks up counts toward the silence limit, so the phase ends instead of waiting for good.
 - **Implementation Loop**: the stop report says when the last review round's own fixes have not been checked since.
-- **For contributors**: a skill-scripts test holds the split (only the dashboard drops `disable-model-invocation`), and the launcher-update skill checks each template's first prompt by driving the agent in a pseudo-terminal.
 
 ### 🐛 Fixed
 
-- **launcher**: the OpenCode starter template opens the dashboard again on OpenCode 2. It now starts with `Use the plan2code skill`, which OpenCode submits on its own; `@plan2code` waited in the mention popover until you pressed Enter. It no longer passes `--model`, which OpenCode 2 refuses. An OpenCode agent saved from the old template keeps its old prompt: edit it in User Preferences → Agents & models, or remove it and add it again.
-- **Skills**: the `plan2code` dashboard skill can now be started by the agent's model, with a description that limits it to a person asking for Plan2Code. OpenCode 2 hid it from the model, and agents that start skills only through the model, such as Gemini CLI, could not open it. Every other skill is still started from the dashboard only.
 - **Desktop app**: when the agent closes, the page says so at once and offers New Session, instead of "Still working on it" or "Starting up" for good, or "Your turn" for minutes. Every button that needs an agent is off until a new one starts, and the page says why.
 - **Desktop app**: a running agent that has gone quiet is described as having stopped checking in, no longer as not running.
 - **Desktop app**: the continue web console button checks that its words reached the agent's prompt before it presses Enter. At a permission or trust question it presses nothing, opens the terminal and says so.
@@ -42,6 +34,46 @@ A release about pages that looked stuck: the page now says when its agent has cl
 - **Web console**: a finished screen whose press the agent picked up and then went silent on always shows its way out (Start a New Session, or the command to run), where a redraw in between could leave it hidden.
 - **Web console**: in a loop's setup, the count of uncommitted files is read again each time the screen opens, so Start no longer stays off after you commit.
 - **Web console**: keyboard focus stays on its button when the page redraws, such as after Suggest for me.
+
+## v3.4.4 (2026-12-15)
+
+### 🐛 Fixed
+
+- **launcher**: with the desktop app installed, `plan2code` and the desktop shortcut ask again whether to turn the agent's permission prompts off (right after the agent pick, Enter still turning them off), and the app starts the agent on your answer. Before, the question was skipped and the app always started the agent with checks off. If you keep the prompts on (answer `n`, pass `--keep-permissions`, or run with no keyboard) and the installed app is older than 3.4.4, the run stays in the terminal with its prompts on, with a line saying so.
+
+- **Desktop app**: a permission choice that comes from the launcher is never read as checks off by mistake: a value it does not know keeps the checks on. After an Implementation Loop ends, the loop setup's Start button is no longer grayed out with "needs permission checks off" when the loop itself ran with checks off.
+
+## v3.4.3 (2026-12-15)
+
+### ✨ Added
+
+- **Web console**: the **Folder** value in the dashboard's *Delete this spec?* dialog is now a link that shows that folder in File Explorer, Finder or your file manager, the way **Open folder** does in the Workspace dialog. If nothing opens, the dialog says why and gives the full path; over a remote session it stays plain text.
+
+- **Web console**: *User Preferences → Appearance* has a new box, **Pick a random theme each time the console opens** (off by default). With it ticked, each new session opens in another working theme (yours included, never a broken one), drawn that way from the first paint, so you can try themes you would not pick yourself. Your Mode is kept, a note names the theme with an **Undo**, and a theme you pick by hand stays until the next session.
+
+### 🐛 Fixed
+
+- **Web console**: with **Ask for suggestions automatically** on, a question the agent has already given its suggestion on, without being asked, is no longer asked again, so its notes no longer show the same suggestion twice.
+
+- **Web console**: after you send your answers, the page now goes to the next question still waiting in the list, instead of jumping past it to one that just arrived. A question the agent asks again in its notes keeps you on it, and the list scrolls to wherever you land.
+
+- **Web console**: a list question, such as the Changelog's *Entries to add* or a plan's phase breakdown, now counts as answered as it stands, so **Send** works without touching it or pressing **No changes**; the agent hears that you kept it as it is, or reads only your note when you add one.
+
+## v3.4.2 (2026-12-14)
+
+### ✨ Added
+
+- **Web console**: User Preferences, System has a new **Ask for suggestions automatically** switch (off by default). While it is on, the page presses Ask for suggestions for you as soon as it can be pressed: on questions with options to pick, on the lessons card and in the dashboard's lessons dialog. It asks once per question and one question at a time, and leaves a question alone while you are typing a note on it.
+
+### 🐛 Fixed
+
+- **launcher**: the OpenCode starter template opens the dashboard again on OpenCode 2. It now starts with `Use the plan2code skill`, which OpenCode submits on its own; `@plan2code` waited in the mention popover until you pressed Enter. It no longer passes `--model`, which OpenCode 2 refuses. An OpenCode agent saved from the old template keeps its old prompt: edit it in User Preferences → Agents & models, or remove it and add it again.
+- **Skills**: the `plan2code` dashboard skill can now be started by the agent's model, with a description that limits it to a person asking for Plan2Code. OpenCode 2 hid it from the model, and agents that start skills only through the model, such as Gemini CLI, could not open it. Every other skill is still started from the dashboard only.
+
+### 🔧 Changed
+
+- **Web console**: the Local skills group is now the last group on the dashboard and in the left rail, after the built-in groups.
+- **For contributors**: a skill-scripts test holds the split (only the dashboard drops `disable-model-invocation`), and the launcher-update skill checks each template's first prompt by driving the agent in a pseudo-terminal.
 
 ## v3.4.1 (2026-12-13)
 

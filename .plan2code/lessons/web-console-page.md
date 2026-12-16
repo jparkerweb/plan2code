@@ -24,11 +24,21 @@ Paths: src/web-console/public/**
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
+### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js
+- Noted: 2026-12-15, quick-task, checked 2026-12-15
+
 ### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
 - Kind: convention
 - About: src/web-console/public/screens/cards.js
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
+
+### Reset this tab puts its Undo mark on the Appearance panel's first fieldset, so a new row placed above Mode must be a div, with its Saved mark aimed at that div.
+- Kind: how-it-works
+- About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
+- Noted: 2026-12-15, quick-task
 
 ### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
 - Kind: how-it-works

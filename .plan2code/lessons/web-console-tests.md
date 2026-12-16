@@ -50,3 +50,8 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - About: src/web-console/themes/store.mjs, scripts/test-web-console-themes.mjs
 - Why: A raw one-half theme passed to themeCard() threw on theme.fonts.headings and failed the themes suite.
 - Noted: 2026-12-13, quick-task
+
+### With no looks.json saved, the page's first saveLooks() posts its whole looks as { looks }, not { set }, so a page test using noSavedLooks reads both shapes.
+- Kind: how-it-works
+- About: src/web-console/public/looks.js, scripts/test-web-console-page-prefs.mjs
+- Noted: 2026-12-15, quick-task

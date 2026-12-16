@@ -202,10 +202,19 @@ test("every kind of question card sends the answer shape the agent reads", async
     { id: "a", title: "Read the data", body: "x" },
     { id: "b", title: "Write the file", body: "y" },
   ];
+  // An untouched list is already an answer: Send is on, and it is kept as it is.
+  card = await ask(s, { id: "l0", kind: "list", title: "The list", body: "Reorder or rename.", rows });
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), false, "an untouched list can be sent as it is");
+  assert.equal(await card.getByRole("button", { name: "Put it back how it was" }).count(), 0, "nothing to put back yet");
+  got = await sendAndCollect(s);
+  assert.deepEqual(answerTo(got, "l0").rows.map((r) => r.id), ["a", "b"]);
+  assert.equal(got.reply, "The list: kept as it is");
+
   card = await ask(s, { id: "l1", kind: "list", title: "The steps", body: "Reorder or rename.", rows });
   await card.getByRole("button", { name: "No changes" }).click();
   got = await sendAndCollect(s);
-  assert.deepEqual(answerTo(got, "l1"), { text: "no changes" });
+  assert.equal(answerTo(got, "l1").text, "no changes");
+  // A note on an untouched list speaks alone, as it always did.
   assert.equal(got.reply, "The steps: no changes");
 
   card = await ask(s, { id: "l2", kind: "list", title: "The steps again", body: "Reorder or rename.", rows });
@@ -507,6 +516,12 @@ test("Skip this one and a comment box's quick answer are the same small accent b
   const [size, , , color] = await look(skip);
   assert.equal(size, "12px", "small, not a full-size button");
   assert.equal(color, await accentOf(s.page), "in the accent");
+
+  // Skip, then Do not skip: the list is its own rows again, still an answer.
+  await skip.click();
+  await itemCard(s.page, "l1").getByRole("button", { name: "Do not skip" }).click();
+  const got = await sendAndCollect(s);
+  assert.equal(got.reply, "The steps: kept as it is");
 });
 
 // What a person sees break: on an optional choice card the sticky Clear answer
@@ -585,6 +600,59 @@ test("a card cut by the window fades at its bottom edge while there is more belo
   await scrollCard(card, "end");
   await s.page.waitForFunction(() => { const c = document.querySelector("#main > .card"); const m = getComputedStyle(c); return (m.maskImage || m.webkitMaskImage || "none") === "none"; });
   assert.equal(await fades(), false, "at the end, the fade is gone");
+});
+
+// What a person sees break: Put it back shows on a list nobody touched, or
+// puts it back to nothing; or Undo after Clear loses the rows they had moved
+// once the agent posts in between (the list seeds itself again after a Clear).
+test("a list's Put it back shows only after a change and keeps it answered, and Undo after Clear brings the moved rows back", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan" });
+  const rows = [{ id: "a", title: "Read the data", body: "x" }, { id: "b", title: "Write the file", body: "y" }];
+  let card = await ask(s, { id: "l1", kind: "list", title: "The steps", body: "Reorder.", rows });
+  const putBack = () => itemCard(s.page, "l1").getByRole("button", { name: "Put it back how it was" });
+  assert.equal(await putBack().count(), 0);
+  await card.getByRole("button", { name: "Move “Read the data” down" }).click();
+  await putBack().waitFor();
+  await putBack().click();
+  await s.page.waitForFunction(() => ![...document.querySelectorAll('[data-item="l1"] button')].some((b) => b.textContent === "Put it back how it was"));
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), false, "put back, still an answer");
+
+  card = itemCard(s.page, "l1");
+  await card.getByRole("button", { name: "Move “Read the data” down" }).click();
+  await putBack().waitFor();
+  await s.page.locator("#btn-clear").click();
+  const banner = s.page.locator("#banner");
+  await banner.getByText(/^Cleared/).waitFor();
+  // Answered again at once, with no agent post needed.
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), false, "the list is an answer again right after Clear");
+  assert.equal(await putBack().count(), 0, "cleared back to the card's own rows");
+  await unrelatedPost(s, "Steps, take two");
+  await banner.getByRole("button", { name: "Undo" }).click();
+  const got = await sendAndCollect(s);
+  assert.deepEqual(answerTo(got, "l1").rows.map((r) => r.id), ["b", "a"], "the moved rows came back");
+  assert.match(got.reply, /^The steps: new order: Write the file, then Read the data/);
+});
+
+// What a person sees break: the finished screen warns that an answer was never
+// sent when the only thing staged is a list card's own rows, nothing they chose.
+test("a list left open at a finish is never counted as an answer that was not sent, while a change to it still is", async (t) => {
+  const rows = [{ id: "a", title: "Read the data", body: "x" }, { id: "b", title: "Write the file", body: "y" }];
+  const warning = (s) => s.page.locator(".handoff-unsent");
+  let s = await openSession(await suite.browser(), { t, workflow: "plan" });
+  await ask(s, { id: "l1", kind: "list", title: "The steps", body: "Reorder.", rows });
+  s.post({ finish: { headline: "The plan is done", body: "All written down." } });
+  await s.page.locator("#main").getByRole("heading", { name: "The plan is done" }).waitFor();
+  assert.equal(await warning(s).count(), 0, "an untouched list is no unsent answer");
+  await s.stop();
+
+  s = await openSession(await suite.browser(), { t, workflow: "plan" });
+  const card = await ask(s, { id: "l2", kind: "list", title: "The steps", body: "Reorder.", rows });
+  await card.getByRole("button", { name: "Move “Read the data” down" }).click();
+  await itemCard(s.page, "l2").getByRole("button", { name: "Put it back how it was" }).waitFor();
+  s.post({ finish: { headline: "The plan is done", body: "All written down." } });
+  await s.page.locator("#main").getByRole("heading", { name: "The plan is done" }).waitFor();
+  await warning(s).waitFor();
+  assert.match(await warning(s).innerText(), /^1 answer here was never sent/);
 });
 
 // What a person sees break: a rename typed in a list is lost when the agent
@@ -1182,4 +1250,45 @@ test("a multi with no ticked row still opens empty, and unticking its last box s
   await card.getByLabel("Date").uncheck();
   await settled(s.page, "#main");
   assert.equal(await s.page.locator("#btn-send").isDisabled(), true, "unticking the last box is no answer, as before");
+});
+
+// What a person sees break: they answer the first of three waiting questions
+// and send it, the agent settles it and adds a fourth, and the page jumps to
+// the new one, past the question that was next in the list all along.
+test("after a send, the page goes to the next waiting question in the list, not to the one that just arrived", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "pathfinder" });
+  const choice = (id, title) => ({ id, kind: "choice", title, body: `${title}?`, options: [opt("A", "Yes"), opt("B", "No")] });
+  s.post({ items: [choice("q1", "How you find out"), choice("q2", "When changes pile up"), choice("q3", "When a run goes wrong")] });
+  await itemCard(s.page, "q1").waitFor();
+  await s.page.locator(".arrival").waitFor({ state: "detached" });
+  await itemCard(s.page, "q1").getByLabel("Yes").check();
+  await sendAndCollect(s);
+  s.post({ settle: true, items: [choice("q4", "What RSI looks like")], agent: { status: "waiting" } });
+  // The overlay names where they landed and counts the rest still waiting.
+  await s.page.locator(".arrival-more").waitFor();
+  assert.equal(await s.page.locator(".arrival-what").innerText(), "When changes pile up");
+  assert.equal(await s.page.locator(".arrival-more").innerText(), "and 2 more waiting");
+  const rail = s.page.locator("#sidebar");
+  await rail.getByRole("button", { name: /What RSI looks like/ }).waitFor();
+  await settled(s.page, "#main");
+  assert.match(await s.page.locator('.rail-item[aria-current="true"]').innerText(), /When changes pile up$/);
+  await itemCard(s.page, "q2").waitFor();
+});
+
+// What a person sees break: the agent asks again in the thread of the question
+// they just sent, with others still waiting, and the page moves them off it.
+test("after a send, a question the agent re-asks in its thread keeps the person on it", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "pathfinder" });
+  const choice = (id, title) => ({ id, kind: "choice", title, body: `${title}?`, options: [opt("A", "Yes"), opt("B", "No")] });
+  // q3 is optional so the console lets a fourth question in beside the other three.
+  s.post({ items: [choice("q1", "How you find out"), choice("q2", "When changes pile up"), { ...choice("q3", "When a run goes wrong"), required: false }] });
+  await itemCard(s.page, "q1").waitFor();
+  await s.page.locator(".arrival").waitFor({ state: "detached" });
+  await itemCard(s.page, "q1").getByLabel("Yes").check();
+  await sendAndCollect(s);
+  s.post({ items: [{ id: "q1", status: "reopened", thread: [{ who: "agent", text: "Yes by email, or in the app?" }] }, choice("q4", "What RSI looks like")], agent: { status: "waiting" } });
+  await s.page.locator("#sidebar").getByRole("button", { name: /What RSI looks like/ }).waitFor();
+  await settled(s.page, "#main");
+  assert.match(await s.page.locator('.rail-item[aria-current="true"]').innerText(), /How you find out$/);
+  await itemCard(s.page, "q1").waitFor();
 });

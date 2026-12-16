@@ -30,7 +30,7 @@ import {
 } from "./files.mjs";
 import { AGENTS_SCHEMA, makeId, normalizeAgents, resolveCommand, validateForSave } from "./agents.mjs";
 import { findAgent, loadAgentList } from "./agent-lookup.mjs";
-import { checkDocument, cleanupFindings, insideGitRepo, listOverviews, listPrototypes, pendingFiles, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, removeCleanup } from "./sessions.mjs";
+import { checkDocument, cleanupFindings, insideGitRepo, listOverviews, listPrototypes, pendingFiles, overviewPath, prototypeHtmlPath, readAgentsDoc, readPrototype, readSpecFile, remoteWarning, removeCleanup } from "./sessions.mjs";
 import { SHOTS_DIR_NAME, SHOT_NAME, isDraftName, shotType, isOpen } from "./patches.mjs";
 import { appendChat, currentConversation, pendingChatCount, typedCount } from "./inbox.mjs";
 import { specKey } from "./workspace.mjs";
@@ -47,7 +47,7 @@ import {
   savePrHost,
   writeSubagentSetting,
 } from "./settings.mjs";
-import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, workflowLabel, workflowTitle } from "./public/answers.js";
+import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, isDeletableSpecDir, workflowLabel, workflowTitle } from "./public/answers.js";
 import { CHAT_LIMIT, CHAT_MAX_CHARS } from "./public/chat.js";
 import { cleanSetting, offered } from "./public/subagents.js";
 import { ACCENTS, DEFAULT_ACCENT, DEFAULT_CARD_WIDTH, DEFAULT_TEXT_SIZE, accentId, cardWidth, textSize } from "./public/palette.js";
@@ -58,7 +58,7 @@ import { linkToOpen, openFile, openLink } from "./open-link.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
-import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
+import { DEFAULT_THEME_ID, ThemeError, activeTheme, copyTheme, deletableThemePath, deleteTheme, isThemeId, listThemes, randomThemeRoll, readThemeById, themeBoot, themeBootOf, themeCard, themeCss } from "./themes/store.mjs";
 import {
   NotepadError,
   addImage,
@@ -140,6 +140,7 @@ const ROUTES = [
   { path: "/open-link", method: "POST", origin: true, run: openLinkRoute },
   { path: "/open-prototype", method: "POST", origin: true, run: openPrototypeRoute },
   { path: "/open-overview", method: "POST", origin: true, run: openOverviewRoute },
+  { path: "/open-spec-folder", method: "POST", origin: true, run: openSpecFolderRoute },
   { path: "/chat", method: "POST", origin: true, run: chat },
   { path: "/chat/decision", method: "POST", origin: true, run: chatDecision },
   { path: "/workspace", method: "GET", run: workspaceGet },
@@ -376,6 +377,28 @@ const escHtml = (s) =>
 
 let indexTemplate = null;
 
+// Roll and save, or null. Only a session's first page may roll: every
+// session this server has drawn is marked, whatever the switch said then, so
+// ticking the box mid-session waits for the next session, and another session
+// rolling meanwhile (looks.json remembers only the latest) re-rolls nothing.
+// A roll that cannot be saved is dropped, so a reload never lands on a theme
+// looks.json does not hold.
+const drawnSessions = new Set();
+function rollRandomTheme(looks, ctx) {
+  const sid = ctx && ctx.sid;
+  if (!sid || drawnSessions.has(sid)) return null;
+  drawnSessions.add(sid);
+  const roll = randomThemeRoll(looks, sid);
+  if (!roll) return null;
+  try {
+    ensureDir(path.dirname(LOOKS_FILE));
+    writeJsonAtomic(LOOKS_FILE, { at: nowIso(), looks: roll.looks });
+  } catch {
+    return null;
+  }
+  return roll;
+}
+
 // The Themes skill's draft on preview (`console.mjs theme --draft`): served in
 // place of the saved theme while state.theme.draft names a readable, unbroken
 // file directly in this session's folder, built with the person's highlight.
@@ -481,7 +504,10 @@ function themeInfo(looks, ctx) {
 function renderIndex(ctx) {
   if (indexTemplate === null) indexTemplate = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
   const state = ctx.readState();
-  const looks = savedLooks();
+  // Random theme each time the console opens: this session's first page rolls
+  // and saves a new theme before anything below reads the looks.
+  const roll = rollRandomTheme(savedLooks(), ctx);
+  const looks = roll ? roll.looks : savedLooks();
   // The theme in use (Default when none is saved or the saved one is broken),
   // or a Themes skill draft on preview.
   const theme = themeInfo(looks, ctx);
@@ -491,6 +517,8 @@ function renderIndex(ctx) {
     looks,
     theme,
   };
+  // Only the page that rolled says so: its "picked at random" note and Undo.
+  if (roll) boot.randomRoll = { name: roll.name, from: roll.from };
   let htmlAttrs = "";
   // A one-half theme forces its half, whatever Mode says; otherwise Mode's
   // light or dark choice, as before.
@@ -715,6 +743,36 @@ function openOverviewRoute(req, res, ctx) {
   });
 }
 
+// A spec's own folder (`specs/<name>/`), shown in File Explorer, Finder or the
+// file manager, for the Folder value in the dashboard's Delete dialog. The page
+// names only the spec dir; specInView() keeps it to one the dashboard's own
+// scan found (or the session's own spec elsewhere), so no other path on disk
+// can be opened this way. Answers as /workspace/open does: `{ ok: true }`, or
+// `{ ok: false, reason, path }` when nothing opened, and 404 `unknown`,
+// `missing` (gone from disk) or `no-opener` (the session looks remote).
+function openSpecFolderRoute(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const state = ctx.readState() || {};
+    const asked = body && typeof body === "object" ? body.spec : null;
+    if (!isDeletableSpecDir(asked) || specInView(state, asked) !== asked) return json(res, 404, { reason: "unknown" });
+    if (remoteWarning().remote) return json(res, 404, { reason: "no-opener" });
+    const folder = path.join(state.worktree || state.project, asked);
+    let isDir = false;
+    try {
+      isDir = fs.statSync(folder).isDirectory();
+    } catch {}
+    if (!isDir) return json(res, 404, { reason: "missing" });
+    // openFile() words its NO_BROWSER refusal for a browser; this opens a folder.
+    if (process.env.NO_BROWSER || process.env.PLAN2CODE_NO_BROWSER) {
+      return json(res, 200, { ok: false, reason: "Opening apps from the console is turned off here (NO_BROWSER is set).", path: folder });
+    }
+    openFile(folder)
+      .then((opened) => json(res, 200, opened.ok ? { ok: true } : { ok: false, reason: opened.reason, path: folder }))
+      .catch(() => json(res, 200, { ok: false, reason: "The file manager could not be started.", path: folder }));
+  });
+}
+
 // The project's AGENTS.md (or one file under .agents-docs/), read-only, for the
 // dashboard's AGENTS.md tab. Only a dashboard serves it, and only the two
 // shapes readAgentsDoc() allows; anything else, or a missing file, is a 204
@@ -835,7 +893,7 @@ function cleanLooks(input) {
       if (isThemeId(v)) out[k] = v;
       continue;
     }
-    if (k === "movingArt") {
+    if (k === "movingArt" || k === "randomTheme") {
       if (typeof v === "boolean") out[k] = v;
       continue;
     }

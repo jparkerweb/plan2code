@@ -38,6 +38,7 @@ import { hooks, page, saveNow, redraw } from "../state.js";
 
 const $ = (id) => document.getElementById(id);
 import {
+  unsentCount,
   dashboardLive,
   reviewPending,
   docs,
@@ -703,7 +704,8 @@ export function renderHandoff(fin) {
   // Answers staged and never sent are lost the moment this page closes, and
   // this page's one promise is that nothing gets lost. Say so plainly rather
   // than letting them walk away from work they thought was safe.
-  const stuck = Object.keys(page.local.staged).length;
+  // A list card's own seed is no answer of theirs: it is left out.
+  const stuck = unsentCount();
   if (stuck) {
     card.appendChild(
       el(

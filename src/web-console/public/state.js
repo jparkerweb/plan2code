@@ -33,7 +33,7 @@ export function fresh() {
   // default (most recently touched spec) differs from a deliberate scratch.
   // `launching`, `homeward`, `stopping`, `deleting` and `afterBuild` (as
   // `afterBuildMark`) carry the press's `mark` (pressMark() in selectors.js):
-  // core.js dropPresses() takes one back down when the agent collected it and
+  // dropPresses() in dropped-presses.js takes one back down when the agent collected it and
   // came back without carrying it out.
   // `retract` marks a send the person took back, keyed to the send's `at` so
   // it suppresses exactly that `submitted` record and no later one.
@@ -45,7 +45,9 @@ export function fresh() {
     images: {},
     sent: {},
     // Multi cards whose starting ticks were already staged (answers.js seedStaged),
-    // keyed by item id: a card the person cleared is never ticked again.
+    // keyed by item id: a card the person cleared is never ticked again. A list
+    // card's "list" mark is different: its rows are still the card's own, so a
+    // repost moves them to the new rows (the person's first edit drops it).
     seeded: {},
     stopping: null,
     afterBuild: null,
