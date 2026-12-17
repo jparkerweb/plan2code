@@ -36,6 +36,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/ui/app.js
 - Noted: 2026-12-08, quick-task
 
+### Keep notify-rust at 4.18.0 in plan2code-app/Cargo.lock, since 4.19.0 needs a newer zbus that moves the app's locked zcheapstr, and run scripts/check-app-lock.mjs after any lock change.
+- Kind: how-it-works
+- About: plan2code-app/Cargo.lock
+- Why: The pin looks accidental in the lock file, so a routine update would move versions the app is locked to.
+- Noted: 2026-12-17, implement-review
+
 ### The app's console_stop (Update skills, Reconnect) passes stop --keep-live so a finished session stays live; its exit stop still records ended after a real finish.
 - Kind: how-it-works
 - About: plan2code-app/src-tauri/src/console_supervisor.rs, src/web-console/cmd-small.mjs
@@ -47,3 +53,8 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/ui/theme-early.js
 - Why: tauri.conf.json's script-src 'self' refuses inline script, and app.js loads too late, so the window would flash the default theme first.
 - Noted: 2026-11-17, implement-review, checked 2026-12-06
+
+### When the loop_driver asking_* Rust tests fail in a full run with no agent prompt seen, rerun with cargo test --workspace -- --test-threads=4.
+- Kind: command
+- About: plan2code-app/src-tauri/src/loop_driver.rs
+- Noted: 2026-12-17, implement-review

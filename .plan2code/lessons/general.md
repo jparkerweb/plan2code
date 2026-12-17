@@ -67,6 +67,12 @@
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
 
+### Never tailor anything in Plan2Code to one AI agent: a feature works for every agent, reads what differs from the agent list, and has a plain fallback when an agent lacks it.
+- Kind: convention
+- About: src/launcher/agents.json
+- Why: Plan2Code runs on many different AI agent harnesses, so anything built around one of them breaks or misleads on the rest.
+- Noted: 2026-12-17, pathfinder
+
 ### On the web console, a completed init or init-update run posts a finish with no command; the Session End 'Returning context' line is the terminal's resume hint, never finish.command.
 - Kind: correction
 - About: src/plan2code-init-update.md

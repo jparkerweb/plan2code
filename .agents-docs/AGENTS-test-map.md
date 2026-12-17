@@ -24,6 +24,7 @@ Which checks cover which files, read by PR Prep and Test (`test-map.mjs read` ch
 | New Session spec carry | `src/web-console/spec-carry.mjs`, `plan2code-app/src-tauri/src/restart_brief.rs` | `node scripts/node-test.mjs scripts/test-spec-carry.mjs scripts/test-spec-carry-page.mjs` | no |
 | Workflow prompts | `src/plan2code-*.md` | `node scripts/validate-char-count.js && node scripts/check-skill-table.mjs` | no |
 | App smoke scripts | `plan2code-app/scripts/smoke-*.mjs` | `node scripts/node-test.mjs scripts/test-app-smoke-agent.mjs scripts/test-app-smoke-frame.mjs` | no |
+| XSI | `plan2code-app/xsi/**` | `cd plan2code-app && cargo test -p plan2code-xsi` | no |
 | Desktop app | `plan2code-app/**` | `cd plan2code-app && cargo test` | no |
 | Metrics | `plan2code-metrics/**` | `cd plan2code-metrics && npm test` | no |
 | Bot | `plan2code-bot/**` | `cd plan2code-bot && npm test` | no |

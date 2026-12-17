@@ -8303,4 +8303,877 @@ second line"
         assert!(!home.join("loop-phase-rounds").exists());
         end_the_test(&ctx);
     }
+
+    // ------------------------------------------------ pinned behavior
+    //
+    // What the loop does today, written out in full: a change to any of it must
+    // show up here as a deliberate edit.
+
+    mod pinned_prompts {
+        use super::*;
+        use FixLevel::{Critical, Suggestion, Warning};
+        use FixMode::{Levels, Smart};
+        use OnQuestion::{Guess, Pause, Stop};
+
+        /// Review, fix mode, fix levels, on question, the whole prompt.
+        type Row = (bool, FixMode, &'static [FixLevel], OnQuestion, &'static str);
+
+        const ROWS: &[Row] = &[
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart --guess",
+            ),
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart",
+            ),
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+        ];
+
+        #[test]
+        fn every_mix_of_review_fix_and_question_has_this_exact_prompt() {
+            assert_eq!(ROWS.len(), 30);
+            for &(review, fix_mode, fix, on_question, expected) in ROWS {
+                let setup = LoopSetup {
+                    review,
+                    fix_mode,
+                    fix: fix.to_vec(),
+                    on_question,
+                    ..LoopSetup::default()
+                };
+                assert_eq!(
+                    phase_prompt("specs/lunch", 2, &setup),
+                    expected,
+                    "review {review}, {fix_mode:?} {fix:?}, {on_question:?}"
+                );
+            }
+        }
+    }
+
+    // The judge, one row per case.
+
+    fn judge_setup(review: bool, fix_mode: FixMode, fix: &[FixLevel]) -> LoopSetup {
+        LoopSetup {
+            review,
+            fix_mode,
+            fix: fix.to_vec(),
+            on_question: OnQuestion::Pause,
+            ..LoopSetup::default()
+        }
+    }
+
+    /// A passed report whose review ran, triage included.
+    fn triaged() -> Outcome {
+        let mut outcome = passed();
+        outcome.review.as_mut().unwrap().triage = Some(Triage {
+            ran: true,
+            skipped: Vec::new(),
+        });
+        outcome
+    }
+
+    fn with_left(level: FixLevel) -> Outcome {
+        let mut outcome = triaged();
+        let left = &mut outcome.review.as_mut().unwrap().left;
+        match level {
+            FixLevel::Critical => left.critical = 1,
+            FixLevel::Warning => left.warning = 1,
+            FixLevel::Suggestion => left.suggestion = 1,
+        }
+        outcome
+    }
+
+    fn with_tests(summary: &str, expected: &[&str]) -> Outcome {
+        let mut outcome = triaged();
+        outcome.tests = Some(TestsPart {
+            ran: true,
+            passed: false,
+            summary: summary.into(),
+            failing: vec!["a".into(), "b".into()],
+            expected_failures: expected.iter().map(|s| s.to_string()).collect(),
+        });
+        outcome
+    }
+
+    fn failed_for(reason: &str, summary: &str) -> Outcome {
+        let mut outcome = triaged();
+        outcome.result = "failed".into();
+        outcome.reason = Some(reason.into());
+        outcome.summary = summary.into();
+        outcome
+    }
+
+    #[test]
+    fn pinned_decisions() {
+        use FixLevel::{Critical, Suggestion, Warning};
+        use FixMode::{Levels, Smart};
+
+        let ok = || Verdict::Approve { warnings: vec![] };
+        let warns = |text: &str| Verdict::Approve {
+            warnings: vec![text.to_string()],
+        };
+        let no = |text: &str| Verdict::Refuse(text.to_string());
+        let clean = || status(4, 0, 0, 0);
+        let all: &[FixLevel] = &[Critical, Warning, Suggestion];
+        let smart = || judge_setup(true, Smart, all);
+        let asking = |on_question| LoopSetup {
+            on_question,
+            ..smart()
+        };
+
+        let mut rows: Vec<(&str, Outcome, Value, LoopSetup, Verdict)> =
+            vec![("passed and clean", triaged(), clean(), smart(), ok())];
+
+        // Leftovers: smart pick, then each level list.
+        let crit = || no("1 Critical left after the re-check");
+        let warn = || no("1 Warning left after the re-check");
+        let sugg = || warns("1 Suggestion left unfixed");
+        let lists: [(&str, FixMode, &[FixLevel], [Verdict; 3]); 5] = [
+            ("smart", Smart, all, [crit(), warn(), sugg()]),
+            (
+                "levels critical",
+                Levels,
+                &[Critical],
+                [crit(), ok(), sugg()],
+            ),
+            ("levels warning", Levels, &[Warning], [ok(), warn(), sugg()]),
+            (
+                "levels suggestion",
+                Levels,
+                &[Suggestion],
+                [ok(), ok(), sugg()],
+            ),
+            ("levels all", Levels, all, [crit(), warn(), sugg()]),
+        ];
+        for (name, fix_mode, fix, expected) in lists {
+            for (level, verdict) in [Critical, Warning, Suggestion].into_iter().zip(expected) {
+                rows.push((
+                    name,
+                    with_left(level),
+                    clean(),
+                    judge_setup(true, fix_mode, fix),
+                    verdict,
+                ));
+            }
+        }
+
+        let mut both = with_left(Critical);
+        both.review.as_mut().unwrap().left.warning = 2;
+        rows.push((
+            "two levels left",
+            both.clone(),
+            clean(),
+            smart(),
+            no("1 Critical / 2 Warning left after the re-check"),
+        ));
+
+        // Tests.
+        rows.push((
+            "failed tests",
+            with_tests("2 of 9 failed", &[]),
+            clean(),
+            smart(),
+            no("its tests ran and failed: 2 of 9 failed"),
+        ));
+        rows.push((
+            "failed tests, not all expected, no summary",
+            with_tests("", &["a"]),
+            clean(),
+            smart(),
+            no("its tests ran and failed"),
+        ));
+        rows.push((
+            "failed tests, all expected",
+            with_tests("2 of 9 failed", &["a", "b"]),
+            clean(),
+            smart(),
+            warns("2 test(s) failed as the phase's Notes expect: a, b"),
+        ));
+
+        // The report's own failure, by reason.
+        for (reason, words) in [
+            ("tests", "its tests failed"),
+            ("findings", "the review left findings it had to fix"),
+            ("blocked", "a task is blocked"),
+            ("conflict", "the spec conflicts with the code"),
+            ("other", "it reported a failure"),
+        ] {
+            rows.push((reason, failed_for(reason, ""), clean(), smart(), no(words)));
+        }
+        rows.push((
+            "failed with a summary",
+            failed_for("tests", "All 4 tasks done"),
+            clean(),
+            smart(),
+            no("its tests failed. The agent said: All 4 tasks done"),
+        ));
+        rows.push((
+            "failed for another reason with a summary",
+            failed_for("other", "Ran out"),
+            clean(),
+            smart(),
+            no("it reported a failure: Ran out"),
+        ));
+        let mut counted_findings = failed_for("findings", "");
+        counted_findings.review.clone_from(&both.review);
+        rows.push((
+            "failed for findings, counted",
+            counted_findings,
+            clean(),
+            smart(),
+            no("the review left findings it had to fix (1 Critical / 2 Warning)"),
+        ));
+
+        // The spec's own marks.
+        rows.push((
+            "blocked task",
+            triaged(),
+            status(2, 1, 1, 0),
+            smart(),
+            no("the spec disagrees: 1 blocked, 1 still open"),
+        ));
+        rows.push((
+            "open tasks",
+            triaged(),
+            status(2, 0, 2, 0),
+            smart(),
+            no("the spec disagrees: 0 blocked, 2 still open"),
+        ));
+        for (on_question, verdict) in [
+            (OnQuestion::Guess, ok()),
+            (OnQuestion::Stop, no("assumed tasks without best guess")),
+            (OnQuestion::Pause, no("assumed tasks without best guess")),
+        ] {
+            rows.push((
+                "assumed task",
+                triaged(),
+                status(3, 0, 0, 1),
+                asking(on_question),
+                verdict,
+            ));
+        }
+
+        // The review itself.
+        let mut none = triaged();
+        none.review = None;
+        rows.push((
+            "missing review",
+            none.clone(),
+            clean(),
+            smart(),
+            no("review did not run"),
+        ));
+        rows.push((
+            "missing review, review off",
+            none,
+            clean(),
+            judge_setup(false, Smart, all),
+            ok(),
+        ));
+        let mut skipped = triaged();
+        skipped.review.as_mut().unwrap().triage = Some(Triage {
+            ran: true,
+            skipped: vec![finding(Critical)],
+        });
+        rows.push((
+            "skipped Critical",
+            skipped.clone(),
+            clean(),
+            smart(),
+            no("1 Critical skipped by the triage"),
+        ));
+        rows.push((
+            "skipped Critical, by level",
+            skipped,
+            clean(),
+            judge_setup(true, Levels, all),
+            ok(),
+        ));
+
+        for (at, (name, outcome, phase_status, setup, expected)) in rows.into_iter().enumerate() {
+            assert_eq!(
+                judge_outcome(&outcome, &phase_status, &setup),
+                expected,
+                "row {at}: {name}"
+            );
+        }
+    }
+
+    // What a loop commits, and what it tells the page when it ends.
+
+    /// Point the loop's console at a stand-in that keeps every posted patch.
+    fn record_posts(ctx: &mut Ctx) -> PathBuf {
+        let dir = ctx.home.parent().unwrap().join("fake-console");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("console.mjs"),
+            r#"import { appendFileSync } from "node:fs";
+let text = "";
+process.stdin.on("data", (d) => (text += d));
+process.stdin.on("end", () =>
+  appendFileSync(new URL("posts.ndjson", import.meta.url), text + "\n"),
+);
+"#,
+        )
+        .unwrap();
+        ctx.console_dir.clone_from(&dir);
+        dir.join("posts.ndjson")
+    }
+
+    /// The posted patches that end a loop.
+    fn end_patches(posts: &Path) -> Vec<Value> {
+        std::fs::read_to_string(posts)
+            .expect("a post")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|patch| patch["loopEnd"].is_object())
+            .collect()
+    }
+
+    /// The last commit's files and whole message.
+    fn last_commit(repo: &Path) -> (String, String) {
+        (
+            git_in(repo, &["show", "--name-only", "--format=", "HEAD"]),
+            git_in(repo, &["log", "-1", "--format=%B"]),
+        )
+    }
+
+    #[test]
+    fn pinned_commits_and_the_end_of_a_finished_loop() {
+        if !harness_ready("pinned finished loop") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-finished");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work2.txt"), "two\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(tick(&ctx), "the loop goes on to Phase 3");
+        assert_eq!(
+            last_commit(&repo),
+            (
+                "specs/lunch/overview.md\nspecs/lunch/phase-2.md\nwork2.txt".to_string(),
+                "Add the driver\n\nAI Assisted".to_string()
+            )
+        );
+        let first = git_in(&repo, &["rev-parse", "--short", "HEAD"]);
+
+        // The next phase's session opens as the same stand-in session.
+        lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+        finish_phase_tasks(&repo, 3);
+        std::fs::write(repo.join("work3.txt"), "three\n").unwrap();
+        let mut report = good_report(3);
+        report["subject"] = json!("Add the votes");
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx), "the last phase ends the loop");
+        assert_eq!(
+            last_commit(&repo),
+            (
+                "specs/lunch/overview.md\nspecs/lunch/phase-3.md\nwork3.txt".to_string(),
+                "Add the votes\n\nAI Assisted".to_string()
+            )
+        );
+        let second = git_in(&repo, &["rev-parse", "--short", "HEAD"]);
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "3");
+
+        // The summary's name carries the day, so it is read from the folder.
+        let summary = std::fs::read_dir(repo.join("specs/lunch"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| name.starts_with("LOOP-SUMMARY-"))
+            .expect("a summary file");
+        assert_eq!(
+            end_patches(&posts),
+            vec![json!({
+                "docs": [{
+                    "id": "loop-summary",
+                    "title": "Loop summary",
+                    "blocks": [{ "id": "body", "file": format!("specs/lunch/{summary}") }],
+                }],
+                "loopEnd": {
+                    "kind": "finished",
+                    "line": "All 2 phases built",
+                    "phases": [
+                        { "n": 2, "name": "P2", "commit": first, "unfixed": 0, "retries": 0,
+                          "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                        { "n": 3, "name": "P3", "commit": second, "unfixed": 0, "retries": 0,
+                          "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                    ],
+                    "uncommitted": [],
+                    "can": ["finalize", "dashboard"],
+                    "evidence": "loop-summary",
+                },
+            })]
+        );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn pinned_end_of_a_loop_stopped_by_a_leftover_warning_which_commits_nothing() {
+        if !harness_ready("pinned stopped loop") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-stopped");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        // No extra review rounds, so the Warning reaches the judge as reported.
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 0;
+        let head = git_in(&repo, &["rev-parse", "HEAD"]);
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+        let mut report = good_report(2);
+        report["review"]["left"] = json!({ "critical": 0, "warning": 1, "suggestion": 0 });
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx), "the Warning stops the loop");
+        assert_eq!(git_in(&repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git_in(&repo, &["diff", "--cached", "--name-only"]), "");
+        let ends = end_patches(&posts);
+        assert_eq!(ends.len(), 1);
+        assert_eq!(
+            ends[0]["loopEnd"],
+            json!({
+                "kind": "stopped",
+                "line": "Phase 2 stopped: 1 Warning left after the re-check",
+                "evidence": "evidence",
+                "phases": [
+                    { "n": 2, "name": "P2", "commit": null, "unfixed": 0, "retries": 0,
+                      "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                    { "n": 3, "name": "P3", "commit": null, "unfixed": 0, "retries": 0,
+                      "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                ],
+                "uncommitted": ["specs/lunch/phase-2.md", "work.txt"],
+                "can": ["ask", "resume", "fix", "dashboard"],
+                "reason": "Phase 2 stopped on a problem the loop cannot fix by itself.",
+                "advice": "Press Fix together with an agent: it can read the report below, sort out the problem, and then you can press Continue building.",
+                "recommend": "fix",
+                "phase": 2,
+            })
+        );
+        end_the_test(&ctx);
+    }
+
+    /// The order of a passed phase: prepare, quick check, stage, mark, commit.
+    #[test]
+    fn pinned_order_of_prepare_check_stage_mark_and_commit() {
+        if !harness_ready("pinned order") {
+            return;
+        }
+        // The check writes down what is staged and changed as it runs, beside
+        // the repository, then passes or fails.
+        let probe = "git diff --cached --name-only > ../staged.txt && git diff --name-only > ../changed.txt";
+        let build = |name: &str, check: String| {
+            let repo = throwaway_repo(name);
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            lock(&ctx.slot).as_mut().unwrap().setup.quick_check = check;
+            finish_phase_tasks(&repo, 2);
+            (repo, ctx, home)
+        };
+        let read = |repo: &Path, name: &str| {
+            std::fs::read_to_string(repo.parent().unwrap().join(name))
+                .map(|text| text.replace("\r\n", "\n"))
+        };
+        let overview =
+            |repo: &Path| std::fs::read_to_string(repo.join("specs/lunch/overview.md")).unwrap();
+        let untouched = "# Lunch - Overview\n\n## Phase Checklist\n\n- [/] [Phase 2: P2](./phase-2.md)\n- [ ] [Phase 3: P3](./phase-3.md)\n";
+
+        // A refused subject (prepare) ends the phase before the check runs.
+        let (repo, ctx, home) = build("pinned-order-prepare", probe.to_string());
+        let mut report = good_report(2);
+        report["subject"] = json!("Add \"quotes\"");
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx));
+        assert!(read(&repo, "staged.txt").is_err(), "the check never ran");
+        let line = last_entry_saved(&home, &repo).line;
+        assert!(
+            line.starts_with("Phase 2 stopped: the commit message was refused: "),
+            "{line}"
+        );
+        end_the_test(&ctx);
+
+        // A failing check: it saw nothing staged or marked, and leaves no mark.
+        let (repo, ctx, home) = build("pinned-order-check", format!("{probe} && exit 1"));
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(!tick(&ctx));
+        assert_eq!(
+            last_entry_saved(&home, &repo).line,
+            "Phase 2 stopped: the quick check failed"
+        );
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(
+            read(&repo, "changed.txt").unwrap(),
+            "specs/lunch/phase-2.md\n"
+        );
+        assert_eq!(overview(&repo), untouched);
+        let phase_file = std::fs::read_to_string(repo.join("specs/lunch/phase-2.md")).unwrap();
+        assert!(!phase_file.contains("Approved by the Implementation Loop"));
+        assert_eq!(git_in(&repo, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "1");
+        end_the_test(&ctx);
+
+        // A file the staging refuses: the check has run, and nothing is marked.
+        let (repo, ctx, home) = build("pinned-order-stage", probe.to_string());
+        std::fs::write(repo.join(".env"), "KEY=1\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(!tick(&ctx));
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(overview(&repo), untouched);
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "1");
+        end_the_test(&ctx);
+
+        // The commit comes last: its hook already sees the mark, staged.
+        let (repo, ctx, home) = build("pinned-order-commit", probe.to_string());
+        add_failing_hook(&repo, "unused");
+        // The same file, rewritten to look and let the commit through.
+        std::fs::write(
+            repo.join(".git/hooks/pre-commit"),
+            "#!/bin/sh\ngit show :specs/lunch/overview.md > ../at-commit.txt\n",
+        )
+        .unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(tick(&ctx));
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(
+            read(&repo, "at-commit.txt").unwrap(),
+            "# Lunch - Overview\n\n## Phase Checklist\n\n- [x] [Phase 2: P2](./phase-2.md)\n- [ ] [Phase 3: P3](./phase-3.md)\n"
+        );
+        end_the_test(&ctx);
+    }
+
+    // Every prompt a phase with extra review rounds starts an agent on.
+
+    /// `play_rounds` one session at a time, waiting before each answer for its
+    /// agent to have printed its prompt, so the next start cannot end it before
+    /// the prompt is read back.
+    fn play_rounds_heard(
+        ctx: &Ctx,
+        seen: &Arc<Mutex<String>>,
+        script: Vec<(u32, &'static str, Value)>,
+    ) -> thread::JoinHandle<()> {
+        let (ctx, seen) = (ctx.clone(), Arc::clone(seen));
+        thread::spawn(move || {
+            for (at, step) in script.into_iter().enumerate() {
+                // The phase's own prompt, then one per session so far.
+                wait_for_generations(&seen, at + 2);
+                play_rounds(&ctx, vec![step]).join().unwrap();
+            }
+        })
+    }
+
+    #[test]
+    fn pinned_prompts_of_a_phase_with_two_extra_review_rounds() {
+        if !harness_ready("pinned round prompts") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-round-prompts");
+        let (ctx, home, seen) = running_loop_seen(&repo, quick_limits());
+        // Wide, so the terminal never wraps a long prompt.
+        ctx.agent.resize(2000, 40).unwrap();
+        start_phase(&ctx, 0).unwrap();
+        wait_for_generations(&seen, 1);
+        lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let player = play_rounds_heard(
+            &ctx,
+            &seen,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+                (2, "reviewer", round_json(2, "reviewer", 0, 0)),
+            ],
+        );
+        assert!(tick(&ctx), "the clean round 2 lets the phase pass");
+        player.join().unwrap();
+        // The four of this phase, then the next phase's start.
+        wait_for_generations(&seen, 5);
+
+        // The rounds' folder is under the test's own console home. Quotes (a
+        // temp folder with a space) are pinned by round_prompt's own test.
+        let rounds = ctx
+            .home
+            .join("loop-phase-rounds")
+            .join(format!("{}-phase-2", ctx.run_id))
+            .display()
+            .to_string();
+        let prompts: Vec<String> = launched_prompts(&seen)
+            .iter()
+            .map(|p| {
+                p.replace('"', "")
+                    .replace(&rounds, "<rounds>")
+                    .replace('\\', "/")
+            })
+            .collect();
+        assert_eq!(
+            prompts,
+            [
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file <rounds>/round-1-reviewer-t0/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file <rounds>/round-1-fixer-t0/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file <rounds>/round-2-reviewer-t0/scope.md",
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 3 --fix critical,warning,suggestion",
+            ]
+        );
+        end_the_test(&ctx);
+    }
+
+    /// The setup's whole JSON shape: no key is added, renamed or dropped
+    /// without this test changing.
+    #[test]
+    fn pinned_setup_json() {
+        assert_eq!(
+            serde_json::to_value(LoopSetup::default()).unwrap(),
+            json!({
+                "review": true,
+                "reviewRounds": 2,
+                "fixMode": "smart",
+                "fix": ["critical", "warning", "suggestion"],
+                "commit": true,
+                "onQuestion": "guess",
+                "afterLast": "offer-finalize",
+                "quickCheck": "",
+                "retryOnce": true,
+                "silenceMinutes": 20,
+                "notifyKind": "query",
+                "notifyUrl": "",
+                "notifyParam": "message",
+                "notifyPhases": false,
+                "phaseStrength": false,
+                "strengths": {},
+            })
+        );
+        // Reading an empty entry gives the same defaults, except that a
+        // missing fix mode reads as by level.
+        let empty: LoopSetup = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            empty,
+            LoopSetup {
+                fix_mode: FixMode::Levels,
+                ..LoopSetup::default()
+            }
+        );
+        // Every value set away from its default reads and writes unchanged.
+        let full = json!({
+            "review": false,
+            "reviewRounds": 5,
+            "fixMode": "levels",
+            "fix": ["warning"],
+            "commit": false,
+            "onQuestion": "pause",
+            "afterLast": "run-finalize",
+            "quickCheck": "npm test",
+            "retryOnce": false,
+            "silenceMinutes": 45,
+            "notifyKind": "google-chat",
+            "notifyUrl": "https://example.com/hook",
+            "notifyParam": "text",
+            "notifyPhases": true,
+            "phaseStrength": true,
+            "strengths": { "specs/lunch": [{ "n": 2, "name": "P2", "strength": "thrifty" }] },
+        });
+        let read: LoopSetup = serde_json::from_value(full.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), full);
+    }
 }

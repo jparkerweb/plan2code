@@ -3267,6 +3267,123 @@ mod tests {
     }
 
     #[test]
+    fn pinned_round_prompts() {
+        let rows: [(u32, Role, &str, &str); 18] = [
+            (
+                1,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                1,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                1,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+        ];
+        for (round, role, scope, expected) in rows {
+            assert_eq!(round_prompt(round, role, Path::new(scope)), expected);
+        }
+    }
+
+    #[test]
     fn the_round_prompt_names_the_round_the_role_and_the_scope_file() {
         let prompt = round_prompt(2, Role::Fixer, Path::new("C:/runs/scope.md"));
         assert_eq!(
