@@ -99,6 +99,7 @@ const ROUTES = [
   { path: "/handoff", method: "GET", run: handoffDoc },
   { path: "/version", method: "GET", run: version },
   { path: "/theme.css", method: "GET", run: themeCssGet },
+  { path: "/draft-previews", method: "GET", run: draftPreviews },
   { path: "/state", method: "GET", run: stateGet },
   { path: "/events", method: "GET", run: events },
   { path: "/draft", method: "POST", origin: true, run: draft },
@@ -351,8 +352,12 @@ function publicFile(req, res, ctx, url) {
 // Default is today's look by construction. Revalidated by ETag like the page's
 // own files; renderIndex() links it as /theme.css?v=<etag>. While the Themes
 // skill has a draft up (state.theme.draft), the draft is served instead.
-function themeCssGet(req, res, ctx) {
-  const { css, etag } = servedThemeCss(ctx, savedLooks());
+function themeCssGet(req, res, ctx, url) {
+  const looks = savedLooks();
+  // ?draft= names one sheet for the draft picture tiles, whatever the session
+  // has on show: a draft in the session folder, else the saved theme.
+  const named = url.searchParams.get("draft");
+  const { css, etag } = named === null ? servedThemeCss(ctx, looks) : (ctx && namedDraft(ctx, looks, named)) || themeCss(looks);
   const headers = { "cache-control": "no-cache", etag };
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, baseHeaders(headers));
@@ -408,7 +413,7 @@ function rollRandomTheme(looks, ctx) {
 // draft falls back to the saved theme. While a draft is served, the theme
 // boot info (its halves, own highlight, sky) is the draft's too.
 let dismissedDraft = null;
-let draftMemo = { key: null, value: null };
+const draftMemo = new Map();
 
 function draftName(ctx) {
   let state = null;
@@ -426,6 +431,13 @@ function draftCss(ctx, looks) {
   // A different draft name ends the dismissal: an earlier draft shown again
   // later is served again.
   dismissedDraft = null;
+  return namedDraft(ctx, looks, name);
+}
+
+// The same for any draft file in this session's folder, or null when the name
+// is not a draft's, or the file is missing or broken.
+function namedDraft(ctx, looks, name) {
+  if (!isDraftName(name)) return null;
   const file = path.join(ctx.dir, name);
   let st;
   try {
@@ -436,7 +448,8 @@ function draftCss(ctx, looks) {
   if (!st.isFile() || st.size > THEME_MAX_BYTES) return null;
   const accent = accentId(looks && looks.accent);
   const key = `${file}:${st.size}:${st.mtimeMs}:${accent}`;
-  if (draftMemo.key === key) return draftMemo.value;
+  const hit = draftMemo.get(key);
+  if (hit !== undefined) return hit;
   let value = null;
   try {
     const buf = fs.readFileSync(file);
@@ -447,7 +460,8 @@ function draftCss(ctx, looks) {
       value = { css, etag, theme: result.theme, clashes: result.clashes || null };
     }
   } catch {}
-  draftMemo = { key, value };
+  if (draftMemo.size >= 16) draftMemo.clear();
+  draftMemo.set(key, value);
   return value;
 }
 
@@ -944,6 +958,45 @@ function looksPost(req, res, ctx) {
     }
     return json(res, 200, { ok: true, ...themeAnswer(looks, ctx) });
   });
+}
+
+// What the draft picture tiles draw and switch to, for the names a choice
+// card's options carry: "current" (the saved theme) and drafts in the session
+// folder. Each entry holds the tile's card, the boot info the page follows and
+// its stylesheet's address. A name that cannot be drawn is left out.
+function draftPreviews(req, res, ctx, url) {
+  const looks = savedLooks();
+  const saved = themeBoot(looks);
+  const entries = {};
+  for (const name of (url.searchParams.get("names") || "").split(",").slice(0, 12)) {
+    let theme = null;
+    let boot = null;
+    let title = "";
+    let etag = "";
+    if (name === "current") {
+      const entry = activeTheme(looks);
+      theme = entry && entry.theme;
+      boot = saved;
+      title = entry && entry.name;
+      etag = themeCss(looks).etag;
+    } else {
+      const draft = namedDraft(ctx, looks, name);
+      if (!draft) continue;
+      theme = draft.theme;
+      title = theme.name;
+      boot = saved && themeBootOf({ id: saved.id, name: saved.name, theme, clashes: draft.clashes }, looks);
+      etag = draft.etag;
+    }
+    if (!theme || !boot) continue;
+    entries[name] = {
+      name: title,
+      halves: ["light", "dark"].filter((h) => theme[h]),
+      card: themeCard(theme, looks && looks.accent),
+      theme: boot,
+      themeCss: `theme.css?draft=${encodeURIComponent(name)}&v=${etag.replace(/"/g, "")}`,
+    };
+  }
+  return json(res, 200, { entries });
 }
 
 // The picker's list (themes/store.mjs): Default first, then the other

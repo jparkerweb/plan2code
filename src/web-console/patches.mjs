@@ -1195,6 +1195,12 @@ export function validate(state) {
     if ((item.kind === "choice" || item.kind === "multi") && !Array.isArray(item.options)) {
       problems.push(rule(at, "options", `is a ${item.kind} and needs "options"`, OPTIONS_RIGHT));
     }
+    for (const o of Array.isArray(item.options) ? item.options : []) {
+      if (!isPlainObject(o) || o.preview === undefined || o.preview === null) continue;
+      if (item.kind !== "choice" || (o.preview !== "current" && !isDraftName(o.preview))) {
+        problems.push(rule(at, "options", `option "${o.k}" has a "preview" that is not "current" or a theme draft's file name (draft-<name>.json) on a choice card`, { text: "Draft 1", preview: "draft-1.json" }));
+      }
+    }
     if ((item.kind === "choice" || item.kind === "multi") && Array.isArray(item.options)) {
       item.options.forEach((o, i) => {
         if (!isPlainObject(o) || typeof o.k !== "string" || !o.k.trim()) {

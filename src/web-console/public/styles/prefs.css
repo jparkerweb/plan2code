@@ -355,3 +355,11 @@
 /* Over the page (the key, the console command), in the top layer. */
 .theme-toast { position: fixed; inset: auto auto 24px 50%; transform: translateX(-50%); margin: 0; z-index: 2147483647; }
 .theme-toast:popover-open { display: inline-flex; }
+/* A choice card's draft picture tiles (draft-tiles.js): the picker's mini-page
+   over each option's radio and words. */
+.draft-tiles { grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr)); margin-bottom: calc(10px * var(--density)); }
+.draft-tile { flex-direction: column; align-items: stretch; padding: 0; }
+.draft-tile-label { display: flex; flex: 1; flex-direction: column; gap: calc(12px * var(--density)); padding: calc(8px * var(--density)); cursor: pointer; }
+.draft-tile .theme-card-face { width: 100%; flex: none; }
+.draft-tile-blank { background: var(--panel-2); }
+.draft-tile-row { display: flex; gap: calc(9px * var(--density)); align-items: flex-start; }

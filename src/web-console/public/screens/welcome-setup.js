@@ -8,6 +8,7 @@
 // looks.welcomeSeen on close, so the setup never asks again on its own.
 
 import { activeThemeInfo, effectiveTheme, looks, saveLooks, themeFixesHighlight } from "../looks.js";
+import { dropPreview } from "../draft-tiles.js";
 import { ACCENTS, CARD_WIDTHS, DEFAULT_CARD_WIDTH, SOUND_EVENTS } from "../palette.js";
 import { dropHeldSound, sound, soundOn } from "../sound.js";
 import { DEFAULT_THEME_ID, groupThemes } from "../themes.js";
@@ -227,6 +228,7 @@ function el(tag, text) {
 
 function pickTheme(id) {
   if (!entryOf(id)) return;
+  dropPreview();
   if (looks.themeId !== id) {
     looks.themeId = id;
     saveLooks();

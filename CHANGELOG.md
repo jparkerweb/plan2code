@@ -4,6 +4,16 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
+## v3.5.0 (2026-12-18)
+
+### Highlights
+
+- Compare theme drafts by clicking them: each shows as a picture tile, and the whole page changes at once.
+
+### ✨ Added
+
+- **Themes**: drafts now show as picture tiles on one question card, next to **My current theme** and **Write new drafts**. Picking a tile previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
+
 ## v3.4.4 (2026-12-15)
 
 ### 🐛 Fixed

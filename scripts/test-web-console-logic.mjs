@@ -16,7 +16,7 @@ import { PassThrough } from "node:stream";
 // The page's pure answer-shaping logic. app.js itself cannot be imported here
 // (it touches `document` at module scope and starts a session on import), which
 // is exactly why this lives in its own file.
-import {
+import { previewWanted,
   ALL_DONE_LEAD,
   ALL_DONE_REST,
   APPROVAL_HINT,
@@ -1811,6 +1811,30 @@ test("validate: a lessons item takes rows each with a type and its own choices, 
   assert.ok(two.some((p) => p.includes("2 lessons cards are open at once")), two.join(" | "));
   const answered = validate({ items: [item({ rows: [row()], status: "answered" }), item({ id: "lessons-2", rows: [row()] })] });
   assert.deepEqual(answered, [], "an answered card does not count");
+});
+
+test("previewWanted: the pick on an open card, until the session finishes or the person leaves it", () => {
+  const card = { id: "q1", kind: "choice", status: "open", options: [{ k: "A", preview: "draft-1.json" }, { k: "B", preview: "current" }, { k: "C" }] };
+  const wanted = (pick, extra = {}, item = card) => previewWanted([item], { answerOf: () => pick, ...extra });
+  assert.deepEqual(wanted({ k: "A" }), { id: "q1", name: "draft-1.json" });
+  assert.deepEqual(wanted({ k: "B" }), { id: "q1", name: "current" });
+  assert.equal(wanted({ k: "C" }), null, "a plain row");
+  assert.equal(wanted({ text: "something else" }), null, "their own words");
+  assert.equal(wanted(undefined), null, "nothing picked");
+  assert.equal(wanted({ k: "A" }, { finished: true }), null, "a finished session");
+  assert.equal(wanted({ k: "A" }, { muted: "q1:draft-1.json" }), null, "left for a theme picked elsewhere");
+  assert.deepEqual(wanted({ k: "A" }, { muted: "q1:draft-2.json" }), { id: "q1", name: "draft-1.json" });
+  assert.equal(wanted({ k: "A" }, {}, { ...card, status: "answered" }), null, "an answered card");
+});
+
+test("validate: a choice option may name a draft to preview, or current", () => {
+  const ask = (preview, kind = "choice") => validate({ items: [{ id: "q1", kind, title: "This one", body: "Which?", status: "open", options: [{ k: "A", text: "Draft 1", preview }, { k: "B", text: "Other" }], thread: [] }] });
+  assert.deepEqual(ask("draft-1.json"), []);
+  assert.deepEqual(ask("current"), []);
+  for (const preview of ["state.json", "../draft-1.json", "draft.json", "", 5]) {
+    assert.ok(ask(preview).some((p) => p.includes('"preview"')), JSON.stringify(preview));
+  }
+  assert.ok(ask("draft-1.json", "multi").some((p) => p.includes('"preview"')), "choice cards only");
 });
 
 test("validate: a theme patch takes a reset (an ISO time) and a draft (null or a bare .json name)", () => {

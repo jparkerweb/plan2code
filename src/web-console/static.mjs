@@ -115,6 +115,7 @@ export const SERVABLE = new Set([
   "screens/theme-picker.js",
   "screens/welcome-setup.js",
   "theme-cards.js",
+  "draft-tiles.js",
   "whats-new.js",
   "screens/whats-new.js",
   "screens/cleanup.js",

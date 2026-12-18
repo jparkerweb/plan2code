@@ -1,6 +1,12 @@
 # Web console page
 Paths: src/web-console/public/**
 
+### A choice option drawn as a tile makes its label the tile's whole box: with display: contents the gaps and padding between its parts do not pick it.
+- Kind: correction
+- About: src/web-console/public/draft-tiles.js
+- Why: A click on the gap inside a draft picture tile did nothing until the label became the tile's box.
+- Noted: 2026-12-18, quick-task
+
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
@@ -17,6 +23,12 @@ Paths: src/web-console/public/**
 - About: src/web-console/public/styles/learning.css, src/web-console/public/styles/pieces.css
 - Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
 - Noted: 2026-11-15, quick-task
+
+### A new page control that changes the saved theme calls dropPreview() from draft-tiles.js before it changes looks, or a picked theme draft goes back up over the new theme.
+- Kind: convention
+- About: src/web-console/public/draft-tiles.js
+- Why: Reviews found Random, Delete, Back to default and the guided setup each missing the call.
+- Noted: 2026-12-18, quick-task
 
 ### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
 - Kind: correction

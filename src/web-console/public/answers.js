@@ -1673,3 +1673,19 @@ export function approvalHint(agent, quietMs) {
   const at = quietLimitMs(agent, STALE_MS) * (APPROVAL_HINT_MS / STALE_MS);
   return quietMs >= at ? APPROVAL_HINT : "";
 }
+
+// Which theme preview the page should be on ({ id, name }), or null: the pick
+// with a `preview` on an open choice card. Nothing once the session has
+// finished, and nothing for a pick the person left by choosing a theme
+// elsewhere (`muted`, "id:name"). `answerOf` gives a card's sent or staged answer.
+export function previewWanted(items, { answerOf, finished = false, muted = null }) {
+  if (finished) return null;
+  let want = null;
+  for (const item of items || []) {
+    if (item.kind !== "choice" || (item.status !== "open" && item.status !== "reopened")) continue;
+    const pick = answerOf(item);
+    const o = pick && pick.k ? (item.options || []).find((x) => x.k === pick.k) : null;
+    if (o && o.preview) want = { id: item.id, name: o.preview };
+  }
+  return want && muted !== `${want.id}:${want.name}` ? want : null;
+}

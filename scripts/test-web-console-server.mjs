@@ -1490,6 +1490,32 @@ test("/theme.css serves a Themes skill draft while the session names one, until 
   });
 });
 
+test("draft picture tiles: /draft-previews describes each, /theme.css?draft= serves one without changing the session", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks, dir }) => {
+    saveLooks({ themeId: "builtin/default" });
+    fs.writeFileSync(path.join(dir, "draft-1.json"), JSON.stringify({ ...DEFAULT_THEME, name: "Draft one" }));
+    fs.writeFileSync(path.join(dir, "draft-dark.json"), JSON.stringify({ format: 1, name: "Dark draft", dark: DEFAULT_THEME.dark }));
+    fs.writeFileSync(path.join(dir, "draft-bad.json"), JSON.stringify({ format: 1, name: "Bad" }));
+    const get = (at) => fetch(base + at, { headers: { cookie } });
+    const r = await get("/draft-previews?names=current,draft-1.json,draft-dark.json,draft-bad.json,draft-none.json,../state.json,state.json");
+    assert.equal(r.status, 200);
+    const { entries } = await r.json();
+    assert.deepEqual(Object.keys(entries), ["current", "draft-1.json", "draft-dark.json"], "broken, missing and foreign names are left out");
+    assert.equal(entries.current.name, "Default");
+    assert.equal(entries["draft-1.json"].name, "Draft one");
+    assert.ok(entries["draft-1.json"].card.light, "a card to draw the tile from");
+    assert.deepEqual(entries["draft-dark.json"].halves, ["dark"]);
+    assert.deepEqual(entries["draft-dark.json"].theme.halves, ["dark"], "the boot info the page follows");
+    assert.equal(entries["draft-dark.json"].theme.id, "builtin/default");
+    for (const name of ["current", "draft-1.json", "draft-dark.json"]) assert.match(entries[name].themeCss, /^theme\.css\?draft=/);
+    assert.ok((await (await get("/" + entries["draft-1.json"].themeCss)).text()).includes(":root{--bg:#f6f3ee;"), "the named draft's sheet");
+    assert.equal(await (await get("/" + entries.current.themeCss)).text(), "", "the saved theme's sheet");
+    assert.equal(await (await get("/theme.css?draft=../state.json")).text(), "", "not a draft name: the saved theme");
+    assert.equal(await (await get("/theme.css")).text(), "", "looking at a draft changes nothing");
+    assert.equal((await fetch(base + "/draft-previews?names=draft-1.json")).status, 403, "behind the token");
+  });
+});
+
 test("a Themes launch from the picker reaches the agent with its task and theme", () => {
   const launch = { i: "__launch", type: "launch", skill: "plan2code-themes", workflow: "themes", title: "Themes", task: "export", theme: "builtin/campfire" };
   const { type, ...kept } = launch;

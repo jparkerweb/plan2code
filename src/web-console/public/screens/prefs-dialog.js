@@ -3,6 +3,7 @@
 // and the prompt that stops an unsaved agent edit being lost.
 
 import { looks, onSwatchSaved, renderSwatches, resetLooks, saveLooks } from "../looks.js";
+import { dropPreview } from "../draft-tiles.js";
 import { ROLE_NOT_SET } from "../starters.js";
 import { PREFS_TABS, RESET_UNDO_MS, prefsOpenTab, prefsResetScope } from "../prefs.js";
 import { wireTabs } from "../tabs.js";
@@ -245,6 +246,7 @@ export function wirePrefs() {
     const tab = prefsTabs.current();
     const keys = prefsResetScope(tab);
     if (!keys) return;
+    if (keys.includes("themeId")) dropPreview();
     // What the tab held before, so Undo can put it back. A role never chosen
     // comes back as Not set: the server's file cannot un-have a key.
     const before = Object.fromEntries(keys.map((k) => [k, k === "role" ? (looks.role ?? ROLE_NOT_SET) : looks[k]]));

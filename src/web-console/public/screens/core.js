@@ -80,7 +80,8 @@ import { renderLaunching, renderWaiting } from "./starting.js";
 import { attachFiles, findSetAside, heldNotes, noteImages, pendingNotes, purgeImages } from "../uploads.js";
 import { closeMentions } from "../mention-box.js";
 import { destroyFields } from "../md-field.js";
-import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { buildPager, fitGrowBox, inFlightFor, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { followPreview, repaintTiles } from "../draft-tiles.js";
 import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
 import { renderOverviewButton } from "./overview.js";
@@ -124,6 +125,9 @@ export { startWelcome, wireWelcomeSetup } from "./welcome-setup.js";
 // A theme, mode or highlight change: the Preferences picker and the first-run
 // setup's step on screen both follow it.
 export function themeChanged() {
+  // A highlight changed under a preview: put the draft back up with it.
+  followPreview(inFlightFor);
+  repaintTiles();
   pickerThemeChanged();
   welcomeThemeChanged();
 }
@@ -293,7 +297,7 @@ async function pushDraft() {
     await fetch("draft", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded }),
+      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded, mutedPreview: page.local.mutedPreview }),
     });
   } catch {}
 }
@@ -396,6 +400,7 @@ export function adopt(body) {
       page.local.images = body.draft.images || {};
       // A draft saved by an older page has no `seeded`: none were seeded.
       page.local.seeded = body.draft.seeded || {};
+      page.local.mutedPreview = body.draft.mutedPreview;
       settleStaleUploads();
     }
   }
@@ -983,6 +988,7 @@ export function render() {
   } finally {
     rendering = false;
   }
+  followPreview(inFlightFor);
   autoSuggest();
 }
 
