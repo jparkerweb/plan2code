@@ -1846,8 +1846,28 @@ function setLoopTitle(title) {
 // The app ending the loop's last agent ended that agent's console too, so the
 // page holding the stop or finish card has to be brought back, at once and
 // whatever the budget says: it is the one thing the person came back to read.
-async function showLoopEnd() {
+//
+// The end names the session its card went to (`sid`): the phase's own page.
+// The window may be on another one by then (an extra review round's, whose
+// agent the end just stopped), so that session is shown, not the frame's.
+async function showLoopEnd(sid) {
   reconnects = 0;
+  if (sid) {
+    const epoch = consoleEpoch;
+    try {
+      const info = await invoke('console_show', { sid });
+      if (epoch !== consoleEpoch) return;
+      markConsoleAlive();
+      if (!info.ended && info.url !== currentUrl) {
+        pageFailures = 0;
+        showState('Opening the page...');
+        loadFrame(info.url);
+      }
+      return;
+    } catch {
+      // Fall back to the frame's own session; the poll looks again too.
+    }
+  }
   try {
     const status = await invoke('console_status');
     if (status.state === 'dead') await reconnectConsole();
@@ -1902,7 +1922,7 @@ function applyLoopState(state) {
     const wasRunning = loopRunning;
     loopRunning = false;
     loopStep = '';
-    if (wasRunning) showLoopEnd();
+    if (wasRunning) showLoopEnd(state && state.ended && state.ended.sid);
     clearInterval(loopTimer);
     loopTimer = null;
     loopBannerEl.hidden = true;

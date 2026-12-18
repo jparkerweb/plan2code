@@ -603,8 +603,12 @@ test("app.js refills the reconnect budget on a new page and brings the page back
   const announced = app.slice(app.indexOf("function showAnnounced"), app.indexOf("window.__TAURI__.event.listen('console-page'"));
   assert.match(announced, /reconnects = 0/, "a budget never refilled ran out by a loop's Phase 3 and the stop card was never seen");
   const applied = app.slice(app.indexOf("function applyLoopState"), app.indexOf("loopRunning = true;"));
-  assert.match(applied, /if \(wasRunning\) showLoopEnd\(\)/);
-  assert.match(app.slice(app.indexOf("async function showLoopEnd"), app.indexOf("function applyLoopState")), /reconnectConsole\(\)/);
+  assert.match(applied, /if \(wasRunning\) showLoopEnd\(state && state\.ended && state\.ended\.sid\)/);
+  const end = app.slice(app.indexOf("async function showLoopEnd"), app.indexOf("function applyLoopState"));
+  assert.match(end, /reconnectConsole\(\)/);
+  // A phase's extra review round left the window on the round's page while the
+  // stop card went to the phase's: the window sat on "Starting Review" with no agent.
+  assert.match(end, /invoke\('console_show', \{ sid \}\)[\s\S]*?loadFrame\(info\.url\)/, "the end's own session is shown");
 });
 
 test("app.js forgets the old project's console on a project switch, so no check of it covers the new agent's start or the launch card", () => {
@@ -768,7 +772,7 @@ test("app.js asks loop_state after attach and again once it listens, without cal
   assert.ok(attach > 0 && sync > attach, "asked right after the reattach");
   assert.match(APP_JS, /const seen = loopEventSeq;[\s\S]*?if \(seen !== loopEventSeq\) return;/, "an event that landed while loop_state was out wins over its answer");
   assert.match(APP_JS, /else if \(loopRunning\) applyLoopState\(\{ running: false \}\)/, "no loop and none drawn redraws nothing");
-  assert.match(APP_JS, /const wasRunning = loopRunning;[\s\S]*?if \(wasRunning\) showLoopEnd\(\)/, "only a drawn loop ends with the finish redraw");
+  assert.match(APP_JS, /const wasRunning = loopRunning;[\s\S]*?if \(wasRunning\) showLoopEnd\(/, "only a drawn loop ends with the finish redraw");
 });
 
 test("app.js locks the change buttons through loopLocks and shows the typing note once per loop", () => {

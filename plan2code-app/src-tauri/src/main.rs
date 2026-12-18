@@ -376,7 +376,6 @@ fn agent_for_project(state: &AppState) -> Result<Arc<AgentManager>, String> {
 }
 
 // The session the window's console supervisor follows, if any.
-#[cfg(unix)]
 fn followed_sid(console: &Mutex<Option<ConsoleSupervisor>>) -> Option<String> {
     console
         .lock()
@@ -1497,6 +1496,67 @@ fn console_start_impl(state: &AppState) -> Result<serde_json::Value, String> {
     serde_json::to_value(sup.session()).map_err(|e| e.to_string())
 }
 
+/// Tells the announce server which session the window shows, after the app
+/// moved it there itself. Without this an agent's `open` joins the page an
+/// agent announced last (a review round's) and pulls the window back to it.
+fn mark_window_session(state: &AppState) {
+    let page = state.console.lock().ok().and_then(|guard| {
+        guard.as_ref().map(|sup| PageNotice {
+            url: sup.session().url.clone(),
+            sid: sup.session().sid.clone(),
+            workflow: String::new(),
+        })
+    });
+    if let (Some(page), Ok(guard)) = (page, state.announce.lock()) {
+        if let Some(server) = guard.as_ref() {
+            server.set_current(page);
+        }
+    }
+}
+
+/// A loop ended and wrote its stop or finish card to `sid`: the window shows
+/// that session. A phase's extra review rounds leave the window on the
+/// round's own page, while the end goes to the phase's page, so without this
+/// the card was never seen: the round's page sat on "Starting Review" with no
+/// agent and nothing to press. The session already followed goes through
+/// `console_start` (opened again only when dead, an ended one kept as it is).
+#[tauri::command(async)]
+fn console_show(state: State<'_, AppState>, sid: String) -> Result<serde_json::Value, String> {
+    console_show_impl(&state, &sid, session_on_disk)
+}
+
+fn console_show_impl(
+    state: &AppState,
+    sid: &str,
+    on_disk: impl Fn(&str) -> bool,
+) -> Result<serde_json::Value, String> {
+    if followed_sid(&state.console).as_deref() == Some(sid) {
+        let session = console_start_impl(state)?;
+        mark_window_session(state);
+        return Ok(session);
+    }
+    if !on_disk(sid) {
+        return Err(format!("no console session {sid} to show"));
+    }
+    let session = {
+        let mut guard = state.console.lock().map_err(|e| e.to_string())?;
+        let sup = guard.as_mut().ok_or(NO_DASHBOARD_YET)?;
+        sup.show(sid)?;
+        serde_json::to_value(sup.session()).map_err(|e| e.to_string())?
+    };
+    mark_window_session(state);
+    // On macOS and Linux the round's console outlives its agent: the window
+    // has moved on from it, so it stops, as `take_announced` does.
+    #[cfg(unix)]
+    {
+        let project_dir = project_folder(state);
+        state
+            .announced
+            .stop_left(sid, move |left| stop_announced_console(&project_dir, left));
+    }
+    Ok(session)
+}
+
 /// The bar's poll: none (never started or stopped on purpose), running, dead
 /// (started but not answering) or ended (not answering, or stopped, and its
 /// session ended: a Done press or a stop after a real finish, never reopened).
@@ -2138,6 +2198,8 @@ fn loop_dashboard(state: State<'_, AppState>) -> Result<serde_json::Value, Strin
     let sup = ConsoleSupervisor::start(dir, origin)?;
     let session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
     *guard = Some(sup);
+    drop(guard);
+    mark_window_session(&state);
     Ok(session)
 }
 
@@ -2298,6 +2360,7 @@ fn main() {
             open_recent_folder,
             change_project,
             console_start,
+            console_show,
             console_status,
             console_stop,
             console_setup_start,
@@ -3100,6 +3163,133 @@ mod tests {
         );
         assert_eq!(console_status_impl(&state)["state"], "running");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    #[test]
+    fn a_loops_end_moves_the_window_to_the_session_its_card_went_to() {
+        // The phase's page (`phase`) went down with its agent when an extra
+        // review round started; the window then followed the round's page.
+        // The loop's end is written to the phase's page, so the window must
+        // move there, not stay on the round's.
+        let Some((_env, phase)) = real_console() else {
+            return;
+        };
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        let phase_sid = phase.session().sid.clone();
+        let phase_probe = phase.probe();
+        plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &phase_sid,
+        )
+        .expect("stop the phase's console");
+        drop(phase);
+        let round = plan2code_app_lib::console_supervisor::ConsoleSupervisor::start(
+            project.clone(),
+            plan2code_app_lib::console_supervisor::app_origin().to_string(),
+        )
+        .expect("start the round's console");
+        let round_sid = round.session().sid.clone();
+        let round_url = round.session().url.clone();
+        let state = state_for("project-a");
+        *state.console.lock().unwrap() = Some(round);
+
+        let refused = console_show_impl(&state, "no-such-session", |_| false);
+        assert!(refused.is_err(), "a session not on disk is refused");
+        assert_eq!(
+            followed_sid(&state.console).as_deref(),
+            Some(round_sid.as_str())
+        );
+
+        let session =
+            console_show_impl(&state, &phase_sid, session_on_disk).expect("show the phase");
+        assert_eq!(session["sid"].as_str(), Some(phase_sid.as_str()));
+        assert_ne!(session["url"].as_str(), Some(round_url.as_str()));
+        assert_eq!(
+            followed_sid(&state.console).as_deref(),
+            Some(phase_sid.as_str())
+        );
+        assert_eq!(console_status_impl(&state)["state"], "running");
+        assert!(!phase_probe.alive(), "a new server, not the old address");
+
+        // Shown again while it answers: nothing moves, the same address.
+        let again = console_show_impl(&state, &phase_sid, session_on_disk).unwrap();
+        assert_eq!(again["url"], session["url"]);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+        let _ = plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &round_sid,
+        );
+    }
+
+    #[test]
+    fn a_session_the_window_is_moved_to_is_what_the_next_agent_joins() {
+        // The loop's end moves the window from the review round's page to the
+        // phase's. Ask a question then starts an agent whose `open --web`
+        // asks `GET /session` which session is on screen: naming the round's
+        // still, it pulled the window back off the stop card.
+        let Some((_env, phase)) = real_console() else {
+            return;
+        };
+        let announce = AnnounceServer::start(Arc::new(|_| true)).unwrap();
+        let round = serde_json::to_string(&notice("round")).unwrap();
+        let address = announce.url();
+        let address = address
+            .trim_start_matches("http://")
+            .trim_end_matches("/page");
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        std::io::Write::write_all(
+            &mut stream,
+            format!(
+                "POST /page HTTP/1.1\r\nHost: {address}\r\nx-plan2code-token: {}\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{round}",
+                announce.token(),
+                round.len()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut answer = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+
+        let phase_sid = phase.session().sid.clone();
+        let state = state_for("project-a");
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        // The phase's console went down with its agent; the window then
+        // followed the round's page.
+        plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &phase_sid,
+        )
+        .expect("stop the phase's console");
+        let mut shown = phase;
+        shown.follow("http://127.0.0.1:5555/s/t/", "round");
+        *state.console.lock().unwrap() = Some(shown);
+        *state.announce.lock().unwrap() = Some(announce);
+
+        let joined = |state: &AppState| {
+            let page = state.announce.lock().unwrap().as_ref().unwrap().current();
+            page.map(|page| page.sid)
+        };
+        console_show_impl(&state, &phase_sid, session_on_disk).expect("show the phase");
+        let moved = joined(&state);
+        // Shown again while the window already follows it: still the phase's.
+        let round_page = notice("round");
+        if let Some(server) = state.announce.lock().unwrap().as_ref() {
+            server.set_current(round_page);
+        }
+        console_show_impl(&state, &phase_sid, session_on_disk).expect("show it again");
+        let again = joined(&state);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+        assert_eq!(moved.as_deref(), Some(phase_sid.as_str()));
+        assert_eq!(again.as_deref(), Some(phase_sid.as_str()));
     }
 
     #[test]

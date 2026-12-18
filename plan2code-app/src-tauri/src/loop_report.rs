@@ -69,6 +69,11 @@ pub struct RoundEntry {
     /// "Balanced" and so on, or empty for an agent run as launched.
     pub strength: String,
     pub retried: bool,
+    /// An Implementation Loop phase's round 1 only: the titles of the phase
+    /// agent's unfixed findings its fixer was also given. Listing them proves
+    /// nothing about what the round itself found (`round_logic::rounds_left`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub briefed: Vec<String>,
 }
 
 /// One thing that happened to a phase, in the order it happened.
@@ -375,11 +380,28 @@ fn entry_markdown(md: &mut String, e: &ReportEntry) {
         md.push_str(&format!("- Retries: {}\n", e.retries));
     }
     if let Some(last) = e.rounds.last() {
+        // The same rule the judge reads, so this line agrees with the stop line.
+        let lists: Vec<crate::round_logic::RoundLists> = e
+            .rounds
+            .iter()
+            .map(|r| crate::round_logic::RoundLists {
+                critical: r.critical,
+                warning: r.warning,
+                fixed: r.fixed.iter().map(String::as_str).collect(),
+                unfixed: r.left_open.iter().map(String::as_str).collect(),
+                briefed: r.briefed.iter().map(String::as_str).collect(),
+            })
+            .collect();
+        let left = crate::round_logic::rounds_left(&lists);
+        let (critical, warning) = (left.critical, left.warning);
+        let unchecked = match last.fixed.len() {
+            0 => String::new(),
+            1 => "; the last round's 1 fix was not re-checked".to_string(),
+            n => format!("; the last round's {n} fixes were not re-checked"),
+        };
         md.push_str(&format!(
-            "- Extra review rounds: {} (left after: {} Critical, {} Warning)\n",
+            "- Extra review rounds: {} (left after: {critical} Critical, {warning} Warning{unchecked})\n",
             e.rounds.len(),
-            last.critical,
-            last.warning
         ));
         for round in &e.rounds {
             md.push_str(&format!(

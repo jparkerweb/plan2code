@@ -2280,6 +2280,7 @@ pub fn review_entry(run: &ReviewRun) -> ReportEntry {
             ended: round.ended_at.clone(),
             strength: round.strength.clone().unwrap_or_default(),
             retried: round.retried,
+            briefed: Vec::new(),
         })
         .collect();
     ReportEntry {

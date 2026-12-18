@@ -7,6 +7,13 @@ Paths: src/web-console/public/**
 - Why: A click on the gap inside a draft picture tile did nothing until the label became the tile's box.
 - Noted: 2026-12-18, quick-task
 
+### A dashboard or left rail control that sends to the agent (launch, pick-up, delete, Learning) is also disabled while lessonsWorking() holds, with LESSONS_WORKING as its title.
+- Kind: convention
+- About: src/web-console/public/selectors.js, src/web-console/public/screens/dashboard.js, src/web-console/public/screens/core.js
+- Why: A send pressed while Review, Tidy up or a lessons save runs lands mid-job and interrupts it; only the banner's own button was locked before.
+- Shows in: src/web-console/public/screens/dashboard.js | should match | lessonsWorking()
+- Noted: 2026-12-18, quick-task
+
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js

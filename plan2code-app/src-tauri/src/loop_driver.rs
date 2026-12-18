@@ -687,6 +687,11 @@ pub struct LoopEnded {
     pub line: String,
     /// The leftover Warnings the host's Warning rule let go on, per phase.
     pub warnings: Vec<PhaseWarnings>,
+    /// The session the end screen is written to (`post_end`'s): the window
+    /// shows it, since it may be following another page by then (an extra
+    /// review round's), which would leave the stop or finish card unseen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
 }
 
 /// The leftover Warnings one phase passed with, as their texts.
@@ -2698,7 +2703,7 @@ pub(crate) fn stop_requested(ctx: &Ctx) -> bool {
 /// on, `review_rounds` above zero and a Critical or Warning left in a report
 /// that otherwise could pass, fresh round sessions review the phase's diff
 /// before it is judged. Returns the report to judge (the phase agent's own when
-/// no round ran, else with the last round's counts in its place), or `None`
+/// no round ran, else with what the rounds left in its place), or `None`
 /// when the loop was stopped here and the stop is already recorded.
 fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome> {
     let review = outcome.review.clone().unwrap_or_default();
@@ -3582,14 +3587,21 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
     md
 }
 
+/// The session a loop's end is written to: the phase's own page. Never an
+/// extra review round's (`round_wait`), though the window may be showing one.
+fn end_sid(rec: &RunningRecord) -> Option<String> {
+    rec.sid.clone().or_else(|| rec.last_sid.clone())
+}
+
 /// Tell the page how the loop ended. A session the console no longer holds is
 /// opened again once; a post the console refuses is repeated with the line
 /// alone, so the page always hears the end.
 fn post_end(ctx: &Ctx, rec: &RunningRecord, patch: &Value) {
     // A post writes the session's files, so it works with no server running,
     // and on Windows the agent's server has just ended with the agent. The
-    // window brings the server back when it hears the loop ended.
-    let Some(sid) = rec.sid.clone().or_else(|| rec.last_sid.clone()) else {
+    // window brings the server back when it hears the loop ended, on the
+    // session `LoopEnded::sid` names (this one).
+    let Some(sid) = end_sid(rec) else {
         return;
     };
     if loop_tools::console_post(&ctx.console_dir, &sid, patch).ok {
@@ -3655,6 +3667,7 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
         phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
         line: line.clone(),
         warnings: rec.warnings_left.clone(),
+        sid: end_sid(&rec),
     }));
     let mut rec = rec;
     let at = rec.current;
@@ -3918,6 +3931,7 @@ fn finish(ctx: &Ctx) {
         phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
         line: one_line(&said),
         warnings: rec.warnings_left.clone(),
+        sid: end_sid(&rec),
     };
     let mut end = json!({
         "kind": "finished",
@@ -8462,7 +8476,13 @@ second line"
         if !harness_ready("extra rounds cap") {
             return;
         }
-        let (ctx, repo, home) = built_phase("extra-rounds-cap");
+        let (mut ctx, repo, home) = built_phase("extra-rounds-cap");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&events);
+        ctx.hooks = Arc::new(Hooks {
+            emit: Box::new(move |event: LoopStateEvent| lock(&kept).push(event)),
+            attention: Box::new(|| {}),
+        });
         lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
         // The phase agent leaves two Warnings; the one round leaves one, so only
         // the last round's count can make the stop line say "1 Warning".
@@ -8498,6 +8518,93 @@ second line"
             "1",
             "nothing was committed"
         );
+        // The window was last on the round's page (r1fixer); the stop card is
+        // on the phase's (s1), so the end must name s1 for the window to show
+        // it. Naming none left the window on the round's page for good.
+        let ended = lock(&events)
+            .iter()
+            .rev()
+            .find_map(|e| e.ended.clone())
+            .expect("the end event");
+        assert_eq!(ended.sid.as_deref(), Some("s1"));
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_last_round_that_fixes_all_it_found_passes_the_phase() {
+        if !harness_ready("extra rounds all fixed") {
+            return;
+        }
+        let (ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        // A round counts what it found before fixing; both are listed as fixed.
+        let mut fixer = round_json(1, "fixer", 0, 2);
+        // Both are the round's own: the briefed "Close the handle" would not
+        // count toward what it found.
+        fixer["review"]["fixed"] = json!([
+            { "title": "Name the timer", "file": "work.txt" },
+            { "title": "Free the buffer", "file": "work.txt" },
+        ]);
+        // The reviewer names exactly what the fixer then fixes.
+        let mut reviewer = round_json(1, "reviewer", 0, 2);
+        reviewer["review"]["unfixed"] = json!([
+            { "title": "Name the timer", "file": "work.txt" },
+            { "title": "Free the buffer", "file": "work.txt" },
+        ]);
+        let player = play_rounds(&ctx, vec![(1, "reviewer", reviewer), (1, "fixer", fixer)]);
+        assert!(tick(&ctx), "nothing is left, so the phase passes");
+        player.join().unwrap();
+        let entry = last_entry_saved(&home, &repo);
+        assert_eq!(entry.result, EntryResult::Passed, "{}", entry.line);
+        let md = loop_report::body_markdown(&lock(&ctx.slot).as_ref().unwrap().report);
+        assert!(
+            md.contains(
+                "(left after: 0 Critical, 0 Warning; the last round's 2 fixes were not re-checked)"
+            ),
+            "{md}"
+        );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_finding_an_earlier_round_left_unfixed_still_stops_the_phase() {
+        if !harness_ready("extra rounds carried") {
+            return;
+        }
+        let (ctx, repo, home) = built_phase("extra-rounds-carried");
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 2;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        // Round 1 cannot fix its Warning; round 2 looks only at round 1's diff,
+        // finds another and fixes it, so it never sees the first again.
+        let mut fixer1 = round_json(1, "fixer", 0, 1);
+        fixer1["review"]["unfixed"] = json!([{ "title": "Close the handle", "file": "work.txt" }]);
+        let mut reviewer2 = round_json(2, "reviewer", 0, 1);
+        reviewer2["review"]["unfixed"] = json!([{ "title": "Name the timer", "file": "work.txt" }]);
+        let mut fixer2 = round_json(2, "fixer", 0, 1);
+        fixer2["review"]["fixed"] = json!([{ "title": "Name the timer", "file": "work.txt" }]);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", fixer1),
+                (2, "reviewer", reviewer2),
+                (2, "fixer", fixer2),
+            ],
+        );
+        assert!(!tick(&ctx), "the Warning round 1 left is still open");
+        player.join().unwrap();
+        let entry = last_entry_saved(&home, &repo);
+        assert_eq!(entry.result, EntryResult::Stopped);
+        assert!(
+            entry.line.contains("1 Warning left after the re-check"),
+            "{}",
+            entry.line
+        );
+        // The stop clears the record, so the report is read back from disk.
+        let saved = loop_report::load(&home, &repo, "specs/lunch").expect("a saved report");
+        let md = loop_report::body_markdown(&saved);
+        assert!(md.contains("(left after: 0 Critical, 1 Warning;"), "{md}");
         end_the_test(&ctx);
     }
 
@@ -9956,6 +10063,7 @@ process.stdin.on("end", () =>
                         phase: 2,
                         warnings: texts.clone()
                     }],
+                    sid: Some("s1".into()),
                 }
             );
             assert_eq!(
@@ -9963,6 +10071,7 @@ process.stdin.on("end", () =>
                 json!({
                     "kind": "finished", "phase": 2, "line": "The 1 phase is built",
                     "warnings": [{ "phase": 2, "warnings": texts }],
+                    "sid": "s1",
                 })
             );
             assert_eq!(end_patches(&posts).len(), 1);
@@ -10000,6 +10109,7 @@ process.stdin.on("end", () =>
                     phase: 2,
                     line: line.to_string(),
                     warnings: vec![],
+                    sid: Some("s1".into()),
                 },
                 "{name}"
             );
