@@ -13,6 +13,7 @@ All notable changes to Plan2Code will be documented in this file.
 ### ✨ Added
 
 - **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
+- **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.
 
 ### 🐛 Fixed
 
