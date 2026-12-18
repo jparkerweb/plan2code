@@ -2,8 +2,10 @@
 //! back from it. The agent is started from its list entry as a custom agent
 //! the app's `AgentManager` runs: its own command and arguments, its bypass and
 //! model arguments, then whatever its `unattended` part offers for running
-//! with nobody there. Nothing here names an agent: every difference is read
-//! from the entry, and each missing piece has a plain fallback.
+//! with nobody there. A read-only start of an agent that has read-only
+//! arguments leaves the bypass arguments out: those arguments say everything.
+//! Nothing here names an agent: every difference is read from the entry, and
+//! each missing piece has a plain fallback.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -111,12 +113,35 @@ pub struct RunContext {
     pub tool: PathBuf,
 }
 
+/// The mark in an entry's `readOnlyArgs` that stands for the full path of
+/// `xsi.mjs`, so a read-only start can allow that one command.
+pub const TOOL_MARK: &str = "{tool}";
+
+/// The script's path as agents are told it: with forward slashes.
+fn tool_path(tool: &Path) -> String {
+    tool.to_string_lossy().replace('\\', "/")
+}
+
 /// The exact command an agent runs to say it is done.
 pub fn done_command(tool: &Path) -> String {
-    format!(
-        "node \"{}\" done \"<short reason>\"",
-        tool.to_string_lossy().replace('\\', "/")
-    )
+    format!("node \"{}\" done \"<short reason>\"", tool_path(tool))
+}
+
+/// The exact command an agent runs to say it could not finish.
+pub fn failed_command(tool: &Path) -> String {
+    format!("node \"{}\" failed \"<short reason>\"", tool_path(tool))
+}
+
+/// `part` with the script's path filled into its read-only arguments.
+fn with_tool(part: &Unattended, tool: &Path) -> Unattended {
+    let mut part = part.clone();
+    if let Some(args) = part.read_only_args.as_mut() {
+        let path = tool_path(tool);
+        for arg in args.iter_mut() {
+            *arg = arg.replace(TOOL_MARK, &path);
+        }
+    }
+    part
 }
 
 /// Take the variables of the session XSI was started from (`PLAN2CODE_...`,
@@ -279,8 +304,9 @@ fn git_in(folder: &Path, index: Option<&Path>, args: &[&str]) -> Result<String, 
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The folder's state before a read-only step, for an agent that has no
-/// read-only way to start: everything is put back afterward.
+/// The folder's state before a read-only step: everything is put back
+/// afterward. It is recorded for every read-only step, since an agent's
+/// read-only arguments may not hold (a new version, an older agent list).
 pub struct ReadOnlyGuard {
     folder: PathBuf,
     head: Option<String>,
@@ -687,8 +713,8 @@ impl RunningJob {
         self.manager.is_active()
     }
 
-    /// For a read-only step run under the guard: the files put back, or why
-    /// they could not be. Empty until `wait_for` returns.
+    /// For a read-only step: the files the guard put back, or why they could
+    /// not be. Empty until `wait_for` returns.
     pub fn put_back(&self) -> Result<Vec<String>, String> {
         self.put_back
             .lock()
@@ -712,9 +738,10 @@ pub fn start_with(
     rows: &BTreeMap<String, StrengthRow>,
 ) -> Result<RunningJob, String> {
     scrub_inherited_env();
+    let part = &with_tool(part, &ctx.tool);
     let (model, effort) = model_for(&job.agent, rows, &job.strength, job.effort.as_deref())?;
     let usage_args = usage::start_args(part.usage.as_ref(), &ctx.tool, &job.run_dir, &job.step);
-    let read_only_args = part.read_only_args.as_ref().is_some_and(|a| !a.is_empty());
+    let read_only_args = part.has_read_only_args();
     let custom = custom_for(
         &job.agent,
         part,
@@ -722,12 +749,14 @@ pub fn start_with(
         effort.as_deref(),
         &usage_args,
     );
-    let guard = if job.read_only && !read_only_args {
+    // The guard watches every read-only step, with or without read-only
+    // arguments; only an agent without them is also told to only read.
+    let guard = if job.read_only {
         Some(read_only_guard(&job.folder)?)
     } else {
         None
     };
-    let prompt = if guard.is_some() {
+    let prompt = if job.read_only && !read_only_args {
         format!("{READ_ONLY_NOTE}\n\n{}", job.prompt)
     } else {
         job.prompt.clone()
@@ -777,13 +806,14 @@ pub fn start_with(
     // A signal left from an earlier step must not end this one.
     let _ = ctx.door.take_signal(&ctx.run);
     screen.new_start();
-    manager.start_transient(
-        Agent::Custom(custom),
-        Some(model),
-        None,
-        PermissionMode::Bypass,
-        prompt,
-    )?;
+    // A read-only start says everything itself: with the bypass arguments
+    // beside them, an agent's read-only arguments may count for nothing.
+    let mode = if job.read_only && read_only_args {
+        PermissionMode::Checked
+    } else {
+        PermissionMode::Bypass
+    };
+    manager.start_transient(Agent::Custom(custom), Some(model), None, mode, prompt)?;
     Ok(RunningJob {
         manager,
         screen,
@@ -1696,5 +1726,131 @@ pub(crate) mod fake_agent_tests {
         assert_eq!(wait_for(&running, &short()), Outcome::Done);
         assert_eq!(running.put_back().unwrap(), ["written.txt"]);
         assert!(!copy.join("written.txt").exists());
+    }
+
+    #[test]
+    fn a_read_only_step_with_read_only_arguments_is_guarded_too() {
+        let s = setup("readonly-args");
+        let copy = s.dir.join("copy");
+        assert!(git(&copy, &["init", "-q"]).status.success());
+        std::fs::write(copy.join("a.txt"), "a").unwrap();
+        assert!(git(&copy, &["add", "-A"]).status.success());
+        assert!(git(&copy, &["commit", "-q", "-m", "a"]).status.success());
+        let part = Unattended {
+            read_only_args: Some(vec!["--look-only".into()]),
+            ..Unattended::default()
+        };
+        let job = job(fake_agent(), &copy, &s.dir.join("run"), true);
+        let running = start_with(&job, &s.ctx, &part, &rows()).unwrap();
+        wait_text(&running, "FAKE-AGENT ready");
+        // Its read-only arguments went on the line, so it is not also told.
+        wait_text(
+            &running,
+            "ARGS --model fake-model --look-only the step's prompt",
+        );
+        assert!(!running.screen().spaced_tail().contains("Only read in"));
+        // The arguments did not hold (this agent writes anyway): still put back.
+        say(&running, "FILE written.txt should not stay");
+        wait_text(&running, "FILE written written.txt");
+        say(&running, "SIGNAL done looked");
+        assert_eq!(wait_for(&running, &short()), Outcome::Done);
+        assert_eq!(running.put_back().unwrap(), ["written.txt"]);
+        assert!(!copy.join("written.txt").exists());
+        // A step that may write is never guarded.
+        let job = super::fake_agent_tests::job(fake_agent(), &copy, &s.dir.join("run"), false);
+        let running = start_with(&job, &s.ctx, &part, &rows()).unwrap();
+        wait_text(&running, "FAKE-AGENT ready");
+        say(&running, "FILE stays.txt it may write");
+        wait_text(&running, "FILE written stays.txt");
+        say(&running, "SIGNAL done wrote");
+        assert_eq!(wait_for(&running, &short()), Outcome::Done);
+        assert!(running.put_back().unwrap().is_empty());
+        assert!(copy.join("stays.txt").exists());
+    }
+
+    #[test]
+    fn a_read_only_start_leaves_out_the_bypass_arguments_and_names_the_script() {
+        let s = setup("readonly-line");
+        let copy = s.dir.join("copy");
+        assert!(git(&copy, &["init", "-q"]).status.success());
+        assert!(git(&copy, &["commit", "-q", "--allow-empty", "-m", "a"])
+            .status
+            .success());
+        let agent = Agent::Custom(CustomAgent {
+            id: "fake".into(),
+            name: "Fake agent".into(),
+            command: fake_agent_path().to_string_lossy().into_owned(),
+            args: vec!["{bypass}".into(), "{model}".into(), "{prompt}".into()],
+            prompt: String::new(),
+            bypass_args: vec!["--yolo".into()],
+            model_args: vec!["--model".into(), "{model}".into()],
+            models: vec![],
+        });
+        let part = Unattended {
+            read_only_args: Some(vec!["--only".into(), "Run(node \"{tool}\" *)".into()]),
+            ..Unattended::default()
+        };
+        let rule = match_form(&format!("Run(node \"{}\" *)", tool_path(&s.ctx.tool)));
+        assert!(!rule.contains("{tool}") && rule.contains("xsi.mjs"));
+        let start = |agent: &Agent, part: &Unattended, read_only: bool| {
+            let job = job(agent.clone(), &copy, &s.dir.join("run"), read_only);
+            let running = start_with(&job, &s.ctx, part, &rows()).unwrap();
+            wait_text(&running, "the step's prompt");
+            let shown = (
+                running.screen().spaced_tail(),
+                running.screen().plain_tail(),
+            );
+            say(&running, "SIGNAL done seen");
+            assert_eq!(wait_for(&running, &short()), Outcome::Done);
+            shown
+        };
+        // Read-only: its own arguments with the script's path, no bypass.
+        let (spaced, plain) = start(&agent, &part, true);
+        assert!(spaced.contains("--only"), "{spaced}");
+        assert!(!spaced.contains("--yolo"), "{spaced}");
+        assert!(plain.contains(&rule), "{plain}");
+        // A step that may write: bypass as before, no read-only arguments.
+        let (spaced, _) = start(&agent, &part, false);
+        assert!(
+            spaced.contains("ARGS --yolo --model fake-model"),
+            "{spaced}"
+        );
+        assert!(!spaced.contains("--only"), "{spaced}");
+        // Read-only without read-only arguments: bypass stays, or its
+        // questions would stop it; it is told to only read instead.
+        let (spaced, _) = start(&agent, &Unattended::default(), true);
+        assert!(
+            spaced.contains("ARGS --yolo --model fake-model"),
+            "{spaced}"
+        );
+        assert!(spaced.contains("Only read in this step"), "{spaced}");
+    }
+
+    #[test]
+    fn an_agent_that_exits_at_once_is_seen_at_once() {
+        let s = setup("at-once");
+        let mut job = job(fake_agent(), &s.dir.join("copy"), &s.dir.join("run"), false);
+        // It ends before it shows anything, as an agent that refuses to start.
+        job.extra_env
+            .push(("FAKE_AGENT_EXIT_AT_START".into(), "7".into()));
+        let running = start_with(&job, &s.ctx, &Unattended::default(), &rows()).unwrap();
+        let timing = Timing {
+            remind_after: Duration::from_secs(60),
+            silent_after: Duration::from_secs(120),
+            poll: Duration::from_millis(50),
+        };
+        let started = Instant::now();
+        match wait_for(&running, &timing) {
+            Outcome::Crashed(reason) => assert!(reason.contains("code 7"), "{reason}"),
+            other => panic!("not a crash: {other:?}"),
+        }
+        // Long before the reminder would be typed, and without it.
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(!running.was_reminded());
+        assert!(!running.screen().spaced_tail().contains("FAKE-AGENT ready"));
     }
 }

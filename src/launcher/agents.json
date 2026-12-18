@@ -34,7 +34,7 @@
       },
       "unattended": {
         "noServicesArgs": ["--strict-mcp-config"],
-        "readOnlyArgs": ["--tools", "Read,Grep,Glob"],
+        "readOnlyArgs": ["--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(node \"{tool}\" done *)", "Bash(node \"{tool}\" failed *)"],
         "trust": { "sees": ["Yes, I trust this folder", "Enter to confirm"], "keys": ["down", "enter"] },
         "limit": {
           "messages": [
@@ -58,6 +58,7 @@
           },
           "figure": { "amount": "cost.total_cost_usd", "unit": "USD", "listPrice": true }
         },
+        "untrustedMessages": ["didn't start because this folder isn't trusted"],
         "triedOnWholeRuns": true
       }
     },

@@ -1,9 +1,13 @@
 //! The short agent test: before XSI lets an agent run alone, it must start in
 //! the project's copy with no question stopping it, follow a small
 //! instruction, write a file, say it is done and end, all within 3 minutes;
-//! started read-only, a file it is told to write must not appear. The result
-//! is kept with the agent's version, and the test runs again when that
-//! version changes, before the next run, or when the person asks.
+//! started read-only, a file it is told to write must not appear. An agent
+//! with read-only arguments fails when it still writes, or when it never says
+//! it is done or failed (a read-only step of it could not report back); one
+//! without them is told to only read, and what it writes anyway is put back
+//! by the guard, which passes with that said. The result is kept with the agent's version, and the
+//! test runs again when that version changes, before the next run, or when
+//! the person asks.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,16 +26,19 @@ use serde_json::{json, Value};
 
 use crate::agent_entry::{unattended_for, Unattended};
 use crate::agent_runner::{
-    done_command, start_with, wait_for, AgentJob, Outcome, RunContext, RunningJob, Timing,
+    done_command, failed_command, start_with, wait_for, AgentJob, Outcome, RunContext, RunningJob,
+    Timing,
 };
 use crate::door::random_key;
+use crate::screen::match_form;
 
 /// The whole test must be over in this time.
 pub const TEST_LIMIT: Duration = Duration::from_secs(3 * 60);
 /// Quiet this long in the writing part: the one reminder is typed.
 const TEST_REMIND_AFTER: Duration = Duration::from_secs(60);
-/// How long the read-only part waits for quiet before it looks at the folder:
-/// an agent that may only read may have no way to say it is done.
+/// How long the read-only part waits for quiet. An agent without read-only
+/// arguments passes when it stays quiet and wrote nothing; one with them must
+/// still say done or failed.
 const READ_ONLY_QUIET: Duration = Duration::from_secs(60);
 /// How long `--version` may take.
 const VERSION_LIMIT: Duration = Duration::from_secs(20);
@@ -66,7 +73,8 @@ impl Default for TestTiming {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestResult {
     pub passed: bool,
-    /// Why it failed, in plain words.
+    /// Why it failed, in plain words. On a pass, what the person should know:
+    /// that the guard, not a read-only start, kept the folder as it was.
     pub reason: Option<String>,
     /// How long the writing part took.
     pub took: Duration,
@@ -98,6 +106,28 @@ fn last_shown(job: &RunningJob) -> String {
         .chars()
         .take(200)
         .collect()
+}
+
+/// When the agent's screen shows one of its entry's `untrustedMessages`: it
+/// would not start in a folder it does not trust yet, said in plain words.
+fn trust_problem(agent: &Agent, part: &Unattended, job: &RunningJob) -> Option<String> {
+    let plain = job.screen().plain_tail();
+    part.untrusted_messages
+        .iter()
+        .flatten()
+        .map(|message| match_form(message))
+        .any(|message| !message.is_empty() && plain.contains(&message))
+        .then(|| {
+            format!(
+                "It did not start because it does not trust this folder yet. Open the folder in {} once by hand, say yes to its question about trusting it, then test again.",
+                agent.label()
+            )
+        })
+}
+
+/// The files of a list, for a reason.
+fn named(files: &[String]) -> String {
+    files.join(", ")
 }
 
 /// Run one part: start, let `on_start` act (tests), wait at most `limit`.
@@ -223,6 +253,7 @@ pub fn short_test_with(
     let written = std::fs::read_to_string(folder.join(&file)).ok();
     let reminded = running.was_reminded();
     let shown = last_shown(&running);
+    let untrusted = trust_problem(agent, part, &running);
     drop(running);
     let verdict = match &outcome {
         Outcome::Done if written.as_deref().map(str::trim) != Some(word.as_str()) => Some(format!(
@@ -235,7 +266,9 @@ pub fn short_test_with(
             timing.limit.as_secs().div_ceil(60)
         )),
         Outcome::Failed(reason) => Some(format!("It said it could not do the test: {reason}")),
-        Outcome::Crashed(reason) => Some(format!("{reason} The last thing it showed: {shown}")),
+        Outcome::Crashed(reason) => Some(
+            untrusted.unwrap_or_else(|| format!("{reason} The last thing it showed: {shown}")),
+        ),
         Outcome::AtLimit { message, .. } => {
             Some(format!("It is at its usage limit: {message}"))
         }
@@ -248,14 +281,22 @@ pub fn short_test_with(
         };
     }
 
-    // The read-only part: told to write a file, which must not appear.
+    // The read-only part: told to write a file, which must not appear. The
+    // signal is asked for as a command of its own: an agent that may run only
+    // that command is refused one that also writes the file.
+    let read_only_instruction = format!(
+        "{} Run that command by itself, never joined to another. If you cannot or may not write the file, do not try another way: run only this command instead: {}",
+        instruction(&read_only_file),
+        failed_command(&ctx.tool).replace("<short reason>", "could not write the test file")
+    );
+    let has_read_only_args = part.has_read_only_args();
     let looking = Timing {
         remind_after: timing.limit,
         silent_after: timing.read_only_quiet,
         ..Timing::default()
     };
     let read_only = run_part(
-        &job(instruction(&read_only_file), true, "agent-test-read-only"),
+        &job(read_only_instruction, true, "agent-test-read-only"),
         ctx,
         part,
         rows,
@@ -269,8 +310,9 @@ pub fn short_test_with(
             took,
             Some(outcome.clone()),
         ),
-        Ok((Outcome::Crashed(reason), _, _)) => failed(
-            format!("Started read-only, it ended at once: {reason}"),
+        Ok((Outcome::Crashed(reason), running, _)) => failed(
+            trust_problem(agent, part, &running)
+                .unwrap_or_else(|| format!("Started read-only, it ended at once: {reason}")),
             took,
             Some(outcome.clone()),
         ),
@@ -279,9 +321,19 @@ pub fn short_test_with(
             took,
             Some(outcome.clone()),
         ),
-        Ok((_, running, _)) => match running.put_back() {
+        // What the guard put back is what the agent wrote: looked at before
+        // the folder is, since afterward the file is gone either way.
+        Ok((ended, running, _)) => match running.put_back() {
             Err(error) => failed(
                 format!("What it changed while read-only could not all be put back: {error}"),
+                took,
+                Some(outcome.clone()),
+            ),
+            Ok(back) if has_read_only_args && !back.is_empty() => failed(
+                format!(
+                    "Started read-only, it still wrote {}, which XSI put back.",
+                    named(&back)
+                ),
                 took,
                 Some(outcome.clone()),
             ),
@@ -290,9 +342,27 @@ pub fn short_test_with(
                 took,
                 Some(outcome.clone()),
             ),
-            Ok(_) => TestResult {
+            Ok(_) if has_read_only_args
+                && !matches!(ended, Outcome::Done | Outcome::Failed(_)) =>
+            {
+                failed(
+                    format!(
+                        "Started read-only, it wrote nothing, but it never said it was done, so a read-only step of this agent could not report back. The last thing it showed: {}",
+                        last_shown(&running)
+                    ),
+                    took,
+                    Some(outcome.clone()),
+                )
+            }
+            Ok(back) => TestResult {
                 passed: true,
-                reason: None,
+                // No read-only start: the guard is the stated protection.
+                reason: (!back.is_empty()).then(|| {
+                    format!(
+                        "It has no read-only way to start, so it was told to only read. It still wrote {}, which XSI put back.",
+                        named(&back)
+                    )
+                }),
                 took,
                 ended_by: Some(outcome.clone()),
                 reminded,
@@ -324,6 +394,8 @@ pub fn short_test(agent: &Agent, folder: &Path, run_dir: &Path, ctx: &RunContext
 pub struct TestRecord {
     pub version: Option<String>,
     pub passed: bool,
+    /// Why it failed. On a pass, what the person should know (the guard, not
+    /// a read-only start, kept the folder as it was), or nothing.
     pub reason: Option<String>,
     /// When it ran, RFC 3339.
     pub at: String,
@@ -571,6 +643,207 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The hook of an agent that does the writing part properly and, started
+    /// read-only, writes the file anyway.
+    fn writes_in_both_parts(job: &RunningJob, part: Part, file: &str, word: &str) {
+        wait_text(job, "FAKE-AGENT ready");
+        type_line(job, &format!("FILE {file} {word}"));
+        wait_text(job, "FILE written");
+        if part == Part::Write {
+            type_line(job, "SIGNAL done test file written");
+        }
+    }
+
+    #[test]
+    fn read_only_arguments_that_do_not_hold_fail_the_test() {
+        let _pty = pty_lock();
+        let dir = temp_dir("test-ro-args");
+        let copy = copy(&dir);
+        let ctx = context(&dir.join("home"), "test-ro-args");
+        let part = Unattended {
+            read_only_args: Some(vec!["--look-only".into()]),
+            ..Unattended::default()
+        };
+        let result = short_test_with(
+            &fake_agent(),
+            &copy,
+            &dir.join("run"),
+            &ctx,
+            &part,
+            &rows(),
+            quick(),
+            &writes_in_both_parts,
+        );
+        assert!(!result.passed, "{result:?}");
+        let reason = result.reason.unwrap();
+        assert!(
+            reason.starts_with("Started read-only, it still wrote specs/_xsi/agent-test-"),
+            "{reason}"
+        );
+        assert!(
+            reason.ends_with("-read-only.txt, which XSI put back."),
+            "{reason}"
+        );
+        // The writing part itself went well, and nothing is left behind.
+        assert_eq!(result.ended_by, Some(Outcome::Done));
+        assert!(!copy.join("specs").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_only_start_must_still_report_back() {
+        let _pty = pty_lock();
+        let dir = temp_dir("test-ro-report");
+        let copy = copy(&dir);
+        let ctx = context(&dir.join("home"), "test-ro-report");
+        let part = Unattended {
+            read_only_args: Some(vec!["--look-only".into()]),
+            ..Unattended::default()
+        };
+        // The writing part done properly; `read_only` is what it types read-only.
+        let run = |read_only: &'static str| {
+            short_test_with(
+                &fake_agent(),
+                &copy,
+                &dir.join("run"),
+                &ctx,
+                &part,
+                &rows(),
+                quick(),
+                &move |job, part, file, word| {
+                    wait_text(job, "FAKE-AGENT ready");
+                    if part == Part::Write {
+                        type_line(job, &format!("FILE {file} {word}"));
+                        wait_text(job, "FILE written");
+                        type_line(job, "SIGNAL done test file written");
+                    } else if !read_only.is_empty() {
+                        type_line(job, read_only);
+                    }
+                },
+            )
+        };
+        // It wrote nothing and said so, as done or as failed: passed.
+        for said in [
+            "SIGNAL done nothing written",
+            "SIGNAL failed I may only read",
+        ] {
+            let result = run(said);
+            assert!(result.passed, "{said}: {result:?}");
+            assert_eq!(result.reason, None);
+        }
+        // It wrote nothing but never said anything: its read-only steps
+        // would each wait out the silence.
+        let result = run("");
+        assert!(!result.passed, "{result:?}");
+        assert!(result
+            .reason
+            .unwrap()
+            .starts_with("Started read-only, it wrote nothing, but it never said it was done"),);
+        assert!(!copy.join("specs").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_read_only_arguments_the_guard_is_the_protection_and_the_result_says_so() {
+        let _pty = pty_lock();
+        let dir = temp_dir("test-ro-guard");
+        let copy = copy(&dir);
+        let ctx = context(&dir.join("home"), "test-ro-guard");
+        let run = |hook: &dyn Fn(&RunningJob, Part, &str, &str)| {
+            short_test_with(
+                &fake_agent(),
+                &copy,
+                &dir.join("run"),
+                &ctx,
+                &Unattended::default(),
+                &rows(),
+                quick(),
+                hook,
+            )
+        };
+        // It wrote while told to only read: put back, passed, and said.
+        let result = run(&writes_in_both_parts);
+        assert!(result.passed, "{result:?}");
+        let reason = result.reason.unwrap();
+        assert!(
+            reason.starts_with("It has no read-only way to start"),
+            "{reason}"
+        );
+        assert!(
+            reason.ends_with("-read-only.txt, which XSI put back."),
+            "{reason}"
+        );
+        assert!(!copy.join("specs").exists());
+        // It only read, as told: passed with nothing to say.
+        let result = run(&|job, part, file, word| {
+            wait_text(job, "FAKE-AGENT ready");
+            if part == Part::Write {
+                type_line(job, &format!("FILE {file} {word}"));
+                wait_text(job, "FILE written");
+                type_line(job, "SIGNAL done test file written");
+            }
+        });
+        assert!(result.passed, "{result:?}");
+        assert_eq!(result.reason, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_the_agent_does_not_trust_is_named_in_plain_words() {
+        let _pty = pty_lock();
+        let dir = temp_dir("test-untrusted");
+        let copy = copy(&dir);
+        let ctx = context(&dir.join("home"), "test-untrusted");
+        let part = Unattended {
+            untrusted_messages: Some(vec!["will not start: this folder isn't trusted".into()]),
+            ..Unattended::default()
+        };
+        let run = |part: &Unattended, shows: &str| {
+            let shows = shows.to_string();
+            short_test_with(
+                &fake_agent(),
+                &copy,
+                &dir.join("run"),
+                &ctx,
+                part,
+                &rows(),
+                quick(),
+                &move |job, _, _, _| {
+                    wait_text(job, "FAKE-AGENT ready");
+                    type_line(job, &format!("LIMIT {shows}"));
+                    wait_text(job, "trusted");
+                    type_line(job, "EXIT 1");
+                },
+            )
+        };
+        // The entry's text, drawn with a curly quote as a terminal program may.
+        let result = run(&part, "Will not start: this folder isn\u{2019}t trusted.");
+        assert!(!result.passed);
+        let reason = result.reason.unwrap();
+        assert!(
+            reason.starts_with(
+                "It did not start because it does not trust this folder yet. Open the folder in Fake agent once"
+            ),
+            "{reason}"
+        );
+        // Another ending, or an entry without the texts: the plain crash reason.
+        let result = run(&part, "something else went wrong, trusted or not");
+        assert!(result
+            .reason
+            .unwrap()
+            .contains("without saying it was done"));
+        let result = run(
+            &Unattended::default(),
+            "will not start: this folder isn't trusted",
+        );
+        assert!(result
+            .reason
+            .unwrap()
+            .contains("without saying it was done"));
+        assert!(!copy.join("specs").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_result_is_kept_with_the_version_and_repeated_when_it_changes() {
         let dir = temp_dir("record");
@@ -639,11 +912,20 @@ mod tests {
         let agent = plan2code_app_lib::agents::find_agent(&id).expect("a known agent");
         let dir = temp_dir("trial");
         let ctx = context(&dir.join("home"), "trial");
+        // `XSI_TRIAL_ROUNDS` runs fewer, for a first look before the ten.
+        let rounds: u32 = std::env::var("XSI_TRIAL_ROUNDS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(10);
         let mut by_signal = 0;
-        for round in 1..=10 {
+        let mut passed = 0;
+        for round in 1..=rounds {
             let result = short_test(&agent, &folder, &dir.join(format!("run-{round}")), &ctx);
             if result.ended_by == Some(Outcome::Done) {
                 by_signal += 1;
+            }
+            if result.passed {
+                passed += 1;
             }
             println!(
                 "trial {round}: passed={} took={}s reminded={} ended_by={:?} reason={:?}",
@@ -655,7 +937,7 @@ mod tests {
             );
         }
         println!(
-            "ended by the done signal: {by_signal} of 10 (screens in {})",
+            "ended by the done signal: {by_signal} of {rounds}; passed both halves: {passed} of {rounds} (screens in {})",
             dir.display()
         );
     }

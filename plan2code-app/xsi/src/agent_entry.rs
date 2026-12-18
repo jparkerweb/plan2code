@@ -2,6 +2,8 @@
 //! `unattended` part of an agent's entry. A built-in's part comes from the same
 //! agent list `agents::agent_list()` reads (the installed copy, else the copy
 //! built in); a person's own agent's part from `~/.plan2code/agents.json`.
+//! An installed list from before XSI knows the agent but not this part: its
+//! entry has no `unattended` key at all, and the part built in is used.
 //! Every field is optional, and a part that cannot be read counts as missing,
 //! so each caller falls back to its plain way.
 
@@ -78,6 +80,9 @@ pub struct Unattended {
     pub limit: Option<Limit>,
     pub usage: Option<UsageSource>,
     pub tried_on_whole_runs: Option<bool>,
+    /// The texts the agent shows when it will not start in a folder it does
+    /// not trust yet.
+    pub untrusted_messages: Option<Vec<String>>,
 }
 
 fn texts(value: Option<&Value>) -> Option<Vec<String>> {
@@ -102,6 +107,14 @@ fn window_paths(value: &Value) -> Option<WindowPaths> {
         used: text(value.get("used")),
         resets: text(value.get("resets")),
     })
+}
+
+impl Unattended {
+    /// Whether the entry gives the agent a read-only way to start. The runner
+    /// and the short test both go by this.
+    pub fn has_read_only_args(&self) -> bool {
+        self.read_only_args.as_ref().is_some_and(|a| !a.is_empty())
+    }
 }
 
 /// The part as read from one entry's `unattended` value. A key that does not
@@ -143,12 +156,13 @@ pub fn parse_unattended(value: &Value) -> Unattended {
         limit,
         usage,
         tried_on_whole_runs: part.get("triedOnWholeRuns").and_then(Value::as_bool),
+        untrusted_messages: texts(part.get("untrustedMessages")),
     }
 }
 
-/// The `unattended` part of the entry `id` names in an agent list's text, when
-/// that entry has one; `builtin_only` keeps to the shipped list's built-ins.
-fn part_in(text: &str, id: &str, builtin_only: bool) -> Option<Unattended> {
+/// The entry `id` names in an agent list's text; `builtin_only` keeps to the
+/// shipped list's built-ins.
+fn entry_in(text: &str, id: &str, builtin_only: bool) -> Option<Value> {
     let file: Value = serde_json::from_str(text).ok()?;
     file.get("agents")?
         .as_array()?
@@ -157,7 +171,14 @@ fn part_in(text: &str, id: &str, builtin_only: bool) -> Option<Unattended> {
             entry.get("id").and_then(Value::as_str) == Some(id)
                 && (!builtin_only || entry.get("kind").and_then(Value::as_str) == Some("builtin"))
         })
-        .and_then(|entry| entry.get("unattended"))
+        .cloned()
+}
+
+/// The `unattended` part of the entry `id` names in an agent list's text, when
+/// that entry has one.
+fn part_in(text: &str, id: &str, builtin_only: bool) -> Option<Unattended> {
+    entry_in(text, id, builtin_only)?
+        .get("unattended")
         .map(parse_unattended)
 }
 
@@ -187,7 +208,14 @@ pub fn shipped_list_text(installed: Option<&Path>) -> String {
 /// `unattended_for` with the two files named, so tests never read the real home.
 pub fn unattended_from(agent: &Agent, shipped: &str, user_file: Option<&Path>) -> Unattended {
     let found = match agent {
-        Agent::Builtin(entry) => part_in(shipped, &entry.id, true),
+        Agent::Builtin(entry) => {
+            entry_in(shipped, &entry.id, true).and_then(|found| match found.get("unattended") {
+                Some(part) => Some(parse_unattended(part)),
+                // A list from before XSI: it knows the agent, not this part.
+                // A list that carries the key, even empty, has the say.
+                None => part_in(BAKED_AGENTS, &entry.id, true),
+            })
+        }
         Agent::Custom(custom) => user_file
             .and_then(|file| std::fs::read_to_string(file).ok())
             .and_then(|text| part_in(&text, &custom.id, false)),
@@ -315,7 +343,19 @@ mod tests {
         );
         assert_eq!(
             claude.read_only_args,
-            Some(vec!["--tools".to_string(), "Read,Grep,Glob".to_string()])
+            Some(
+                [
+                    "--permission-mode",
+                    "dontAsk",
+                    "--tools",
+                    "Read,Grep,Glob,Bash",
+                    "--allowedTools",
+                    "Bash(node \"{tool}\" done *)",
+                    "Bash(node \"{tool}\" failed *)"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
         );
         let trust = claude.trust.clone().unwrap();
         assert_eq!(trust.keys, Some(vec!["down".into(), "enter".into()]));
@@ -420,6 +460,65 @@ mod tests {
             BAKED_AGENTS
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_installed_list_from_before_xsi_gets_the_part_built_in() {
+        // The installed list knows the agent but has no `unattended` key: the
+        // real-agent trial of Task 2.16 ran this way and used nothing of the part.
+        let old = without_unattended(BAKED_AGENTS);
+        assert!(!old.contains("unattended"));
+        let built_in = unattended_from(&builtin("claude"), BAKED_AGENTS, None);
+        assert!(built_in.read_only_args.is_some() && built_in.trust.is_some());
+        assert_eq!(unattended_from(&builtin("claude"), &old, None), built_in);
+        assert_eq!(
+            unattended_from(&builtin("devin"), &old, None),
+            unattended_from(&builtin("devin"), BAKED_AGENTS, None)
+        );
+        // Through the installed file, as XSI reads it.
+        let dir = temp_dir("old-list");
+        let file = dir.join("agents.json");
+        std::fs::write(&file, &old).unwrap();
+        let text = shipped_list_text(Some(&file));
+        assert_eq!(text, old);
+        assert_eq!(unattended_from(&builtin("claude"), &text, None), built_in);
+        // A list that carries the key has the say, even when it is empty.
+        let mut emptied: Value = serde_json::from_str(BAKED_AGENTS).unwrap();
+        for entry in emptied["agents"].as_array_mut().unwrap() {
+            if entry["id"] == "claude" {
+                entry["unattended"] = json!({});
+            }
+        }
+        assert_eq!(
+            unattended_from(&builtin("claude"), &emptied.to_string(), None),
+            Unattended::default()
+        );
+        // An agent the list does not know stays empty, and so does a person's own.
+        assert_eq!(
+            unattended_from(&builtin("nobody"), &old, None),
+            Unattended::default()
+        );
+        assert_eq!(
+            unattended_from(&custom("claude"), &old, None),
+            Unattended::default()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_untrusted_messages_are_read_from_the_entry() {
+        let claude = unattended_from(&builtin("claude"), BAKED_AGENTS, None);
+        let messages = claude.untrusted_messages.expect("the texts are there");
+        assert!(messages.iter().all(|m| !m.trim().is_empty()) && !messages.is_empty());
+        // Missing elsewhere, and a wrong shape counts as missing.
+        assert!(unattended_from(&builtin("codex"), BAKED_AGENTS, None)
+            .untrusted_messages
+            .is_none());
+        assert!(
+            parse_unattended(&json!({ "untrustedMessages": "not a list" }))
+                .untrusted_messages
+                .is_none()
+        );
     }
 
     #[test]

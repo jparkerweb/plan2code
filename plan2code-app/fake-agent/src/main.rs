@@ -31,6 +31,9 @@
 //!   <other>    echoed back as `echo: <line>`
 //!
 //! A change in terminal size is reported on its own as `SIZE <cols>x<rows>`.
+//!
+//! Started with `FAKE_AGENT_EXIT_AT_START=<c>` in its environment, it exits with
+//! code c before it prints or reads anything: an agent that refuses to start.
 
 use std::io::{self, BufRead, Write};
 use std::thread;
@@ -278,7 +281,15 @@ fn send_signal(word: &str, reason: &str) -> i32 {
         .unwrap_or(-1)
 }
 
+/// The exit code `FAKE_AGENT_EXIT_AT_START` asks for, when it holds a number.
+pub fn exit_at_start(value: Option<&str>) -> Option<i32> {
+    value?.trim().parse().ok()
+}
+
 fn main() {
+    if let Some(code) = exit_at_start(std::env::var("FAKE_AGENT_EXIT_AT_START").ok().as_deref()) {
+        std::process::exit(code);
+    }
     say("FAKE-AGENT ready");
     // What the app launched it with: the launch prompt is one of these, so a
     // test can read back which prompt a generation was started on.
@@ -545,6 +556,15 @@ mod tests {
             Command::Limit("You've hit your session limit".into())
         );
         assert_eq!(parse("TRUST"), Command::Trust);
+    }
+
+    #[test]
+    fn exits_at_start_only_for_a_number() {
+        assert_eq!(exit_at_start(Some("7")), Some(7));
+        assert_eq!(exit_at_start(Some(" 0 ")), Some(0));
+        assert_eq!(exit_at_start(Some("soon")), None);
+        assert_eq!(exit_at_start(Some("")), None);
+        assert_eq!(exit_at_start(None), None);
     }
 
     #[test]
