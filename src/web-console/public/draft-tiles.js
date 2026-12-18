@@ -1,4 +1,4 @@
-// Plan2Code Web Console - picture tiles for a choice card whose options carry
+// Plan2Code Web Console - picture tiles, one per row, for a choice card whose options carry
 // `preview` (a Themes skill draft, or "current" for the saved theme), and the
 // page following the picked one with no send. Not a screen: the card builder,
 // the render loop and the theme picker all use it.
@@ -62,7 +62,8 @@ export function repaintTiles() {
   }
 }
 
-// One option as a tile: the theme's picture over its radio and words.
+// One option as a tile: the theme's picture beside its radio and words, above
+// them when the card is narrow.
 export function draftTile(item, o, radio, words) {
   const li = el("li", "option draft-tile");
   // The label is the whole tile, so a click anywhere on it picks.

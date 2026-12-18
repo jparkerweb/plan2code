@@ -12,7 +12,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### ✨ Added
 
-- **Themes**: drafts now show as picture tiles on one question card, next to **My current theme** and **Write new drafts**. Picking a tile previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
+- **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 
 ### 🐛 Fixed
 

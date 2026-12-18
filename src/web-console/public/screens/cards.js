@@ -876,7 +876,7 @@ const optionId = (item, o, i) => `pick-${item.id}-${o.k || i}`;
 function buildChoice(card, item, staged) {
   const list = el("ul", "options");
   const name = "opt-" + item.id;
-  // Options with `preview` sit side by side as picture tiles above the rest.
+  // Options with `preview` are picture tiles, one per row, above the rest.
   const tiles = hasPreviews(item) ? el("ul", "options draft-tiles") : null;
   for (const [i, o] of (item.options || []).entries()) {
     const picked = staged && staged.k === o.k;
