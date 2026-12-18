@@ -14,6 +14,10 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Themes**: drafts now show as picture tiles on one question card, next to **My current theme** and **Write new drafts**. Picking a tile previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 
+### 🐛 Fixed
+
+- **Web console**: a post that reuses an answered card's id with new things to answer, such as a second lessons card, is now refused with a message naming the card. Before, it merged into the answered card and the page was left with nothing to answer.
+
 ## v3.4.4 (2026-12-15)
 
 ### 🐛 Fixed

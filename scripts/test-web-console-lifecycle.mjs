@@ -252,6 +252,21 @@ test("a new question under an answered id is refused, a typo fix is not", () => 
     items: [{ id: "q-reuse", status: "reopened", title: "Something else", body: "A different question" }],
   })]);
   assert.equal(reopened.status, 0, "an explicit reopen is allowed");
+
+  // The case that shipped: a lessons card re-posted under an answered card's
+  // id with the same title and new rows was accepted with nothing open.
+  const rows = (text) => [{ id: "w1", type: "lesson", text, choices: ["Keep", "Drop"] }];
+  cli(["post", "--session", sid, "--file", payload("reuse-lessons-a.json", {
+    items: [{ id: "q-lessons", kind: "lessons", title: "Keep lessons?", body: "Pick what to keep.", rows: rows("Run one page test alone.") }],
+  })]);
+  cli(["post", "--session", sid, "--file", payload("reuse-lessons-b.json", { items: [{ id: "q-lessons", status: "answered", answer: { decisions: [] } }] })]);
+  const lessons = cli(["post", "--session", sid, "--file", payload("reuse-lessons-c.json", {
+    items: [{ id: "q-lessons", kind: "lessons", title: "Keep lessons?", body: "Pick what to keep.", rows: rows("Stub a route with a regex.") }],
+  })], { expectFail: true });
+  assert.equal(lessons.status, 3, "new rows under an answered lessons card are refused");
+  assert.match(lessons.stderr, /item "q-lessons"/);
+  assert.match(lessons.stderr, /new id/);
+  assert.equal(readState().items.find((i) => i.id === "q-lessons").rows[0].text, "Run one page test alone.", "nothing was merged");
 });
 
 // The dashboard hands its live session to the skill it launched: one
