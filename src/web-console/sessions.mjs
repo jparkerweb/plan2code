@@ -370,8 +370,10 @@ export async function removeScratch(consoleDir, names) {
 // the handoffs (old ones go one by one, by age, on open: handoffs.mjs) and
 // the notepads, removed only one at a time through Cleanup (notepads.mjs), and
 // the desktop app (app/, which install.js fills, and app.json, its settings)
-// and the custom agents the person added (agents.json).
-const KEPT_CONSOLE_ENTRIES = new Set([...PROTECTED_CONSOLE_FILES, "sessions", "runtime"]);
+// and the custom agents the person added (agents.json). The console folder
+// also keeps loop-reports.lock, the desktop app's lock on loop-reports.json:
+// removing it while a loop holds it would let two saves overlap.
+const KEPT_CONSOLE_ENTRIES = new Set([...PROTECTED_CONSOLE_FILES, "sessions", "runtime", "loop-reports.lock"]);
 // The shared console install: install.js copies one folder per version here
 // (~/.plan2code/console/<version>/) and removes the old ones, so Cleanup never
 // offers it.

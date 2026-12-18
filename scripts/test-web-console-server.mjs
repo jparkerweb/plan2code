@@ -435,6 +435,28 @@ test("the scratch sweep removes old patches and helpers, never looks, the interf
   }
 });
 
+test("cleanup never offers the loop's report lock, however old, beside the reports it guards", async () => {
+  const plan2code = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-report-lock-"));
+  const consoleDir = path.join(plan2code, "console");
+  try {
+    fs.mkdirSync(consoleDir, { recursive: true });
+    const lock = path.join(consoleDir, "loop-reports.lock");
+    const reports = path.join(consoleDir, "loop-reports.json");
+    fs.writeFileSync(lock, "");
+    fs.writeFileSync(reports, "{}");
+    backdate(lock);
+    backdate(reports);
+    assert.deepEqual(staleScratch(consoleDir, Date.now(), SESSION_MAX_AGE_MS), []);
+    const { items } = await cleanupFindings({ consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(items.map((i) => i.id), []);
+    const done = await removeCleanup(["console:loop-reports.lock"], { consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(done.removed, []);
+    assert.ok(fs.existsSync(lock));
+  } finally {
+    fs.rmSync(plan2code, { recursive: true, force: true });
+  }
+});
+
 const SESSION_STATE = JSON.stringify({ title: "shop", workflow: "pathfinder" });
 
 test("cleanup finds old sessions and strays in both folders, and keeps every protected name and this session", async () => {

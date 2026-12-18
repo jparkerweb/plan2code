@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions for the main window: it shows one line of text, so none yet",
+  "windows": ["main"],
+  "permissions": []
+}

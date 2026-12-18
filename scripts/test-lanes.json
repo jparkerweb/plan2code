@@ -1,10 +1,12 @@
 {
   "fast": [
     "test-agent-lookup.mjs",
+    "test-agent-unattended.mjs",
     "test-agents-file.mjs",
     "test-app-meter.mjs",
     "test-app-smoke-frame.mjs",
     "test-browser-helper.mjs",
+    "test-check-app-lock.mjs",
     "test-check-console-openings.mjs",
     "test-check-doc-size.mjs",
     "test-check-prompt-wording.mjs",

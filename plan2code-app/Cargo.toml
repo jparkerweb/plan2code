@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri", "fake-agent"]
+members = ["src-tauri", "fake-agent", "xsi"]
 
 # Release builds: whole-program optimization, no symbols in the shipped
 # binary, and a panic ends the process instead of unwinding.

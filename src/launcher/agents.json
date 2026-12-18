@@ -31,6 +31,35 @@
         "win": ["%USERPROFILE%\\.local\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "noServicesArgs": ["--strict-mcp-config"],
+        "readOnlyArgs": ["--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(node \"{tool}\" done *)", "Bash(node \"{tool}\" failed *)"],
+        "trust": { "sees": ["Yes, I trust this folder", "Enter to confirm"], "keys": ["down", "enter"] },
+        "limit": {
+          "messages": [
+            "You've hit your session limit",
+            "You've hit your weekly limit",
+            "You've hit your Opus limit",
+            "You've hit your Sonnet limit",
+            "You've hit your monthly spend limit",
+            "You've hit your org's monthly spend limit",
+            "Usage limit reached · limit resets"
+          ],
+          "resetPattern": "resets {time}"
+        },
+        "usage": {
+          "kind": "status-line",
+          "args": ["--settings", "{settings}"],
+          "settings": { "statusLine": { "type": "command", "command": "{command}" } },
+          "windows": {
+            "five_hour": { "used": "rate_limits.five_hour.used_percentage", "resets": "rate_limits.five_hour.resets_at" },
+            "seven_day": { "used": "rate_limits.seven_day.used_percentage", "resets": "rate_limits.seven_day.resets_at" }
+          },
+          "figure": { "amount": "cost.total_cost_usd", "unit": "USD", "listPrice": true }
+        },
+        "untrustedMessages": ["didn't start because this folder isn't trusted"],
+        "triedOnWholeRuns": true
       }
     },
     {
@@ -59,6 +88,19 @@
         "win": ["%LOCALAPPDATA%\\devin\\cli\\bin", "%LOCALAPPDATA%\\devin\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "trust": { "skipArgs": ["--respect-workspace-trust", "false"] },
+        "limit": {
+          "messages": [
+            "Your organization has reached its monthly usage limit",
+            "You've reached your monthly usage limit",
+            "Organization usage limit reached",
+            "Usage limit reached",
+            "Quota exhausted"
+          ]
+        },
+        "usage": { "kind": "none" }
       }
     },
     {
@@ -90,6 +132,20 @@
         "win": ["%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin", "%USERPROFILE%\\.local\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "limit": {
+          "messages": ["You've hit your usage limit"],
+          "resetPattern": "try again at {time}."
+        },
+        "usage": {
+          "kind": "session-files",
+          "folder": "~/.codex/sessions",
+          "windows": {
+            "primary": { "used": "rate_limits.primary.used_percent", "resets": "rate_limits.primary.resets_at" },
+            "secondary": { "used": "rate_limits.secondary.used_percent", "resets": "rate_limits.secondary.resets_at" }
+          }
+        }
       }
     },
     {
