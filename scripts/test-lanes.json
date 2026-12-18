@@ -1,6 +1,7 @@
 {
   "fast": [
     "test-agent-lookup.mjs",
+    "test-agent-unattended.mjs",
     "test-agents-file.mjs",
     "test-app-meter.mjs",
     "test-app-smoke-frame.mjs",

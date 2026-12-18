@@ -218,8 +218,9 @@ pub fn has_effort(id: &str) -> bool {
 }
 
 /// The extra arguments `effort` becomes for this agent, or none: Claude's own
-/// flag, Codex's config override.
-fn effort_args(id: &str, effort: &str) -> Vec<String> {
+/// flag, Codex's config override. Public so XSI bakes the same words into the
+/// agents it starts.
+pub fn effort_args(id: &str, effort: &str) -> Vec<String> {
     match id {
         "claude" => vec!["--effort".to_string(), effort.to_string()],
         "codex" => vec!["-c".to_string(), format!("model_reasoning_effort={effort}")],

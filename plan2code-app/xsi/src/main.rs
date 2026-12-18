@@ -1,7 +1,12 @@
 // Hide the extra console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use plan2code_app_lib::log;
+use plan2code_xsi_lib::agent_runner;
+use plan2code_xsi_lib::door::{self, Door};
 use plan2code_xsi_lib::lifecycle::{self, Answer, Ask};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -87,8 +92,42 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The local door while XSI runs, and the `door.json` that names it.
+struct OpenDoor {
+    _door: Arc<Door>,
+    file: Option<PathBuf>,
+}
+
+/// Start the local door, write `door.json` and put `xsi.mjs` in place. A
+/// failure is logged and XSI starts anyway: no run can start without the door,
+/// and the window says so.
+fn open_door() -> Option<OpenDoor> {
+    let home = door::xsi_home();
+    if let Some(home) = &home {
+        if let Err(error) = door::install_tool(home) {
+            log::line(&format!("XSI: xsi.mjs could not be written: {error}"));
+        }
+    }
+    let door = match Door::start() {
+        Ok(door) => door,
+        Err(error) => {
+            log::line(&format!("XSI: the local door did not open: {error}"));
+            return None;
+        }
+    };
+    let file = home.map(|home| door::door_file(&home));
+    if let Some(file) = &file {
+        if let Err(error) = door.write_file(file) {
+            log::line(&format!("XSI: door.json could not be written: {error}"));
+        }
+    }
+    Some(OpenDoor { _door: door, file })
+}
+
 fn main() {
     let hidden = std::env::args().any(|arg| arg == HIDDEN);
+    // Nothing of the session XSI was started from reaches the agents it starts.
+    agent_runner::scrub_inherited_env();
 
     tauri::Builder::default()
         // First, so a second copy ends before anything else starts in it.
@@ -101,6 +140,9 @@ fn main() {
         ))
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
+            if let Some(open) = open_door() {
+                app.manage(open);
+            }
             let tray = add_tray(app);
             if let Err(error) = &tray {
                 log::line(&format!("XSI: no tray icon: {error}"));
@@ -125,6 +167,14 @@ fn main() {
             tauri::RunEvent::ExitRequested { code, api, .. } => {
                 if lifecycle::answer(Ask::Exit { code }) == Answer::StayRunning {
                     api.prevent_exit();
+                }
+            }
+            tauri::RunEvent::Exit => {
+                if let Some(file) = app
+                    .try_state::<OpenDoor>()
+                    .and_then(|open| open.file.clone())
+                {
+                    door::remove_door_file(&file);
                 }
             }
             // macOS starts no second copy of a running app: it asks this one.
