@@ -17,6 +17,7 @@ import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
 import { bootData, page, redraw, saveNow } from "../state.js";
+import { lessonsWorking, LESSONS_WORKING } from "../selectors.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -611,6 +612,13 @@ async function sendThemesLaunch(task, theme) {
   if (!entry) return;
   if (page.gone || page.pendingResult || page.local.launching) {
     launchError = "Your last send is still being picked up. Try again in a moment.";
+    drawDetail();
+    return;
+  }
+  // The dashboard's Learning banner is mid-job: a launch now would cut it off.
+  // Said here rather than grayed, since the picker is not redrawn when it ends.
+  if (lessonsWorking()) {
+    launchError = `${LESSONS_WORKING} Try again once it is done.`;
     drawDetail();
     return;
   }

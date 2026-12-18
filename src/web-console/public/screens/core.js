@@ -71,6 +71,8 @@ import {
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
+  lessonsWorking,
+  LESSONS_WORKING,
 } from "../selectors.js";
 import { sound } from "../sound.js";
 import { renderConfirm, renderDashboard } from "./dashboard.js";
@@ -1773,6 +1775,8 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
+    // Read once: every skill below locks while the Learning banner works.
+    const locked = lessonsWorking();
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1787,8 +1791,9 @@ export function renderSidebar() {
           "rail-item" + (av.on ? "" : " is-unavailable") + (av.recommended ? " is-suggested" : "")
         );
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || !av.on;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked || !av.on;
         if (!av.on && av.reason) b.title = av.reason;
+        else if (locked) b.title = LESSONS_WORKING;
         const isGoing = page.local.launching && !page.local.launching.local && (page.local.launching.skill === e.skill || page.local.launching.skill === e.review);
         const isPicked = Boolean(page.dashPick && !page.dashPick.local && page.dashPick.skill === e.skill);
         b.setAttribute("aria-current", String(isPicked));
@@ -1831,8 +1836,9 @@ export function renderSidebar() {
       for (const e of locals) {
         const b = el("button", "rail-item");
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
-        if (e.fullBlurb) b.title = e.fullBlurb;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked;
+        if (locked) b.title = LESSONS_WORKING;
+        else if (e.fullBlurb) b.title = e.fullBlurb;
         const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
         const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
         b.setAttribute("aria-current", String(isPicked));

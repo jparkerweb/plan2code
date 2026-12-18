@@ -17,6 +17,7 @@ All notable changes to Plan2Code will be documented in this file.
 ### 🐛 Fixed
 
 - **Web console**: a post that reuses an answered card's id with new things to answer, such as a second lessons card, is now refused with a message naming the card. Before, it merged into the answered card and the page was left with nothing to answer.
+- **Dashboard**: while the Learning banner is opening, tidying up or saving your lessons, the skill cards, the left rail, a handoff's and a spec's buttons, the Learning row and the Theme picker's Make a theme, Import, Export and Fix it all wait until it is done, and say why on hover. Before, pressing one reached Plan2Code mid-job and cut that job off.
 
 ## v3.4.4 (2026-12-15)
 
