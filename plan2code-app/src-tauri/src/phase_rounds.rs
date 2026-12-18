@@ -50,6 +50,8 @@ pub struct RoundsInput {
     pub unfixed: Vec<PhaseFinding>,
     /// Where each round's scope file and diff are written.
     pub dir: PathBuf,
+    /// The host's extra line for each round's first prompt (`HostOptions`).
+    pub prompt_line: Option<String>,
 }
 
 /// How the rounds ended.
@@ -204,7 +206,10 @@ fn start_one(
     let scope_file = dir.join("scope.md");
     std::fs::write(&scope_file, scope)
         .map_err(|err| format!("could not write {}: {err}", scope_file.display()))?;
-    let prompt = round_prompt(round, role, &scope_file);
+    let prompt = loop_driver::with_prompt_line(
+        round_prompt(round, role, &scope_file),
+        input.prompt_line.as_deref(),
+    );
     // A running session (the phase's own, a silent one being retried) ends first.
     ctx.agent.stop();
     if let Some(rec) = loop_driver::lock(&ctx.slot)

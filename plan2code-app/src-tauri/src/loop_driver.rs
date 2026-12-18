@@ -366,6 +366,22 @@ pub struct PhaseRecord {
     pub strength: Option<Strength>,
 }
 
+/// What a host program running the loop in the library (XSI) may add to one
+/// run: held only on the running record, never in the saved `LoopSetup`, and
+/// off by default, so a loop the app starts behaves exactly as before. A
+/// caller sets it between `prepare_with()` and `begin()`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostOptions {
+    /// One more line at the end of each phase's and each extra review round's
+    /// first prompt, after one blank line. One line of at most 500 characters.
+    pub prompt_line: Option<String>,
+    /// A phase refused only for leftover Warnings goes on, marked (`judge_for_host`).
+    pub warnings_go_on: bool,
+}
+
+/// The longest `HostOptions::prompt_line` `begin()` takes.
+pub const PROMPT_LINE_MAX: usize = 500;
+
 #[derive(Clone, Debug)]
 pub struct RunningRecord {
     /// Tells a watch thread whether the record is still its own loop's.
@@ -373,6 +389,9 @@ pub struct RunningRecord {
     pub project: PathBuf,
     pub spec: String,
     pub setup: LoopSetup,
+    /// The host's options for this run; the default (nothing, off) unless a
+    /// caller in the library changed it before `begin()`.
+    pub host: HostOptions,
     pub phases: Vec<PhaseRecord>,
     pub current: usize,
     pub step: Step,
@@ -451,6 +470,9 @@ pub struct RunningRecord {
     pub phase_start: Option<Boundary>,
     /// The extra review rounds the current phase has run, for its report entry.
     pub phase_rounds: Vec<loop_report::RoundEntry>,
+    /// The leftover Warnings the host's Warning rule let go on, per phase that
+    /// passed with them, for the end detail (`LoopEnded::warnings`).
+    pub warnings_left: Vec<PhaseWarnings>,
 }
 
 /// An extra review round session a phase is waiting on.
@@ -514,6 +536,7 @@ impl RunningRecord {
             project,
             spec,
             setup,
+            host: HostOptions::default(),
             phases,
             current: 0,
             step: Step::Starting,
@@ -550,6 +573,7 @@ impl RunningRecord {
             round_wait: None,
             phase_start: None,
             phase_rounds: Vec::new(),
+            warnings_left: Vec::new(),
         }
     }
 
@@ -623,6 +647,10 @@ pub struct LoopStateEvent {
     pub effort: Option<String>,
     /// `"phases"` for the Implementation Loop, `"rounds"` for the Review Loop.
     pub kind: &'static str,
+    /// Why an Implementation Loop ended, on its last event only (left out of
+    /// the JSON otherwise): for a caller in the library such as XSI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<LoopEnded>,
     /// A Review Loop's current round and its cap (0 for the phases kind).
     pub round: u32,
     pub rounds: u32,
@@ -633,6 +661,56 @@ pub struct LoopStateEvent {
     /// What a Review Loop runs after its rounds ("Suggestions batch" or
     /// "Final check"), empty while a round runs and for the phases kind.
     pub after_rounds: &'static str,
+}
+
+/// How an Implementation Loop ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EndKind {
+    /// Every phase was built.
+    Finished,
+    /// A stop: its cause says why.
+    Stopped,
+}
+
+/// The detail of a loop's last `loop-state` event (`LoopStateEvent::ended`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopEnded {
+    pub kind: EndKind,
+    /// One plain word per `StopCause` (`cause_word`); left out when finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<&'static str>,
+    /// The phase the loop was on when it ended (its number in the spec).
+    pub phase: u32,
+    /// The line the end screen leads with.
+    pub line: String,
+    /// The leftover Warnings the host's Warning rule let go on, per phase.
+    pub warnings: Vec<PhaseWarnings>,
+}
+
+/// The leftover Warnings one phase passed with, as their texts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PhaseWarnings {
+    pub phase: u32,
+    pub warnings: Vec<String>,
+}
+
+/// The plain word `LoopEnded::cause` carries for a stop's cause.
+pub fn cause_word(cause: &StopCause) -> &'static str {
+    match cause {
+        StopCause::Crash => "crash",
+        StopCause::Silence => "silence",
+        StopCause::Refused(_) => "refused",
+        StopCause::QuickCheck => "quick-check",
+        StopCause::Commit => "commit",
+        StopCause::MarkedNotCommitted(_) => "marked-not-committed",
+        StopCause::UnsafeFiles(_) => "unsafe-files",
+        StopCause::Question => "question",
+        StopCause::StoppedByPerson => "person",
+        StopCause::NoSession => "no-session",
+        StopCause::WatcherFailed(_) => "watcher",
+    }
 }
 
 /// What one finished Review Loop round found, for the banner's dots.
@@ -664,11 +742,20 @@ impl LoopStateEvent {
             model: None,
             effort: None,
             kind: "phases",
+            ended: None,
             round: 0,
             rounds: 0,
             round_counts: Vec::new(),
             stop_after_round: false,
             after_rounds: "",
+        }
+    }
+
+    /// `ended()` with the detail of why the loop ended, for its last event.
+    pub fn ended_with(detail: LoopEnded) -> LoopStateEvent {
+        LoopStateEvent {
+            ended: Some(detail),
+            ..LoopStateEvent::ended()
         }
     }
 }
@@ -710,6 +797,7 @@ pub fn state_event(rec: &RunningRecord) -> LoopStateEvent {
         model: run.as_ref().and_then(|r| r.model.clone()),
         effort: run.as_ref().and_then(|r| r.effort.clone()),
         kind: "phases",
+        ended: None,
         round: 0,
         rounds: 0,
         round_counts: Vec::new(),
@@ -791,6 +879,28 @@ pub fn phase_prompt(spec: &str, phase: u32, setup: &LoopSetup) -> String {
         prompt.push_str(" --guess");
     }
     prompt
+}
+
+/// `prompt` with the host's extra line after one blank line, when one is set
+/// (`HostOptions::prompt_line`); unchanged otherwise.
+pub(crate) fn with_prompt_line(prompt: String, line: Option<&str>) -> String {
+    match line {
+        Some(line) if !line.is_empty() => format!("{prompt}\n\n{line}"),
+        _ => prompt,
+    }
+}
+
+/// Why `begin()` refuses the host's extra prompt line, or `None` when it
+/// takes it: one line, at most `PROMPT_LINE_MAX` characters.
+pub fn prompt_line_problem(host: &HostOptions) -> Option<String> {
+    let line = host.prompt_line.as_deref()?;
+    if line.contains(['\n', '\r']) {
+        return Some("The extra prompt line must be one line: it holds a line break".to_string());
+    }
+    let length = line.chars().count();
+    (length > PROMPT_LINE_MAX).then(|| {
+        format!("The extra prompt line is {length} characters long; at most {PROMPT_LINE_MAX} are allowed")
+    })
 }
 
 fn count(tasks: &Value, key: &str) -> u64 {
@@ -1004,6 +1114,94 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
         warnings.extend(suggestion_warning(&review));
     }
     Verdict::Approve { warnings }
+}
+
+/// The text a leftover Warning the Warning rule let go on is shown with, one
+/// per leftover: its title and file from `unfixed`, or a plain line for a
+/// count the list does not name.
+fn warning_texts(review: &ReviewPart) -> Vec<String> {
+    let named: Vec<String> = review
+        .unfixed
+        .iter()
+        .filter(|f| f.level == FixLevel::Warning)
+        .map(|f| {
+            let title = one_line(&f.title);
+            let file = one_line(&f.file);
+            match (title.is_empty(), file.is_empty()) {
+                (false, false) => format!("Warning left: {title} ({file})"),
+                (false, true) => format!("Warning left: {title}"),
+                (true, false) => format!("Warning left in {file}"),
+                (true, true) => "Warning left: not named in the report".to_string(),
+            }
+        })
+        .collect();
+    let unnamed = usize::try_from(leftover(review, FixLevel::Warning))
+        .unwrap_or(usize::MAX)
+        .saturating_sub(named.len());
+    named
+        .into_iter()
+        .chain(std::iter::repeat_n(
+            "Warning left: not named in the report".to_string(),
+            unnamed,
+        ))
+        .collect()
+}
+
+/// `judge_outcome` with the host's Warning rule on top (`HostOptions::
+/// warnings_go_on`; off, this is `judge_outcome` itself). A phase that
+/// `judge_outcome` refused ONLY because of leftover Warnings is approved,
+/// with one warning per leftover. That also covers a report that failed with
+/// reason `findings` and nothing else wrong: tests passed (or failed only as
+/// expected), no conflict, and every task done by the spec's marks. A leftover
+/// Critical, failed tests and blocked, open or skipped work still refuse, with
+/// `judge_outcome`'s own words. Returns the verdict and the texts of the
+/// Warnings it let go on (empty when the rule did not apply).
+pub fn judge_for_host(
+    outcome: &Outcome,
+    phase_status: &Value,
+    setup: &LoopSetup,
+    host: &HostOptions,
+) -> (Verdict, Vec<String>) {
+    let verdict = judge_outcome(outcome, phase_status, setup);
+    if !host.warnings_go_on || matches!(verdict, Verdict::Approve { .. }) {
+        return (verdict, Vec::new());
+    }
+    let Some(review) = outcome.review.as_ref().filter(|r| r.ran) else {
+        return (verdict, Vec::new());
+    };
+    if leftover(review, FixLevel::Critical) > 0 || leftover(review, FixLevel::Warning) == 0 {
+        return (verdict, Vec::new());
+    }
+    let findings_only = outcome.result == "failed"
+        && outcome.reason.as_deref() == Some("findings")
+        && outcome.conflicts.is_empty()
+        && outcome
+            .tests
+            .as_ref()
+            .is_some_and(|t| t.passed || excused_failures(t));
+    if outcome.result != "passed" && !findings_only {
+        return (verdict, Vec::new());
+    }
+    // The same report with its Warnings gone: if that holds, the Warnings were
+    // the only reason for the refusal.
+    let mut cleared = outcome.clone();
+    let mut left = review.clone();
+    left.left.warning = 0;
+    left.unfixed.retain(|f| f.level != FixLevel::Warning);
+    cleared.review = Some(left);
+    if findings_only {
+        cleared.result = "passed".to_string();
+        cleared.reason = None;
+    }
+    match judge_outcome(&cleared, phase_status, setup) {
+        Verdict::Approve { mut warnings } => {
+            let texts = warning_texts(review);
+            let mut all = texts.clone();
+            all.append(&mut warnings);
+            (Verdict::Approve { warnings: all }, texts)
+        }
+        Verdict::Refuse(_) => (verdict, Vec::new()),
+    }
 }
 
 /// Why a loop ended.
@@ -1814,6 +2012,9 @@ pub fn begin_with_limits(
     hooks: Hooks,
     limits: Limits,
 ) -> Result<(), String> {
+    if let Some(problem) = prompt_line_problem(&rec.host) {
+        return Err(problem);
+    }
     let console_dir = find_console_dir()?;
     let home = session_reader::console_home().ok_or("no home folder found")?;
     // A build that stopped earlier carries on in the same report.
@@ -2068,7 +2269,10 @@ fn start_phase(ctx: &Ctx, index: usize) -> Result<(), String> {
         rec.phase_started_at = Instant::now();
         rec.activity_checked = Instant::now();
         rec.last_activity = SystemTime::now();
-        let prompt = phase_prompt(&rec.spec, rec.phases[index].n, &rec.setup);
+        let prompt = with_prompt_line(
+            phase_prompt(&rec.spec, rec.phases[index].n, &rec.setup),
+            rec.host.prompt_line.as_deref(),
+        );
         let on = rec.phase_run(index).and_then(|run| {
             let word = run.strength?;
             Some((word, rec.strength_rows.get(word.word())?.clone()))
@@ -2120,6 +2324,7 @@ struct Snapshot {
     project: PathBuf,
     spec: String,
     setup: LoopSetup,
+    host: HostOptions,
     current: usize,
     phase_n: u32,
     sid: Option<String>,
@@ -2140,6 +2345,7 @@ fn take_snapshot(ctx: &Ctx) -> Option<Snapshot> {
             project: rec.project.clone(),
             spec: rec.spec.clone(),
             setup: rec.setup.clone(),
+            host: rec.host.clone(),
             current: rec.current,
             phase_n: rec.phases[rec.current].n,
             sid: rec.sid.clone(),
@@ -2519,10 +2725,10 @@ fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome>
         stop_loop(ctx, cause, line, &["resume", "fix"]);
         None
     };
-    let start = {
+    let (start, prompt_line) = {
         let guard = lock(&ctx.slot);
         let rec = guard.as_ref().filter(|r| r.run_id == ctx.run_id)?;
-        rec.phase_start.clone()
+        (rec.phase_start.clone(), rec.host.prompt_line.clone())
     };
     let Some(start) = start else {
         keep_output(
@@ -2543,6 +2749,7 @@ fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome>
             .home
             .join("loop-phase-rounds")
             .join(format!("{}-phase-{n}", ctx.run_id)),
+        prompt_line,
     };
     let end = phase_rounds::run_rounds(ctx, &input);
     match end {
@@ -2606,7 +2813,8 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
         .cloned()
         .unwrap_or(Value::Null);
     keep_report(ctx, &outcome, &entry);
-    let warnings = match judge_outcome(&outcome, &entry, &snap.setup) {
+    let (verdict, let_go) = judge_for_host(&outcome, &entry, &snap.setup, &snap.host);
+    let warnings = match verdict {
         Verdict::Refuse(why) => return refused(why),
         Verdict::Approve { warnings } => warnings,
     };
@@ -2770,6 +2978,12 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
         phase.status = PhaseStatus::Done;
         phase.commit = commit;
         phase.subject = Some(outcome.subject.clone());
+        if !let_go.is_empty() {
+            rec.warnings_left.push(PhaseWarnings {
+                phase: n,
+                warnings: let_go,
+            });
+        }
         let told = (rec.setup.notify_phases && !rec.setup.notify_url.is_empty()).then(|| {
             let tasks = &entry["tasks"];
             let done = PhaseDone {
@@ -3432,9 +3646,16 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
         }
     };
     ctx.agent.stop();
+    let line: String = one_line(&line).chars().take(200).collect();
     // The strip goes at once, so a new Start in the gap while this stop is
     // written is not hidden by this loop's late event.
-    (ctx.hooks.emit)(LoopStateEvent::ended());
+    (ctx.hooks.emit)(LoopStateEvent::ended_with(LoopEnded {
+        kind: EndKind::Stopped,
+        cause: Some(cause_word(&cause)),
+        phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
+        line: line.clone(),
+        warnings: rec.warnings_left.clone(),
+    }));
     let mut rec = rec;
     let at = rec.current;
     // A phase already built and recorded (Stop after this phase) adds only the
@@ -3447,7 +3668,6 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
     // started are the person's own. A file both of them changed is hidden here,
     // a known limit of comparing names.
     let uncommitted = uncommitted_files(&rec.project, &rec.own_dirty);
-    let line: String = one_line(&line).chars().take(200).collect();
     let mut entry = ReportEntry {
         at: report_time(),
         phase: rec.phases[at].n,
@@ -3692,6 +3912,13 @@ fn finish(ctx: &Ctx) {
     if let Some(reason) = notify(&rec.setup, &message).or_else(|| rec.notify_failure.clone()) {
         said = format!("{said}; {}", notify_failed(&reason));
     }
+    let ended = LoopEnded {
+        kind: EndKind::Finished,
+        cause: None,
+        phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
+        line: one_line(&said),
+        warnings: rec.warnings_left.clone(),
+    };
     let mut end = json!({
         "kind": "finished",
         "line": one_line(&said),
@@ -3710,7 +3937,7 @@ fn finish(ctx: &Ctx) {
             *guard = None;
         }
     }
-    (ctx.hooks.emit)(LoopStateEvent::ended());
+    (ctx.hooks.emit)(LoopStateEvent::ended_with(ended));
 }
 
 // ----------------------------------------------------- the files it writes
@@ -9175,5 +9402,680 @@ process.stdin.on("end", () =>
         });
         let read: LoopSetup = serde_json::from_value(full.clone()).unwrap();
         assert_eq!(serde_json::to_value(read).unwrap(), full);
+    }
+
+    // ------------------------------------------------ the host's options
+    //
+    // What a host program in the library (XSI) may set on one running loop:
+    // nothing by default, so the pinned tests above hold unchanged.
+
+    mod host_options {
+        use super::*;
+
+        /// The marker the tests put in the host's line.
+        const LINE: &str = "XSI-LINE-3f9: keep the change small";
+
+        /// What the judge says when a failed report's own review left findings.
+        fn findings_words(left: &str) -> String {
+            format!("the review left findings it had to fix ({left}). The agent said: Built it")
+        }
+
+        /// A loop on a fresh throwaway repo with Smart pick, best guess and no
+        /// extra review rounds, the way XSI runs one, and one phase left.
+        fn host_loop(name: &str, warnings_go_on: bool) -> (Ctx, PathBuf, PathBuf) {
+            let repo = throwaway_repo(name);
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            {
+                let mut guard = lock(&ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                rec.setup = LoopSetup {
+                    review_rounds: 0,
+                    ..LoopSetup::default()
+                };
+                rec.host.warnings_go_on = warnings_go_on;
+                rec.phases = vec![phase(2)];
+            }
+            (ctx, repo, home)
+        }
+
+        /// Keep every event the loop emits.
+        fn record_events(ctx: &mut Ctx) -> Arc<Mutex<Vec<LoopStateEvent>>> {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let kept = Arc::clone(&events);
+            ctx.hooks = Arc::new(Hooks {
+                emit: Box::new(move |event| lock(&kept).push(event)),
+                attention: Box::new(|| {}),
+            });
+            events
+        }
+
+        /// A whole Smart pick report, every field the console asks for.
+        fn full_report(phase: u32) -> Value {
+            json!({
+                "phase": phase,
+                "result": "passed",
+                "reason": null,
+                "summary": "Built it",
+                "subject": "Add the driver",
+                "tests": { "ran": true, "passed": true, "summary": "4 pass" },
+                "review": {
+                    "ran": true, "recheck": true,
+                    "left": { "critical": 0, "warning": 0, "suggestion": 0 },
+                    "triage": { "ran": true, "skipped": [] },
+                    "fixed": [], "unfixed": [],
+                },
+                "tasks": { "blocked": [], "assumed": [] },
+                "conflicts": [],
+                "decisions": [],
+            })
+        }
+
+        /// A failed report that left `warnings` Warnings (and `critical`
+        /// Criticals) unfixed, each named in its list.
+        fn left_report(phase: u32, critical: u32, warnings: u32) -> Value {
+            let mut report = full_report(phase);
+            report["result"] = json!("failed");
+            report["reason"] = json!("findings");
+            report["nextStep"] = json!("Read the leftover findings in work.txt");
+            report["review"]["left"] =
+                json!({ "critical": critical, "warning": warnings, "suggestion": 0 });
+            let mut unfixed = Vec::new();
+            for i in 0..critical {
+                unfixed.push(json!({ "level": "critical", "title": format!("Guard the input {i}"), "file": "work.txt" }));
+            }
+            for i in 0..warnings {
+                unfixed.push(json!({ "level": "warning", "title": format!("Close the handle {i}"), "file": "work.txt" }));
+            }
+            report["review"]["unfixed"] = json!(unfixed);
+            report
+        }
+
+        /// The problems the console's own rules (`loopOutcomeProblems` in
+        /// patches.mjs) find in `report` under this setup's `loopExpect`: a
+        /// report the console would refuse never reaches the driver.
+        fn console_problems(report: &Value, setup: &LoopSetup) -> Vec<String> {
+            let patches = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../src/web-console/patches.mjs")
+                .canonicalize()
+                .expect("patches.mjs");
+            let path = patches.to_string_lossy().replace('\\', "/");
+            let path = path.trim_start_matches("//?/").trim_start_matches('/');
+            let url = format!("file:///{path}");
+            let script = format!(
+                "import({url:?}).then((m) => {{ const [o, e] = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(m.loopOutcomeProblems(o, e))); }})"
+            );
+            let input = json!([report, expect_patch(setup)["loopExpect"]]).to_string();
+            let out = std::process::Command::new("node")
+                .args(["-e", &script, &input])
+                .output()
+                .expect("run node");
+            assert!(
+                out.status.success(),
+                "node failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice(&out.stdout).expect("a list of problems")
+        }
+
+        /// Post `report` as the phase's agent would: it must pass the console's
+        /// own checks first.
+        fn report_through_console(ctx: &Ctx, home: &Path, report: Value) {
+            let setup = lock(&ctx.slot).as_ref().unwrap().setup.clone();
+            assert_eq!(
+                console_problems(&report, &setup),
+                Vec::<String>::new(),
+                "the console would refuse {report}"
+            );
+            write_session(home, json!({ "loopOutcome": report }));
+        }
+
+        fn ended_detail(events: &Arc<Mutex<Vec<LoopStateEvent>>>) -> LoopEnded {
+            lock(events)
+                .iter()
+                .rev()
+                .find_map(|e| e.ended.clone())
+                .expect("a last event with its detail")
+        }
+
+        // -------------------------------------------- with nothing set
+
+        #[test]
+        fn a_new_record_holds_nothing_and_the_running_events_json_is_unchanged() {
+            let rec = record("specs/lunch", vec![phase(2), phase(3)]);
+            assert_eq!(rec.host, HostOptions::default());
+            assert_eq!(rec.host.prompt_line, None);
+            assert!(!rec.host.warnings_go_on);
+            assert!(rec.warnings_left.is_empty());
+            let mut json = serde_json::to_value(state_event(&rec)).unwrap();
+            assert!(json["startedAtMs"].is_u64());
+            json["startedAtMs"] = json!(0);
+            assert_eq!(
+                json,
+                json!({
+                    "running": true, "specName": "lunch", "phase": 2, "phases": 3,
+                    "phaseName": "P2", "previousPhase": null, "previousCommitted": false,
+                    "phaseRetried": false, "step": "Starting", "startedAtMs": 0,
+                    "retriesUsed": 0, "stopAfterPhase": false, "stopping": false,
+                    "canStopAfter": true, "strength": null, "model": null, "effort": null,
+                    "kind": "phases", "round": 0, "rounds": 0, "roundCounts": [],
+                    "stopAfterRound": false, "afterRounds": "",
+                })
+            );
+            // The plain last event says nothing more than before either.
+            let ended = serde_json::to_value(LoopStateEvent::ended()).unwrap();
+            assert!(ended.get("ended").is_none(), "{ended}");
+            assert_eq!(ended["running"], false);
+        }
+
+        #[test]
+        fn the_saved_setup_never_holds_the_hosts_options() {
+            let json = serde_json::to_value(LoopSetup::default()).unwrap();
+            for name in [
+                "host",
+                "promptLine",
+                "prompt_line",
+                "warningsGoOn",
+                "warnings_go_on",
+            ] {
+                assert!(json.get(name).is_none(), "{name} in {json}");
+            }
+            // A loop-setup.json that holds them anyway sets nothing.
+            let dir =
+                std::env::temp_dir().join(format!("plan2code-host-setup-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let project = dir.join("project");
+            let file = dir.join("loop-setup.json");
+            let mut entry = json.clone();
+            entry["promptLine"] = json!(LINE);
+            entry["warningsGoOn"] = json!(true);
+            entry["host"] = json!({ "promptLine": LINE, "warningsGoOn": true });
+            let mut projects = serde_json::Map::new();
+            projects.insert(fold_key(&project), entry);
+            std::fs::write(
+                &file,
+                json!({ "schema": 1, "projects": projects }).to_string(),
+            )
+            .unwrap();
+            let setup = read_setup_from(&file, &project).unwrap();
+            assert_eq!(serde_json::to_value(&setup).unwrap(), json);
+            let rec = RunningRecord::new(project, "specs/lunch".into(), setup, vec![phase(2)]);
+            assert_eq!(rec.host, HostOptions::default());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        // ------------------------------------------------ the extra line
+
+        #[test]
+        fn the_line_goes_after_one_blank_line_only_when_it_is_set() {
+            let prompt =
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2".to_string();
+            assert_eq!(with_prompt_line(prompt.clone(), None), prompt);
+            assert_eq!(with_prompt_line(prompt.clone(), Some("")), prompt);
+            assert_eq!(
+                with_prompt_line(prompt.clone(), Some(LINE)),
+                format!("{prompt}\n\n{LINE}")
+            );
+        }
+
+        #[test]
+        fn begin_refuses_a_line_with_a_break_or_over_500_characters() {
+            let with = |line: &str| HostOptions {
+                prompt_line: Some(line.to_string()),
+                warnings_go_on: false,
+            };
+            assert_eq!(prompt_line_problem(&HostOptions::default()), None);
+            assert_eq!(prompt_line_problem(&with(&"a".repeat(500))), None);
+            assert_eq!(
+                prompt_line_problem(&with(&"\u{e9}".repeat(500))),
+                None,
+                "characters, not bytes"
+            );
+            assert_eq!(
+                prompt_line_problem(&with(&"a".repeat(501))),
+                Some(
+                    "The extra prompt line is 501 characters long; at most 500 are allowed".into()
+                )
+            );
+            for broken in ["one\ntwo", "one\r\ntwo", "one\rtwo"] {
+                assert_eq!(
+                    prompt_line_problem(&with(broken)),
+                    Some("The extra prompt line must be one line: it holds a line break".into()),
+                    "{broken:?}"
+                );
+            }
+            // begin() says so before it starts or stores anything.
+            let dir =
+                std::env::temp_dir().join(format!("plan2code-host-begin-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (agent, _) = fake_agent_manager(&dir);
+            let slot: LoopSlot = Arc::new(Mutex::new(None));
+            for (line, why) in [
+                (
+                    "one\ntwo".to_string(),
+                    "The extra prompt line must be one line: it holds a line break",
+                ),
+                (
+                    "a".repeat(501),
+                    "The extra prompt line is 501 characters long; at most 500 are allowed",
+                ),
+            ] {
+                let mut rec = record("specs/lunch", vec![phase(2)]);
+                rec.host = with(&line);
+                let hooks = Hooks {
+                    emit: Box::new(|_| panic!("nothing is told for a refused start")),
+                    attention: Box::new(|| {}),
+                };
+                assert_eq!(
+                    begin(&slot, Arc::clone(&agent), rec, fake_agent_launch(), hooks),
+                    Err(why.to_string())
+                );
+                assert!(lock(&slot).is_none(), "no loop was stored");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// Everything the agents printed, escape sequences and carriage
+        /// returns taken out.
+        fn plain_output(seen: &Arc<Mutex<String>>) -> String {
+            let text = lock(seen).clone();
+            let mut out = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\u{1b}' => match chars.next() {
+                        Some('[') => {
+                            for c in chars.by_ref() {
+                                if ('@'..='~').contains(&c) {
+                                    break;
+                                }
+                            }
+                        }
+                        Some(']') => {
+                            while let Some(c) = chars.next() {
+                                if c == '\u{7}' {
+                                    break;
+                                }
+                                if c == '\u{1b}' && chars.peek() == Some(&'\\') {
+                                    chars.next();
+                                    break;
+                                }
+                            }
+                        }
+                        _ => {}
+                    },
+                    '\r' => {}
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+
+        #[test]
+        fn the_line_ends_each_phase_prompt_and_each_round_prompt_once() {
+            if !harness_ready("host line in every prompt") {
+                return;
+            }
+            let repo = throwaway_repo("host-line-prompts");
+            let (ctx, home, seen) = running_loop_seen(&repo, quick_limits());
+            lock(&ctx.slot).as_mut().unwrap().host.prompt_line = Some(LINE.to_string());
+            // Wide, so the terminal never wraps a long prompt.
+            ctx.agent.resize(2000, 40).unwrap();
+            start_phase(&ctx, 0).unwrap();
+            wait_for_generations(&seen, 1);
+            lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+            finish_phase_tasks(&repo, 2);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+            let player = play_rounds_heard(
+                &ctx,
+                &seen,
+                vec![
+                    (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                    (1, "fixer", round_json(1, "fixer", 0, 1)),
+                    (2, "reviewer", round_json(2, "reviewer", 0, 0)),
+                ],
+            );
+            assert!(tick(&ctx), "the clean round 2 lets the phase pass");
+            player.join().unwrap();
+            // The four of this phase, then the next phase's start.
+            wait_for_generations(&seen, 5);
+            let rounds = ctx
+                .home
+                .join("loop-phase-rounds")
+                .join(format!("{}-phase-2", ctx.run_id))
+                .display()
+                .to_string();
+            // Each start's text, from its ARGS to the next start's.
+            let output = plain_output(&seen);
+            let starts: Vec<&str> = output.split("ARGS ").skip(1).collect();
+            assert_eq!(starts.len(), 5, "{output}");
+            let heads: Vec<String> = starts
+                .iter()
+                .map(|text| {
+                    assert_eq!(text.matches(LINE).count(), 1, "the line once in {text:?}");
+                    let head = text.split(LINE).next().unwrap();
+                    head.split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .replace('"', "")
+                        .replace(&rounds, "<rounds>")
+                        .replace('\\', "/")
+                })
+                .collect();
+            assert_eq!(
+                heads,
+                [
+                    "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+                    "/plan2code-review --web --loop --round 1 --role reviewer --scope-file <rounds>/round-1-reviewer-t0/scope.md",
+                    "/plan2code-review --web --loop --round 1 --role fixer --scope-file <rounds>/round-1-fixer-t0/scope.md",
+                    "/plan2code-review --web --loop --round 2 --role reviewer --scope-file <rounds>/round-2-reviewer-t0/scope.md",
+                    "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 3 --fix critical,warning,suggestion",
+                ]
+            );
+            end_the_test(&ctx);
+        }
+
+        // ------------------------------------------------ the Warning rule
+
+        fn verdict_of(
+            report: &Value,
+            status: &Value,
+            setup: &LoopSetup,
+            on: bool,
+        ) -> (Verdict, Vec<String>) {
+            let outcome: Outcome = serde_json::from_value(report.clone()).unwrap();
+            let host = HostOptions {
+                prompt_line: None,
+                warnings_go_on: on,
+            };
+            judge_for_host(&outcome, status, setup, &host)
+        }
+
+        #[test]
+        fn the_rule_lets_only_leftover_warnings_go_on_and_judge_outcome_keeps_its_answers() {
+            let smart = LoopSetup {
+                review_rounds: 0,
+                ..LoopSetup::default()
+            };
+            let clean = status(4, 0, 0, 0);
+            let texts = vec![
+                "Warning left: Close the handle 0 (work.txt)".to_string(),
+                "Warning left: Close the handle 1 (work.txt)".to_string(),
+            ];
+            let two = left_report(2, 0, 2);
+
+            // Off: exactly judge_outcome's answer.
+            let off = verdict_of(&two, &clean, &smart, false);
+            assert_eq!(off, (Verdict::Refuse(findings_words("2 Warning")), vec![]));
+            let outcome: Outcome = serde_json::from_value(two.clone()).unwrap();
+            assert_eq!(off.0, judge_outcome(&outcome, &clean, &smart));
+
+            // On: a failed report whose only leftovers are Warnings goes on.
+            assert_eq!(
+                verdict_of(&two, &clean, &smart, true),
+                (
+                    Verdict::Approve {
+                        warnings: texts.clone()
+                    },
+                    texts.clone()
+                )
+            );
+            // A passed report with a leftover Warning too (the console refuses
+            // one under a loop that fixes Warnings, so only the judge sees it).
+            let mut passed = full_report(2);
+            passed["review"] = two["review"].clone();
+            assert_eq!(
+                verdict_of(&passed, &clean, &smart, true),
+                (
+                    Verdict::Approve {
+                        warnings: texts.clone()
+                    },
+                    texts.clone()
+                )
+            );
+            // A count above the list is a plain line each; Suggestions follow.
+            let mut more = two.clone();
+            more["review"]["left"] = json!({ "critical": 0, "warning": 3, "suggestion": 1 });
+            let (verdict, let_go) = verdict_of(&more, &clean, &smart, true);
+            let mut three = texts.clone();
+            three.push("Warning left: not named in the report".into());
+            assert_eq!(let_go, three);
+            let mut shown = three.clone();
+            shown.push("1 Suggestion left unfixed".into());
+            assert_eq!(verdict, Verdict::Approve { warnings: shown });
+
+            // Everything else still refuses, in judge_outcome's words.
+            let refused = |report: &Value, status: &Value, why: &str| {
+                assert_eq!(
+                    verdict_of(report, status, &smart, true),
+                    (Verdict::Refuse(why.to_string()), vec![]),
+                    "{report}"
+                );
+            };
+            refused(
+                &left_report(2, 1, 1),
+                &clean,
+                &findings_words("1 Critical / 1 Warning"),
+            );
+            let mut critical_passed = full_report(2);
+            critical_passed["review"] = left_report(2, 1, 1)["review"].clone();
+            refused(
+                &critical_passed,
+                &clean,
+                "1 Critical / 1 Warning left after the re-check",
+            );
+            let mut failing = two.clone();
+            failing["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused(&failing, &clean, &findings_words("2 Warning"));
+            let mut tests_failed = two.clone();
+            tests_failed["reason"] = json!("tests");
+            refused(
+                &tests_failed,
+                &clean,
+                "its tests failed. The agent said: Built it",
+            );
+            let mut no_tests = two.clone();
+            no_tests["tests"] = Value::Null;
+            refused(&no_tests, &clean, &findings_words("2 Warning"));
+            let mut conflict = two.clone();
+            conflict["conflicts"] = json!(["The spec names a file that is gone"]);
+            refused(&conflict, &clean, &findings_words("2 Warning"));
+            refused(&two, &status(3, 1, 1, 0), &findings_words("2 Warning"));
+            refused(&two, &status(3, 0, 1, 0), &findings_words("2 Warning"));
+            refused(
+                &passed,
+                &status(3, 0, 1, 0),
+                "the spec disagrees: 0 blocked, 1 still open",
+            );
+            let mut skipped = two.clone();
+            skipped["review"]["triage"]["skipped"] = json!([
+                { "level": "critical", "title": "Guard the input", "file": "work.txt", "reason": "Out of scope" }
+            ]);
+            refused(&skipped, &clean, &findings_words("2 Warning"));
+            let mut skipped_passed = passed.clone();
+            skipped_passed["review"]["triage"] = skipped["review"]["triage"].clone();
+            refused(&skipped_passed, &clean, "1 Critical skipped by the triage");
+            let mut no_review = two.clone();
+            no_review["review"]["ran"] = json!(false);
+            refused(&no_review, &clean, &findings_words("2 Warning"));
+            // An approval needs no rule.
+            assert_eq!(
+                verdict_of(&full_report(2), &clean, &smart, true),
+                (Verdict::Approve { warnings: vec![] }, vec![])
+            );
+        }
+
+        #[test]
+        fn with_the_rule_on_a_phase_left_with_warnings_commits_and_says_so_at_the_end() {
+            if !harness_ready("warning rule passes") {
+                return;
+            }
+            let (mut ctx, repo, home) = host_loop("host-warnings-pass", true);
+            let posts = record_posts(&mut ctx);
+            let events = record_events(&mut ctx);
+            finish_phase_tasks(&repo, 2);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            report_through_console(&ctx, &home, left_report(2, 0, 2));
+            assert!(!tick(&ctx), "the last phase ends the loop");
+            assert_eq!(
+                last_commit(&repo),
+                (
+                    "specs/lunch/overview.md\nspecs/lunch/phase-2.md\nwork.txt".to_string(),
+                    "Add the driver\n\nAI Assisted".to_string()
+                )
+            );
+            let texts = vec![
+                "Warning left: Close the handle 0 (work.txt)".to_string(),
+                "Warning left: Close the handle 1 (work.txt)".to_string(),
+            ];
+            // The phase's report entry carries them as today's warnings: the
+            // finished build's summary shows them under the phase.
+            let summary = std::fs::read_dir(repo.join("specs/lunch"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("LOOP-SUMMARY-")
+                })
+                .expect("a summary");
+            let summary = std::fs::read_to_string(summary).unwrap();
+            for text in &texts {
+                assert!(summary.contains(text.as_str()), "{text} in {summary}");
+            }
+            let detail = ended_detail(&events);
+            assert_eq!(
+                detail,
+                LoopEnded {
+                    kind: EndKind::Finished,
+                    cause: None,
+                    phase: 2,
+                    line: "The 1 phase is built".into(),
+                    warnings: vec![PhaseWarnings {
+                        phase: 2,
+                        warnings: texts.clone()
+                    }],
+                }
+            );
+            assert_eq!(
+                serde_json::to_value(&detail).unwrap(),
+                json!({
+                    "kind": "finished", "phase": 2, "line": "The 1 phase is built",
+                    "warnings": [{ "phase": 2, "warnings": texts }],
+                })
+            );
+            assert_eq!(end_patches(&posts).len(), 1);
+            end_the_test(&ctx);
+        }
+
+        /// One case the rule must still refuse, run as a real phase: nothing is
+        /// committed and the end says why.
+        fn refused_case(
+            name: &str,
+            on: bool,
+            report: Value,
+            prepare: impl FnOnce(&Path),
+            line: &str,
+        ) {
+            let (mut ctx, repo, home) = host_loop(name, on);
+            let _posts = record_posts(&mut ctx);
+            let events = record_events(&mut ctx);
+            let head = git_in(&repo, &["rev-parse", "HEAD"]);
+            finish_phase_tasks(&repo, 2);
+            prepare(&repo);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            report_through_console(&ctx, &home, report);
+            assert!(!tick(&ctx), "{name}: the phase stops");
+            assert_eq!(
+                git_in(&repo, &["rev-parse", "HEAD"]),
+                head,
+                "{name}: no commit"
+            );
+            assert_eq!(
+                ended_detail(&events),
+                LoopEnded {
+                    kind: EndKind::Stopped,
+                    cause: Some("refused"),
+                    phase: 2,
+                    line: line.to_string(),
+                    warnings: vec![],
+                },
+                "{name}"
+            );
+            assert_eq!(last_entry_saved(&home, &repo).line, line, "{name}");
+            end_the_test(&ctx);
+        }
+
+        /// Rewrite Task 2.2's mark in the throwaway phase file.
+        fn mark_task(repo: &Path, mark: &str) {
+            let file = repo.join("specs/lunch/phase-2.md");
+            let text = std::fs::read_to_string(&file).unwrap();
+            std::fs::write(
+                &file,
+                text.replace("- [x] **Task 2.2:**", &format!("- {mark} **Task 2.2:**")),
+            )
+            .unwrap();
+        }
+
+        #[test]
+        fn with_the_rule_on_a_critical_failed_tests_or_open_work_still_refuse() {
+            if !harness_ready("warning rule refuses") {
+                return;
+            }
+            let stopped = |left: &str| format!("Phase 2 stopped: {}", findings_words(left));
+            refused_case(
+                "host-rule-off",
+                false,
+                left_report(2, 0, 1),
+                |_| {},
+                &stopped("1 Warning"),
+            );
+            refused_case(
+                "host-critical",
+                true,
+                left_report(2, 1, 1),
+                |_| {},
+                &stopped("1 Critical / 1 Warning"),
+            );
+            let mut failing = left_report(2, 0, 1);
+            failing["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused_case(
+                "host-tests-failing",
+                true,
+                failing,
+                |_| {},
+                &stopped("1 Warning"),
+            );
+            let mut tests = left_report(2, 0, 1);
+            tests["reason"] = json!("tests");
+            tests["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused_case(
+                "host-tests-reason",
+                true,
+                tests,
+                |_| {},
+                "Phase 2 stopped: its tests failed. The agent said: Built it",
+            );
+            refused_case(
+                "host-blocked",
+                true,
+                left_report(2, 0, 1),
+                |repo| mark_task(repo, "[!]"),
+                &stopped("1 Warning"),
+            );
+            refused_case(
+                "host-open",
+                true,
+                left_report(2, 0, 1),
+                |repo| mark_task(repo, "[ ]"),
+                &stopped("1 Warning"),
+            );
+            let mut skipped = left_report(2, 0, 1);
+            skipped["review"]["triage"]["skipped"] = json!([
+                { "level": "critical", "title": "Guard the input", "file": "work.txt", "reason": "Out of scope" }
+            ]);
+            refused_case("host-skipped", true, skipped, |_| {}, &stopped("1 Warning"));
+        }
     }
 }

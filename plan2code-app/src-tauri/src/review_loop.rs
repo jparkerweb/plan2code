@@ -569,6 +569,7 @@ pub fn review_state_event(run: &ReviewRun) -> LoopStateEvent {
         model: row.map(|r| r.model.clone()),
         effort: row.and_then(|r| r.effort.clone()),
         kind: "rounds",
+        ended: None,
         round: shown,
         rounds: run.cap,
         round_counts: run
