@@ -96,6 +96,9 @@ pub enum Signal {
 /// `failed`): `None` means the call is not offered yet, and gets 404.
 pub type Handler = Arc<dyn Fn(&Request) -> Option<(u16, Value)> + Send + Sync>;
 
+/// Answers a run's `check` call (the guard): given the run, the answer.
+pub type Checker = Arc<dyn Fn(&str) -> Value + Send + Sync>;
+
 /// The two keys a run gets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunKeys {
@@ -119,6 +122,7 @@ struct Shared {
     key: String,
     keys: Mutex<Keys>,
     handler: Mutex<Option<Handler>>,
+    checker: Mutex<Option<Checker>>,
 }
 
 pub struct Door {
@@ -294,6 +298,11 @@ impl Shared {
             lock(&self.keys).signals.insert(run.clone(), signal);
             return (200, json!({ "ok": true, "saved": true }));
         }
+        if let (Call::Check, Caller::Check(run)) = (call, &caller) {
+            if let Some(checker) = lock(&self.checker).clone() {
+                return (200, checker(run));
+            }
+        }
         let handler = lock(&self.handler).clone();
         let request = Request { call, caller, body };
         handler
@@ -312,6 +321,7 @@ impl Door {
             key: random_key(),
             keys: Mutex::new(Keys::default()),
             handler: Mutex::new(None),
+            checker: Mutex::new(None),
         });
         let serving = Arc::clone(&shared);
         thread::spawn(move || {
@@ -377,6 +387,11 @@ impl Door {
         *lock(&self.shared.handler) = Some(handler);
     }
 
+    /// Answer every run's `check` call with `checker` (the guard).
+    pub fn set_checker(&self, checker: Checker) {
+        *lock(&self.shared.checker) = Some(checker);
+    }
+
     /// Write the port and the door's own key to `file` (through a temporary
     /// file, so a reader never sees half of it).
     pub fn write_file(&self, file: &Path) -> std::io::Result<()> {
@@ -396,10 +411,7 @@ impl Door {
     }
 }
 
-/// `~/.plan2code/xsi/`, where XSI keeps everything.
-pub fn xsi_home() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".plan2code").join("xsi"))
-}
+pub use crate::store::xsi_home;
 
 /// `door.json` in XSI's folder.
 pub fn door_file(home: &Path) -> PathBuf {
@@ -634,6 +646,76 @@ mod tests {
             )
             .0,
             3
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_check_runs_through_the_door_from_a_key_file_with_spaces() {
+        let home = std::env::temp_dir().join(format!("xsi check home {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let door = Door::start().unwrap();
+        let good = door.open_run("good");
+        let bad = door.open_run("bad");
+        door.set_checker(Arc::new(|run: &str| {
+            if run == "good" {
+                json!({ "ok": true, "passed": true, "line": "XSI check passed." })
+            } else {
+                json!({ "ok": true, "passed": false, "line": "XSI check: .env looks like an environment file by its name.\nNothing may be committed." })
+            }
+        }));
+        let script = install_tool(&home).unwrap();
+        let good_file =
+            crate::guard::write_check_file(&home, "good", &door.url(), &good.check).unwrap();
+        let bad_file =
+            crate::guard::write_check_file(&home, "bad", &door.url(), &bad.check).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&good_file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // Run as the loop runs its quick check: through cmd /C or sh -c.
+        let folder = home.join("a copy");
+        std::fs::create_dir_all(&folder).unwrap();
+        let limit = Duration::from_secs(60);
+        let run = plan2code_app_lib::loop_tools::quick_check(
+            &folder,
+            &crate::guard::check_command(&script, &good_file),
+            limit,
+        );
+        assert!(run.ok, "{}", run.output);
+        assert_eq!(run.output.trim(), "XSI check passed.");
+        let run = plan2code_app_lib::loop_tools::quick_check(
+            &folder,
+            &crate::guard::check_command(&script, &bad_file),
+            limit,
+        );
+        assert_eq!(run.code, Some(1), "{}", run.output);
+        assert_eq!(run.output.trim().lines().count(), 1, "{}", run.output);
+        assert!(run.output.contains(".env"), "{}", run.output);
+        // An agent key in the file is refused, and no file at all is no pass.
+        let wrong =
+            crate::guard::write_check_file(&home, "wrong", &door.url(), &good.agent).unwrap();
+        assert_eq!(tool(&home, &["check", &wrong.to_string_lossy()], &[]).0, 1);
+        assert_eq!(
+            tool(
+                &home,
+                &["check", &home.join("none.json").to_string_lossy()],
+                &[]
+            )
+            .0,
+            1
+        );
+        assert_eq!(tool(&home, &["check"], &[]).0, 2);
+        // The agent's own variables play no part.
+        let env = [
+            ("XSI_DOOR", "http://127.0.0.1:1"),
+            ("XSI_KEY", good.check.as_str()),
+        ];
+        assert_eq!(
+            tool(&home, &["check", &good_file.to_string_lossy()], &env).0,
+            0
         );
         let _ = std::fs::remove_dir_all(&home);
     }

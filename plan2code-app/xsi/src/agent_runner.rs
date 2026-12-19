@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, Weak};
 use std::thread;
@@ -286,22 +285,17 @@ pub fn custom_for(
 /* ----------------------------------------------------------- read-only guard */
 
 fn git_in(folder: &Path, index: Option<&Path>, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(folder).args(args);
+    let mut options = crate::git::Options::default();
     if let Some(index) = index {
-        command.env("GIT_INDEX_FILE", index);
+        options = options.with_index(index);
     }
-    let out = command
-        .output()
-        .map_err(|e| format!("git did not run: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    match crate::git::git_with(folder, args, &options) {
+        Ok(out) => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
+        Err(error @ crate::git::GitError::Failed { .. }) => {
+            Err(format!("git {} failed: {}", args.join(" "), error.stderr()))
+        }
+        Err(error) => Err(error.to_string()),
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// The folder's state before a read-only step: everything is put back
@@ -321,7 +315,7 @@ pub struct ReadOnlyGuard {
 /// A temporary tree of the folder's files, written through an index of its own
 /// so the folder's index is never touched. The index starts as a copy of the
 /// folder's, so git hashes only the files that changed.
-fn files_tree(folder: &Path) -> Result<String, String> {
+pub fn files_tree(folder: &Path) -> Result<String, String> {
     let index = std::env::temp_dir().join(format!(
         "xsi-guard-{}-{}.index",
         std::process::id(),
@@ -377,36 +371,17 @@ fn clear_hidden_bits(folder: &Path, index: &Path) -> Result<(), String> {
 
 /// `git update-index <flag>` for `paths` in `index`, the paths sent on stdin.
 fn unmark(folder: &Path, index: &Path, flag: &str, paths: &[&str]) -> Result<(), String> {
-    use std::io::Write;
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args(["update-index", flag, "-z", "--stdin"])
-        .env("GIT_INDEX_FILE", index)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("git did not run: {e}"))?;
-    {
-        let mut stdin = child.stdin.take().ok_or("git took no input")?;
-        for path in paths {
-            stdin
-                .write_all(path.as_bytes())
-                .and_then(|_| stdin.write_all(b"\0"))
-                .map_err(|e| format!("git update-index: {e}"))?;
-        }
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
     }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("git did not run: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git update-index {flag} failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(())
+    let options = crate::git::Options::default()
+        .with_index(index)
+        .with_stdin(input);
+    crate::git::git_with(folder, &["update-index", flag, "-z", "--stdin"], &options)
+        .map(|_| ())
+        .map_err(|error| format!("git update-index {flag} failed: {error}"))
 }
 
 /// Record `folder`'s state before a read-only step.
@@ -452,21 +427,17 @@ impl ReadOnlyGuard {
                 if status.starts_with('A') {
                     std::fs::remove_file(&target).map_err(|e| format!("{path}: {e}"))?;
                 } else {
-                    let blob = Command::new("git")
-                        .arg("-C")
-                        .arg(folder)
-                        // With the folder's own filters and line endings, as
-                        // the file was on disk, not as git stores it.
-                        .args([
+                    // With the folder's own filters and line endings, as the
+                    // file was on disk, not as git stores it.
+                    let blob = crate::git::git(
+                        folder,
+                        &[
                             "cat-file",
                             "--filters",
                             &format!("{}:{path}", self.files_tree),
-                        ])
-                        .output()
-                        .map_err(|e| e.to_string())?;
-                    if !blob.status.success() {
-                        return Err(format!("{path} could not be read back"));
-                    }
+                        ],
+                    )
+                    .map_err(|_| format!("{path} could not be read back"))?;
                     if let Some(dir) = target.parent() {
                         let _ = std::fs::create_dir_all(dir);
                     }
@@ -685,9 +656,17 @@ pub struct RunningJob {
     stop: Arc<AtomicBool>,
     reminded: AtomicBool,
     put_back: Mutex<Result<Vec<String>, String>>,
+    /// The reason the agent gave with `done`.
+    said: Mutex<Option<String>>,
 }
 
 impl RunningJob {
+    /// The reason the agent gave with `done`, once it said it. A read-only
+    /// helper (the challenger) answers through it.
+    pub fn done_reason(&self) -> Option<String> {
+        self.said.lock().ok().and_then(|s| s.clone())
+    }
+
     /// What the agent shows, for the window.
     pub fn screen(&self) -> &Arc<Screen> {
         &self.screen
@@ -713,6 +692,11 @@ impl RunningJob {
         self.manager.is_active()
     }
 
+    /// The agent's process id (its process group's on macOS and Linux).
+    pub fn process_id(&self) -> Option<u32> {
+        self.manager.process_id()
+    }
+
     /// For a read-only step: the files the guard put back, or why they could
     /// not be. Empty until `wait_for` returns.
     pub fn put_back(&self) -> Result<Vec<String>, String> {
@@ -720,6 +704,86 @@ impl RunningJob {
             .lock()
             .map(|p| p.clone())
             .unwrap_or_else(|_| Ok(Vec::new()))
+    }
+}
+
+/* ---------------------------------------------- an agent left over */
+
+/// `agent.json` in a run's folder: the process group of the agent going, so
+/// a copy of XSI started after a crash can end what is left of it. On
+/// Windows the agents die with XSI, and nothing is written.
+const PROCESS_FILE: &str = "agent.json";
+
+/// When a process started, as `ps` says it: with the id, it tells a left-over
+/// agent from a process that got the same id later.
+#[cfg(unix)]
+fn started_at(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !text.is_empty()).then_some(text)
+}
+
+/// Note the agent's process group in `run_dir`.
+pub fn note_process(run_dir: &Path, pid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        let started = started_at(pid).unwrap_or_default();
+        let _ = std::fs::create_dir_all(run_dir);
+        let _ = std::fs::write(
+            run_dir.join(PROCESS_FILE),
+            serde_json::json!({ "pid": pid, "started": started }).to_string(),
+        );
+    }
+    #[cfg(not(unix))]
+    let _ = (run_dir, pid);
+}
+
+/// The agent ended: nothing is left over.
+pub fn forget_process(run_dir: &Path) {
+    let _ = std::fs::remove_file(run_dir.join(PROCESS_FILE));
+}
+
+/// End what is left of the agent `run_dir` notes, when it is still the same
+/// process group: hang up, then kill what remains. Returns what was done, in
+/// words, when anything was.
+pub fn end_left_over(run_dir: &Path) -> Option<String> {
+    let file = run_dir.join(PROCESS_FILE);
+    let text = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(&file);
+    #[cfg(unix)]
+    {
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let pid = u32::try_from(value.get("pid")?.as_u64()?).ok()?;
+        let saved = value.get("started")?.as_str()?.to_string();
+        // Only the very process that was noted: an id given to something
+        // else since is never signalled.
+        if saved.is_empty() || started_at(pid).as_deref() != Some(saved.as_str()) {
+            return None;
+        }
+        let group = -(pid as i32);
+        // SAFETY: plain signals to the noted agent's own process group.
+        unsafe { libc::kill(group, libc::SIGHUP) };
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while unsafe { libc::kill(group, 0) } == 0 {
+            if std::time::Instant::now() >= deadline {
+                unsafe { libc::kill(group, libc::SIGKILL) };
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Some(format!(
+            "An agent left over from before (process group {pid}) was ended."
+        ))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = text;
+        None
     }
 }
 
@@ -823,6 +887,7 @@ pub fn start_with(
         stop: Arc::new(AtomicBool::new(false)),
         reminded: AtomicBool::new(false),
         put_back: Mutex::new(Ok(Vec::new())),
+        said: Mutex::new(None),
     })
 }
 
@@ -843,6 +908,19 @@ impl RunningJob {
             Local::now(),
         )
         .map(|(message, until)| Outcome::AtLimit { message, until })
+    }
+
+    /// The outcome a signal stands for; a `done` reason is kept.
+    fn heard(&self, signal: Signal) -> Outcome {
+        match signal {
+            Signal::Done(reason) => {
+                if let Ok(mut said) = self.said.lock() {
+                    *said = Some(reason);
+                }
+                Outcome::Done
+            }
+            Signal::Failed(reason) => Outcome::Failed(reason),
+        }
     }
 
     fn end(&self, outcome: Outcome) -> Outcome {
@@ -869,10 +947,7 @@ pub fn wait_for(job: &RunningJob, timing: &Timing) -> Outcome {
             return job.end(Outcome::Stopped);
         }
         if let Some(signal) = job.ctx.door.take_signal(&job.ctx.run) {
-            return job.end(match signal {
-                Signal::Done(_) => Outcome::Done,
-                Signal::Failed(reason) => Outcome::Failed(reason),
-            });
+            return job.end(job.heard(signal));
         }
         match job.manager.snapshot().state {
             AgentState::Running => {}
@@ -880,10 +955,7 @@ pub fn wait_for(job: &RunningJob, timing: &Timing) -> Outcome {
                 // A signal sent just before the agent quit still counts.
                 thread::sleep(timing.poll);
                 if let Some(signal) = job.ctx.door.take_signal(&job.ctx.run) {
-                    return job.end(match signal {
-                        Signal::Done(_) => Outcome::Done,
-                        Signal::Failed(reason) => Outcome::Failed(reason),
-                    });
+                    return job.end(job.heard(signal));
                 }
                 if let Some(at_limit) = job.limit_now() {
                     return job.end(at_limit);
@@ -1184,6 +1256,7 @@ pub(crate) mod fake_agent_tests {
     use super::*;
     use crate::agent_entry::Trust;
     use crate::door::install_tool;
+    use std::process::Command;
     use std::sync::MutexGuard;
     use std::time::Instant;
 
@@ -1338,9 +1411,12 @@ pub(crate) mod fake_agent_tests {
         wait_text(&job, "ENV XSI_TEST_EXTRA=yes");
         say(&job, "ENV GIT_TERMINAL_PROMPT");
         wait_text(&job, "ENV GIT_TERMINAL_PROMPT=0");
+        assert_eq!(job.done_reason(), None);
         say(&job, "SIGNAL done all built");
         assert_eq!(wait_for(&job, &short()), Outcome::Done);
         assert!(!job.is_running());
+        // The reason it gave is kept, for a helper that answers through it.
+        assert_eq!(job.done_reason().as_deref(), Some("all built"));
         // Everything it showed is in the run's screen file.
         let raw = std::fs::read_to_string(s.dir.join("run/screens/build.raw")).unwrap();
         assert!(raw.contains("FAKE-AGENT ready"));

@@ -7,7 +7,10 @@ use std::sync::Arc;
 use plan2code_app_lib::log;
 use plan2code_xsi_lib::agent_runner;
 use plan2code_xsi_lib::door::{self, Door};
+use plan2code_xsi_lib::guard::{self, CheckJobs};
 use plan2code_xsi_lib::lifecycle::{self, Answer, Ask};
+use plan2code_xsi_lib::run::answers::{self, Desk};
+use plan2code_xsi_lib::scheduler::{self, RealAgents, RunTiming, Scheduler, Shared};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
@@ -15,6 +18,10 @@ use tauri::{AppHandle, Manager};
 const MAIN_WINDOW: &str = "main";
 /// Start with the window hidden: the start-at-sign-in entry passes it.
 const HIDDEN: &str = "--hidden";
+/// Add a project from a `project.json` and end: `--add-project <file>`.
+const ADD_PROJECT: &str = "--add-project";
+/// Take one run of a project with no window and end: `--run <project>`.
+const RUN_ONE: &str = "--run";
 
 /// Brings the window up. A missing window is not an error: this also runs when
 /// a second copy starts, at any moment of this one's life.
@@ -94,8 +101,12 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 /// The local door while XSI runs, and the `door.json` that names it.
 struct OpenDoor {
-    _door: Arc<Door>,
+    door: Arc<Door>,
     file: Option<PathBuf>,
+    /// The runs whose quick checks the guard answers.
+    checks: Arc<CheckJobs>,
+    /// The runs whose questions and challenges the door answers.
+    desk: Arc<Desk>,
 }
 
 /// Start the local door, write `door.json` and put `xsi.mjs` in place. A
@@ -121,13 +132,125 @@ fn open_door() -> Option<OpenDoor> {
             log::line(&format!("XSI: door.json could not be written: {error}"));
         }
     }
-    Some(OpenDoor { _door: door, file })
+    let checks = Arc::new(CheckJobs::default());
+    guard::connect(&door, Arc::clone(&checks));
+    let desk = Arc::new(Desk::default());
+    answers::connect(&door, Arc::clone(&desk));
+    Some(OpenDoor {
+        door,
+        file,
+        checks,
+        desk,
+    })
+}
+
+/// The scheduler on the open door: the line read from `line.json`, so runs
+/// that were going wait to carry on.
+fn scheduler_for(open: &OpenDoor) -> Result<Arc<Scheduler>, String> {
+    let home = door::xsi_home().ok_or("XSI's folder is not known.")?;
+    let clock: Arc<dyn plan2code_xsi_lib::clock::Clock> =
+        Arc::new(plan2code_xsi_lib::clock::SystemClock);
+    let line = plan2code_xsi_lib::line::LineBook::open(&home, Arc::clone(&clock))
+        .map_err(|e| e.to_string())?;
+    Ok(Scheduler::new(Shared {
+        home: home.clone(),
+        clock,
+        line: Arc::new(line),
+        door: Arc::clone(&open.door),
+        jobs: Arc::clone(&open.checks),
+        desk: Arc::clone(&open.desk),
+        agents: Arc::new(RealAgents {
+            home,
+            door: Arc::clone(&open.door),
+        }),
+        skills: Default::default(),
+        timing: RunTiming::default(),
+        build: Default::default(),
+    }))
+}
+
+/// Whether another copy of XSI answers at the door `door.json` names.
+fn xsi_is_running() -> bool {
+    let Some(home) = door::xsi_home() else {
+        return false;
+    };
+    let port = std::fs::read_to_string(door::door_file(&home))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("port").and_then(serde_json::Value::as_u64))
+        .and_then(|port| u16::try_from(port).ok());
+    port.is_some_and(|port| {
+        std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            std::time::Duration::from_millis(500),
+        )
+        .is_ok()
+    })
+}
+
+/// The value after `flag` on the command line.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|arg| arg == flag)
+        .and_then(|at| args.get(at + 1).cloned())
+}
+
+/// The command line way in, for trials and tests; the window never uses it.
+/// `None` when the command line asks for neither.
+fn command_line(args: &[String]) -> Option<i32> {
+    if let Some(file) = flag_value(args, ADD_PROJECT) {
+        let Some(home) = door::xsi_home() else {
+            eprintln!("XSI's folder is not known.");
+            return Some(1);
+        };
+        return Some(
+            match scheduler::add_project_file(&home, std::path::Path::new(&file)) {
+                Ok(name) => {
+                    println!("Added the project as {name}.");
+                    0
+                }
+                Err(why) => {
+                    eprintln!("{why}");
+                    1
+                }
+            },
+        );
+    }
+    let project = flag_value(args, RUN_ONE)?;
+    if xsi_is_running() {
+        eprintln!(
+            "XSI is running already: quit it first, so two copies never take runs from one line."
+        );
+        return Some(1);
+    }
+    let Some(open) = open_door() else {
+        eprintln!("The local door did not open, so no run can start.");
+        return Some(1);
+    };
+    let code = match scheduler_for(&open).and_then(|s| scheduler::run_one(&s, &project)) {
+        Ok(outcome) => {
+            println!("{outcome:?}");
+            0
+        }
+        Err(why) => {
+            eprintln!("{why}");
+            1
+        }
+    };
+    if let Some(file) = &open.file {
+        door::remove_door_file(file);
+    }
+    Some(code)
 }
 
 fn main() {
-    let hidden = std::env::args().any(|arg| arg == HIDDEN);
+    let args: Vec<String> = std::env::args().collect();
+    let hidden = args.iter().any(|arg| arg == HIDDEN);
     // Nothing of the session XSI was started from reaches the agents it starts.
     agent_runner::scrub_inherited_env();
+    if let Some(code) = command_line(&args) {
+        std::process::exit(code);
+    }
 
     tauri::Builder::default()
         // First, so a second copy ends before anything else starts in it.
@@ -141,6 +264,12 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             if let Some(open) = open_door() {
+                match scheduler_for(&open) {
+                    Ok(scheduler) => {
+                        std::thread::spawn(move || scheduler.run(|_| false));
+                    }
+                    Err(why) => log::line(&format!("XSI: the scheduler did not start: {why}")),
+                }
                 app.manage(open);
             }
             let tray = add_tray(app);

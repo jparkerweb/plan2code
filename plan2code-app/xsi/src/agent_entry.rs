@@ -505,6 +505,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// XSI's copy is a git worktree, and there the question names the
+    /// repository, not the folder: the entry must see both.
+    #[test]
+    fn the_shipped_trust_texts_see_the_question_about_a_folder_and_a_repository() {
+        let claude = unattended_from(&builtin("claude"), BAKED_AGENTS, None);
+        let sees = claude.trust.and_then(|t| t.sees).expect("the texts");
+        for shown in [
+            "Do you trust the files in this folder? \u{276f} No, exit Yes, I trust this folder \
+             Enter to confirm \u{b7} Esc to cancel",
+            "Trust this repository? C:/git/project Opened from C:\\copies\\project \
+             Files here can run code without asking. \u{276f} No, exit \
+             Yes, I trust this repository enter to confirm \u{b7} esc to cancel",
+        ] {
+            let plain = crate::screen::match_form(shown);
+            assert!(
+                sees.iter()
+                    .all(|s| plain.contains(&crate::screen::match_form(s))),
+                "not seen: {shown}"
+            );
+        }
+    }
+
     #[test]
     fn the_untrusted_messages_are_read_from_the_entry() {
         let claude = unattended_from(&builtin("claude"), BAKED_AGENTS, None);

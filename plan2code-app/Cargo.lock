@@ -2846,6 +2846,7 @@ version = "3.4.4"
 dependencies = [
  "chrono",
  "croner",
+ "libc",
  "plan2code-app",
  "serde",
  "serde_json",
@@ -2854,6 +2855,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

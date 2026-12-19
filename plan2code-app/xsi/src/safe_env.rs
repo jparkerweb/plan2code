@@ -4,7 +4,6 @@
 //! every git it starts.
 
 use std::path::Path;
-use std::process::Command;
 
 /// The address every push is sent to instead: not a real host.
 const PUSH_IS_OFF: &str = "url.xsi-push-is-off:";
@@ -34,13 +33,7 @@ pub struct Remote {
 }
 
 fn git_out(project: &Path, args: &[&str]) -> String {
-    Command::new("git")
-        .arg("-C")
-        .arg(project)
-        .args(args)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
+    crate::git::git(project, args)
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default()
 }
@@ -224,6 +217,7 @@ pub fn safe_env_with(existing_count: Option<&str>, remotes: &[Remote]) -> Vec<(S
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::process::Command;
 
     fn value<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {
         env.iter()

@@ -48,6 +48,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: The app screenshot script's Escape never reached the dashboard frame until a click went first.
 - Noted: 2026-12-08, quick-task
 
+### Claude Code's trust question says 'this repository' in a git worktree such as XSI's copy and 'this folder' elsewhere, so an entry's trust.sees must match both wordings.
+- Kind: how-it-works
+- About: src/launcher/agents.json, plan2code-app/xsi/src/agent_entry.rs
+- Why: The entry matched only the folder wording, so every agent start in XSI's copy sat at the question and exited.
+- Noted: 2026-12-18, implement
+
 ### Code that moves the app window to another console session must also update the announce server's current page, or the next agent's open joins the old one.
 - Kind: correction
 - About: plan2code-app/src-tauri/src/main.rs
@@ -64,6 +70,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/xsi/src/agent_test.rs, plan2code-app/xsi/src/agent_runner.rs
 - Why: A read-only start allows only that command, so a joined call is refused whole and the agent never reports back: the first repeat-trial round failed this way.
 - Noted: 2026-12-17, implement-review
+
+### In XSI, never pass git add an :(exclude) pathspec for a path the project may ignore without asking git check-ignore first: git add exits 1 when an exclude names an ignored path.
+- Kind: correction
+- About: plan2code-app/xsi/src/run/steps.rs
+- Why: A project that ignores specs/ made XSI's last commit fail after every agent step of a real run had finished.
+- Noted: 2026-12-18, implement
 
 ### In XSI's guard, a file the copy holds as a link is compared and put back as a link (read_link, git restore), never read or written through it: fs::read, fs::write and is_file all follow links.
 - Kind: convention
@@ -95,6 +107,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: The pin looks accidental in the lock file, so a routine update would move versions the app is locked to.
 - Noted: 2026-12-17, implement-review
 
+### On Windows cmd.exe finds no program once PATH passes about 8,191 characters, so node_check's build_path adds from the saved PATH only folders the inherited PATH does not list (saved_not_listed).
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/node_check.rs
+- Why: A doubled PATH plus npm's node_modules/.bin folders crossed the limit and npm ci's install script could not find node in XSI's first real run.
+- Noted: 2026-12-18, implement
+
 ### Tests under xsi/tests/ cannot reach agent_runner's crate-private fake_agent_tests: build fake-agent with env!("CARGO") and drive it through agent_runner::start_with.
 - Kind: how-it-works
 - About: plan2code-app/xsi/tests
@@ -105,6 +123,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/src-tauri/src/console_supervisor.rs, src/web-console/cmd-small.mjs
 - Why: A restart that wrote ended stranded a live finish's buttons until the review fix.
 - Noted: 2026-12-08, implement-review, kept over the check
+
+### The app's Implementation Loop keeps each phase's commit as a short id in PhaseRecord.commit; resolve it with git rev-parse before storing it or comparing it with full ids.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/loop_driver.rs
+- Noted: 2026-12-18, implement-review
 
 ### The desktop app's CSP allows no inline script, so anything that must run before the first paint (the saved theme and accent) goes in the classic head script ui/theme-early.js, not in app.js.
 - Kind: convention

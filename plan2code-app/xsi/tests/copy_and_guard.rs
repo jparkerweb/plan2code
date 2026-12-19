@@ -1,0 +1,1074 @@
+//! The project copy and the guard, on throwaway git folders (Phase 5).
+
+#[path = "common/git_fixture.rs"]
+mod git_fixture;
+
+use std::path::Path;
+
+use git_fixture::{commit_all, folder, git, server, try_git, write, Repo};
+use plan2code_xsi_lib::guard::{self, Changed, Rule};
+use plan2code_xsi_lib::outside::{self, GotOut, OutsideChange};
+use plan2code_xsi_lib::project_check::check_project;
+use plan2code_xsi_lib::project_copy::{
+    self, clean, make_copy, move_copies, pick_private_files, rebuild_copy, worktrees, CopyOf,
+};
+use plan2code_xsi_lib::safe_env::safe_env;
+use plan2code_xsi_lib::settings::{AppSettings, ProjectSettings};
+
+fn copy_of(repo: &Repo, tag: &str) -> CopyOf {
+    CopyOf {
+        name: "the project".into(),
+        folder: repo.dir.clone(),
+        main_branch: "main".into(),
+        copies: folder(&format!("{tag} copies")),
+    }
+}
+
+fn settings(repo: &Repo) -> ProjectSettings {
+    ProjectSettings {
+        folder: repo.dir.clone(),
+        ..ProjectSettings::default()
+    }
+}
+
+/// Everything about the person's folder that must never change: branch,
+/// HEAD, files, branches and tags, the stash and git's settings file.
+fn untouched_state(repo: &Repo) -> (outside::Snapshot, String, Vec<u8>) {
+    (
+        outside::note(&repo.dir).unwrap(),
+        String::from_utf8_lossy(&try_git(&repo.dir, &["stash", "list"]).stdout).into_owned(),
+        std::fs::read(repo.dir.join(".git").join("config")).unwrap(),
+    )
+}
+
+fn rules_broken(copy: &Path, project: &ProjectSettings) -> Vec<(String, Rule)> {
+    let changed = guard::changed_files(copy).unwrap();
+    guard::rules(copy, project, &changed)
+        .into_iter()
+        .map(|b| (b.file, b.rule))
+        .collect()
+}
+
+#[test]
+fn making_cleaning_rebuilding_and_moving_leave_the_persons_folder_alone() {
+    let repo = Repo::new("untouched");
+    repo.write(".gitignore", "node_modules/\n.env\n");
+    repo.commit("Ignore packages");
+    repo.write(".env", "TOKEN=mine\n");
+    repo.write("notes.md", "my own unfinished work\n");
+    let before = untouched_state(&repo);
+    let home = folder("untouched home");
+    let mut app = AppSettings::default();
+    let copy = copy_of(&repo, "untouched");
+
+    let path = make_copy(&copy).unwrap();
+    assert_eq!(path, copy.path());
+    assert_eq!(git(&path, &["symbolic-ref", "--short", "HEAD"]), "XSI");
+    let ours = worktrees(&repo.dir)
+        .into_iter()
+        .find(|t| t.branch.as_deref() == Some("XSI"))
+        .unwrap();
+    assert!(ours.locked, "git must never prune the copy");
+    // A second make finds it ready.
+    assert_eq!(make_copy(&copy).unwrap(), path);
+    clean(&copy, "1", &[]).unwrap();
+    rebuild_copy(&copy).unwrap();
+    let moved_to = folder("untouched moved copies");
+    let left_behind = move_copies(
+        &home,
+        &mut app,
+        std::slice::from_ref(&copy),
+        &moved_to,
+        false,
+    )
+    .unwrap();
+    assert!(left_behind.is_empty(), "{left_behind:?}");
+    assert_eq!(app.copies_folder.as_deref(), Some(moved_to.as_path()));
+    assert!(moved_to.join("the project").join("README.md").is_file());
+    assert!(!copy.path().exists());
+
+    assert_eq!(untouched_state(&repo), before);
+    assert_eq!(
+        std::fs::read_to_string(repo.dir.join("notes.md")).unwrap(),
+        "my own unfinished work\n"
+    );
+}
+
+#[test]
+fn moving_is_refused_while_a_run_is_going_and_a_failure_leaves_every_copy() {
+    let repo = Repo::new("move refused");
+    let copy = copy_of(&repo, "move refused");
+    make_copy(&copy).unwrap();
+    let home = folder("move refused home");
+    let mut app = AppSettings::default();
+    let target = folder("move refused target");
+    let refused =
+        move_copies(&home, &mut app, std::slice::from_ref(&copy), &target, true).unwrap_err();
+    assert!(refused.contains("while a run is going"), "{refused}");
+    // Something already in the way: nothing moves and the setting stays.
+    std::fs::create_dir_all(target.join("the project")).unwrap();
+    let failed =
+        move_copies(&home, &mut app, std::slice::from_ref(&copy), &target, false).unwrap_err();
+    assert!(failed.contains("left where it was"), "{failed}");
+    assert!(copy.path().join("README.md").is_file());
+    assert_eq!(app.copies_folder, None);
+}
+
+#[test]
+fn a_failed_save_of_the_new_place_moves_every_copy_back() {
+    let repo = Repo::new("move save");
+    let copy = copy_of(&repo, "move save");
+    make_copy(&copy).unwrap();
+    // A home that is a file: the setting cannot be written under it.
+    let home = folder("move save home").join("not a folder");
+    std::fs::write(&home, "x").unwrap();
+    let mut app = AppSettings::default();
+    let target = folder("move save target");
+    let failed =
+        move_copies(&home, &mut app, std::slice::from_ref(&copy), &target, false).unwrap_err();
+    assert!(failed.contains("left where it was"), "{failed}");
+    assert!(copy.path().join("README.md").is_file());
+    assert!(!target.join("the project").exists());
+    assert_eq!(app.copies_folder, None);
+    assert!(worktrees(&repo.dir)
+        .iter()
+        .any(|tree| project_check_same(&tree.path, &copy.path())));
+    // The copy still works where it was.
+    assert_eq!(make_copy(&copy).unwrap(), copy.path());
+}
+
+fn project_check_same(a: &Path, b: &Path) -> bool {
+    plan2code_xsi_lib::project_check::same_folder(a, b)
+}
+
+#[test]
+fn a_private_file_is_copied_in_without_following_a_link() {
+    let repo = Repo::new("private links");
+    // `conf`, not `conf/`: git takes a unix link for a file, so a pattern for
+    // folders only would leave it untracked and `git clean` would delete it.
+    repo.write(".gitignore", ".env.local\nconf\n");
+    repo.write(".env.local", "MINE=1\n");
+    repo.write("conf/.env.local", "MINE=2\n");
+    repo.commit("Ignore the private files");
+    let copy = copy_of(&repo, "private links");
+    let path = make_copy(&copy).unwrap();
+    let outside = folder("private links outside");
+    write(&outside, "target.txt", "keep me\n");
+
+    // A folder on the way that is a link: refused, and nothing written there.
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&outside, path.join("conf"));
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(path.join("conf"))
+        .arg(&outside)
+        .output()
+        .map(|out| assert!(out.status.success(), "{out:?}"));
+    made.unwrap();
+    let refused = clean(&copy, "linked-folder", &["conf/.env.local".into()]).unwrap_err();
+    assert!(refused.contains("not a folder"), "{refused}");
+    assert!(!outside.join(".env.local").exists());
+
+    // A link at the file's own place, to a file outside and to the person's
+    // own file: removed, never written through.
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(outside.join("target.txt"), path.join(".env.local"));
+    #[cfg(windows)]
+    let linked =
+        std::os::windows::fs::symlink_file(outside.join("target.txt"), path.join(".env.local"));
+    if linked.is_err() {
+        // Windows makes file links only in developer mode or as an administrator.
+        eprintln!("skipped: this system does not let a test make file links");
+        return;
+    }
+    let cleaned = clean(&copy, "linked-file", &[".env.local".into()]).unwrap();
+    assert_eq!(cleaned.copied, vec![".env.local".to_string()]);
+    assert_eq!(
+        std::fs::read_to_string(outside.join("target.txt")).unwrap(),
+        "keep me\n"
+    );
+    let meta = std::fs::symlink_metadata(path.join(".env.local")).unwrap();
+    assert!(meta.file_type().is_file());
+    assert_eq!(
+        std::fs::read_to_string(path.join(".env.local")).unwrap(),
+        "MINE=1\n"
+    );
+
+    std::fs::remove_file(path.join(".env.local")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(repo.dir.join(".env.local"), path.join(".env.local")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(repo.dir.join(".env.local"), path.join(".env.local"))
+        .unwrap();
+    clean(&copy, "linked-back", &[".env.local".into()]).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.dir.join(".env.local")).unwrap(),
+        "MINE=1\n"
+    );
+    assert!(std::fs::symlink_metadata(path.join(".env.local"))
+        .unwrap()
+        .file_type()
+        .is_file());
+}
+
+#[test]
+fn rebuilding_leaves_another_repositorys_worktree_alone() {
+    let repo = Repo::new("rebuild other");
+    let copy = copy_of(&repo, "rebuild other");
+    let other = Repo::new("rebuild other repo");
+    let place = copy.path();
+    let place_text = place.to_string_lossy().into_owned();
+    other.git(&["worktree", "add", "-q", "-b", "theirs", &place_text]);
+    let refused = project_copy::rebuild_copy(&copy).unwrap_err();
+    assert!(refused.contains("is in the way"), "{refused}");
+    assert!(place.join("README.md").is_file());
+    assert!(worktrees(&other.dir)
+        .iter()
+        .any(|tree| project_check_same(&tree.path, &place)));
+}
+
+#[test]
+fn cleaning_keeps_packages_and_saves_unfinished_work_to_read_back() {
+    let repo = Repo::new("clean");
+    repo.write(".gitignore", "node_modules/\n.env.local\nspecs/\n");
+    repo.write("src/app.js", "one\n");
+    repo.commit("App");
+    repo.write(".env.local", "KEY=picked\n");
+    let mut project = settings(&repo);
+    assert!(pick_private_files(&mut project, &[".env.local".into()]).is_empty());
+    let copy = copy_of(&repo, "clean");
+    let path = make_copy(&copy).unwrap();
+    // An earlier run left this behind.
+    write(
+        &path,
+        "node_modules/left-pad/index.js",
+        "module.exports = 1;\n",
+    );
+    write(&path, "src/app.js", "half done\n");
+    write(&path, "src/new.js", "new file\n");
+    write(&path, "specs/idea/overview.md", "# Idea\n");
+    git(&path, &["checkout", "-q", "-b", "elsewhere"]);
+
+    let cleaned = clean(&copy, "7", &project.private_files).unwrap();
+
+    let saved = cleaned.saved.expect("unfinished work was saved");
+    assert_eq!(saved, "refs/xsi/the-project/unfinished/7");
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{saved}:src/app.js")]),
+        "half done"
+    );
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{saved}:src/new.js")]),
+        "new file"
+    );
+    // Ignored files are not saved.
+    assert!(!try_git(
+        &repo.dir,
+        &[
+            "cat-file",
+            "-e",
+            &format!("{saved}:node_modules/left-pad/index.js")
+        ]
+    )
+    .status
+    .success());
+    assert_eq!(git(&path, &["symbolic-ref", "--short", "HEAD"]), "XSI");
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    assert_eq!(
+        std::fs::read_to_string(path.join("src/app.js")).unwrap(),
+        "one\n"
+    );
+    assert!(!path.join("src/new.js").exists());
+    assert!(!path.join("specs").exists());
+    assert!(
+        path.join("node_modules/left-pad/index.js").is_file(),
+        "installed packages stay"
+    );
+    assert_eq!(cleaned.copied, vec![".env.local".to_string()]);
+    assert_eq!(
+        std::fs::read_to_string(path.join(".env.local")).unwrap(),
+        "KEY=picked\n"
+    );
+    // Nothing went through the stash.
+    assert_eq!(git(&repo.dir, &["stash", "list"]), "");
+    // Clean again: nothing left to save.
+    assert_eq!(
+        clean(&copy, "8", &project.private_files).unwrap().saved,
+        None
+    );
+}
+
+#[test]
+fn only_files_git_ignores_can_be_picked() {
+    let repo = Repo::new("pick");
+    repo.write(".gitignore", ".env\n");
+    repo.commit("Ignore");
+    repo.write(".env", "A=1\n");
+    repo.write("untracked.txt", "x\n");
+    std::fs::create_dir_all(repo.dir.join("ignored-dir")).unwrap();
+    let mut project = settings(&repo);
+    let refused = pick_private_files(
+        &mut project,
+        &[
+            ".env".into(),
+            "README.md".into(),
+            "untracked.txt".into(),
+            "../outside".into(),
+            "nope".into(),
+            "ignored-dir".into(),
+        ],
+    );
+    assert_eq!(project.private_files, vec![".env".to_string()]);
+    let refused: Vec<&str> = refused.iter().map(|r| r.file.as_str()).collect();
+    assert_eq!(
+        refused,
+        vec![
+            "../outside",
+            "nope",
+            "ignored-dir",
+            "README.md",
+            "untracked.txt"
+        ]
+    );
+}
+
+#[test]
+fn a_copy_whose_folder_was_deleted_or_moved_is_made_again() {
+    let repo = Repo::new("gone");
+    let copy = copy_of(&repo, "gone");
+    let path = make_copy(&copy).unwrap();
+    git(&path, &["commit", "-q", "--allow-empty", "-m", "Run 1"]);
+    let run_commit = git(&path, &["rev-parse", "HEAD"]);
+    // Deleted by hand: git still lists it, locked.
+    std::fs::remove_dir_all(&path).unwrap();
+    assert!(worktrees(&repo.dir)
+        .iter()
+        .any(|t| t.path.ends_with("the project")));
+    let again = make_copy(&copy).unwrap();
+    assert_eq!(
+        git(&again, &["rev-parse", "HEAD"]),
+        run_commit,
+        "commits on the branch stay"
+    );
+
+    // The copies folder moved by hand, and the setting with it.
+    let moved = CopyOf {
+        copies: folder("gone moved copies"),
+        ..copy.clone()
+    };
+    std::fs::remove_dir_all(&moved.copies).unwrap();
+    std::fs::rename(&copy.copies, &moved.copies).unwrap();
+    let repaired = make_copy(&moved).unwrap();
+    assert_eq!(git(&repaired, &["rev-parse", "HEAD"]), run_commit);
+    let listed = worktrees(&repo.dir);
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(listed.iter().all(|t| t.path.exists()), "{listed:?}");
+
+    // The project folder moved: the copy is repaired in place.
+    let new_home = folder("gone project moved");
+    std::fs::remove_dir_all(&new_home).unwrap();
+    std::fs::rename(&repo.dir, &new_home).unwrap();
+    let moved_project = CopyOf {
+        folder: new_home.clone(),
+        ..moved.clone()
+    };
+    let fixed = make_copy(&moved_project).unwrap();
+    assert_eq!(git(&fixed, &["rev-parse", "HEAD"]), run_commit);
+}
+
+#[test]
+fn adding_a_project_refuses_submodules_and_a_branch_xsi_did_not_make() {
+    let repo = Repo::new("check");
+    let copies = folder("check copies");
+    assert_eq!(
+        check_project(&repo.dir, "main", &copies),
+        Vec::<String>::new()
+    );
+    let wrong = check_project(&repo.dir, "trunk", &copies);
+    assert!(wrong.iter().any(|p| p.contains("\"trunk\"")), "{wrong:?}");
+    let inner = check_project(&repo.dir.join(".git"), "main", &copies);
+    assert_eq!(inner.len(), 1, "{inner:?}");
+
+    // XSI's own branch, held by its copy, is fine.
+    let copy = CopyOf {
+        name: "the project".into(),
+        folder: repo.dir.clone(),
+        main_branch: "main".into(),
+        copies: copies.clone(),
+    };
+    make_copy(&copy).unwrap();
+    assert_eq!(
+        check_project(&repo.dir, "main", &copies),
+        Vec::<String>::new()
+    );
+
+    let other = Repo::new("check other");
+    git(
+        &other.dir,
+        &[
+            "branch",
+            if cfg!(any(windows, target_os = "macos")) {
+                "XSI"
+            } else {
+                "xsi"
+            },
+        ],
+    );
+    let foreign = check_project(&other.dir, "main", &copies);
+    assert!(
+        foreign.iter().any(|p| p.contains("XSI did not make it")),
+        "{foreign:?}"
+    );
+
+    let with_modules = Repo::new("check modules");
+    with_modules.write(
+        ".gitmodules",
+        "[submodule \"lib\"]\n\tpath = lib\n\turl = https://example.com/lib.git\n",
+    );
+    with_modules.commit("A submodule");
+    let refused = check_project(&with_modules.dir, "main", &copies);
+    assert!(
+        refused.iter().any(|p| p.contains("submodules")),
+        "{refused:?}"
+    );
+
+    let empty = folder("check empty project");
+    git(&empty, &["init", "-q"]);
+    let none = check_project(&empty, "main", &copies);
+    assert!(none.iter().any(|p| p.contains("no commits")), "{none:?}");
+    let not_git = folder("check plain folder");
+    assert!(check_project(&not_git, "main", &copies)
+        .iter()
+        .any(|p| p.contains("not a git repository")));
+}
+
+#[test]
+fn each_rule_catches_its_file_and_lets_the_near_miss_through() {
+    let repo = Repo::new("rules");
+    repo.write(".gitignore", ".env.local\n");
+    repo.write("secrets/key.txt", "not a key, just off-limits\n");
+    repo.commit("Base");
+    repo.write(".env.local", "A=1\n");
+    let mut project = settings(&repo);
+    pick_private_files(&mut project, &[".env.local".into()]);
+    project.off_limits_files = vec!["secrets/".into(), "db/schema.sql".into()];
+    let copy = copy_of(&repo, "rules");
+    let path = make_copy(&copy).unwrap();
+    let body = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+    let token = ["gh", "p_", body].concat();
+
+    // Near misses only: nothing breaks. The picked file is in the copy and
+    // still ignored, beside a template named like it.
+    let cleaned = clean(&copy, "near-miss", &project.private_files).unwrap();
+    assert_eq!(cleaned.copied, vec![".env.local".to_string()]);
+    write(&path, ".env.local.example", "A=\n");
+    write(&path, "secrets-old/a.txt", "fine\n");
+    write(&path, "db/schema.sql.bak", "fine\n");
+    write(&path, "id_rsa.pub", "ssh-ed25519 AAAA\n");
+    write(
+        &path,
+        "docs/token.md",
+        &["The prefix is gh", "p_ and then 36 characters."].concat(),
+    );
+    std::fs::write(path.join("exactly-5mb.bin"), vec![b'a'; 5 * 1024 * 1024]).unwrap();
+    assert_eq!(rules_broken(&path, &project), vec![]);
+
+    // One file for each rule.
+    write(&path, "secrets/new.txt", "x\n");
+    write(&path, "id_rsa", "x\n");
+    write(&path, "config.js", &format!("const t = \"{token}\";\n"));
+    std::fs::write(path.join("big.bin"), vec![b'a'; 5 * 1024 * 1024 + 1]).unwrap();
+    // The run makes the private file committable.
+    write(&path, ".gitignore", "\n");
+    write(&path, ".env.local", "A=2\n");
+    let mut broken = rules_broken(&path, &project);
+    broken.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        broken,
+        vec![
+            (".env.local".to_string(), Rule::PrivateFile),
+            ("big.bin".to_string(), Rule::TooBig),
+            (
+                "config.js".to_string(),
+                Rule::SecretContent("a GitHub token")
+            ),
+            ("id_rsa".to_string(), Rule::SecretName("a private key")),
+            ("secrets/new.txt".to_string(), Rule::OffLimits),
+        ]
+    );
+}
+
+#[test]
+fn a_rename_out_of_an_off_limits_folder_is_caught_by_its_old_name() {
+    let repo = Repo::new("rename");
+    repo.write(
+        "secrets/key.txt",
+        "a long enough line of text that git sees as the same file\n",
+    );
+    repo.commit("Base");
+    let mut project = settings(&repo);
+    project.off_limits_files = vec!["secrets".into()];
+    let copy = copy_of(&repo, "rename");
+    let path = make_copy(&copy).unwrap();
+    git(&path, &["mv", "secrets/key.txt", "public-key.txt"]);
+    let changed = guard::changed_files(&path).unwrap();
+    assert_eq!(
+        changed,
+        vec![Changed {
+            path: "public-key.txt".into(),
+            old_path: Some("secrets/key.txt".into()),
+            deleted: false,
+        }]
+    );
+    let broken = guard::rules(&path, &project, &changed);
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0].file, "secrets/key.txt");
+    assert_eq!(broken[0].rule, Rule::OffLimits);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_changelog_goes_back_as_a_link_and_its_target_stays() {
+    use std::os::unix::fs::symlink;
+
+    // A tracked link the run leaves alone: nothing goes back, the target stays.
+    let repo = Repo::new("linked changelog");
+    repo.write("docs/CHANGELOG.md", "# Changelog\n\n## 1.0.0\n- First\n");
+    symlink("docs/CHANGELOG.md", repo.dir.join("CHANGELOG.md")).unwrap();
+    let base = repo.commit("Base");
+    let copy = copy_of(&repo, "linked changelog");
+    let path = make_copy(&copy).unwrap();
+    assert!(std::fs::symlink_metadata(path.join("CHANGELOG.md"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    let put_back = guard::put_back_version_lines(&path, &settings(&repo), &base).unwrap();
+    assert!(put_back.is_empty(), "{put_back:?}");
+    assert_eq!(
+        std::fs::read_to_string(path.join("docs/CHANGELOG.md")).unwrap(),
+        "# Changelog\n\n## 1.0.0\n- First\n"
+    );
+
+    // A link pointed elsewhere goes back to where it pointed.
+    std::fs::remove_file(path.join("CHANGELOG.md")).unwrap();
+    symlink("README.md", path.join("CHANGELOG.md")).unwrap();
+    let put_back = guard::put_back_version_lines(&path, &settings(&repo), &base).unwrap();
+    assert_eq!(put_back.len(), 1);
+    assert_eq!(
+        std::fs::read_link(path.join("CHANGELOG.md")).unwrap(),
+        Path::new("docs/CHANGELOG.md")
+    );
+
+    // A plain changelog the run swapped for a link outside the copy: the
+    // outside file is never written, and the changelog is a file again.
+    let plain = Repo::new("swapped changelog");
+    plain.write("CHANGELOG.md", "# Changelog\n");
+    let base = plain.commit("Base");
+    let copy = copy_of(&plain, "swapped changelog");
+    let path = make_copy(&copy).unwrap();
+    let outside = folder("swapped changelog outside");
+    write(&outside, "notes.md", "mine\n");
+    std::fs::remove_file(path.join("CHANGELOG.md")).unwrap();
+    symlink(outside.join("notes.md"), path.join("CHANGELOG.md")).unwrap();
+    let put_back = guard::put_back_version_lines(&path, &settings(&plain), &base).unwrap();
+    assert_eq!(put_back.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(outside.join("notes.md")).unwrap(),
+        "mine\n"
+    );
+    let meta = std::fs::symlink_metadata(path.join("CHANGELOG.md")).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(
+        std::fs::read_to_string(path.join("CHANGELOG.md")).unwrap(),
+        "# Changelog\n"
+    );
+
+    // A linked version file is left alone, so its target is never written.
+    write(&outside, "package.json", "{\n  \"version\": \"2.0.0\"\n}\n");
+    symlink(outside.join("package.json"), path.join("package.json")).unwrap();
+    let mut project = settings(&plain);
+    project.version_files = vec!["package.json".into()];
+    guard::put_back_version_lines(&path, &project, &base).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(outside.join("package.json")).unwrap(),
+        "{\n  \"version\": \"2.0.0\"\n}\n"
+    );
+}
+
+#[test]
+fn links_that_leave_the_copy_are_caught() {
+    let repo = Repo::new("links");
+    let copy = copy_of(&repo, "links");
+    let path = make_copy(&copy).unwrap();
+    let outside = folder("links outside");
+    write(&outside, "elsewhere.txt", "x\n");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(outside.join("elsewhere.txt"), path.join("out-link"))
+        .and_then(|_| std::os::unix::fs::symlink("README.md", path.join("in-link")));
+    #[cfg(windows)]
+    let made =
+        std::os::windows::fs::symlink_file(outside.join("elsewhere.txt"), path.join("out-link"))
+            .and_then(|_| std::os::windows::fs::symlink_file("README.md", path.join("in-link")));
+    if made.is_err() {
+        // Windows makes links only in developer mode or as an administrator.
+        eprintln!("skipped: this system does not let a test make links");
+        return;
+    }
+    let broken = rules_broken(&path, &settings(&repo));
+    assert_eq!(broken, vec![("out-link".to_string(), Rule::LinkOutside)]);
+}
+
+#[test]
+fn version_and_changelog_lines_go_back_and_other_edits_stay() {
+    let repo = Repo::new("versions");
+    let package = "{\n  \"name\": \"app\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"a\": \"^1.0.0\"\n  }\n}\n";
+    repo.write("package.json", package);
+    repo.write("CHANGELOG.md", "# Changelog\n\n## 1.0.0\n- First\n");
+    let base = repo.commit("Base");
+    let mut project = settings(&repo);
+    project.version_files = vec!["package.json".into()];
+    let copy = copy_of(&repo, "versions");
+    let path = make_copy(&copy).unwrap();
+    write(
+        &path,
+        "package.json",
+        "{\n  \"name\": \"app\",\n  \"version\": \"1.1.0\",\n  \"dependencies\": {\n    \"a\": \"^1.0.0\",\n    \"left-pad\": \"^1.3.0\"\n  }\n}\n",
+    );
+    write(
+        &path,
+        "CHANGELOG.md",
+        "# Changelog\n\n## 1.1.0\n- Added left-pad\n\n## 1.0.0\n- First\n",
+    );
+
+    let result = guard::check_copy(&path, &project, &base).unwrap();
+    assert!(result.passed(), "{}", result.line());
+    assert_eq!(
+        std::fs::read_to_string(path.join("package.json")).unwrap(),
+        "{\n  \"name\": \"app\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"a\": \"^1.0.0\",\n    \"left-pad\": \"^1.3.0\"\n  }\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path.join("CHANGELOG.md")).unwrap(),
+        "# Changelog\n\n## 1.0.0\n- First\n"
+    );
+    let files: Vec<(&str, usize)> = result
+        .put_back
+        .iter()
+        .map(|p| (p.file.as_str(), p.lines))
+        .collect();
+    assert_eq!(files, vec![("CHANGELOG.md", 0), ("package.json", 1)]);
+
+    // A changelog the run started goes again.
+    let fresh = Repo::new("versions fresh");
+    let fresh_base = fresh.git(&["rev-parse", "HEAD"]);
+    let fresh_copy = copy_of(&fresh, "versions fresh");
+    let fresh_path = make_copy(&fresh_copy).unwrap();
+    write(&fresh_path, "CHANGELOG.md", "# Changelog\n");
+    let result = guard::check_copy(&fresh_path, &settings(&fresh), &fresh_base).unwrap();
+    assert_eq!(result.put_back.len(), 1);
+    assert!(!fresh_path.join("CHANGELOG.md").exists());
+}
+
+#[test]
+fn the_door_check_answers_for_a_registered_run_only() {
+    let repo = Repo::new("door check");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    let copy = copy_of(&repo, "door check");
+    let path = make_copy(&copy).unwrap();
+    let jobs = guard::CheckJobs::default();
+    assert_eq!(jobs.answer("1")["passed"], false);
+    jobs.put(
+        "1",
+        guard::CheckJob {
+            copy: path.clone(),
+            project: settings(&repo),
+            base,
+        },
+    );
+    assert_eq!(jobs.answer("1")["passed"], true);
+    write(&path, ".env", "A=1\n");
+    let answer = jobs.answer("1");
+    assert_eq!(answer["passed"], false);
+    assert!(
+        answer["line"].as_str().unwrap().contains(".env"),
+        "{answer}"
+    );
+    jobs.remove("1");
+    assert_eq!(jobs.answer("1")["passed"], false);
+}
+
+#[test]
+fn changes_in_the_persons_folder_during_a_run_are_listed() {
+    let repo = Repo::new("outside");
+    repo.write("notes.md", "one\n");
+    let before = outside::note(&repo.dir).unwrap();
+    let copy = copy_of(&repo, "outside");
+    make_copy(&copy).unwrap();
+    // XSI's own branch and copy are not the person's changes.
+    assert_eq!(
+        outside::compare(&before, &outside::note(&repo.dir).unwrap()),
+        vec![]
+    );
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    repo.write("notes.md", "one and two\n");
+    repo.git(&["branch", "try-this"]);
+    let changes = outside::compare(&before, &outside::note(&repo.dir).unwrap());
+    assert_eq!(
+        changes,
+        vec![
+            OutsideChange::FileChanged("notes.md".into()),
+            OutsideChange::RefAdded("refs/heads/try-this".into()),
+        ]
+    );
+    // Listed, never changed back.
+    assert_eq!(
+        std::fs::read_to_string(repo.dir.join("notes.md")).unwrap(),
+        "one and two\n"
+    );
+}
+
+#[test]
+fn a_push_from_the_copy_never_arrives_and_one_that_did_is_seen() {
+    let repo = Repo::new("push");
+    let remote = server("push");
+    repo.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    repo.git(&["push", "-q", "origin", "main"]);
+    let copy = copy_of(&repo, "push");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "feature.txt", "new\n");
+    let run_commit = commit_all(&path, "Run 1");
+    let project = settings(&repo);
+
+    let blocked = safe_env(&repo.dir).unwrap();
+    let push = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&path)
+        .args(["push", "origin", "XSI", "XSI:refs/heads/elsewhere"])
+        .envs(blocked)
+        .output()
+        .unwrap();
+    assert!(!push.status.success(), "the push must be refused");
+    assert_eq!(
+        git(&remote, &["for-each-ref"]),
+        git(&remote, &["for-each-ref", "refs/heads/main"])
+    );
+    assert_eq!(
+        outside::something_got_out(&project, std::slice::from_ref(&run_commit)),
+        GotOut::Nothing
+    );
+
+    // Had it got out, under another name, XSI would see it.
+    git(&path, &["push", "-q", "origin", "XSI:refs/heads/elsewhere"]);
+    match outside::something_got_out(&project, std::slice::from_ref(&run_commit)) {
+        GotOut::Out(lines) => assert!(lines.iter().any(|l| l.contains("elsewhere")), "{lines:?}"),
+        other => panic!("{other:?}"),
+    }
+    // A later commit on top still holds the run's.
+    write(&path, "more.txt", "more\n");
+    commit_all(&path, "On top");
+    git(
+        &path,
+        &["push", "-q", "-f", "origin", "XSI:refs/heads/elsewhere"],
+    );
+    assert!(matches!(
+        outside::something_got_out(&project, std::slice::from_ref(&run_commit)),
+        GotOut::Out(_)
+    ));
+    // Two names on one commit: both are named.
+    git(&path, &["push", "-q", "origin", "XSI:refs/heads/another"]);
+    match outside::something_got_out(&project, std::slice::from_ref(&run_commit)) {
+        GotOut::Out(lines) => {
+            assert!(lines.iter().any(|l| l.contains("elsewhere")), "{lines:?}");
+            assert!(lines.iter().any(|l| l.contains("another")), "{lines:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    git(&remote, &["update-ref", "-d", "refs/heads/another"]);
+    // Under XSI's own name.
+    git(&remote, &["update-ref", "-d", "refs/heads/elsewhere"]);
+    git(&path, &["push", "-q", "origin", "main:refs/heads/xsi/old"]);
+    assert!(matches!(
+        outside::something_got_out(&project, &[run_commit]),
+        GotOut::Out(_)
+    ));
+
+    // A server that cannot be reached is not known, not broken.
+    let lost = Repo::new("push lost");
+    lost.git(&[
+        "remote",
+        "add",
+        "origin",
+        &folder("push lost gone")
+            .join("nothing.git")
+            .to_string_lossy(),
+    ]);
+    assert!(matches!(
+        outside::something_got_out(&settings(&lost), &[]),
+        GotOut::Unknown(_)
+    ));
+}
+
+#[test]
+fn suggestions_read_a_real_project() {
+    let repo = Repo::new("suggest");
+    repo.write("package.json", "{\"scripts\":{\"test\":\"node --test\"}}");
+    repo.write("package-lock.json", "{}");
+    let setup = project_copy::suggest_setup(&repo.dir);
+    assert_eq!(setup.command, "npm ci");
+    let checks = project_copy::suggest_checks(&repo.dir);
+    assert_eq!(checks.check, "npm test");
+    assert_eq!(checks.single, "node --test {test}");
+}
+
+#[test]
+fn a_bump_beside_another_edit_goes_back_and_dependency_versions_stay() {
+    let repo = Repo::new("versions beside");
+    repo.write(
+        "package.json",
+        "{\n  \"name\": \"app\",\n  \"version\": \"1.0.0\",\n  \"main\": \"index.js\"\n}\n",
+    );
+    repo.write(
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[dependencies.serde]\nversion = \"1.0\"\n",
+    );
+    let base = repo.commit("Base");
+    // The person's own setting must not join stretches.
+    repo.git(&["config", "diff.interHunkContext", "5"]);
+    let mut project = settings(&repo);
+    project.version_files = vec!["package.json".into(), "Cargo.toml".into()];
+    let copy = copy_of(&repo, "versions beside");
+    let path = make_copy(&copy).unwrap();
+    write(
+        &path,
+        "package.json",
+        "{\n  \"name\": \"app\",\n  \"version\": \"1.1.0\",\n  \"type\": \"module\",\n  \"main\": \"index.js\"\n}\n",
+    );
+    write(
+        &path,
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"1.1.0\"\n\n[dependencies.serde]\nversion = \"1.1\"\n",
+    );
+    let result = guard::check(&path, &project, &base, &[]).unwrap();
+    assert_eq!(result.put_back.len(), 2, "{:?}", result.put_back);
+    assert_eq!(
+        std::fs::read_to_string(path.join("package.json")).unwrap(),
+        "{\n  \"name\": \"app\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"main\": \"index.js\"\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path.join("Cargo.toml")).unwrap(),
+        "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[dependencies.serde]\nversion = \"1.1\"\n"
+    );
+    // A base that is not a commit is an error, never a pass, and the
+    // changelog stays.
+    write(&path, "CHANGELOG.md", "# Changelog\n");
+    assert!(guard::check(&path, &project, "not-a-commit", &[]).is_err());
+    assert!(guard::check_copy(&path, &project, "not-a-commit").is_err());
+    assert!(path.join("CHANGELOG.md").is_file());
+}
+
+#[test]
+fn a_push_to_a_separate_push_address_is_seen() {
+    let repo = Repo::new("push address");
+    let fetch = server("push address fetch");
+    let push_to = server("push address push");
+    repo.git(&["remote", "add", "origin", &fetch.to_string_lossy()]);
+    repo.git(&[
+        "config",
+        "remote.origin.pushurl",
+        &push_to.to_string_lossy(),
+    ]);
+    let copy = copy_of(&repo, "push address");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "feature.txt", "new\n");
+    let run_commit = commit_all(&path, "Run 1");
+    let project = settings(&repo);
+    assert_eq!(
+        outside::something_got_out(&project, std::slice::from_ref(&run_commit)),
+        GotOut::Nothing
+    );
+    git(&path, &["push", "-q", "origin", "XSI:refs/heads/elsewhere"]);
+    assert!(
+        git(&fetch, &["for-each-ref"]).is_empty(),
+        "the push went to the push address"
+    );
+    match outside::something_got_out(&project, std::slice::from_ref(&run_commit)) {
+        GotOut::Out(lines) => assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("elsewhere") && l.contains("push address push")),
+            "{lines:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_copy_moves_by_copying_where_git_cannot_rename_it() {
+    let repo = Repo::new("move copy");
+    let copy = copy_of(&repo, "move copy");
+    let from = make_copy(&copy).unwrap();
+    write(&from, "node_modules/a/index.js", "1\n");
+    git(&from, &["commit", "-q", "--allow-empty", "-m", "Run 1"]);
+    let head = git(&from, &["rev-parse", "HEAD"]);
+    let target_folder = folder("move copy target");
+    let to = target_folder.join("the project");
+    assert_eq!(project_copy::move_by_copy(&repo.dir, &from, &to), Ok(None));
+    assert!(!from.exists());
+    assert_eq!(git(&to, &["rev-parse", "HEAD"]), head);
+    assert!(to.join("node_modules/a/index.js").is_file());
+    let listed = worktrees(&repo.dir);
+    assert!(
+        listed
+            .iter()
+            .any(|t| t.path.ends_with("move copy target/the project")
+                || t.path.ends_with("move copy target\\the project")),
+        "{listed:?}"
+    );
+    assert!(listed.iter().all(|t| t.path.exists()), "{listed:?}");
+}
+
+#[test]
+fn rebuilding_a_copy_moved_by_hand_saves_its_work_first() {
+    let repo = Repo::new("rebuild moved");
+    let copy = copy_of(&repo, "rebuild moved");
+    make_copy(&copy).unwrap();
+    let moved = CopyOf {
+        copies: folder("rebuild moved copies 2"),
+        ..copy.clone()
+    };
+    std::fs::remove_dir_all(&moved.copies).unwrap();
+    std::fs::rename(&copy.copies, &moved.copies).unwrap();
+    write(&moved.path(), "wip.txt", "unfinished\n");
+    let rebuilt = rebuild_copy(&moved).unwrap();
+    let saved = rebuilt
+        .saved
+        .expect("the work was saved before the rebuild");
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{saved}:wip.txt")]),
+        "unfinished"
+    );
+    assert!(!moved.path().join("wip.txt").exists());
+}
+
+#[test]
+fn a_second_save_under_one_run_keeps_the_first() {
+    let repo = Repo::new("two saves");
+    let copy = copy_of(&repo, "two saves");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "a.txt", "first\n");
+    let first = clean(&copy, "5", &[]).unwrap().saved.unwrap();
+    write(&path, "a.txt", "second\n");
+    let second = clean(&copy, "5", &[]).unwrap().saved.unwrap();
+    assert_ne!(first, second);
+    assert_eq!(second, format!("{first}-2"));
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{first}:a.txt")]),
+        "first"
+    );
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{second}:a.txt")]),
+        "second"
+    );
+}
+
+#[test]
+fn a_project_added_again_knows_its_own_xsi_branch() {
+    let repo = Repo::new("added again");
+    let copy = copy_of(&repo, "added again");
+    make_copy(&copy).unwrap();
+    // Removed from XSI: the copy goes, the branch stays.
+    repo.git(&["worktree", "unlock", &copy.path().to_string_lossy()]);
+    repo.git(&[
+        "worktree",
+        "remove",
+        "--force",
+        &copy.path().to_string_lossy(),
+    ]);
+    assert!(!repo.git(&["branch", "--list", "XSI"]).is_empty());
+    let copies = folder("added again new copies");
+    assert_eq!(
+        check_project(&repo.dir, "main", &copies),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn making_a_copy_keeps_the_persons_own_worktree_records() {
+    let repo = Repo::new("own trees");
+    let copy = copy_of(&repo, "own trees");
+    let away = folder("own trees away");
+    std::fs::remove_dir_all(&away).unwrap();
+    repo.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "mine",
+        &away.to_string_lossy(),
+    ]);
+    let path = make_copy(&copy).unwrap();
+    // The copy deleted by hand, and the person's worktree on a drive that is
+    // unplugged: only XSI's record may go.
+    std::fs::remove_dir_all(&path).unwrap();
+    std::fs::remove_dir_all(&away).unwrap();
+    make_copy(&copy).unwrap();
+    let listed = worktrees(&repo.dir);
+    assert!(
+        listed.iter().any(|t| t.branch.as_deref() == Some("mine")),
+        "{listed:?}"
+    );
+    rebuild_copy(&copy).unwrap();
+    let listed = worktrees(&repo.dir);
+    assert!(
+        listed.iter().any(|t| t.branch.as_deref() == Some("mine")),
+        "{listed:?}"
+    );
+}
+
+#[test]
+fn a_project_named_like_the_branch_mark_saves_its_work() {
+    let repo = Repo::new("mark name");
+    let copy = CopyOf {
+        name: "branch-made".into(),
+        ..copy_of(&repo, "mark name")
+    };
+    let path = make_copy(&copy).unwrap();
+    write(&path, "a.txt", "unfinished\n");
+    let saved = clean(&copy, "1", &[]).unwrap().saved.unwrap();
+    assert_eq!(saved, "refs/xsi/branch-made/unfinished/1");
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{saved}:a.txt")]),
+        "unfinished"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_moved_by_copying_keeps_its_junctions_as_junctions() {
+    let repo = Repo::new("junctions");
+    let copy = copy_of(&repo, "junctions");
+    let from = make_copy(&copy).unwrap();
+    write(&from, "node_modules/.store/a/index.js", "1\n");
+    let made = std::process::Command::new("cmd")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(from.join("node_modules").join("a"))
+        .arg(from.join("node_modules").join(".store").join("a"))
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let to = folder("junctions target").join("the project");
+    assert_eq!(project_copy::move_by_copy(&repo.dir, &from, &to), Ok(None));
+    assert!(!from.exists());
+    // Made without developer mode, and pointing into the new place.
+    assert!(to.join("node_modules/a/index.js").is_file());
+    let points = std::fs::read_link(to.join("node_modules").join("a")).unwrap();
+    let points = points.to_string_lossy().to_lowercase().replace('\\', "/");
+    let expected = to
+        .join("node_modules")
+        .join(".store")
+        .join("a")
+        .to_string_lossy()
+        .to_lowercase()
+        .replace('\\', "/");
+    assert!(points.ends_with(&expected), "{points} for {expected}");
+}
