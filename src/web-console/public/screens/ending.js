@@ -1,6 +1,6 @@
 // Plan2Code Web Console - how a session ends: the finished screen, its offers, Stop and the way home; defines only.
 
-import { NOT_CONNECTED } from "../labels.js";
+import { AGENT_CLOSED_WHY, NOT_CONNECTED } from "../labels.js";
 import { el, md, copyButton, copyText, selectContents, textWithCode, SVG_NS } from "../render.js";
 import {
   finishPaused,
@@ -48,6 +48,14 @@ import {
   sessionEnded,
   markEnded,
   agentAdrift,
+  agentClosed,
+  agentDiedSince,
+  agentGeneration,
+  PRESS_DIED_LINE,
+  PRESS_LOOP_MS,
+  PRESS_PAGE_MS,
+  PRESS_QUIET_LINE,
+  pressMark,
   agentWorking,
   awaitingReply,
   isDashboard,
@@ -60,7 +68,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
-import { renderReviewLoopEnd } from "../review-loop-end.js";
+import { renderReviewLoopEnd, reviewEndHome, reviewPressQuiet } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -172,6 +180,15 @@ function closeGuideHeld() {
 let loopPressed = null;
 // The ending that press was made on, so a later ending never inherits it.
 let loopPressedKey = null;
+// And the agent the app had started last when it was made (agentDiedSince).
+let loopPressedGeneration = 0;
+// And when, for a press whose page never comes (PRESS_PAGE_MS).
+let loopPressedAt = 0;
+
+const loopPressQuiet = () => Boolean(loopPressed) && Date.now() - loopPressedAt > (loopPressed === "loop-resume" ? PRESS_LOOP_MS : PRESS_PAGE_MS);
+
+/** True once the press on the end screen that is up has waited too long for its page: the clock redraws on the flip. */
+export const endPressQuiet = () => Boolean(page.S && page.S.loopEnd) && (page.S.loopEnd.kind === "review" ? reviewPressQuiet() : loopPressQuiet());
 
 /** The loop's end screen is gone (the loop runs again): its press is over. */
 export function forgetLoopEnd() {
@@ -254,6 +271,65 @@ function shortHash(h) {
 
 function loopEndKey(end) {
   return `${end.kind}|${end.line}|${end.reason || ""}`;
+}
+
+// How the press made on this ending stands: which button is waiting (on the
+// app's answer, and then for an ok answer to anything but Ask on the page it
+// opens), and whether the agent it started is gone or has opened no page.
+function loopPress(key) {
+  const canceled = Boolean(page.loopAction && page.loopAction.canceled);
+  const mine = loopPressedKey === key && !canceled ? loopPressed : null;
+  // The press started an agent and that agent is gone: no page is coming.
+  const went = Boolean(mine) && mine !== "loop-ask" && Boolean(page.loopAction && page.loopAction.ok);
+  const died = went && agentDiedSince(loopPressedGeneration);
+  // Or it is there and no page has come: the buttons come back, and a page that
+  // opens after all still takes this screen's place.
+  const quiet = went && !died && loopPressQuiet();
+  const busyKey = LOOP_BUTTONS.map(([k, message]) => {
+    const waiting = mine === message && !page.loopAction;
+    const started = mine === message && k !== "ask" && !died && !quiet && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    return waiting || started ? k : null;
+  }).find(Boolean);
+  return { died, quiet, busyKey };
+}
+
+// One press at a time: another button waits until this one's request fails.
+const loopHeld = (k, busyKey) => Boolean(busyKey) && (busyKey === k || (busyKey !== "ask" && k !== "ask"));
+
+function pressLoopEnd(message, key) {
+  // Any press but Ask's own replaces the Ask agent, so its button must ask
+  // again on the next stop, even one that reads the same.
+  askUpFor = null;
+  loopDetailsOpen = null;
+  loopPressed = message;
+  loopPressedKey = key;
+  loopPressedGeneration = agentGeneration();
+  loopPressedAt = Date.now();
+  page.loopAction = null;
+  tellApp(message);
+  redraw();
+}
+
+// The loop's end screen when it is what the page shows, as paintMain() decides it.
+const loopEndShown = () => (page.S && page.S.loopEnd && !finish() && !isDashboard() ? page.S.loopEnd : null);
+
+// The top bar's Back to the dashboard on that screen does what the screen's own
+// button does: the app opens the dashboard, since the loop's agent is gone.
+// `why` is what holds it, `hidden` a screen with no such button.
+function loopEndHome(end) {
+  if (end.kind === "review") return reviewEndHome(end);
+  if (!Array.isArray(end.can) || !end.can.includes("dashboard")) return { hidden: true };
+  const key = loopEndKey(end);
+  const { busyKey } = loopPress(key);
+  const held = loopHeld("dashboard", busyKey);
+  return {
+    why: !held ? "" : busyKey === "dashboard" ? LOOP_BUSY.dashboard[0] : "Your choice on this page is on its way.",
+    // On the end screen itself, which is where a refusal is said.
+    press: () => {
+      page.view = "questions";
+      pressLoopEnd("loop-dashboard", key);
+    },
+  };
 }
 
 /**
@@ -353,15 +429,8 @@ export function renderLoopEnd(end) {
   // takes files back out of the index.
   if (!finished && can.length) card.appendChild(el("p", "loop-end-safe", "Nothing is lost. Your work stays on disk."));
 
-  const mine = loopPressedKey === key ? loopPressed : null;
+  const { died, quiet, busyKey } = loopPress(key);
   const actions = el("div", "loop-end-actions");
-  // A press waits for the app's answer, and then (an ok answer to anything but
-  // Ask) for the page to move on; only an error frees the buttons again.
-  const busyKey = LOOP_BUTTONS.map(([k, message]) => {
-    const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
-    return waiting || started ? k : null;
-  }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {
     if (!can.includes(k)) continue;
     const choice = el("div", "loop-end-choice" + (k === recommended ? " is-recommended" : ""));
@@ -375,23 +444,14 @@ export function renderLoopEnd(end) {
       b.append(spin, document.createTextNode(busy[0]));
       b.setAttribute("aria-busy", "true");
     }
-    // One press at a time: another button waits until this one's request fails.
-    b.disabled = page.gone || (!asked && Boolean(busyKey) && (busyKey === k || (busyKey !== "ask" && k !== "ask")));
+    b.disabled = page.gone || (!asked && loopHeld(k, busyKey));
     b.addEventListener("click", () => {
       if (asked) {
         page.view = "ask";
         redraw();
         return;
       }
-      // Any other press replaces the Ask agent, so its button must ask again on
-      // the next stop, even one that reads the same.
-      askUpFor = null;
-      loopDetailsOpen = null;
-      loopPressed = message;
-      loopPressedKey = key;
-      page.loopAction = null;
-      tellApp(message);
-      redraw();
+      pressLoopEnd(message, key);
     });
     choice.appendChild(b);
     const hint = el("p", "loop-end-hint", busy ? busy[1] : loopButtonLine(k, stoppedPhase, asked));
@@ -400,7 +460,11 @@ export function renderLoopEnd(end) {
     actions.appendChild(choice);
   }
   if (actions.childElementCount) card.appendChild(actions);
-  if (page.loopAction && !page.loopAction.ok) {
+  if (died) {
+    card.appendChild(el("p", "loop-error", PRESS_DIED_LINE));
+  } else if (quiet) {
+    card.appendChild(el("p", "loop-error", PRESS_QUIET_LINE));
+  } else if (page.loopAction && !page.loopAction.ok) {
     card.appendChild(el("p", "loop-error", page.loopAction.error));
   }
 
@@ -756,7 +820,7 @@ function renderReviewOffer(offer) {
   const box = el("section", "review-offer");
   box.appendChild(el("p", "handoff-label", "Before you go"));
   box.appendChild(el("h3", "review-offer-title", offer.label));
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "review", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("review");
 
   if (page.gone) {
     box.appendChild(
@@ -798,7 +862,7 @@ function renderReviewOffer(offer) {
   if (!asked) {
     const no = el("button", "btn ghost", "No thanks, I am done");
     no.type = "button";
-    no.disabled = disabled;
+    no.disabled = finishOffer("done").disabled;
     no.addEventListener("click", () => sendAfterBuild("done"));
     row.appendChild(no);
   }
@@ -819,7 +883,7 @@ function renderCommitOffer() {
       "Git reads what changed, drafts the message and asks before it commits. It opens right here, on the git board."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "commit", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("commit");
   const row = el("div", "btn-row");
   const go = el("button", "btn primary commit-go", asked ? "Opening Git…" : "Commit it now");
   go.type = "button";
@@ -844,7 +908,7 @@ function continueLive() {
 // conversation.
 function renderContinueOffer(next) {
   const box = el("div", "continue-offer");
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "launch", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("launch");
   const go = el("button", "btn primary continue-go", asked ? "Starting the next skill…" : "Continue here");
   go.type = "button";
   go.disabled = disabled;
@@ -868,7 +932,7 @@ function renderChangelogOffer() {
       "Changelog works out the version and the entries for this change, then offers to commit. It opens right here."
     )
   );
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "changelog", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("changelog");
   const row = el("div", "btn-row");
   const go = el("button", "btn", asked ? "Opening Changelog…" : "Update CHANGELOG first");
   go.type = "button";
@@ -914,7 +978,7 @@ function renderDashboardOffer(primary) {
     box.appendChild(row);
     return box;
   }
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("dashboard");
   const go = el(
     "button",
     primary ? "btn primary dashboard-go" : "btn dashboard-go",
@@ -935,8 +999,13 @@ function renderDashboardOffer(primary) {
 // server hand the agent a `resume`.
 const AFTER_FINISH_REPLIES = { review: REVIEW_REPLY, done: DONE_REPLY, dashboard: DASHBOARD_REPLY, commit: COMMIT_REPLY, changelog: CHANGELOG_REPLY };
 
+// How one of those offers stands. Off once the agent has closed, all but the
+// plain "done", which the console records by itself.
+const finishOffer = (kind) => afterFinishButton(page.local.afterBuild, kind, page.pendingResult, sessionEnded() || (agentClosed() && kind !== "done"));
+
 async function sendAfterBuild(kind, launch = null) {
-  if (page.gone || page.pendingResult || page.local.afterBuild) return;
+  if (page.gone || page.pendingResult || page.local.afterBuild || (agentClosed() && kind !== "done")) return;
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -961,6 +1030,7 @@ async function sendAfterBuild(kind, launch = null) {
     if (!res.ok) throw new Error(String(res.status));
     page.local.afterBuild = kind;
     page.local.afterBuildFinish = finishKey(finish());
+    page.local.afterBuildMark = mark;
     page.pendingResult = true;
     saveNow();
     const started = {
@@ -1001,7 +1071,9 @@ export function renderStopButton() {
   // The slot is hidden before the first state and on an agent-less page
   // (agentlessChrome() in core.js runs after this), so every other render
   // shows it again.
-  $("stop-slot").hidden = !page.S;
+  // A loop's end screen has no session left to stop: its own buttons are the way on.
+  const ended = loopEndShown();
+  $("stop-slot").hidden = !page.S || Boolean(ended);
   // A finished session shows a quiet marker in Stop's place: "Stopped" for a
   // pause, "Finished" otherwise. It shares Stop's cell, so nothing slides.
   mark.hidden = !fin;
@@ -1011,7 +1083,7 @@ export function renderStopButton() {
     const word = finishPaused(fin) ? "Stopped" : "Finished";
     if (mark.textContent !== word) mark.textContent = word;
   }
-  if (!page.S || fin) {
+  if (!page.S || fin || ended) {
     b.hidden = true;
     return;
   }
@@ -1029,8 +1101,11 @@ export function renderStopButton() {
   // A way home in flight holds Stop back too, unless the agent went quiet
   // after collecting it: Stop's resume screen is then the only way out.
   // Locked with aria-disabled, never disabled: a press still lands and says why.
-  const locked = Boolean(gate) || (Boolean(page.local.homeward) && !agentAdrift()) || loopDriving();
-  b.title = loopDriving() ? LOOP_LOCK_TITLE : {
+  // On a dashboard with no agent nothing has started, and a stop nobody
+  // collects would hold back the loop the app can still run from there.
+  const nobody = isDashboard() && agentClosed();
+  const locked = nobody || Boolean(gate) || (Boolean(page.local.homeward) && !agentAdrift()) || loopDriving();
+  b.title = loopDriving() ? LOOP_LOCK_TITLE : nobody ? AGENT_CLOSED_WHY : {
     gone: NOT_CONNECTED,
     pending: "Your last answers are still being picked up. You can stop once they have been.",
     waiting: "Plan2Code is working on your answers. You can stop once it replies.",
@@ -1116,6 +1191,15 @@ function agentHasTheBall() {
 // them locks all three (afterFinishButton).
 export function renderHomeButton() {
   const b = $("btn-home");
+  const loopEnd = loopEndShown();
+  if (loopEnd) {
+    const home = loopEndHome(loopEnd);
+    b.hidden = Boolean(home.hidden);
+    const why = page.gone ? NOT_CONNECTED : home.why;
+    b.title = why || "Back to the dashboard. Your work stays as it is.";
+    setLocked(b, why || "");
+    return;
+  }
   const fin = page.S && finish();
   const st = homeButtonState({
     workflow: page.S && page.S.workflow,
@@ -1133,8 +1217,14 @@ export function renderHomeButton() {
     warned: Boolean(page.S) && Boolean(stopWarning()),
   });
   b.hidden = st.hidden;
+  // Nobody is left to save the place or open the dashboard from here.
+  if (agentClosed()) {
+    b.title = AGENT_CLOSED_WHY;
+    setLocked(b, AGENT_CLOSED_WHY);
+    return;
+  }
   if (fin) {
-    const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+    const { asked, disabled } = finishOffer("dashboard");
     // This page's own press also reads as a pending send, so it is named first:
     // "your last answers are still being picked up" would be about nothing.
     const answered = Boolean(page.local.afterBuild) && !page.gone && dashboardLive(fin);
@@ -1170,10 +1260,17 @@ function openHomeConfirm() {
 }
 
 async function goHome() {
+  // It closed with this dialog open.
+  if (agentClosed()) {
+    $("home-modal").close();
+    hooks.banner(AGENT_CLOSED_WHY, "warn");
+    return;
+  }
   const go = $("home-go");
   go.disabled = true;
   const payload = hooks.stagedPayload();
   payload.actions.push({ i: "__dashboard", type: "dashboard" });
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1183,7 +1280,7 @@ async function goHome() {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     hooks.markSent(payload);
-    page.local.homeward = { at: Date.now() };
+    page.local.homeward = { at: Date.now(), mark };
     saveNow();
     $("home-modal").close();
   } catch (err) {
@@ -1254,6 +1351,7 @@ async function stopSession(handoff = false) {
   for (const b of buttons) b.disabled = true;
   const payload = hooks.stagedPayload();
   payload.actions.push(stopAction({ handoff }));
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -1263,7 +1361,7 @@ async function stopSession(handoff = false) {
     if (res.status === 409) throw Object.assign(new Error("pending"), { pending: true });
     if (!res.ok) throw new Error(String(res.status));
     hooks.markSent(payload);
-    page.local.stopping = { at: Date.now(), answers: payload.sentIds.size };
+    page.local.stopping = { at: Date.now(), answers: payload.sentIds.size, mark };
     saveNow();
     $("stop-modal").close();
     stoppingHidden = false;
@@ -1280,6 +1378,31 @@ async function stopSession(handoff = false) {
     for (const b of buttons) b.disabled = false;
     redraw();
   }
+}
+
+// What the Stop dialog says when nobody is coming for the stop, above the
+// command that carries on. The closed agent comes first: its console can go
+// with it (as on Windows), and nothing is left in the terminal panel then. While
+// the app's agent is there, the command run in its panel joins this session
+// again, so the answers are read; a browser's new conversation never reads them.
+function stuckStopNote(collected) {
+  if (agentClosed()) {
+    return "The agent has closed, so nothing new has been saved, and a new session does not read what you sent here. Note anything you want to keep, then press New Session in the app's bar and paste this into its terminal panel to carry on:";
+  }
+  if (page.inApp) {
+    if (page.gone) {
+      return "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:";
+    }
+    return collected
+      ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If the terminal panel below is idle, type `continue web console` there to wake it, or paste this to carry on:"
+      : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:";
+  }
+  if (page.gone) {
+    return "The session closed without saying how to pick it up. Your answers and the stop are saved with this session, and a new conversation does not read them, so note anything you want to keep. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):";
+  }
+  return collected
+    ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If its terminal is idle, type `continue web console` there to wake it. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+    : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):";
 }
 
 // The wrapping-up screen, derived every render from what the page already
@@ -1307,7 +1430,7 @@ export function renderStopping() {
   const collected = !page.pendingResult;
   // Nobody is coming: the server stopped with no finish, or the agent has not
   // checked in for minutes. The request and any answers are on disk either
-  // way, and the next session collects them.
+  // way, for an agent that comes back to this session; a new one opens its own.
   const stuck = page.gone || agentAdrift();
   const steps = [
     { text: sent ? `Sent your ${sent === 1 ? "answer" : sent + " answers"} and the stop` : "Sent the stop", state: "done" },
@@ -1326,13 +1449,7 @@ export function renderStopping() {
       textWithCode(
         "p",
         "stop-note",
-        page.inApp
-          ? (page.gone
-              ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:"
-              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:")
-          : page.gone
-            ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
-            : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+        stuckStopNote(collected)
       )
     );
     const text = handoffText({ command: resumeCommand(page.S) });
@@ -1405,7 +1522,7 @@ export function renderFooterDashboard() {
   const fin = page.S && finish();
   b.hidden = !(fin && dashboardLive(fin) && !page.gone && !sessionEnded());
   if (b.hidden) return;
-  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "dashboard", page.pendingResult, sessionEnded());
+  const { asked, disabled } = finishOffer("dashboard");
   b.disabled = disabled;
   b.textContent = asked ? "Opening the dashboard…" : "Back to the dashboard";
 }
@@ -1417,7 +1534,12 @@ export function wireEnding() {
   // there is nothing left to save. Mid-workflow it asks first.
   $("btn-home").addEventListener(
     "click",
-    whenOpen($("btn-home"), () => (page.S && finish() ? sendAfterBuild("dashboard") : openHomeConfirm()))
+    whenOpen($("btn-home"), () => {
+      const loopEnd = loopEndShown();
+      if (loopEnd) loopEndHome(loopEnd).press();
+      else if (page.S && finish()) sendAfterBuild("dashboard");
+      else openHomeConfirm();
+    })
   );
   $("home-cancel").addEventListener("click", () => $("home-modal").close());
   $("home-go").addEventListener("click", goHome);

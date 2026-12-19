@@ -65,9 +65,9 @@ import { faviconState, setFavicon } from "../favicon.js";
 import { helperRows, showTab } from "../subagents.js";
 import { FOOTER_TIERS, footerLabel } from "../workspace.js";
 import {
-  activity, agentAdrift, agentWorking, askBusy, loopDriving, loopWaiting, loopWaitingKey, asked, awaitingReply, byId, dashboardLive, docs, doingNow,
+  activity, agentAdrift, agentAlive, agentClosed, agentWorking, askBusy, loopDriving, loopWaiting, loopWaitingKey, asked, awaitingReply, byId, dashboardLive, docs, doingNow,
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
-  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded, unsentCount,
+  finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded, unsentCount, workingSilent,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
@@ -83,7 +83,7 @@ import { destroyFields } from "../md-field.js";
 import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
 import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
-import { renderOverviewButton } from "./overview.js";
+import { drawingNow, renderOverviewButton } from "./overview.js";
 import { board, renderGitBoard, resetBoard } from "./git-host.js";
 import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
@@ -91,10 +91,11 @@ import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, t
 import { openPrefs as openPrefsDialog } from "./prefs-dialog.js";
 import { noticeRandomRoll, noticeThemeDraft, noticeThemeReset, useDefault } from "./theme-picker.js";
 import { isDefaultThemeKey } from "../themes.js";
-import { continueButton } from "../continue-button.js";
+import { continueButton, newSessionButton } from "../continue-button.js";
+import { dropPresses } from "../dropped-presses.js";
 import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
 import { forgetReviewEnd } from "../review-loop-end.js";
-import { forgetLoopEnd, renderHandoff, renderLoopEnd, renderHomeButton, renderStopButton, renderStopControls, renderStopping, renderFooterDashboard, stopInProgress, stopWarning } from "./ending.js";
+import { endPressQuiet, forgetLoopEnd, renderHandoff, renderLoopEnd, renderHomeButton, renderStopButton, renderStopControls, renderStopping, renderFooterDashboard, stopInProgress, stopWarning } from "./ending.js";
 import { renderNotepadButton } from "./notepad.js";
 import { renderActivities } from "./activities.js";
 import { renderSetup, setupMoved } from "./setup.js";
@@ -454,12 +455,14 @@ export function adopt(body) {
       if (item && !isOpen(item)) board.settled.add(id);
     }
   } else board.settled.clear();
+  dropPresses();
   // The finish a review was asked from has gone: the agent took the review
   // up. A later finish (after the review, or after a second phase) starts
   // with its own offer unanswered.
   if (!finish() && page.local.afterBuild) {
     page.local.afterBuild = null;
     page.local.afterBuildFinish = null;
+    page.local.afterBuildMark = null;
     save();
   }
   // Same when the agent took the review up and posted a different finish
@@ -468,6 +471,7 @@ export function adopt(body) {
   if (page.local.afterBuild === "review" && finish() && page.local.afterBuildFinish && page.local.afterBuildFinish !== finishKey(finish())) {
     page.local.afterBuild = null;
     page.local.afterBuildFinish = null;
+    page.local.afterBuildMark = null;
     save();
   }
   // A way home that ended in a finish instead (the agent paused rather than
@@ -946,6 +950,11 @@ export function render() {
   if (rendering) return;
   rendering = true;
   try {
+  // What this render draws for a finished screen's stranded press, so the clock's
+  // tick (startClock()) redraws on the next real flip. When only the tick set it,
+  // a render in between (the press being collected, say) left it describing a
+  // screen no longer drawn, and the way out never came back.
+  wasPressStranded = pressStranded();
   // A question opened by any route (the pager, a tab switch) loses its New mark.
   pruneNewQuestions();
   trackAbout();
@@ -1134,6 +1143,7 @@ function withFocus(fn) {
   // A Markdown field surfaces as its host: its facade (.field) is what keeps
   // the caret, and what the restore below focuses.
   const box = a && a.field ? a.field : a;
+  const button = a && a.tagName === "BUTTON" && a.id ? a.id : null;
   const keep =
     a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT") && a.id
       ? { id: a.id, start: box.selectionStart, end: box.selectionEnd }
@@ -1154,6 +1164,21 @@ function withFocus(fn) {
         f.setSelectionRange(keep.start, keep.end);
       } catch {}
     }
+  }
+  // A button that was redrawn away dropped the focus on the body; one the draw
+  // gave to something else stays there. Never scrolled to: it may be pressed
+  // and then read past.
+  const dropped = () => !document.activeElement || document.activeElement === document.body;
+  const refocus = (id) => {
+    const n = $(id);
+    if (n && !n.disabled) n.focus({ preventScroll: true });
+    return Boolean(n);
+  };
+  if (button && dropped()) refocus(button);
+  if (page.refocus) {
+    // Kept only while its button is there and cannot take the focus yet.
+    const there = dropped() && refocus(page.refocus);
+    if (!there || !dropped()) page.refocus = null;
   }
 }
 
@@ -1387,23 +1412,46 @@ let moodNow = null;
 
 let moodVar = 0;
 
+// How a quiet line opens. With the app's word that the agent's process is there,
+// "not running" would be untrue: it has only left the page.
+const quietLead = (words) => (agentAlive() ? "Plan2Code has stopped checking in here." : words);
+
+// The app's word that the agent ended: nothing in the terminal is left to wake.
+// A new session opens a page of its own and never reads what this one was sent.
+const CLOSED_LINE = "The agent has closed, so answers here cannot reach it. Press **New Session** to start a fresh one.";
+const CLOSED_PENDING_LINE =
+  "The agent closed before it picked up what you sent, and a new session does not read it. Note anything you want to keep, then press **New Session**.";
+const CLOSED_PRESS_LINE = "The agent closed before it acted on your choice. Press **New Session** to carry on.";
+const CLOSED_DONE_LINE = "All done, and the agent has closed. Press **New Session** for what comes next.";
+
+// Nothing on the page yet, and nobody checking in: before its first post an
+// agent can sit on a prompt of its own that only the terminal shows.
+const START_QUIET_LINE =
+  "This is taking longer than usual. Look at the terminal: the agent may be waiting on a sign-in, a trust question or a permission approval. If it is idle, type **continue web console** there to wake it.";
+
 // Sent answers that nothing is collecting (stranded() in selectors.js).
-const STRANDED_LINE =
-  "Plan2Code is not running. Your answers are saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick them up; it may also be waiting for your permission approval.";
+const strandedLine = () =>
+  quietLead("Plan2Code is not running.") + " Your answers are saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick them up; it may also be waiting for your permission approval.";
 
 // The dashboard's quiet lines: the pick or the way home is saved, and typing
 // **continue web console** in the terminal (a button under the app) wakes the agent.
 const WAKE_TAIL = "If the terminal is idle, type **continue web console** there to wake it.";
 const DASH_QUIET_LINE = `Plan2Code has gone quiet. A pick still waits here for it. ${WAKE_TAIL}`;
 const HOMEWARD_QUIET_LINE = `Your way back to the dashboard is saved and waiting for Plan2Code. ${WAKE_TAIL}`;
+// The same two once the agent has collected them: nothing is saved for it any more.
+const HOMEWARD_TAKEN_LINE = `Plan2Code was taking you back to the dashboard, then stopped checking in. ${WAKE_TAIL}`;
+const launchTakenLine = (title) => `Plan2Code picked up ${title}, then stopped checking in. ${WAKE_TAIL}`;
 
 // The agent is out of `wait` answering an Ask message (askBusy()), so a send
 // waits for it to finish that first.
 const ASK_BUSY_LINE = "Plan2Code is answering your Ask message. Your answers are saved, and it picks them up after that.";
 
-// A finished screen's press that nothing is collecting (pressStranded()).
-const PRESS_STRANDED_LINE =
-  "Plan2Code is not running. Your choice is saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick it up; it may also be waiting for your permission approval.";
+// A finished screen's press that nothing is collecting, or that the agent
+// collected and went silent on (pressStranded()).
+const pressStrandedLine = () => {
+  if (!page.pendingResult) return `Plan2Code picked up your choice, then stopped checking in. ${WAKE_TAIL}`;
+  return quietLead("Plan2Code is not running.") + " Your choice is saved and waiting for it. If the terminal is idle, type **continue web console** there and it will pick it up; it may also be waiting for your permission approval.";
+};
 
 // Under the app with its terminal panel collapsed (the app's `terminal-state`),
 // "terminal" in a What to check line is a button asking the app to expand it.
@@ -1464,6 +1512,7 @@ export function renderStatus() {
         // Under the app the terminal is in the same window, so the word to
         // type is a button that types it there instead.
         if (page.inApp && part === "continue web console") return continueButton();
+        if (part === "New Session") return newSessionButton();
         const key = document.createElement("strong");
         key.className = "agent-key";
         key.textContent = part;
@@ -1504,7 +1553,9 @@ export function renderStatus() {
     // A press the agent never came back for: its turn ended while the screen
     // waited. The press is saved, and **continue web console** in the
     // terminal collects it (a button that types it there, under the app).
-    if (pressStranded()) return say("adrift", PRESS_STRANDED_LINE, "", false, true);
+    if (pressStranded()) {
+      return agentClosed() ? say("adrift", CLOSED_PRESS_LINE) : say("adrift", pressStrandedLine(), "", false, true);
+    }
     // An ended session has nothing left to press, wherever it is opened.
     if (sessionEnded()) {
       return say(
@@ -1514,6 +1565,10 @@ export function renderStatus() {
           : "This session has ended. The command above carries on in a new conversation."
       );
     }
+    // Closed with the finish up, as when the person ends it there: the card's
+    // buttons have nobody behind them. A pause keeps its own line: its place
+    // is saved, and its command says how to pick it up.
+    if (agentClosed() && !page.gone && !finishPaused(finish())) return say("done", CLOSED_DONE_LINE);
     // A finish with the review or the way back to the dashboard still on
     // offer has something left to press here, and only while the server is
     // there to take the press.
@@ -1549,11 +1604,12 @@ export function renderStatus() {
       end.kind === "finished" ? "Loop finished. Pick what happens next." : "The loop stopped. Pick what happens next."
     );
   }
+  if (agentClosed()) return say("adrift", page.pendingResult ? CLOSED_PENDING_LINE : CLOSED_LINE);
   // On the way home: the request is sent, and the page stays this skill's
   // until the agent resumes the session as the dashboard.
   if (page.local.homeward && !isDashboard()) {
     return agentAdrift()
-      ? say("adrift", HOMEWARD_QUIET_LINE, "", false, true)
+      ? say("adrift", page.pendingResult ? HOMEWARD_QUIET_LINE : HOMEWARD_TAKEN_LINE, "", false, true)
       : say("work", "Saving your place and opening the dashboard…", "", true);
   }
   // The dashboard's three states, ahead of the question logic it never
@@ -1563,7 +1619,7 @@ export function renderStatus() {
     if (page.local.launching) {
       const stale = staleLaunchFeedback(page.local.launching.title, agentAdrift());
       return stale
-        ? say("adrift", `${page.local.launching.title} is saved and waiting for Plan2Code. ${WAKE_TAIL}`, "", false, true)
+        ? say("adrift", page.pendingResult ? `${page.local.launching.title} is saved and waiting for Plan2Code. ${WAKE_TAIL}` : launchTakenLine(page.local.launching.title), "", false, true)
         : say("work", `Waking up ${page.local.launching.title}…`, "", true);
     }
     if (page.dashPick) return say("point", `Start ${page.dashPick.title} when you're ready.`);
@@ -1578,16 +1634,19 @@ export function renderStatus() {
   // says what it is doing, the working line below says that instead, rather
   // than promising questions that may never come.
   if (!asked().length && !doingNow() && !isGitBoard()) {
+    if (agentAdrift() && !loopDriving()) return say("adrift", START_QUIET_LINE, "", false, true);
     return say("work", `Starting ${workflowTitle(page.S.workflow)}…`, "", true);
   }
 
   // Answers nobody collected outrank a working line: the agent's last word
   // was "working", but it is not in `wait` to take them (agentAdrift).
-  if (stranded()) return say("adrift", STRANDED_LINE, "", false, true);
+  if (stranded()) return say("adrift", strandedLine(), "", false, true);
 
   // Show the AGENT's liveness, not the server's: if the agent's turn crashed
   // the server is still happily up, and a plain spinner would lie forever.
-  if (agentWorking()) {
+  // Past workingSilent() the word "working" is no longer believed, and the
+  // not-running line below takes over with its button.
+  if (agentWorking() && !workingSilent()) {
     if (agentStale()) {
       return say(
         "work",
@@ -1615,7 +1674,7 @@ export function renderStatus() {
   if (agentAdrift()) {
     return say(
       "adrift",
-      "Plan2Code is not running right now. Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
+      quietLead(agentWorking() ? "Plan2Code has gone quiet." : "Plan2Code is not running right now.") + " Anything you answer here is saved. If the terminal is idle, type **continue web console** there to wake it; it may also be waiting for your permission approval.",
       "",
       false,
       true
@@ -2134,7 +2193,7 @@ export function renderFooter() {
   } else if (!n && !notes.length) {
     next.appendChild(
       document.createTextNode(
-        myTurn().length
+        myTurn().length && !agentClosed()
           ? "Nothing to send yet. Answer a question above, then press Send."
           : "Nothing to send yet."
       )
@@ -2707,6 +2766,17 @@ export function wireChrome() {
     renderStatus();
   });
 
+  // The app says whether its agent's process is there, on the page's hello and
+  // on every change: the one end of it the page cannot see for itself.
+  onAppMessage("agent-state", (data) => {
+    const state = ["running", "ended", "idle"].includes(data.state) ? data.state : null;
+    const generation = Number.isInteger(data.generation) ? data.generation : 0;
+    const was = page.agentProcess;
+    if (was && was.state === state && was.generation === generation) return;
+    page.agentProcess = state ? { state, generation } : null;
+    if (page.S) redraw();
+  });
+
   // The app's shortcuts (Ctrl or Cmd with a backtick, 1, 2, Shift+N, O, a comma and Shift+D) are
   // also typed here, inside its frame, where the shell never hears them: the page forwards the id
   // and nothing else. And its Preferences shortcut asks this page to open User Preferences.
@@ -2749,9 +2819,9 @@ export function wireChrome() {
 
   // Under the app, a link off the page goes to the default browser through
   // the console: the app's window opens no new ones, so the click alone would
-  // do nothing. Capture phase, ahead of any handler on the link itself. The
-  // setup page runs in the app's frame without the in-app flag (the app starts
-  // its console without it), so a framed page counts too.
+  // do nothing. Capture phase, ahead of any handler on the link itself. A
+  // framed page counts too: an app older than 3.4.0 starts its setup page
+  // without the in-app flag.
   document.addEventListener(
     "click",
     (e) => {
@@ -2840,6 +2910,8 @@ export function wireChrome() {
 let wasAdrift = false;
 let wasPastGrace = false;
 let wasPressStranded = false;
+let wasEndPressQuiet = false;
+let wasDrawing = false;
 
 export function startClock() {
   setInterval(checkIn, 5000);
@@ -2851,6 +2923,8 @@ export function startClock() {
       if (page.S) {
         renderFooter();
         renderStopControls();
+        // The screens with no question on them say who they are waiting for.
+        if (document.querySelector("#main .launching, #main .waiting-pane")) redraw();
       }
     }
     // Crossing the working grace period is the same kind of quiet change: the
@@ -2864,6 +2938,14 @@ export function startClock() {
     // A finished screen's press goes stranded by time alone, with no frame to say so: draw
     // the card again so its way out (Start a New Session, or the command) appears with the
     // status line that names it.
+    // So do a loop end screen's press that opened no page, and a picture nobody is
+    // drawing; a press dropped by a ping, which carries no frame, is taken down here.
+    const quietNow = endPressQuiet();
+    const drawing = Boolean(page.S) && drawingNow();
+    const changed = quietNow !== wasEndPressQuiet || drawing !== wasDrawing;
+    wasEndPressQuiet = quietNow;
+    wasDrawing = drawing;
+    if (page.S && (dropPresses() || changed)) render();
     const strandedNow = pressStranded();
     if (strandedNow !== wasPressStranded) {
       wasPressStranded = strandedNow;

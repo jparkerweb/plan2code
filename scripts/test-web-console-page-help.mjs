@@ -749,6 +749,28 @@ test("under the app, Help's Stopping early topic says to paste into the terminal
   assert.equal(await text.getByText("new conversation", { exact: false }).count(), 0, "no classic-mode wording under the app");
 });
 
+// A new session opens a page of its own, so no topic may promise that it reads old answers.
+for (const env of [undefined, { PLAN2CODE_IN_APP: "1" }]) {
+  test(`${env ? "under the app" : "in a browser"}, Help says a new session does not read answers sent to the old one`, async (t) => {
+    savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+    const s = await openSession(await suite.browser(), {
+      t,
+      workflow: "plan",
+      payload: { items: [{ id: "q1", kind: "text", title: "What to call it", body: "A short name." }], agent: { status: "waiting" } },
+      project: tempProject(),
+      env,
+    });
+    await openHelp(s);
+    for (const [tab, text] of [["about", "#help-about-stops"], ["stuck", "#help-stuck-answering"]]) {
+      await tabButton(s, tab).click();
+      const words = (await s.page.locator(text).innerText()).replace(/\s+/g, " ");
+      assert.match(words, /A new session .*does not read (them|it)\b/, tab);
+      assert.equal(/Once the agent has closed/.test(words), Boolean(env), `${tab}: only the app can see its agent close`);
+    }
+    assert.doesNotMatch(await helpModal(s).evaluate((n) => n.textContent), /starting Plan2Code again\s+picks/);
+  });
+}
+
 // The Planny-poses catalog's own "Done" entry also said "close the tab":
 // there is no tab under the app, only the one window.
 test("under the app, Planny's Done pose says to close the window, not the tab", async (t) => {

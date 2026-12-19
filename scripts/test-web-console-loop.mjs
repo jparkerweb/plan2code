@@ -984,6 +984,38 @@ const specWith = (project, name, phases) => {
   fs.writeFileSync(path.join(dir, "overview.md"), ["# Demo", "", "## Phase Checklist", "", ...rows, ""].join("\n"));
 };
 
+// The dashboard after a loop has no agent to scan again, so a count taken when
+// it opened would hold Start for good once the person commits.
+test("loop-setup: both setup screens count the uncommitted files as they are now, not as the dashboard last saw them", async () => {
+  const cwd = tempProject("pending");
+  const git = (...args) => assert.equal(spawnSync("git", args, { cwd, env: ENV, encoding: "utf8" }).status, 0, args.join(" "));
+  fs.mkdirSync(path.join(cwd, "specs", "demo"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, "specs", "demo", "overview.md"), "# Demo\n\n## Phase Checklist\n\n- [ ] Phase 1: One\n");
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "commit.gpgsign", "false");
+  const opened = run(["open", "--workflow", "dashboard", "--no-open"], { cwd });
+  assert.equal(opened.status, 0, opened.stderr);
+  const { base, cookie } = sessionUrl(opened.json.url);
+  const counts = async () => {
+    const seen = [];
+    for (const at of ["loop-setup?spec=specs/demo", "review-loop-setup?facts=1"]) {
+      const res = await fetch(`${base}/${at}`, { headers: { cookie, connection: "close" } });
+      seen.push((await res.json()).pending);
+    }
+    return seen;
+  };
+  try {
+    assert.deepEqual(await counts(), [1, 1]);
+    git("add", "-A");
+    git("commit", "-q", "-m", "Settle");
+    assert.deepEqual(await counts(), [0, 0]);
+  } finally {
+    run(["stop", "--session", opened.json.sid, "--force"], { cwd });
+  }
+});
+
 test("loop-setup: the strength fields default off, and their bad values are named", () => {
   fs.rmSync(LOOP_SETUP_PATH, { force: true });
   const cases = [

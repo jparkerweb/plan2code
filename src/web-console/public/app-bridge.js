@@ -85,13 +85,30 @@ export function wireLoopMessages(store, redraw) {
       redraw();
     });
   }
+  // A loop that opens a page takes this one's place, and while a loop runs the
+  // app never says its agent ended. So this is a loop that ended with no page
+  // of its own: the setup screen says why, and its Start works again.
+  onAppMessage("agent-state", (data) => {
+    if (data.state !== "ended") return;
+    const why = typeof data.reason === "string" && data.reason.trim() ? ` ${data.reason.trim().replace(/\.+$/, "")}.` : "";
+    const ended = (name) => ({ ok: false, error: `The ${name} ended before it opened a page.${why} Start it again, or press New Session for a fresh agent.` });
+    if (store.loopStart && store.loopStart.ok) {
+      store.loopStart = ended("loop");
+      if (store.loopSetup) store.loopSetup.starting = false;
+    } else if (store.reviewStart && store.reviewStart.ok) {
+      store.reviewStart = ended("Review Loop");
+      if (store.reviewLoopSetup) store.reviewLoopSetup.starting = false;
+    } else return;
+    redraw();
+  });
   onAppMessage("loop-notify-test-result", (data) => {
     store.loopNotifyTest = { waiting: false, ok: data.ok === true, sent: data.sent === true, error: data.ok === true ? null : String(data.error || "The app could not send the test.") };
     redraw();
   });
   for (const kind of ["loop-resume-result", "loop-ask-result", "loop-fix-result", "loop-finalize-result", "loop-dashboard-result"]) {
     onAppMessage(kind, (data) => {
-      store.loopAction = { kind, ok: data.ok === true, error: data.ok === true ? null : String(data.error || "The app could not do that.") };
+      // `canceled`: the app asked first and the answer was no, so the press is over.
+      store.loopAction = { kind, ok: data.ok === true, canceled: data.ok === true && data.started === false, error: data.ok === true ? null : String(data.error || "The app could not do that.") };
       redraw();
     });
   }

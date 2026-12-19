@@ -23,6 +23,8 @@ function showResetFor(id) {
 // again. `result` is what saveLooks() resolves, or a Promise of it; a `text`
 // in it replaces the word Saved.
 const markTimers = new WeakMap();
+// How many times each mark has shown a reset, so a save begun before one knows.
+const markResets = new WeakMap();
 
 function clearMark(mark) {
   clearTimeout(markTimers.get(mark));
@@ -40,10 +42,13 @@ export async function markSaved(fieldset, result) {
     mark.addEventListener("animationend", () => clearMark(mark));
     fieldset.appendChild(mark);
   }
+  const resets = markResets.get(mark);
   const { ok, error, text } = (await result) || { ok: true };
+  // Reset this tab came while this save was on its way: its Undo keeps the mark.
+  if (markResets.get(mark) !== resets) return;
   // A newer save owns the mark: an earlier one's timer must not blank it.
   clearTimeout(markTimers.get(mark));
-  mark.classList.remove("is-saved", "error");
+  mark.classList.remove("is-saved", "error", "is-reset");
   // Restart the fade when the same fieldset saves twice in a row.
   void mark.offsetWidth;
   if (ok) {
@@ -58,8 +63,8 @@ export async function markSaved(fieldset, result) {
 
 // "Reset. Undo" in the mark's place after Reset this tab: the same corner as
 // Saved, for a few seconds (RESET_UNDO_MS), with a button that puts the tab's values back.
-
-function markReset(fieldset, undo) {
+// `saved` is the reset's own save: refused, its error takes the mark.
+function markReset(fieldset, saved, undo) {
   if (!fieldset) return;
   let mark = fieldset.querySelector(":scope > .prefs-saved");
   if (!mark) {
@@ -68,6 +73,8 @@ function markReset(fieldset, undo) {
     fieldset.appendChild(mark);
   }
   clearTimeout(markTimers.get(mark));
+  const reset = (markResets.get(mark) || 0) + 1;
+  markResets.set(mark, reset);
   mark.classList.remove("is-saved", "error");
   mark.classList.add("is-reset");
   const button = el("button", "linky prefs-undo", "Undo");
@@ -83,6 +90,9 @@ function markReset(fieldset, undo) {
   });
   mark.replaceChildren(document.createTextNode("Reset. "), button);
   markTimers.set(mark, setTimeout(end, RESET_UNDO_MS));
+  saved.then((result) => {
+    if (!result.ok && markResets.get(mark) === reset) markSaved(fieldset, result);
+  });
 }
 
 // Every way in: the gear, the dashboard's Set up preferences, or a caller
@@ -249,13 +259,13 @@ export function wirePrefs() {
     // comes back as Not set: the server's file cannot un-have a key.
     const before = Object.fromEntries(keys.map((k) => [k, k === "role" ? (looks.role ?? ROLE_NOT_SET) : looks[k]]));
     resetLooks(keys);
-    saveLooks();
+    const saved = saveLooks();
     redraw();
-    markReset($("prefs-panel-" + tab).querySelector("fieldset"), () => {
+    markReset($("prefs-panel-" + tab).querySelector("fieldset"), saved, () => {
       for (const [k, v] of Object.entries(before)) looks[k] = v;
-      const saved = saveLooks();
+      const restored = saveLooks();
       redraw();
-      markSaved($("prefs-panel-" + tab).querySelector("fieldset"), saved);
+      markSaved($("prefs-panel-" + tab).querySelector("fieldset"), restored);
     });
   });
   onSwatchSaved((saved) => markSaved($("looks-swatches").closest("fieldset"), saved));

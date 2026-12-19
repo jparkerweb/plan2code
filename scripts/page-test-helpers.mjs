@@ -245,15 +245,22 @@ export async function fillBox(locator, text) {
   // A field is drawn disabled until the page knows the agent's state (the Ask box, for one),
   // and a disabled field drops what is typed into it, leaving Send off for good: give it a
   // moment to open, on whichever element the box is by then.
+  // Checked and filled in one step: the locator finds the box first and runs this
+  // after, and a redraw in between leaves it holding a box that is off the page,
+  // whose field is ended and drops the text without a word.
   for (let i = 0; i < 200; i++) {
-    const open = await box.evaluate((n) => n.isConnected && !n.classList.contains("is-disabled")).catch(() => false);
-    if (open) break;
+    const filled = await box
+      .evaluate((n, t) => {
+        if (!n.isConnected || n.classList.contains("is-disabled")) return false;
+        n.field.value = t;
+        n.field.emitInput();
+        return true;
+      }, text)
+      .catch(() => false);
+    if (filled) return;
     await new Promise((r) => setTimeout(r, 50));
   }
-  await box.evaluate((n, t) => {
-    n.field.value = t;
-    n.field.emitInput();
-  }, text);
+  throw new Error("the text box never opened for typing");
 }
 
 // Waits until nothing inside the element has changed for `quietMs`. A late redraw (state that

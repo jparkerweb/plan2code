@@ -31,6 +31,10 @@ export function fresh() {
   // `specSel` is the dashboard picker's spec dir, or null for "start from
   // scratch". Left ABSENT until the picker is touched, which is how the
   // default (most recently touched spec) differs from a deliberate scratch.
+  // `launching`, `homeward`, `stopping`, `deleting` and `afterBuild` (as
+  // `afterBuildMark`) carry the press's `mark` (pressMark() in selectors.js):
+  // dropPresses() in dropped-presses.js takes one back down when the agent collected it and
+  // came back without carrying it out.
   // `retract` marks a send the person took back, keyed to the send's `at` so
   // it suppresses exactly that `submitted` record and no later one.
   // `images` is each note's attachments, keyed by item id:
@@ -49,6 +53,7 @@ export function fresh() {
     afterBuild: null,
     // The finish `afterBuild` was pressed on (finishKey), so a different one is a new offer.
     afterBuildFinish: null,
+    afterBuildMark: null,
     homeward: null,
     launching: null,
     // A picker Delete sent and not yet answered by a rescan: { dir, scanAt }.
@@ -121,6 +126,10 @@ export const page = {
   // The app's terminal panel is collapsed (its `terminal-state`): the status
   // line's What to check lines then make "terminal" a button that expands it.
   terminalCollapsed: false,
+  // The app's word on its agent's process (its `agent-state`): `state` is
+  // "running", "ended" or "idle", and `generation` counts the agents it has
+  // started. Null in a browser and under an app too old to say.
+  agentProcess: null,
   // The Implementation Loop, as the desktop app drives it: `loop` is the
   // state's `{ driving: true }` or null (it locks the page, selectors.js
   // loopDriving); `loopFacts` is what the app answered to `loop-facts`
@@ -160,8 +169,9 @@ export const page = {
   // shown as the tab's Overviews group; the tab also exists while it has any.
   prototypes: { key: null, files: [], overviews: [], open: null, texts: {} },
   // The Visual overview (screens/overview.js): `overviewAsked` is
-  // `{ picture, at }` from a Draw until the agent's done or failed patch, so
-  // the button reads Drawing at once; `overviewOpened` is the `drawn` time of
+  // `{ picture, at, mark, was }` (`was`: the `overview` key at the press) from
+  // a Draw until the agent's done or failed patch, so the button reads Drawing
+  // at once; `overviewOpened` is the `drawn` time of
   // the last finished picture this page opened, so it opens once by itself.
   overviewAsked: null,
   overviewOpened: null,
@@ -179,6 +189,9 @@ export const page = {
   dashPick: null,
   // The confirm pane's Loop tick, reset whenever `dashPick` changes.
   dashLoop: false,
+  // The id of a button that gets the focus back once it can be pressed again,
+  // unless the person has moved on by then (withFocus() in screens/core.js).
+  refocus: null,
   // The `@name` suggestions popover, owned by whichever box last asked for it.
   mentionPop: null,
   // The pose pane on screen when a render began, held back from the clear so

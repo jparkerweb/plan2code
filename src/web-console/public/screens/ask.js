@@ -3,7 +3,7 @@
 import { NOT_CONNECTED } from "../labels.js";
 import { page, saveNow, redraw, freshChat, hooks, scrollMemory, setDraft } from "../state.js";
 import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newestReplyId, CHAT_MAX_CHARS, nextAbout, CHAT_MAX_ATTACHMENTS, contextOptions } from "../chat.js";
-import { finish, activity, agentAdrift, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
+import { finish, activity, agentAbsent, agentAdrift, agentClosed, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
 import { el, icon, md, isMac, lightDismiss, shortTime } from "../render.js";
 import { startersFor } from "../starters.js";
 import { looks, saveLooks, paintAsideHeight, ASIDE_MIN_HEIGHT } from "../looks.js";
@@ -48,6 +48,7 @@ function instr() {
 // agentLastSeen current. The frame's own verdict stands when there is no clock.
 function askFrame() {
   const base = page.chatFrame || { conversation: 0, messages: [], typed: 0, limit: 10, offline: false };
+  if (agentClosed() || agentAbsent()) return { ...base, offline: true };
   if (!page.S || !page.agentLastSeen) return base;
   const offline = chatOffline({
     finish: finish(),
@@ -68,6 +69,11 @@ export function askState() {
   // wake an agent (reconnectOffer() draws nothing there).
   if (sessionEnded()) {
     return { frame, view: shown, send: { state: "offline", text: "This session has ended.", canType: false } };
+  }
+  // A loop's end screen: the agent is gone, not mid-task, and the screen's own
+  // button is what starts one to ask.
+  if (send.state === "offline" && !page.gone && agentAbsent()) {
+    return { frame, view: shown, send: { ...send, text: askOffered() ? ASK_HINT : "No agent is running, so nobody can answer here." } };
   }
   // The Implementation Loop locks Ask like everything else it drives (FR-15),
   // unless a question waits for the person (FR-14).

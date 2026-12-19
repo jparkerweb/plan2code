@@ -337,6 +337,13 @@ test("a stale dashboard launch says the pick is saved and how to wake the agent"
     staleLaunchFeedback("Pathfinder", true, true).hint,
     "Press Reconnect to agent below. Plan2Code will collect this launch and continue here."
   );
+  // Collected, so there is nothing saved left to promise.
+  assert.deepEqual(staleLaunchFeedback("Pathfinder", true, true, false, true), {
+    kicker: "Not started",
+    title: "Pathfinder has not started",
+    quip: "Plan2Code took your pick, then stopped checking in.",
+    hint: "Press Reconnect to agent below. If the menu comes back, pick it again.",
+  });
   assert.equal(staleLaunchFeedback("Pathfinder", false), null);
 });
 

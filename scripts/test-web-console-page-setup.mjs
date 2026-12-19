@@ -382,11 +382,11 @@ test("a /handover post with the setup token moves the page to the new session", 
 
 test("in the app's frame, the Install page link opens in the default browser through the console", async (t) => {
   const f = agentFixtures(t);
-  // The app starts the setup console without the in-app flag: only the frame says it is there.
+  // As the app opens it: its server variable set, and the page in its frame.
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "setup",
-    env: f.env,
+    env: { ...f.env, PLAN2CODE_APP_SERVER: "1" },
     init: () => Object.defineProperty(window, "parent", { configurable: true, get: () => ({ postMessage() {} }) }),
   });
   const asked = [];

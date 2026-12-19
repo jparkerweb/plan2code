@@ -11,7 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet, skipWake } from "./page-test-helpers.mjs";
+import { frameInFakeApp, pageSuite, openSession, itemCard, drawn, textOf, tempProject , fillBox, boxValue, sendAsk, styleOf, quiet, skipWake } from "./page-test-helpers.mjs";
 import { cli, until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { STOP_HANDOFF_REPLY, HOME_REPLY, HOME_OFF_TITLES } from "../src/web-console/public/answers.js";
 import { CHAT_OFFLINE_TEXT } from "../src/web-console/public/chat.js";
@@ -628,6 +628,363 @@ test("under the app with the terminal panel collapsed, terminal in every What to
 // console to open it in the default browser instead, and says where to paste
 // it when that fails.
 const FEEDBACK_URL = "https://github.com/jparkerweb/plan2code/issues/new/choose";
+
+test("an answer given in the terminal and recorded by the agent takes the question off the page", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await lineSays(s, /^Your turn: 1 question waiting\./);
+  s.post({ items: [{ id: "q1", answer: { text: "audit-export" } }] });
+  await lineSays(s, /^Plan2Code is /);
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), true, "nothing is left to send");
+  assert.match(await textOf(s.page.locator("body")), /audit-export/, "their answer is on the page");
+});
+
+// The app's word on its agent's process, sent the way its window sends it.
+async function underApp(s) {
+  const send = await frameInFakeApp(s);
+  return {
+    agent: (state, generation = 1) => send({ plan2code: "agent-state", state, generation }),
+    told: (kind) => s.page.evaluate((k) => window.__told.filter((m) => m.plan2code === k).length, kind),
+  };
+}
+const IN_APP = { PLAN2CODE_IN_APP: "1" };
+const statusButton = (s) => s.page.locator("#agent-text .agent-key-btn");
+
+// Seen in the real app: each of these stood for good, or for three minutes,
+// after the agent had ended.
+for (const [name, workflow, payload] of [
+  ["before its first post", "implement", null],
+  ["while working", "implement", { headline: { stage: "Phase 1", cleared: 0, total: 3 }, agent: { status: "working", activity: "Task 1 of 3: the reader", quietMinutes: 30 } }],
+  ["with a question open", "plan", null],
+  ["on the dashboard", "dashboard", null],
+]) {
+  test(`an agent that ends ${name} is said to have closed at once, with New Session in place of the wake button`, async (t) => {
+    const s = await openSession(await suite.browser(), {
+      t,
+      workflow,
+      clock: true,
+      payload: payload || (workflow === "plan" ? PLAN_QUESTION : workflow === "dashboard" ? DASH_MENU : undefined),
+      env: IN_APP,
+    });
+    if (workflow === "dashboard") await pastTheIntro(s);
+    const app = await underApp(s);
+    await app.agent("running");
+    assert.doesNotMatch(await textOf(statusLine(s)), /closed/, "a running agent has not closed");
+    await app.agent("ended");
+    await lineSays(s, /^The agent has closed, so answers here cannot reach it\./);
+    assert.match(await s.page.locator("#planny").getAttribute("class"), /\bis-adrift\b/);
+    assert.equal(await s.page.locator("#agent-spin").isVisible(), false, "nothing turns");
+    assert.equal(await s.page.locator("#main .waiting-spin").count(), 0);
+    assert.doesNotMatch(await textOf(s.page.locator("body")), /appears here on its own|then press Send/, "no promise an ended agent cannot keep");
+    assert.equal(await statusButton(s).textContent(), "New Session");
+    // Dispatched: on the dashboard the first-run Welcome can still open over it.
+    await statusButton(s).dispatchEvent("click");
+    await until(async () => (await app.told("new-session")) === 1, 5000);
+    assert.equal(await app.told("agent-continue"), 0, "nothing is left to wake");
+  });
+}
+
+test("a start whose agent has closed says so in the pane, and a fresh agent takes the words back", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", clock: true, env: IN_APP });
+  const app = await underApp(s);
+  const main = s.page.locator("#main");
+  await main.getByRole("heading", { name: /^Starting / }).waitFor();
+  await app.agent("ended", 1);
+  await main.getByRole("heading", { name: "Implement has not started" }).waitFor();
+  assert.equal(await main.getByRole("button", { name: "New Session" }).count(), 1);
+  await app.agent("running", 2);
+  await main.getByRole("heading", { name: /^Starting / }).waitFor();
+});
+
+// A local skill's workflow is "Local skill", but no card is called that.
+test("a start whose agent has closed names the card to pick, and no card for a local skill", async (t) => {
+  for (const [workflow, again] of [["implement", "then pick Implement again."], ["local-skill", "then pick it again."]]) {
+    const s = await openSession(await suite.browser(), { t, workflow, env: IN_APP });
+    const app = await underApp(s);
+    await app.agent("ended", 1);
+    const hint = s.page.locator("#main .launch-hint", { hasText: "The agent ended before it put anything here." });
+    await hint.waitFor();
+    assert.ok((await textOf(hint)).endsWith(again), workflow);
+  }
+});
+
+test("a send the agent closed on says a new session does not read it, and Send stays off", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await fillBox(itemCard(s.page, "q1").locator(".md-host, input[type=text]").first(), "audit-export");
+  await s.page.click("#btn-send");
+  await lineSays(s, /^Sent\. Waiting for Plan2Code\./);
+  await app.agent("ended");
+  await lineSays(s, /^The agent closed before it picked up what you sent, and a new session does not read it\./);
+  assert.equal(await s.page.locator("#btn-send").isDisabled(), true);
+});
+
+test("a finish's press on a closed agent is called lost even after it was collected", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1" } }, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });
+  await s.page.locator("#main").getByRole("button", { name: "Commit it now" }).click();
+  await lineSays(s, /^Opening Git…/);
+  s.wait();
+  await app.agent("ended");
+  await lineSays(s, /^The agent closed before it acted on your choice\./);
+  assert.equal(await s.page.locator("#main").getByRole("button", { name: "Start a New Session" }).count(), 1);
+});
+
+test("a finish outlives its agent: done says to start a New Session, a pause keeps its saved place", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1" } }, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("ended");
+  s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });
+  await lineSays(s, /^All done, and the agent has closed\. Press New Session/);
+  s.post({ finish: { headline: "Paused at task 1", command: "/plan2code-quick-task" } });
+  await lineSays(s, /^Stopped\. Your place is saved/);
+});
+
+test("with the agent closed, a finish's offers are off and No thanks still ends the session", async (t) => {
+  const finish = { headline: "Phase 1 is built", command: "/plan2code-5-git", review: true, commit: true, dashboard: true };
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { finish, agent: { status: "waiting" } }, env: IN_APP });
+  const app = await underApp(s);
+  const button = (name) => s.page.locator("#main").getByRole("button", { name, exact: true });
+  await app.agent("running");
+  const offers = ["Review it now", "Commit it now", "Back to the dashboard"];
+  for (const name of offers) assert.equal(await button(name).isDisabled(), false, name);
+  await app.agent("ended");
+  await lineSays(s, /^All done, and the agent has closed\./);
+  for (const name of offers) assert.equal(await button(name).isDisabled(), true, name);
+  assert.match(await s.page.locator("#btn-home").getAttribute("title"), /^The agent has closed/);
+  // The console records this one itself, so it needs no agent.
+  await button("No thanks, I am done").click();
+  await lineSays(s, /^This session has ended\./);
+});
+
+test("with the agent closed, the top bar's Dashboard, a brief and a Draw are off; Stop still gives the command to carry on", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "pathfinder", payload: { ...PLAN_QUESTION, agent: { status: "waiting" } }, env: IN_APP });
+  const app = await underApp(s);
+  const home = s.page.locator("#btn-home");
+  const brief = s.page.locator("#btn-brief");
+  const draw = s.page.locator("#overview-draw");
+  await app.agent("running");
+  await s.page.locator("#btn-overview").click();
+  await draw.waitFor();
+  assert.deepEqual([await home.getAttribute("aria-disabled"), await brief.isDisabled(), await draw.isDisabled()], [null, false, false]);
+  await app.agent("ended");
+  await lineSays(s, /^The agent has closed/);
+  assert.deepEqual([await home.getAttribute("aria-disabled"), await brief.isDisabled(), await draw.isDisabled()], ["true", true, true]);
+  for (const b of [home, draw]) assert.match(await b.getAttribute("title"), /^The agent has closed/);
+  assert.equal(await s.page.locator("#btn-stop").getAttribute("aria-disabled"), null);
+  assert.equal(s.wait(1).code, 10, "nothing was sent");
+  await app.agent("running", 2);
+  await lineSays(s, /^Your turn/);
+  assert.equal(await home.getAttribute("aria-disabled"), null, "a fresh agent takes presses again");
+});
+
+test("a Dashboard confirm left open while the agent closes sends nothing and says why", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await s.page.locator("#btn-home").click();
+  await app.agent("ended");
+  await s.page.locator("#home-go").click();
+  await bannerSays(s, /^The agent has closed, so nothing would act on this\./);
+  assert.equal(await s.page.locator("#home-modal").isVisible(), false);
+  assert.equal(s.wait(1).code, 10, "nothing was sent");
+});
+
+test("a quiet agent the app says is running is never called not running", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code has stopped checking in here\. Anything you answer here is saved\./);
+  assert.equal(await statusButton(s).textContent(), "continue web console");
+});
+
+// Browser and app alike: no process to see, only the silence.
+test("a start nobody checks in on stops promising to fill in, after three minutes", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", clock: true });
+  const main = s.page.locator("#main");
+  await main.getByRole("heading", { name: /^Starting / }).waitFor();
+  await s.page.clock.fastForward(150_000);
+  await main.getByRole("heading", { name: /^Starting / }).waitFor();
+  await s.page.clock.fastForward(50_000);
+  await lineSays(s, /^This is taking longer than usual\./);
+  await main.getByRole("heading", { name: "Implement has not started" }).waitFor();
+});
+
+test("Still working on it gives way after eight more minutes, on top of the quiet the agent asked for", async (t) => {
+  const working = { headline: { stage: "Phase 1", cleared: 0, total: 3 }, agent: { status: "working", activity: "Task 1 of 3: the reader" } };
+  const plain = await openSession(await suite.browser(), { t, workflow: "implement", clock: true, payload: working });
+  await plain.page.clock.fastForward(9 * 60_000);
+  await lineSays(plain, /^Still working on it\./);
+  await plain.page.clock.fastForward(90_000);
+  await lineSays(plain, /^Plan2Code has gone quiet\. Anything you answer here is saved\./);
+
+  const build = await openSession(await suite.browser(), { t, workflow: "implement", clock: true, payload: { ...working, agent: { ...working.agent, quietMinutes: 30 } } });
+  await build.page.clock.fastForward(37 * 60_000);
+  await lineSays(build, /^Still working on it\./);
+  await build.page.clock.fastForward(90_000);
+  await lineSays(build, /^Plan2Code has gone quiet\./);
+});
+
+// Presses the agent collected and then did not carry out. Each used to hold its
+// screen for good, across a reload too.
+const bannerSays = (s, re) => s.page.waitForFunction((src) => new RegExp(src).test(document.getElementById("banner").textContent), re.source, { timeout: 10000 });
+
+async function startPlan(s) {
+  await skipWake(s.page);
+  await dismissWelcome(s);
+  const main = s.page.locator("#main");
+  await main.getByRole("button").filter({ has: s.page.locator("code", { hasText: /^\/plan2code-1-plan$/ }) }).click();
+  await main.getByRole("button", { name: "Start Plan" }).click();
+  await main.getByRole("heading", { name: /^Waking up / }).waitFor();
+  return main;
+}
+
+test("a launch the agent picked up and dropped gives the menu back, and one still on its way does not", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", clock: true, payload: DASH_MENU });
+  const main = await startPlan(s);
+  assert.equal(s.wait().code, 0);
+  // On its way: the agent says what it is doing, then is quiet for two minutes.
+  s.post({ agent: { status: "working", activity: "Reading the skill" } });
+  await s.page.clock.fastForward(120_000);
+  await lineSays(s, /^Waking up Plan/);
+  await main.getByRole("heading", { name: /^Waking up / }).waitFor();
+  // Dropped: the menu is posted again and the agent waits.
+  s.post(DASH_MENU);
+  await bannerSays(s, /^Plan did not start\. Pick it again when you are ready\.$/);
+  await lineSays(s, /^Your move: pick what we are doing today\.$/);
+  assert.equal(await main.getByRole("heading", { name: /^Waking up / }).count(), 0);
+  await s.page.reload({ waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  assert.equal(await s.page.locator("#main").getByRole("heading", { name: /^Waking up / }).count(), 0, "gone for good, not only until a reload");
+});
+
+test("a launch the agent picked up and went silent on says so, not that it is saved, and a wake brings the menu back", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", clock: true, payload: DASH_MENU });
+  const main = await startPlan(s);
+  assert.equal(s.wait().code, 0);
+  await lineSays(s, /^Waking up Plan/);
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code picked up Plan, then stopped checking in\./);
+  await main.getByRole("heading", { name: "Plan has not started" }).waitFor();
+  assert.doesNotMatch(await textOf(main), /saved|will collect/, "nothing is saved for it any more");
+  // What the wake phrase makes an agent do (console.md): a short look, then its words.
+  await s.page.clock.setSystemTime(Date.now());
+  assert.equal(s.wait(5).code, 10);
+  await lineSays(s, /^Your move: pick what we are doing today\.$/);
+});
+
+test("a way home the agent did not take gives the page back, and saving the place first does not", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION });
+  await s.page.locator("#btn-home").click();
+  await s.page.locator("#home-go").click();
+  await lineSays(s, /^Saving your place and opening the dashboard…/);
+  assert.equal(s.wait().code, 0);
+  s.post({ agent: { status: "working", activity: "Saving the checkpoint" }, headline: { stage: "Saving" } });
+  await s.page.clock.fastForward(120_000);
+  await lineSays(s, /^Saving your place and opening the dashboard…/);
+  s.post({ settle: true, items: [{ id: "q2", kind: "text", title: "Where it goes", body: "Which folder?" }] });
+  await bannerSays(s, /^Plan2Code came back here instead of opening the dashboard\.$/);
+  await lineSays(s, /^Your turn: /);
+  assert.equal(await s.page.locator("#btn-stop").getAttribute("aria-disabled"), null, "Stop is live again");
+  assert.equal(await s.page.locator("#btn-home").getAttribute("aria-disabled"), null, "and so is the way home");
+});
+
+test("a way home the agent took and went silent on does not say it is saved and waiting", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION });
+  await s.page.locator("#btn-home").click();
+  await s.page.locator("#home-go").click();
+  assert.equal(s.wait().code, 0);
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code was taking you back to the dashboard, then stopped checking in\./);
+});
+
+test("a stop the agent did not carry out closes its dialog and says the session is open", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", clock: true, payload: PLAN_QUESTION });
+  await s.page.click("#btn-stop");
+  await s.page.locator("#stop-go").click();
+  const dlg = s.page.locator("#stopping-modal");
+  await dlg.waitFor();
+  assert.equal(s.wait().code, 0);
+  await s.page.locator("#stop-steps li.is-now").getByText("Saving your place").waitFor();
+  // Silent after picking it up: no promise that the stop is held for it.
+  await s.page.clock.fastForward(200_000);
+  await s.page.locator("#stop-extra").getByText(/picked up the stop, then stopped checking in/).waitFor();
+  assert.doesNotMatch(await dlg.innerText(), /are held/);
+  await s.page.clock.setSystemTime(Date.now());
+  s.post({ items: [{ id: "q1", body: "Still needed before I can stop." }], agent: { status: "waiting" } });
+  await dlg.waitFor({ state: "hidden" });
+  await bannerSays(s, /^Plan2Code came back without stopping\. This session is still open\.$/);
+  assert.equal(await textOf(s.page.locator("#btn-stop")), "Stop");
+});
+
+// On Windows the console ends with its agent, so both are gone at once.
+test("a stop the agent closed on never says the next session collects it, with or without its server", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await s.page.click("#btn-stop");
+  await s.page.locator("#stop-go").click();
+  await s.page.locator("#stopping-modal").waitFor();
+  const note = s.page.locator("#stop-extra .stop-note");
+  await app.agent("ended");
+  await note.getByText(/^The agent has closed, .* a new session does not read what you sent here\./).waitFor();
+  cli(["stop", "--session", s.sid, "--force", "--keep-live"], { cwd: s.project });
+  const gone = () => s.page.evaluate(async () => (await import(new URL("state.js", document.baseURI).href)).page.gone);
+  assert.ok(await until(gone, 20000), "the page never saw its server go");
+  assert.match(await textOf(note), /^The agent has closed, /);
+  assert.doesNotMatch(await textOf(note), /next session collects/);
+});
+
+test("a finish's press the agent dropped gives the buttons back, and one it went silent on says so", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1", quietMinutes: 30 } } });
+  s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });
+  const commit = s.page.locator("#main").getByRole("button", { name: "Commit it now" });
+  await commit.click();
+  await lineSays(s, /^Opening Git…/);
+  assert.equal(s.wait().code, 0);
+  await s.page.clock.fastForward(120_000);
+  await lineSays(s, /^Opening Git…/);
+  // Three minutes, whatever quiet the finished build had asked for.
+  await s.page.clock.fastForward(80_000);
+  await lineSays(s, /^Plan2Code picked up your choice, then stopped checking in\./);
+  await s.page.locator("#main .stranded-escape").waitFor();
+  await s.page.clock.setSystemTime(Date.now());
+  assert.equal(s.wait(5).code, 10);
+  await bannerSays(s, /^Plan2Code came back without doing that\. The buttons work again\.$/);
+  await lineSays(s, /^Done\./);
+  assert.equal(await commit.isEnabled(), true);
+  // And a second press goes out like the first.
+  await commit.click();
+  await lineSays(s, /^Opening Git…/);
+  assert.equal(s.wait().actions[0].i, "__commit");
+});
+
+// The tick redraws the card when the press flips to stranded. A render between two ticks (the
+// press collected) takes the way out down, and the next flip must still bring it back.
+test("a finish's way out comes back when the press is collected late and then goes silent", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });
+  await s.page.locator("#main").getByRole("button", { name: "Commit it now" }).click();
+  await lineSays(s, /^Opening Git…/);
+  const escape = s.page.locator("#main .stranded-escape");
+  // Uncollected for over a minute: stranded, with its way out. The clock stays paused from here,
+  // so no tick runs between the two renders below unless the test makes one.
+  await s.page.clock.pauseAt((await s.page.evaluate(() => Date.now())) + 70_000);
+  await escape.waitFor();
+  // Collected now: the page hears of it and draws the card without the way out.
+  assert.equal(s.wait().code, 0);
+  await escape.waitFor({ state: "detached" });
+  // Let the stream's last word on the collection land first: an event after the jump below
+  // would redraw the card by chance and hide the fault.
+  await new Promise((r) => setTimeout(r, 1500));
+  // Silent for three minutes after collecting it: stranded again.
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code picked up your choice, then stopped checking in\./);
+  await escape.waitFor({ timeout: 5000 });
+});
 
 test("under the app, a link off the page goes to the default browser through the console, not a new window", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: { PLAN2CODE_IN_APP: "1" }, init: FAKE_APP_FRAME });
@@ -1742,6 +2099,10 @@ test("a press answered 409 ended turns the finish read-only; a 409 pending still
   s.post({ finish: ENDED_FINISH });
   const main = s.page.locator("#main");
   await s.page.route(/\/submit$/, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "ended" }) }));
+  // Only the answer is faked: this server never ended the session, so a frame
+  // still on its way would draw the live finish back over the ended one.
+  await main.getByRole("button", { name: "Commit it now" }).waitFor();
+  await quiet(s.page);
   await main.getByRole("button", { name: "Commit it now" }).click();
   await main.locator(".handoff-ended").waitFor();
   await noLiveButtons(s);

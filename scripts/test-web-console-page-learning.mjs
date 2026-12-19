@@ -11,27 +11,30 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { pageSuite, openSession, tempProject, textOf, styleOf, stylesOf, itemCard, sendAndCollect, settled, scrollCard, skipWake } from "./page-test-helpers.mjs";
-import { cli, until } from "./web-console-test-helpers.mjs";
+import { cli, until, CONSOLE_VERSION, HOME } from "./web-console-test-helpers.mjs";
 import { recordFollow, writePause, writeWaiting } from "../src/web-console/learning.mjs";
 
 const suite = pageSuite(test);
+
+// Every test here works the dashboard, so the Welcome and What's New count as
+// seen from the start. Closing the Welcome by hand is not enough: the page saves
+// that at once but marks What's New only after asking for the version, so a test
+// that ended first left What's New over the dashboard of every later one.
+fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
 
 const SETTINGS = (learning) => ({ ".plan2code/settings.json": JSON.stringify({ format: 1, learning }) + "\n" });
 const PROJECT = (learning) => ({ "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n", ...(learning ? SETTINGS(learning) : {}) });
 
 const MENU = { menu: { note: "Nothing on disk yet." }, agent: { status: "waiting" } };
 
-// The dashboard as a person first sees it, past the intro and the Welcome.
+// The dashboard, past the intro.
 async function toTheMenu(s) {
   await skipWake(s.page);
   const main = s.page.locator("#main");
   await main.getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   return main;
 }
 
@@ -173,8 +176,12 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
   await more.click();
   await menu.waitFor();
   assert.equal(await more.getAttribute("aria-expanded"), "true");
-  const [m, b] = [await menu.boundingBox(), await more.boundingBox()];
-  assert.ok(m.y + m.height <= b.y + 1, `the menu opens above its button: ${JSON.stringify({ m, b })}`);
+  // Measured in one step: a redraw between finding the menu and measuring it leaves no box.
+  const at = await row.evaluate((r) => ({
+    menuBottom: r.querySelector('[role="menu"]').getBoundingClientRect().bottom,
+    buttonTop: r.querySelector('button[aria-expanded="true"]').getBoundingClientRect().top,
+  }));
+  assert.ok(at.menuBottom > 0 && at.menuBottom <= at.buttonTop + 1, `the menu opens above its button: ${JSON.stringify(at)}`);
   assert.deepEqual(await menu.getByRole("menuitem").allInnerTexts(), [
     "Switch off for this project",
     "Tidy up lessons",
@@ -835,11 +842,14 @@ test("lessons card: the dialog's buttons stay in view while the lessons scroll",
   assert.ok(overflows, "the dialog scrolls with ten lessons");
   for (const top of [0, 300]) {
     await scrollCard(dlg, top);
-    const frame = await dlg.boundingBox();
-    const ask = await dlg.getByRole("button", { name: "Ask for suggestions" }).boundingBox();
-    assert.ok(ask.y >= frame.y && ask.y + ask.height <= frame.y + frame.height + 1, `scrolled to ${top}: Ask for suggestions is in view`);
-    const bar = await dlg.locator(":scope > .modal-actions").boundingBox();
-    assert.ok(bar.y + bar.height >= frame.y + frame.height - 2, `scrolled to ${top}: the bar reaches the dialog's bottom edge, with nothing showing under it`);
+    // Measured in one step: a redraw between finding a button and measuring it leaves no box.
+    const { frame, ask, bar } = await dlg.evaluate((d) => {
+      const box = (n) => (({ top, bottom }) => ({ top, bottom }))(n.getBoundingClientRect());
+      const button = [...d.querySelectorAll("button")].find((b) => b.textContent.includes("Ask for suggestions"));
+      return { frame: box(d), ask: box(button), bar: box(d.querySelector(":scope > .modal-actions")) };
+    });
+    assert.ok(ask.bottom > ask.top && ask.top >= frame.top && ask.bottom <= frame.bottom + 1, `scrolled to ${top}: Ask for suggestions is in view`);
+    assert.ok(bar.bottom >= frame.bottom - 2, `scrolled to ${top}: the bar reaches the dialog's bottom edge, with nothing showing under it`);
   }
   // A reply is scrolled into view once; a later state push leaves the scroll where the person put it.
   await dlg.getByRole("button", { name: "Ask for suggestions" }).click();

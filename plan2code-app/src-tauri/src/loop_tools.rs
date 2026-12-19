@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::console_supervisor::find_console_dir;
+use crate::console_supervisor::{app_origin, console_env, find_console_dir};
 
 /// What a finished (or stopped) call left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -688,30 +688,20 @@ pub fn console_post(console_dir: &Path, sid: &str, patch: &serde_json::Value) ->
     run_limited(cmd, Some(&patch.to_string()), QUICK_LIMIT)
 }
 
-/// `node console.mjs open --resume <sid> --no-open --workflow <workflow>`: the
-/// console holding a session again after it went away, without a browser.
-pub fn console_resume(console_dir: &Path, sid: &str, workflow: &str) -> ToolRun {
-    run_limited(
-        resume_command(console_dir, sid, workflow),
-        None,
-        QUICK_LIMIT,
-    )
+/// `node console.mjs open --resume <sid> --no-open`: the console holding a
+/// session again after it went away, without a browser.
+pub fn console_resume(console_dir: &Path, sid: &str) -> ToolRun {
+    run_limited(resume_command(console_dir, sid), None, QUICK_LIMIT)
 }
 
-/// The command `console_resume` runs. A server it starts serves the app's
-/// window, as one the console supervisor starts does: it allows the app's
-/// frame (`app_origin()`, the origin a release window has) and reports
-/// `inApp`, so the Loop boxes stay on. `PLAN2CODE_APP_SERVER` reaches only the
-/// server; `open` ignores it and announces nothing.
-fn resume_command(console_dir: &Path, sid: &str, workflow: &str) -> Command {
+/// The command `console_resume` runs. It names no workflow: one other than the
+/// page's own would start the page over. The window shows the server this
+/// starts, so it carries what the console supervisor's does (`console_env`).
+fn resume_command(console_dir: &Path, sid: &str) -> Command {
     let mut cmd = Command::new("node");
     cmd.arg(console_dir.join("console.mjs"))
-        .args(["open", "--resume", sid, "--no-open", "--workflow", workflow])
-        .env(
-            "PLAN2CODE_EMBED_ORIGIN",
-            crate::console_supervisor::app_origin(),
-        )
-        .env("PLAN2CODE_APP_SERVER", "1");
+        .args(["open", "--resume", sid, "--no-open"]);
+    console_env(&mut cmd, app_origin());
     cmd
 }
 
@@ -759,7 +749,7 @@ mod tests {
 
     #[test]
     fn a_loop_resume_starts_a_console_that_serves_the_app_window() {
-        let cmd = resume_command(Path::new("console"), "sid-1", "implement");
+        let cmd = resume_command(Path::new("console"), "sid-1");
         let env: Vec<(String, Option<String>)> = cmd
             .get_envs()
             .map(|(k, v)| {
@@ -775,10 +765,7 @@ mod tests {
                 .and_then(|(_, v)| v.clone())
         };
         assert_eq!(get("PLAN2CODE_APP_SERVER").as_deref(), Some("1"));
-        assert_eq!(
-            get("PLAN2CODE_EMBED_ORIGIN").as_deref(),
-            Some(crate::console_supervisor::app_origin())
-        );
+        assert_eq!(get("PLAN2CODE_EMBED_ORIGIN").as_deref(), Some(app_origin()));
         // Never the agent's signal: that would announce and adopt a session.
         assert_eq!(get("PLAN2CODE_IN_APP"), None);
         let args: Vec<String> = cmd
@@ -787,14 +774,8 @@ mod tests {
             .collect();
         assert_eq!(
             &args[1..],
-            [
-                "open",
-                "--resume",
-                "sid-1",
-                "--no-open",
-                "--workflow",
-                "implement"
-            ]
+            ["open", "--resume", "sid-1", "--no-open"],
+            "a workflow other than the page's own would start the page over"
         );
     }
 

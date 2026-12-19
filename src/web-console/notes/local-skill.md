@@ -15,7 +15,7 @@
 
 ## Secrets
 
-- When the skill asks for a password, token or key, post a `notice` ("Type the password for <skill> in the terminal") and read it in the terminal.
+- When the skill asks for a password, token or key, post a `notice` ("Type the password for <skill> in the terminal") with `"agent":{"status":"waiting"}`, and read it in the terminal.
 - Never put a secret in a card, doc, thread, title or any file in the session folder.
 
 ## Ending

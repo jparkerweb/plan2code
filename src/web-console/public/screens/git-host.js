@@ -2,7 +2,7 @@
 
 import { hooks, page, saveNow, redraw } from "../state.js";
 import { GIT_TABS, busyMode, cardShowsFiles, gitReply, pickTab, nextStep, tabBadges, createSources, BRANCH_TYPES, commitTicks, cleanupGroups } from "../git-board.js";
-import { finish, agentWorking, agentAdrift, gitAwaiting, myTurn, byId, activity } from "../selectors.js";
+import { finish, agentWorking, agentAdrift, agentClosed, gitAwaiting, myTurn, byId, activity } from "../selectors.js";
 import { drawGitBoard, activeTab } from "../git-board-view.js";
 import { el, md, copyButton } from "../render.js";
 import { helpKeyTarget } from "../help.js";
@@ -125,9 +125,10 @@ const persistBoard = () => {
 // locked for good. A question card of the agent's open in the card slot holds
 // the board too: the card is the turn, and a board click sent beside it went
 // alone while the staged answer waited for some later, unrelated send.
+// An agent that has closed takes no click, so the board is as good as offline.
 const gitMode = () =>
   busyMode({
-    gone: page.gone,
+    gone: page.gone || agentClosed(),
     pending: page.pendingResult,
     running: Boolean(finish()) || (agentWorking() && !agentAdrift()) || gitAwaiting(),
     cardWaiting: myTurn().some((i) => i.kind !== "notice"),
@@ -138,7 +139,7 @@ const gitLocked = () => gitMode() !== "idle";
 // `wording` only shapes the sentence (the operation an Abort names, say); it
 // is not part of the action.
 async function sendGit(op, fields = {}, wording = {}) {
-  if (page.gone || finish()) return;
+  if (page.gone || agentClosed() || finish()) return;
   if (page.pendingResult) {
     page.pendingBannerUp = hooks.banner("Your last click is still being picked up. One moment.", "info");
     return;
@@ -231,7 +232,7 @@ export function renderGitBoard(main, card = null, pager = null) {
     board,
     now: Date.now(),
     mode: gitMode(),
-    offlineReason: page.gone ? "gone" : page.pendingResult ? "pending" : null,
+    offlineReason: page.gone ? "gone" : agentClosed() ? "closed" : page.pendingResult ? "pending" : null,
     step,
     badges: tabBadges(git),
     notice: result && result.kind === "notice" ? result : null,

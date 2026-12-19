@@ -503,8 +503,12 @@ The Implementation Loop is app only: with a spec picked, open **Implement** on t
 per phase to allow (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers
 run up to that many more rounds before the phase is committed. Its own end screen works the same way:
 finished or stopped, its actions sit beside a **Back to the dashboard** button that opens
-a fresh dashboard in the frame, no agent needed, and its status line marks it
-as your move rather than leaving a stale "starting" line behind.
+a fresh dashboard in the frame, and its status line marks it
+as your move rather than leaving a stale "starting" line behind. The loop ended
+its agent, so that dashboard has none yet: press **New Session** to start one
+with the same agent, model and permission mode, then pick a skill. Until then
+starting a skill, picking up a handoff, deleting and Learning's changes are off,
+since no agent would read them; a loop can still be started, because the app runs it.
 
 The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
 press **Set up Review Loop**. It reviews and fixes a
@@ -543,11 +547,15 @@ says why and what to do instead.
 If the agent stops listening while something you sent is waiting (it ended
 its turn, or you answered after it went quiet), type `continue web console` in
 its terminal, or press the desktop app's **continue web console** button, which
-types it for you. Those words tell the agent to collect what is waiting before
-anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
+types it for you. The button never answers the agent for you: when the terminal
+is on a question of its own, such as a permission or trust prompt, it presses
+nothing, opens the terminal and says so. Those words tell the agent to collect
+what is waiting before anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
 their own: the installer adds a small prompt hook to each one it finds (Codex
 asks you once to trust it), which tells the agent, out of sight, that a send is
-waiting. The hook only reads Plan2Code's own session files and stays silent
+waiting. When nothing is waiting but a question is still open on the page, it
+tells the agent to record what you typed in the terminal as your answer, so the
+page stops asking. The hook only reads Plan2Code's own session files and stays silent
 otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
 your other hooks and settings alone.
 
@@ -751,8 +759,9 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 | --- | --- |
 | You closed the tab | Open the link again. Everything is where you left it. After about two minutes with no tab open the link stops working: ask the agent to resume the session for a new one. |
 | The link stopped working | Tell the agent. It restarts the session and gives you a new link. |
-| Your agent session died while you were mid-answer | Press Send anyway. Your answers are written to disk and are never discarded, including when the session is restarted. The next session picks them up. |
-| The page says Plan2Code is not running | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. If it is idle, type `continue web console` in the terminal and it picks your answers up (in the desktop app, the **continue web console** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
+| Your agent session died while you were mid-answer | In the desktop app the page says the agent has closed, and **New Session** there starts a fresh one; buttons that need an agent are off until then. In a browser the page only goes quiet after a few minutes. A new session opens a page of its own and does not read what you sent to the old one, so copy anything you want to keep. |
+| The page says Plan2Code is not running, or has gone quiet | It has not checked in for a few minutes. Look at the terminal: it may have finished its turn, hit an error, or be waiting on you there. The desktop app can see its agent, so there the page says it has stopped checking in while it is still open, and that it has closed once it ended. If it is idle, type `continue web console` in the terminal and it picks your answers up (in the desktop app, the **continue web console** or **Reconnect to agent** button in the sidebar, beside Send on the Ask tab, and on a saved launch types it for you). Answering here still works, and what you send is held for it. |
+| You pressed something and the page came back to where it was, with a line saying so | The agent picked the press up and then did not carry it out, for example because someone pressed Esc in the terminal. Nothing was lost, and the button works again: press it once more, or look at the terminal for why. |
 | You are not sure anything is connected | The **?** at the top right opens Help. Its *What this page is* tab says what keeps the page alive and whether both halves are talking at that moment, and *When something looks stuck* covers what to check. |
 | You would rather use the terminal after all | Say so. Nothing is lost. |
 
