@@ -1389,7 +1389,8 @@ test("a workflow page uses its modules: the full footer, the session meter, @ su
   await s.page.waitForFunction(() => (document.getElementById("footer-where").dataset.key || "").includes("\n"));
   // A redraw can replace the box while it is typed in: the typing is lost, or the list closes
   // with the box it belonged to (both seen on slow runners). Clear the box and type again until
-  // the list is up and names the project, up to four times, then assert it for real.
+  // the list is up and names the project, up to four times. Seen once is the proof: a redraw
+  // can close it again right after.
   const pop = s.page.locator("#mention-pop");
   const listed = async () => {
     try {
@@ -1399,15 +1400,16 @@ test("a workflow page uses its modules: the full footer, the session meter, @ su
       return false;
     }
   };
+  let offered = false;
   for (let attempt = 0; attempt < 4; attempt++) {
     const ed = itemCard(s.page, "q1").locator(".md-host .cm-content").first();
     await ed.click();
     await ed.pressSequentially("See @");
-    if (await listed()) break;
+    offered = await listed();
+    if (offered) break;
     await fillBox(itemCard(s.page, "q1").locator(".md-host"), "");
   }
-  await pop.waitFor();
-  assert.match(await textOf(pop), new RegExp(name));
+  assert.ok(offered, "an @ never offered the project's folder");
   // favicon.js: the person's move puts a bar on the tab icon.
   await s.page.waitForFunction(() => document.querySelector('link[rel="icon"][type="image/svg+xml"]').href.startsWith("data:image/svg+xml"));
 });

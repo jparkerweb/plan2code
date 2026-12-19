@@ -196,8 +196,9 @@ export const itemCard = (page, id) => page.locator(`[data-item="${id}"]`).first(
 // A locator's visible text, trimmed.
 export const textOf = async (locator) => (await locator.innerText()).trim();
 
-// The scroll offset of the first element matching `selector`.
-export const scrollTopOf = (page, selector) => page.$eval(selector, (el) => el.scrollTop);
+// The scroll offset of the first element matching `selector`, found and read in
+// one step: a redraw between the two leaves a card off the page, which reads 0.
+export const scrollTopOf = (page, selector) => page.evaluate((want) => document.querySelector(want).scrollTop, selector);
 
 // Scrolls what `locator` names to `top` ("end" for its bottom), or as far as
 // it goes when that is less, and returns where it landed. A redraw can replace
