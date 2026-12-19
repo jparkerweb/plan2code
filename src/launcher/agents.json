@@ -35,7 +35,7 @@
       "unattended": {
         "noServicesArgs": ["--strict-mcp-config"],
         "readOnlyArgs": ["--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(node \"{tool}\" done *)", "Bash(node \"{tool}\" failed *)"],
-        "trust": { "sees": ["Yes, I trust this folder", "Enter to confirm"], "keys": ["down", "enter"] },
+        "trust": { "sees": ["Yes, I trust this", "Enter to confirm"], "keys": ["down", "enter"] },
         "limit": {
           "messages": [
             "You've hit your session limit",
