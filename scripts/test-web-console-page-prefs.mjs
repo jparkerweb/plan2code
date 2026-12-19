@@ -1068,6 +1068,26 @@ test("the random-theme box saves with its own Saved mark, and Reset this tab unt
   await looksSaved(s, (saved) => saved.randomTheme === true);
 });
 
+test("two quick changes are both saved when the first one's save is slow to arrive", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // The first save ever carries every setting, so landing last it would put the
+  // second change back. Hold it, and let the second go ahead if it was sent.
+  const posts = [];
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts.push(route);
+    if (posts.length > 1) return route.continue();
+  });
+  await s.page.click("#btn-looks");
+  await swatch(s, "violet").click();
+  assert.ok(await until(() => posts.length === 1), "the highlight's save is on its way");
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  if (await until(() => posts.length > 1, 500)) await (await posts[1].request().response()).finished();
+  await posts[0].continue();
+  await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
+});
+
 test("a save the server refuses shows its error in the Saved mark's place, until a save lands, and so does a refused reset", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });

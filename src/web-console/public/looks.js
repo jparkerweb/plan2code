@@ -294,6 +294,10 @@ export async function reloadLooks() {
   return true;
 }
 
+// The save on its way, or null. Saves go one at a time, in the order they were
+// made: side by side, an earlier one can land last and put a newer change back.
+let saving = null;
+
 // The mirror on the server. A failed POST costs nothing the next session would
 // notice on this port; the localStorage copy still covers the reload case. It
 // resolves with whether the write landed, for Preferences' Saved mark.
@@ -316,17 +320,24 @@ function pushLooks(always = []) {
       undo();
       return { ok: false, error: error || "Could not save." };
     };
-    return fetch("looks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    })
-      .then(async (res) => {
-        const reply = await res.json().catch(() => ({}));
-        if (res.ok) return { ok: true, theme: reply.theme, themeCss: reply.themeCss };
-        return failed(reply.error);
+    const post = () =>
+      fetch("looks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
       })
-      .catch(() => failed());
+        .then(async (res) => {
+          const reply = await res.json().catch(() => ({}));
+          if (res.ok) return { ok: true, theme: reply.theme, themeCss: reply.themeCss };
+          return failed(reply.error);
+        })
+        .catch(() => failed());
+    const sent = saving ? saving.then(post) : post();
+    saving = sent;
+    sent.then(() => {
+      if (saving === sent) saving = null;
+    });
+    return sent;
   } catch {
     return Promise.resolve({ ok: false, error: "Could not save." });
   }

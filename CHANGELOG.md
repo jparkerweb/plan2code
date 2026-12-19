@@ -35,6 +35,7 @@ A release about pages that looked stuck: the page now says when its agent has cl
 - **Web console**: in a loop's setup, the count of uncommitted files is read again each time the screen opens, so Start no longer stays off after you commit.
 - **Web console**: keyboard focus stays on its button when the page redraws, such as after Suggest for me.
 - **Web console**: in User Preferences, Reset this tab keeps its Undo while an earlier change is still being saved, where that change's "Saved" could take its place. A reset that could not be saved now says so.
+- **Web console**: two settings changed in quick succession are both saved. The first could land last and put the second back, most likely the first time you change one.
 - **Web console**: Help no longer says that starting Plan2Code again picks up answers sent to an old session. They wait for the agent that opened the page, and a new session does not read them.
 
 ## v3.4.4 (2026-12-15)
