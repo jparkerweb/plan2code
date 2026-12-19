@@ -329,7 +329,6 @@ export async function loadState() {
   }
 }
 
-
 // The sends seeding must leave alone: this tab's, and any the server still
 // shows with the agent by the page's own in-flight rule (awaitingReply), so a
 // taken-back or collected send is seeded again like any open card.

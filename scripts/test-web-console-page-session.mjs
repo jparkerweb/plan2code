@@ -920,6 +920,24 @@ test("a stop the agent did not carry out closes its dialog and says the session 
   assert.equal(await textOf(s.page.locator("#btn-stop")), "Stop");
 });
 
+// On Windows the console ends with its agent, so both are gone at once.
+test("a stop the agent closed on never says the next session collects it, with or without its server", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION, env: IN_APP });
+  const app = await underApp(s);
+  await app.agent("running");
+  await s.page.click("#btn-stop");
+  await s.page.locator("#stop-go").click();
+  await s.page.locator("#stopping-modal").waitFor();
+  const note = s.page.locator("#stop-extra .stop-note");
+  await app.agent("ended");
+  await note.getByText(/^The agent has closed, .* a new session does not read what you sent here\./).waitFor();
+  cli(["stop", "--session", s.sid, "--force", "--keep-live"], { cwd: s.project });
+  const gone = () => s.page.evaluate(async () => (await import(new URL("state.js", document.baseURI).href)).page.gone);
+  assert.ok(await until(gone, 20000), "the page never saw its server go");
+  assert.match(await textOf(note), /^The agent has closed, /);
+  assert.doesNotMatch(await textOf(note), /next session collects/);
+});
+
 test("a finish's press the agent dropped gives the buttons back, and one it went silent on says so", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "quick-task", clock: true, payload: { agent: { status: "working", activity: "Task 1 of 1", quietMinutes: 30 } } });
   s.post({ finish: { headline: "Quick task done", command: "git add -A", commit: true, dashboard: true } });

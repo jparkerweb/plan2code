@@ -3,17 +3,15 @@
 // A press the agent answers by acting (a launch, the way home, a stop, a
 // finish's button, a delete, a Visual overview) is held on the page until the
 // agent carries it out. When the agent collected it and then handed the turn
-// back instead (pressDropped() in selectors.js), the press comes down here and
-// one banner says why. Called by the core on every render and clock tick.
+// back instead (pressDropped() in selectors.js), as when someone presses Esc in
+// the terminal, the press is over: the screen it was made on is live again and
+// one banner says why, rather than a ring that never stops.
 
 import { hooks, page, saveNow } from "./state.js";
 import { finish, finishKey, isDashboard, pressDropped, sessionEnded } from "./selectors.js";
 
-// A press the agent collected and then did not carry out: it came back with the
-// turn handed over instead (pressDropped() in selectors.js), as when someone
-// presses Esc in the terminal. The press is over, so the screen it was made on
-// is live again and one line says why, rather than a ring that never stops.
-// Returns whether anything came down.
+// Takes down every dropped press and returns whether anything came down. The
+// core calls it for each new state (adopt()) and on its clock (startClock()).
 export function dropPresses() {
   const l = page.local;
   let line = "";
@@ -24,7 +22,8 @@ export function dropPresses() {
     dropped = true;
   };
   if (finish()) {
-    // A finish ends a stop and a way home by itself (below, and renderStopping()).
+    // A finish ends a stop and a way home by itself (adopt() in screens/core.js, and
+    // renderStopping() in screens/ending.js).
     if (l.afterBuild && l.afterBuild !== "done" && !sessionEnded() && pressDropped(l.afterBuildMark)) {
       // A different finish is the agent's answer to the press: its offers start fresh.
       const same = !l.afterBuildFinish || l.afterBuildFinish === finishKey(finish());

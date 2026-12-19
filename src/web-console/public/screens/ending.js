@@ -1380,6 +1380,31 @@ async function stopSession(handoff = false) {
   }
 }
 
+// What the Stop dialog says when nobody is coming for the stop, above the
+// command that carries on. The closed agent comes first: its console can go
+// with it (as on Windows), and nothing is left in the terminal panel then. While
+// the app's agent is there, the command run in its panel joins this session
+// again, so the answers are read; a browser's new conversation never reads them.
+function stuckStopNote(collected) {
+  if (agentClosed()) {
+    return "The agent has closed, so nothing new has been saved, and a new session does not read what you sent here. Note anything you want to keep, then press New Session in the app's bar and paste this into its terminal panel to carry on:";
+  }
+  if (page.inApp) {
+    if (page.gone) {
+      return "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:";
+    }
+    return collected
+      ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If the terminal panel below is idle, type `continue web console` there to wake it, or paste this to carry on:"
+      : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:";
+  }
+  if (page.gone) {
+    return "The session closed without saying how to pick it up. Your answers and the stop are saved with this session, and a new conversation does not read them, so note anything you want to keep. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):";
+  }
+  return collected
+    ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If its terminal is idle, type `continue web console` there to wake it. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+    : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):";
+}
+
 // The wrapping-up screen, derived every render from what the page already
 // tracks: whether the request is collected, whether anyone is listening, and
 // whether the finish has landed.
@@ -1424,19 +1449,7 @@ export function renderStopping() {
       textWithCode(
         "p",
         "stop-note",
-        page.inApp
-          ? agentClosed() && !page.gone
-            ? "The agent has closed, so nothing new has been saved, and a new session does not read what you sent here. Note anything you want to keep, then press New Session in the app's bar and paste this into its terminal panel to carry on:"
-            : page.gone
-              ? "The session closed without saying how to pick it up. Your answers and the stop are saved, and the next session collects them. Paste this into the terminal panel below to carry on:"
-              : collected
-                ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If the terminal panel below is idle, type `continue web console` there to wake it, or paste this to carry on:"
-                : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held, and the next session collects them. Paste this into the terminal panel below to carry on:"
-          : page.gone
-            ? "The session closed without saying how to pick it up. Your answers and the stop are saved with this session, and a new conversation does not read them, so note anything you want to keep. To carry on, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
-            : collected
-              ? "Plan2Code picked up the stop, then stopped checking in, so your place may not be saved. If its terminal is idle, type `continue web console` there to wake it. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
-              : "Plan2Code is not running right now, so nothing new has been saved yet. Your answers and the stop are held for the agent in that terminal: type `continue web console` there if it is idle. A new conversation does not read them. To carry on without it, run this in the terminal, in a new conversation (or alternatively run `/plan2code` to relaunch the dashboard):"
+        stuckStopNote(collected)
       )
     );
     const text = handoffText({ command: resumeCommand(page.S) });
