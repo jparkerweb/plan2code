@@ -453,12 +453,17 @@ pub fn delete_project_data(window: &Window, name: &str) -> Result<(), String> {
     let folder = projects.join(name);
     // One plain folder name and nothing else: `join` swaps the whole path for
     // a drive such as `C:`, and `..` climbs out. Windows drops trailing dots
-    // and spaces, so `...` or `kiln ` would name another folder.
+    // and spaces, so `...` or `kiln ` would name another folder. What counts
+    // as one plain name differs by system (`C:` is a drive only on Windows),
+    // so the name must also hold only what `settings::project_name` writes.
     let plain = matches!(
         Path::new(name).components().collect::<Vec<_>>()[..],
         [Component::Normal(_)]
     ) && folder.parent() == Some(projects.as_path())
-        && !name.ends_with(['.', ' ']);
+        && !name.ends_with(['.', ' '])
+        && name
+            .chars()
+            .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '-' | '_' | '.'));
     if !plain || settings::project_file(&window.home, name).exists() {
         return Err("Only a removed project's data can be deleted.".into());
     }

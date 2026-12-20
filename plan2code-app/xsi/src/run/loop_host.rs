@@ -337,6 +337,30 @@ fn session_state(sid: &str) -> Option<Value> {
     session_reader::load(&home, sid).ok().map(|s| s.state)
 }
 
+/// A phase's report, as its session's page holds it.
+fn outcome_in(state: Option<Value>, phase: u32) -> Option<PhaseOutcome> {
+    state
+        .and_then(|state| state.get("loopOutcome").cloned())
+        .filter(Value::is_object)
+        .and_then(|raw| serde_json::from_value::<PhaseOutcome>(raw).ok())
+        .filter(|outcome| outcome.phase == phase)
+}
+
+/// The report of the phase the loop ended on, when it was never seen while
+/// the loop ran. `read` gives a session's page.
+fn unread_outcome(
+    seen: &Seen,
+    ended: Option<&LoopEnded>,
+    read: impl Fn(&str) -> Option<Value>,
+) -> Option<PhaseOutcome> {
+    let ended = ended?;
+    if seen.outcomes.contains_key(&ended.phase) {
+        return None;
+    }
+    let sid = seen.sids.get(&ended.phase).or(ended.sid.as_ref())?;
+    outcome_in(read(sid), ended.phase)
+}
+
 /// Keep XSI's own folder out of git's lists in the copy, so no file made in
 /// it during a phase (a challenge, `needs-version.json`) is ever taken into a
 /// phase's commit. The file ignores itself too.
@@ -597,6 +621,17 @@ impl BuildRun<'_> {
             }
         }
         host.manager.stop();
+        // The loop drops its record as it ends, so a report posted just before
+        // the end can go unseen by `follow`: read it once more here, or a stop
+        // on a Critical finding would count as an ordinary refusal and be
+        // tried again.
+        if let Some(outcome) = unread_outcome(&seen, ended.as_ref(), session_state) {
+            self.carry_failures(&slot, &outcome);
+            if no_longer_builds(&outcome, &self.main_checks) && seen.broke.is_none() {
+                seen.broke = Some(outcome.phase);
+            }
+            seen.outcomes.insert(outcome.phase, outcome);
+        }
         self.finish_build(&seen, ended)
     }
 
@@ -658,12 +693,7 @@ impl BuildRun<'_> {
         // A report seen for the first time: carry its failures forward.
         if let Some(sid) = seen.sids.get(&current).cloned() {
             if !seen.outcomes.contains_key(&current) {
-                let outcome = session_state(&sid)
-                    .and_then(|state| state.get("loopOutcome").cloned())
-                    .filter(Value::is_object)
-                    .and_then(|raw| serde_json::from_value::<PhaseOutcome>(raw).ok())
-                    .filter(|outcome| outcome.phase == current);
-                if let Some(outcome) = outcome {
+                if let Some(outcome) = outcome_in(session_state(&sid), current) {
                     self.carry_failures(slot, &outcome);
                     if no_longer_builds(&outcome, &self.main_checks) && seen.broke.is_none() {
                         seen.broke = Some(current);
@@ -1367,5 +1397,49 @@ mod tests {
             leftover_criticals(&seen, Some(&ended)),
             vec![(2, "Data is lost on save".to_string())]
         );
+    }
+
+    #[test]
+    fn a_report_posted_as_the_loop_ended_is_still_read() {
+        let page = serde_json::json!({ "loopOutcome": {
+            "phase": 2,
+            "result": "failed",
+            "review": {
+                "ran": true,
+                "left": { "critical": 1 },
+                "unfixed": [{ "level": "critical", "title": "Data is lost on save", "file": "a.rs" }],
+            },
+        }});
+        let read = |sid: &str| (sid == "s2").then(|| page.clone());
+        let ended = |sid: Option<&str>| LoopEnded {
+            kind: LoopEndKind::Stopped,
+            cause: Some("refused"),
+            phase: 2,
+            line: String::new(),
+            warnings: Vec::new(),
+            sid: sid.map(str::to_string),
+        };
+        // The phase's session was seen, its report was not.
+        let mut seen = Seen::default();
+        seen.sids.insert(2, "s2".into());
+        assert!(leftover_criticals(&seen, Some(&ended(None))).is_empty());
+        let found = unread_outcome(&seen, Some(&ended(None)), read).unwrap();
+        seen.outcomes.insert(found.phase, found);
+        assert_eq!(
+            leftover_criticals(&seen, Some(&ended(None))),
+            vec![(2, "Data is lost on save".to_string())]
+        );
+        // Already seen: the page is not read again.
+        assert!(unread_outcome(&seen, Some(&ended(None)), |_| panic!("read twice")).is_none());
+        // Not even the session was seen: the end names it.
+        let nothing = Seen::default();
+        assert!(unread_outcome(&nothing, Some(&ended(Some("s2"))), read).is_some());
+        assert!(unread_outcome(&nothing, Some(&ended(None)), read).is_none());
+        // Another phase's report on that page, or no end at all, gives nothing.
+        let other = |_: &str| {
+            Some(serde_json::json!({ "loopOutcome": { "phase": 1, "result": "passed" } }))
+        };
+        assert!(unread_outcome(&nothing, Some(&ended(Some("s2"))), other).is_none());
+        assert!(unread_outcome(&nothing, None, read).is_none());
     }
 }

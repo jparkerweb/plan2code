@@ -286,7 +286,11 @@ fn removing_a_project_keeps_its_branches_and_data_until_asked() {
     assert_ne!(again, name);
     delete_project_data(&project.window, &name).unwrap();
     assert!(!project.home.join("projects").join(&name).exists());
-    for outside in ["", "..", "C:", "a/b", "/", "...", " ", "x."] {
+    // `C:` is a drive only on Windows, so the last two are the ones every
+    // system sees as one plain folder name: no project is ever named so.
+    for outside in [
+        "", "..", "C:", "a/b", "/", "...", " ", "x.", "x:y", "My App",
+    ] {
         assert!(
             delete_project_data(&project.window, outside).is_err(),
             "{outside:?}"
