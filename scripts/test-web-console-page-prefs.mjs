@@ -1088,6 +1088,38 @@ test("two quick changes are both saved when the first one's save is slow to arri
   await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
 });
 
+test("changes whose saves were refused, two in a row, are all sent with the next one that lands", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  // One save lands first, so each one after it sends only what changed.
+  await s.page.locator('input[name="looks-theme"][value="light"]').check();
+  await looksSaved(s, (saved) => saved.theme === "light");
+  // Hold the next save until the one after it is made, then refuse them both.
+  const held = [];
+  let refuse = true;
+  let refused = 0;
+  const full = (route) => {
+    refused += 1;
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Disk is full." }) });
+  };
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST" || !refuse) return route.continue();
+    if (held.length) return full(route);
+    held.push(route);
+  });
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  assert.ok(await until(() => held.length === 1), "the mode's save is on its way");
+  await swatch(s, "violet").click();
+  await full(held[0]);
+  assert.ok(await until(() => refused === 2), "both saves were refused");
+  await s.page.locator("#looks-swatches").locator("xpath=ancestor::fieldset[1]").locator(".prefs-saved", { hasText: "Disk is full." }).waitFor();
+  refuse = false;
+  await s.page.click("#looks-done");
+  await s.page.click("#btn-text-larger");
+  await looksSaved(s, (saved) => saved.textSize === 110 && saved.theme === "dark" && saved.accent === "violet");
+});
+
 test("a save the server refuses shows its error in the Saved mark's place, until a save lands, and so does a refused reset", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });

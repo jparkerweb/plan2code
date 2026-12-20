@@ -309,15 +309,18 @@ function pushLooks(always = []) {
     // server would otherwise replace with the restored theme's default.
     const set = {};
     for (const [k, v] of Object.entries(looks)) if (!syncedLooks || syncedLooks[k] !== v || always.includes(k)) set[k] = v;
-    const before = syncedLooks;
-    const partial = Boolean(before);
+    const partial = Boolean(syncedLooks);
     if (partial && !Object.keys(set).length) return Promise.resolve({ ok: true });
     syncedLooks = { ...looks };
     const body = partial ? { set } : { looks };
-    // A write that did not land must be sent again with the next change.
-    const undo = () => (syncedLooks = before);
+    // A write that did not land must be sent again with the next change. Only
+    // its own keys: a save made after it may have landed, or failed too.
+    const unsend = () => {
+      if (!partial) syncedLooks = null;
+      else if (syncedLooks) for (const k of Object.keys(set)) if (syncedLooks[k] === set[k]) delete syncedLooks[k];
+    };
     const failed = (error) => {
-      undo();
+      unsend();
       return { ok: false, error: error || "Could not save." };
     };
     const post = () =>
