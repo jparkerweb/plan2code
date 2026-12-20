@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -1679,19 +1679,39 @@ async function checkNewRelease() {
   }
 }
 
+// Before an update: while an XSI run is going, ask whether to update after the run or now, the
+// same question `plan2code update` asks at a terminal. Resolves 'none' when no run is going (or
+// XSI cannot say), so nothing is asked and no flag is passed; 'after' or 'now' for the answer;
+// 'cancel' for Cancel or Escape, which updates nothing.
+async function askXsiBeforeUpdate() {
+  let run = null;
+  try {
+    run = await invoke('xsi_run_going');
+  } catch {
+    run = null;
+  }
+  const ask = xsiUpdateAsk(run);
+  if (!ask) return 'none';
+  return xsiUpdateChoice(await confirmModal(ask)) || 'cancel';
+}
+
 // "Update and restart": the installer runs unpinned (the newest release) through the same progress
 // line as Update skills, then the app restarts itself, guarded by the quit check. A failure leaves
 // this app running, with the reason in the bar and the old command as the fallback.
 async function updateAndRestart() {
   if (!newRelease || !newRelease.latest) return;
   const latest = newRelease.latest;
+  const xsi = await askXsiBeforeUpdate();
+  if (xsi === 'cancel') return;
   setNewRelease({ latest, updating: '' });
   const progress = new Channel();
   progress.onmessage = (line) => {
     if (line && newRelease && newRelease.updating !== undefined) setNewRelease({ latest, updating: line });
   };
   try {
-    await invoke('update_to_newest', { progress });
+    // Without an XSI run the call is exactly the one it always was.
+    if (xsi === 'none') await invoke('update_to_newest', { progress });
+    else await invoke('update_to_newest', { progress, xsi });
   } catch (error) {
     setNewRelease({ latest, failed: reasonSentence(error) });
     return;
@@ -1767,13 +1787,15 @@ async function checkUpdatesNow() {
 }
 
 async function updateSkills() {
+  const xsi = await askXsiBeforeUpdate();
+  if (xsi === 'cancel') return;
   setVersionState({ kind: 'updating', line: 'Updating Plan2Code...' });
   const progress = new Channel();
   progress.onmessage = (line) => {
     if (line && versionState && versionState.kind === 'updating') setVersionState({ kind: 'updating', line });
   };
   try {
-    const outcome = await invoke('update_skills', { progress });
+    const outcome = await invoke('update_skills', xsi === 'none' ? { progress } : { progress, xsi });
     setVersionState(
       outcome.status.mismatch
         ? { kind: 'remains', skills: outcome.status.skills, app: outcome.status.app }

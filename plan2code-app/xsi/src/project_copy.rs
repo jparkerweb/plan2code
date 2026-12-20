@@ -315,6 +315,20 @@ pub struct Rebuilt {
 /// Save the copy's unfinished work, delete the folder and make it again.
 /// Commits on the branch stay; installed packages go with the folder.
 pub fn rebuild_copy(copy: &CopyOf) -> Result<Rebuilt, String> {
+    let rebuilt = remove_copy(copy)?;
+    make_copy(copy)?;
+    Ok(rebuilt)
+}
+
+/// Delete the copy and git's record of it, its unfinished work saved first.
+/// No branch is touched.
+pub fn remove_copy(copy: &CopyOf) -> Result<Rebuilt, String> {
+    let label = format!("rebuild-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    remove_copy_saving_as(copy, &label)
+}
+
+/// [`remove_copy`], the unfinished work saved under `label`.
+pub fn remove_copy_saving_as(copy: &CopyOf, label: &str) -> Result<Rebuilt, String> {
     let path = copy.path();
     let mut rebuilt = Rebuilt::default();
     // A copy moved here by hand is still the copy: save its work first.
@@ -323,8 +337,7 @@ pub fn rebuild_copy(copy: &CopyOf) -> Result<Rebuilt, String> {
         .into_iter()
         .any(|tree| same_folder(&tree.path, &path));
     if registered && path.exists() {
-        let label = format!("rebuild-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-        rebuilt.saved = save_unfinished(copy, &label)?;
+        rebuilt.saved = save_unfinished(copy, label)?;
     }
     if registered {
         unlock(&copy.folder, &path);
@@ -354,7 +367,6 @@ pub fn rebuild_copy(copy: &CopyOf) -> Result<Rebuilt, String> {
         }
         remove_copy_folder(copy)?;
     }
-    make_copy(copy)?;
     Ok(rebuilt)
 }
 

@@ -42,6 +42,8 @@ pub enum Call {
     Status,
     FinishThenQuit,
     QuitNow,
+    /// Undo `finish-then-quit`: turns start again and XSI stays.
+    KeepRunning,
     Busy,
 }
 
@@ -56,6 +58,7 @@ impl Call {
             "/status" => Call::Status,
             "/finish-then-quit" => Call::FinishThenQuit,
             "/quit-now" => Call::QuitNow,
+            "/keep-running" => Call::KeepRunning,
             "/busy" => Call::Busy,
             _ => return None,
         })
@@ -99,6 +102,59 @@ pub type Handler = Arc<dyn Fn(&Request) -> Option<(u16, Value)> + Send + Sync>;
 /// Answers a run's `check` call (the guard): given the run, the answer.
 pub type Checker = Arc<dyn Fn(&str) -> Value + Send + Sync>;
 
+/// Answers the Plan2Code app's `busy` call from memory: given the project's
+/// folder and git's common folder for it (either may be missing), the step of
+/// the run going there, or `None` when none is.
+pub type Busy = Arc<dyn Fn(Option<&Path>, Option<&Path>) -> Option<String> + Send + Sync>;
+
+/// The run going, as the `status` call tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunStatus {
+    /// The project's name in XSI.
+    pub project: String,
+    /// The step it is on, or `starting` before its first.
+    pub step: String,
+    pub started: chrono::DateTime<chrono::Utc>,
+}
+
+/// What the `status` call tells besides XSI's version.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ControlStatus {
+    pub run: Option<RunStatus>,
+    /// No new turn starts: XSI quits once the run going has ended.
+    pub draining: bool,
+}
+
+/// Answers the door's own calls about XSI itself (door key only): `status`,
+/// `finish-then-quit`, `quit-now` and `keep-running`. The two quits come back at once, so
+/// their answer goes out before XSI ends.
+pub trait Control: Send + Sync {
+    fn status(&self) -> ControlStatus;
+    /// Start no new turn and quit once the run going has ended (at once with
+    /// none).
+    fn finish_then_quit(&self);
+    /// Cut the run going off, to carry on later, and quit.
+    fn quit_now(&self);
+    /// Take back a `finish_then_quit` that has not ended XSI yet: turns start
+    /// again and XSI stays (an update that stopped waiting, with Ctrl+C).
+    fn keep_running(&self) {}
+}
+
+/// The version XSI tells through `status`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The `status` call's answer.
+pub fn status_json(status: &ControlStatus) -> Value {
+    let run = status.run.as_ref().map(|run| {
+        json!({
+            "project": run.project,
+            "step": run.step,
+            "started": run.started.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        })
+    });
+    json!({ "ok": true, "version": VERSION, "run": run, "draining": status.draining })
+}
+
 /// The two keys a run gets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunKeys {
@@ -123,6 +179,8 @@ struct Shared {
     keys: Mutex<Keys>,
     handler: Mutex<Option<Handler>>,
     checker: Mutex<Option<Checker>>,
+    busy: Mutex<Option<Busy>>,
+    control: Mutex<Option<Arc<dyn Control>>>,
 }
 
 pub struct Door {
@@ -268,7 +326,11 @@ impl Shared {
             Caller::Check(_) => call == Call::Check,
             Caller::Door => matches!(
                 call,
-                Call::Status | Call::FinishThenQuit | Call::QuitNow | Call::Busy
+                Call::Status
+                    | Call::FinishThenQuit
+                    | Call::QuitNow
+                    | Call::KeepRunning
+                    | Call::Busy
             ),
         };
         if !allowed {
@@ -303,6 +365,50 @@ impl Shared {
                 return (200, checker(run));
             }
         }
+        if let (Call::Busy, Caller::Door) = (call, &caller) {
+            if let Some(busy) = lock(&self.busy).clone() {
+                let path = |key: &str| {
+                    body.get(key)
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.trim().is_empty())
+                        .map(PathBuf::from)
+                };
+                let (folder, common) = (path("folder"), path("commonDir"));
+                return (
+                    200,
+                    match busy(folder.as_deref(), common.as_deref()) {
+                        Some(step) => json!({ "ok": true, "busy": true, "step": step }),
+                        None => json!({ "ok": true, "busy": false }),
+                    },
+                );
+            }
+        }
+        if let (
+            Call::Status | Call::FinishThenQuit | Call::QuitNow | Call::KeepRunning,
+            Caller::Door,
+        ) = (call, &caller)
+        {
+            if let Some(control) = lock(&self.control).clone() {
+                return (
+                    200,
+                    match call {
+                        Call::Status => status_json(&control.status()),
+                        Call::FinishThenQuit => {
+                            control.finish_then_quit();
+                            json!({ "ok": true, "accepted": true })
+                        }
+                        Call::KeepRunning => {
+                            control.keep_running();
+                            json!({ "ok": true, "accepted": true })
+                        }
+                        _ => {
+                            control.quit_now();
+                            json!({ "ok": true, "accepted": true })
+                        }
+                    },
+                );
+            }
+        }
         let handler = lock(&self.handler).clone();
         let request = Request { call, caller, body };
         handler
@@ -322,6 +428,8 @@ impl Door {
             keys: Mutex::new(Keys::default()),
             handler: Mutex::new(None),
             checker: Mutex::new(None),
+            busy: Mutex::new(None),
+            control: Mutex::new(None),
         });
         let serving = Arc::clone(&shared);
         thread::spawn(move || {
@@ -390,6 +498,17 @@ impl Door {
     /// Answer every run's `check` call with `checker` (the guard).
     pub fn set_checker(&self, checker: Checker) {
         *lock(&self.shared.checker) = Some(checker);
+    }
+
+    /// Answer the `busy` call (door key only) with `busy`.
+    pub fn set_busy(&self, busy: Busy) {
+        *lock(&self.shared.busy) = Some(busy);
+    }
+
+    /// Answer `status`, `finish-then-quit` and `quit-now` (door key only)
+    /// with `control`.
+    pub fn set_control(&self, control: Arc<dyn Control>) {
+        *lock(&self.shared.control) = Some(control);
     }
 
     /// Write the port and the door's own key to `file` (through a temporary
@@ -555,6 +674,147 @@ mod tests {
         let (status, body) = send(&door, "/status", Some(door.key()), "", "");
         assert_eq!(status, 200);
         assert!(body.contains("Door"), "{body}");
+    }
+
+    #[test]
+    fn busy_answers_the_door_key_only_with_the_step_or_no() {
+        let door = Door::start().unwrap();
+        let keys = door.open_run("7");
+        // Not offered yet: the same 404 as before.
+        assert_eq!(send(&door, "/busy", Some(door.key()), "{}", "").0, 404);
+        door.set_busy(Arc::new(|folder: Option<&Path>, common: Option<&Path>| {
+            (folder == Some(Path::new("/p")) || common == Some(Path::new("/p/.git")))
+                .then(|| "Build".to_string())
+        }));
+        let ask = |body: &str| {
+            let (status, text) = send(&door, "/busy", Some(door.key()), body, "");
+            assert_eq!(status, 200, "{text}");
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        assert_eq!(
+            ask(r#"{"folder":"/p"}"#),
+            json!({"ok": true, "busy": true, "step": "Build"})
+        );
+        assert_eq!(
+            ask(r#"{"folder":"/q","commonDir":"/p/.git"}"#)["busy"],
+            true
+        );
+        assert_eq!(
+            ask(r#"{"folder":"/q"}"#),
+            json!({"ok": true, "busy": false})
+        );
+        assert_eq!(ask("{}")["busy"], false);
+        // A run's keys and no key are refused.
+        assert_eq!(send(&door, "/busy", Some(&keys.agent), "{}", "").0, 403);
+        assert_eq!(send(&door, "/busy", Some(&keys.check), "{}", "").0, 403);
+        assert_eq!(send(&door, "/busy", None, "{}", "").0, 403);
+    }
+
+    /// A stand-in for XSI: what it tells, and which quits it was asked for.
+    #[derive(Default)]
+    struct FakeControl {
+        status: Mutex<ControlStatus>,
+        asked: Mutex<Vec<&'static str>>,
+    }
+
+    impl Control for FakeControl {
+        fn status(&self) -> ControlStatus {
+            lock(&self.status).clone()
+        }
+        fn finish_then_quit(&self) {
+            lock(&self.asked).push("finish-then-quit");
+        }
+        fn quit_now(&self) {
+            lock(&self.asked).push("quit-now");
+        }
+        fn keep_running(&self) {
+            lock(&self.asked).push("keep-running");
+        }
+    }
+
+    #[test]
+    fn keep_running_takes_back_a_finish_then_quit_for_the_door_key_only() {
+        let door = Door::start().unwrap();
+        let keys = door.open_run("7");
+        let control = Arc::new(FakeControl::default());
+        door.set_control(Arc::clone(&control) as Arc<dyn Control>);
+        let (status, body) = send(&door, "/keep-running", Some(door.key()), "{}", "");
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": true, "accepted": true })
+        );
+        assert_eq!(*lock(&control.asked), vec!["keep-running"]);
+        for key in [keys.agent.as_str(), keys.check.as_str(), "wrong"] {
+            assert_eq!(send(&door, "/keep-running", Some(key), "{}", "").0, 403);
+        }
+        assert_eq!(send(&door, "/keep-running", None, "{}", "").0, 403);
+        assert_eq!(lock(&control.asked).len(), 1);
+    }
+
+    #[test]
+    fn the_door_key_asks_for_status_and_the_two_quits() {
+        let door = Door::start().unwrap();
+        let keys = door.open_run("7");
+        // Not offered yet: the same 404 as before.
+        assert_eq!(send(&door, "/status", Some(door.key()), "{}", "").0, 404);
+        let control = Arc::new(FakeControl::default());
+        door.set_control(Arc::clone(&control) as Arc<dyn Control>);
+        let ask = |path: &str| {
+            let (status, text) = send(&door, path, Some(door.key()), "", "");
+            assert_eq!(status, 200, "{text}");
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        assert_eq!(
+            ask("/status"),
+            json!({"ok": true, "version": VERSION, "run": null, "draining": false})
+        );
+        let started = chrono::DateTime::parse_from_rfc3339("2026-12-19T02:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        *lock(&control.status) = ControlStatus {
+            run: Some(RunStatus {
+                project: "kiln".into(),
+                step: "build".into(),
+                started,
+            }),
+            draining: true,
+        };
+        assert_eq!(
+            ask("/status"),
+            json!({
+                "ok": true,
+                "version": VERSION,
+                "run": {"project": "kiln", "step": "build", "started": "2026-12-19T02:00:00Z"},
+                "draining": true,
+            })
+        );
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            ask("/finish-then-quit"),
+            json!({"ok": true, "accepted": true})
+        );
+        assert_eq!(ask("/quit-now"), json!({"ok": true, "accepted": true}));
+        assert_eq!(*lock(&control.asked), ["finish-then-quit", "quit-now"]);
+        // A run's keys, a wrong key and no key are refused, and ask nothing.
+        for path in ["/status", "/finish-then-quit", "/quit-now"] {
+            assert_eq!(send(&door, path, Some(&keys.agent), "{}", "").0, 403);
+            assert_eq!(send(&door, path, Some(&keys.check), "{}", "").0, 403);
+            assert_eq!(send(&door, path, Some("not-the-key"), "{}", "").0, 403);
+            assert_eq!(send(&door, path, None, "{}", "").0, 403);
+            assert_eq!(
+                send(
+                    &door,
+                    path,
+                    Some(door.key()),
+                    "{}",
+                    "Origin: http://evil.example\r\n"
+                )
+                .0,
+                403
+            );
+        }
+        assert_eq!(lock(&control.asked).len(), 2);
     }
 
     #[test]

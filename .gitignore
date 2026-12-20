@@ -26,3 +26,4 @@ plan2code-app/target/
 plan2code-app/src-tauri/gen/
 plan2code-app/xsi/gen/
 plan2code-app/ui/vendor/
+plan2code-app/xsi/ui/vendor/

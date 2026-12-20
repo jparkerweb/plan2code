@@ -2842,8 +2842,9 @@ dependencies = [
 
 [[package]]
 name = "plan2code-xsi"
-version = "3.4.4"
+version = "3.5.0"
 dependencies = [
+ "auto-launch",
  "chrono",
  "croner",
  "libc",
@@ -2853,6 +2854,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "windows-sys 0.61.2",

@@ -1,6 +1,6 @@
 [package]
 name = "plan2code-xsi"
-version = "3.4.4"
+version = "3.5.0"
 description = "XSI, Plan2Code's unattended self-improvement program"
 edition = "2021"
 publish = false
@@ -21,6 +21,11 @@ tauri-build = { version = "2.5", features = [] }
 plan2code-app = { path = "../src-tauri" }
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-autostart = "=2.7.0"
+# The plugin's own way to the sign-in entry, for removing it with no window
+# (`--remove-copies`); held at the version the plugin already pulls in.
+auto-launch = "=0.6.1"
+# The system's folder and file pickers; the app uses the same one.
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-notification = "=2.8.1"
 # Set times on chosen days; used from Phase 4.

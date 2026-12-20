@@ -56,6 +56,13 @@ pub fn check_lock(project: &ProjectSettings) -> Arc<Mutex<()>> {
     Arc::clone(locks.entry(project.folder.clone()).or_default())
 }
 
+fn main_lock(project: &ProjectSettings) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let locks = LOCKS.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let mut locks = locks.lock().unwrap_or_else(|p| p.into_inner());
+    Arc::clone(locks.entry(project.folder.clone()).or_default())
+}
+
 /* -------------------------------------------------------------- the round */
 
 /// Run the project's check command in `folder`, writing its output to
@@ -515,6 +522,9 @@ pub fn checks_on_main(
     project: &ProjectSettings,
     main: &str,
 ) -> Result<CheckResult, String> {
+    // A run and Approve may both ask: one of them makes the second copy.
+    let lock = main_lock(project);
+    let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
     let file = checks_file(home, &copy.name);
     let command = project.check_command.trim().to_string();
     let saved: Option<MainChecks> = read_json(&file).ok().flatten();

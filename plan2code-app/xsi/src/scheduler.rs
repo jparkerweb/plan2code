@@ -9,7 +9,7 @@
 //! The window does not use the command line way in (`add_project_file` and
 //! one run with no window); it is there for trials and tests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -20,11 +20,13 @@ use std::time::Duration;
 use chrono::{DateTime, Duration as Span, Utc};
 use plan2code_app_lib::agents::{find_agent, Agent};
 use plan2code_app_lib::loop_driver::{strength_rows_for, Strength};
+use plan2code_app_lib::loop_mark;
 
 use crate::agent_runner::{self, Outcome, RunContext};
+use crate::approve;
 use crate::checks::{checks_on_main, CheckResult};
 use crate::clock::Clock;
-use crate::door::{install_tool, Door};
+use crate::door::{install_tool, ControlStatus, Door, RunStatus};
 use crate::git;
 use crate::guard::{self, CheckJob, CheckJobs};
 use crate::line::{self, Kind, LineBook, Pressed, World};
@@ -48,6 +50,7 @@ use crate::run::{Skills, Step};
 use crate::settings::{
     load_app, load_projects, project_name, save_project, ProjectSettings, Strengths,
 };
+use crate::update;
 
 /// How often the scheduler looks when nothing happens.
 pub const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -55,6 +58,9 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(60);
 pub const PROBE_LIMIT: Duration = Duration::from_secs(3 * 60);
 
 /* ------------------------------------------------------------- stopping */
+
+/// How long an answer to Stop waits for the run to have stopped.
+const STOP_LIMIT: Duration = Duration::from_secs(20);
 
 /// Why a run was asked to stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +71,8 @@ pub enum HaltWhy {
     TimeUp,
     /// Something of the run is already on a server.
     GotOut(String),
+    /// XSI is quitting: the run waits and carries on when it opens again.
+    Quit,
 }
 
 /// A run's stop switch: the agent going sees the flag; the first reason
@@ -881,10 +889,24 @@ impl RunJob {
                 self.finish(going, EndKind::BrokePartway, &why)
             }
             Some(HaltWhy::GotOut(why)) => self.finish(going, EndKind::BrokePartway, &why),
+            Some(HaltWhy::Quit) => {
+                if let Some(work) = &going.work {
+                    going.record.worked_secs =
+                        work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs;
+                }
+                going.record.save(&self.shared.home)?;
+                self.shared
+                    .line
+                    .wait_to_carry_on(&self.project, None, false)
+                    .map_err(|e| e.to_string())?;
+                Ok(RunOutcome::Waiting)
+            }
             Some(HaltWhy::Stop) => {
                 // The agent ended at once; the place goes, and the run waits
                 // for the answer.
                 going.record.notes.push("You pressed Stop.".into());
+                // A new Stop asks its question again.
+                going.record.stop_answer = None;
                 if let Some(work) = &going.work {
                     going.record.worked_secs =
                         work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs;
@@ -975,8 +997,64 @@ pub struct Scheduler {
     threads: Mutex<BTreeMap<String, Thread>>,
     poke: Sender<()>,
     poked: Mutex<Receiver<()>>,
+    /// Projects whose copy the window is using (a test, a try, suggestions):
+    /// no run starts in them meanwhile.
+    busy: Mutex<BTreeSet<String>>,
+    /// Quit is waiting for the run going: no new turn starts.
+    draining: AtomicBool,
+    /// The door's finish-then-quit is waiting for the run going; the door's
+    /// keep-running takes this one back, never the person's own Quit.
+    door_draining: AtomicBool,
     /// What each run that ended on its thread came to, newest last.
     pub finished: Mutex<Vec<(String, Result<RunOutcome, String>)>>,
+    /// The console home whose loop marks hold a project's turn back (the
+    /// Plan2Code app's `loop_mark.rs`); `None` reads no marks.
+    marks_home: Mutex<Option<PathBuf>>,
+    /// Each project's folder and git's common folder for it, by name, kept
+    /// from the last look: the marks and the app's `busy` call are matched
+    /// against it without asking git again.
+    places: Mutex<BTreeMap<String, Place>>,
+    /// Reads the installed skills' version: no run starts while it differs
+    /// from XSI's own. `None` compares nothing (tests).
+    skills_version: Mutex<Option<SkillsVersion>>,
+    /// Whether an update XSI started is on its way: no run starts meanwhile,
+    /// since the update would cut it off unasked.
+    updating: Mutex<Updating>,
+}
+
+/// Tells whether an update XSI started is still going.
+pub type Updating = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Reads the installed skills' version, `None` when it cannot be read.
+pub type SkillsVersion = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// Where a project is on disk, as the loop marks name it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Place {
+    /// The folder as the settings give it.
+    pub folder: PathBuf,
+    /// The same, made canonical, when it can be.
+    pub canonical: Option<PathBuf>,
+    /// Git's common folder for it, so a worktree of the project matches too.
+    pub common: Option<PathBuf>,
+}
+
+impl Place {
+    fn of(folder: &Path) -> Place {
+        Place {
+            folder: folder.to_path_buf(),
+            canonical: std::fs::canonicalize(folder).ok(),
+            common: loop_mark::common_dir(folder),
+        }
+    }
+
+    /// Whether `folder` or `common` (either may be missing) names this place.
+    pub fn is(&self, folder: Option<&Path>, common: Option<&Path>) -> bool {
+        let same = |a: Option<&PathBuf>, b: Option<&Path>| {
+            a.zip(b).is_some_and(|(a, b)| loop_mark::same_place(a, b))
+        };
+        same(self.common.as_ref(), common) || same(self.canonical.as_ref(), folder)
+    }
 }
 
 impl Scheduler {
@@ -989,7 +1067,225 @@ impl Scheduler {
             threads: Mutex::new(BTreeMap::new()),
             poke,
             poked: Mutex::new(poked),
+            busy: Mutex::new(BTreeSet::new()),
+            draining: AtomicBool::new(false),
+            door_draining: AtomicBool::new(false),
             finished: Mutex::new(Vec::new()),
+            marks_home: Mutex::new(None),
+            places: Mutex::new(BTreeMap::new()),
+            skills_version: Mutex::new(None),
+            updating: Mutex::new(Arc::new(update::updating)),
+        })
+    }
+
+    /// Compare XSI's version with the skills' that `read` gives, at every
+    /// look: while they differ no run starts.
+    pub fn compare_versions(&self, read: SkillsVersion) {
+        *self
+            .skills_version
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(read);
+    }
+
+    /// Ask `read` whether an update is on its way, in place of XSI's own
+    /// helper process (tests).
+    pub fn updating_by(&self, read: Updating) {
+        *self.updating.lock().unwrap_or_else(|p| p.into_inner()) = read;
+    }
+
+    /// Whether an update XSI started is on its way.
+    pub fn is_updating(&self) -> bool {
+        let read = self
+            .updating
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        read()
+    }
+
+    /// XSI's version and the skills', when they differ.
+    pub fn versions_differ(&self) -> Option<update::Mismatch> {
+        let read = self
+            .skills_version
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()?;
+        update::mismatch(update::XSI_VERSION, read().as_deref())
+    }
+
+    /// What the door's `status` call tells: the run going that started
+    /// first, and whether XSI is waiting for it to quit.
+    pub fn door_status(&self) -> ControlStatus {
+        let line = self.shared.line.state();
+        let run = line
+            .running
+            .iter()
+            .min_by_key(|run| run.started)
+            .map(|run| RunStatus {
+                project: run.project.clone(),
+                step: if run.step.is_empty() {
+                    "starting".to_string()
+                } else {
+                    run.step.clone()
+                },
+                started: run.started,
+            });
+        ControlStatus {
+            run,
+            draining: self.is_draining(),
+        }
+    }
+
+    /// Hold a project's turn while a Plan2Code loop's mark under
+    /// `console_home` names it. XSI's own loops leave no mark.
+    pub fn watch_loop_marks(&self, console_home: PathBuf) {
+        *self.marks_home.lock().unwrap_or_else(|p| p.into_inner()) = Some(console_home);
+    }
+
+    /// Bring the places up to date with the settings: git is asked only for a
+    /// project that is new or whose folder changed.
+    fn update_places(&self, projects: &BTreeMap<String, ProjectSettings>) {
+        let known = self
+            .places
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let mut fresh = BTreeMap::new();
+        for (name, own) in projects {
+            // A place missing a part (git was slow, the folder not there yet)
+            // is asked again on the next look.
+            let place = match known.get(name) {
+                Some(place)
+                    if place.folder == own.folder
+                        && place.canonical.is_some()
+                        && place.common.is_some() =>
+                {
+                    place.clone()
+                }
+                _ => Place::of(&own.folder),
+            };
+            fresh.insert(name.clone(), place);
+        }
+        *self.places.lock().unwrap_or_else(|p| p.into_inner()) = fresh;
+    }
+
+    /// The projects a held loop mark names: the same folder, or the same
+    /// repository through git's common folder (a worktree counts too).
+    pub fn loop_held(&self, projects: &BTreeMap<String, ProjectSettings>) -> BTreeSet<String> {
+        self.update_places(projects);
+        let home = self
+            .marks_home
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(home) = home else {
+            return BTreeSet::new();
+        };
+        let marks = loop_mark::held_marks(&home);
+        if marks.is_empty() {
+            return BTreeSet::new();
+        }
+        let places = self.places.lock().unwrap_or_else(|p| p.into_inner());
+        places
+            .iter()
+            .filter(|(_, place)| {
+                marks
+                    .iter()
+                    .any(|m| place.is(Some(&m.project), Some(&m.common_dir)))
+            })
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    /// The step of the run going on the project at `folder` (or in the
+    /// repository whose common folder is `common`), from memory: `None` when
+    /// no run of it is going.
+    pub fn busy_step(&self, folder: Option<&Path>, common: Option<&Path>) -> Option<String> {
+        let line = self.shared.line.state();
+        let places = self.places.lock().unwrap_or_else(|p| p.into_inner());
+        line.running
+            .iter()
+            .find(|run| {
+                places
+                    .get(&run.project)
+                    .is_some_and(|place| place.is(folder, common))
+            })
+            .map(|run| {
+                if run.step.is_empty() {
+                    "starting".to_string()
+                } else {
+                    run.step.clone()
+                }
+            })
+    }
+
+    fn busy(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.busy.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The projects the window is using.
+    pub fn window_projects(&self) -> BTreeSet<String> {
+        self.busy().clone()
+    }
+
+    /// Start no new run from here on: Quit is waiting for the one going.
+    pub fn drain(&self) {
+        self.draining.store(true, Ordering::SeqCst);
+    }
+
+    /// Start no new run from here on: the door's finish-then-quit is waiting
+    /// for the one going.
+    pub fn drain_for_door(&self) {
+        self.door_draining.store(true, Ordering::SeqCst);
+    }
+
+    /// Take back [`Scheduler::drain_for_door`]: turns start again, unless the
+    /// person's own Quit ([`Scheduler::drain`]) is waiting too.
+    pub fn undrain(&self) {
+        self.door_draining.store(false, Ordering::SeqCst);
+        self.poke();
+    }
+
+    pub fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::SeqCst) || self.door_draining.load(Ordering::SeqCst)
+    }
+
+    /// Whether any run is going on a thread.
+    pub fn any_going(&self) -> bool {
+        self.threads().values().any(|t| !t.handle.is_finished())
+    }
+
+    /// End every agent going, their runs left to carry on later, and wait up
+    /// to `limit` for the threads to say so.
+    pub fn quit_runs(&self, limit: Duration) {
+        self.drain();
+        for thread in self.threads().values() {
+            thread.halt.set(HaltWhy::Quit);
+        }
+        let until = std::time::Instant::now() + limit;
+        while self.any_going() && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Keep `project`'s copy to the window until the hold is dropped. Refused
+    /// while a run of it is going or waits to carry on, since its unfinished
+    /// work is in that copy.
+    pub fn hold(self: &Arc<Self>, project: &str) -> Result<Hold, String> {
+        let mut busy = self.busy();
+        let line = self.shared.line.state();
+        if self.is_going(project)
+            || line.running.iter().any(|r| r.project == project)
+            || line.carrying.iter().any(|c| c.project == project)
+        {
+            return Err("A run of this project is not over. Try again when it has ended.".into());
+        }
+        if !busy.insert(project.to_string()) {
+            return Err("XSI is already busy with this project. Wait for that to end.".into());
+        }
+        Ok(Hold {
+            scheduler: Arc::clone(self),
+            project: project.to_string(),
         })
     }
 
@@ -1054,23 +1350,16 @@ impl Scheduler {
         line.look(&projects).map_err(|e| e.to_string())?;
         self.cut_off()?;
         self.check_limits();
-        let waiting_runs: BTreeMap<String, u32> = projects
-            .keys()
-            .map(|name| {
-                let waiting = rebuild::load_runs(home, name)
-                    .map(|runs| {
-                        runs.values()
-                            .filter(|r| {
-                                r.stack.place == rebuild::Place::OnStack && !r.stack.approved
-                            })
-                            .count() as u32
-                    })
-                    .unwrap_or(0);
-                (name.clone(), waiting)
-            })
-            .collect();
+        // Runs already going go on; no new one starts on other versions, or
+        // while an update is on its way.
+        if self.is_draining() || self.is_updating() || self.versions_differ().is_some() {
+            return Ok(());
+        }
+        let waiting_runs = waiting_counts(home, &projects);
         let usage = BTreeMap::new();
-        let held = Default::default();
+        let loops = self.loop_held(&projects);
+        // Kept locked until the starts are made, so no hold slips in between.
+        let held = self.busy();
         let decision = line
             .next(
                 line::Settings {
@@ -1080,7 +1369,8 @@ impl Scheduler {
                 World {
                     usage: &usage,
                     waiting_runs: &waiting_runs,
-                    held_projects: &held,
+                    held_projects: &loops,
+                    window_projects: &held,
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -1268,10 +1558,23 @@ impl Scheduler {
             .map_err(|e| e.to_string())
     }
 
+    /// Whether a run of `project` is still on its way to a stop.
+    fn is_stopping(&self, project: &str) -> bool {
+        self.threads()
+            .get(project)
+            .is_some_and(|t| t.halt.why() == Some(HaltWhy::Stop) && !t.handle.is_finished())
+    }
+
     /// The answer after Stop. `None` (skipped) is Not now. Carry on later
     /// waits until the person asks it to go on, for up to 24 hours.
     pub fn answer_stop(&self, project: &str, answer: Option<StopAnswer>) -> Result<(), String> {
         let answer = answer.unwrap_or(StopAnswer::NotNow);
+        // The question opens as soon as Stop is pressed, and the run is only
+        // noted as waiting once its agent has ended.
+        let until = std::time::Instant::now() + STOP_LIMIT;
+        while self.is_stopping(project) && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(50));
+        }
         let state = self.shared.line.state();
         let Some(carry) = state.carrying.iter().find(|c| c.project == project) else {
             return Err(format!("No stopped run of {project} waits for an answer."));
@@ -1315,8 +1618,9 @@ impl Scheduler {
         let app = load_app(home).map_err(|e| e.to_string())?;
         let (projects, _) = load_projects(home);
         let usage = BTreeMap::new();
-        let waiting = BTreeMap::new();
-        let held = Default::default();
+        let waiting = waiting_counts(home, &projects);
+        let loops = self.loop_held(&projects);
+        let held = self.busy().clone();
         let pressed = self
             .shared
             .line
@@ -1330,13 +1634,54 @@ impl Scheduler {
                 World {
                     usage: &usage,
                     waiting_runs: &waiting,
-                    held_projects: &held,
+                    held_projects: &loops,
+                    window_projects: &held,
                 },
             )
             .map_err(|e| e.to_string())?;
         self.poke();
         Ok(pressed)
     }
+}
+
+/// Let the door answer the Plan2Code app's `busy` call from `scheduler`'s
+/// memory: the step of the run going on that project, if one is.
+pub fn answer_busy(scheduler: &Arc<Scheduler>) {
+    let weak = Arc::downgrade(scheduler);
+    scheduler.shared.door.set_busy(Arc::new(
+        move |folder: Option<&Path>, common: Option<&Path>| {
+            weak.upgrade()?.busy_step(folder, common)
+        },
+    ));
+}
+
+/// A project the window is using; see [`Scheduler::hold`].
+pub struct Hold {
+    scheduler: Arc<Scheduler>,
+    project: String,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.scheduler.busy().remove(&self.project);
+        self.scheduler.poke();
+    }
+}
+
+/// Runs waiting for the person's approval, by project.
+fn waiting_counts(
+    home: &Path,
+    projects: &BTreeMap<String, ProjectSettings>,
+) -> BTreeMap<String, u32> {
+    projects
+        .keys()
+        .map(|name| {
+            let waiting = approve::waiting_runs(home, name)
+                .map(|runs| runs.len() as u32)
+                .unwrap_or(0);
+            (name.clone(), waiting)
+        })
+        .collect()
 }
 
 /* ------------------------------------------------------- the command line */
@@ -1372,6 +1717,9 @@ pub fn add_project_file(home: &Path, file: &Path) -> Result<String, String> {
 /// One run of `project` with no window: Run now, then look until it ends.
 /// What it came to.
 pub fn run_one(scheduler: &Arc<Scheduler>, project: &str) -> Result<RunOutcome, String> {
+    if let Some(mismatch) = scheduler.versions_differ() {
+        return Err(mismatch.line());
+    }
     match scheduler.run_now(project, true)? {
         Pressed::InLine => {}
         Pressed::Ask(question) => return Err(question),

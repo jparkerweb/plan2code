@@ -994,6 +994,49 @@ fn until_stopped() -> Act {
 }
 
 #[test]
+fn a_plan2code_loops_mark_keeps_the_tick_from_starting_a_run_until_it_goes() {
+    use plan2code_app_lib::loop_mark::{LoopMark, MarkKind};
+    let w = World::new("loop mark tick");
+    let s = w.start();
+    let console = folder("loop mark tick console");
+    s.watch_loop_marks(console.clone());
+    let mark = LoopMark::take_in(&console, &w.person.dir, MarkKind::Implementation).unwrap();
+
+    // Run now waits in line: look after look starts nothing while the mark is held.
+    s.run_now("p", true).unwrap();
+    for _ in 0..3 {
+        s.tick().unwrap();
+        s.wait_idle();
+    }
+    assert!(s.shared.line.state().running.is_empty());
+    assert!(w.pretend.names().is_empty(), "{:?}", w.pretend.names());
+    assert!(load_runs(&w.home, "p").unwrap().is_empty());
+
+    // The loop ends: the same press starts at the next look.
+    drop(mark);
+    w.settle(&s);
+    assert!(!w.pretend.names().is_empty(), "the run never started");
+    assert_eq!(load_runs(&w.home, "p").unwrap().len(), 1);
+}
+
+#[test]
+fn an_answer_given_while_the_run_is_still_stopping_counts() {
+    let w = World::new("stop answered at once");
+    w.pretend.on("plan", until_stopped());
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    while !w.pretend.names().contains(&"plan".to_string()) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.stop("p").unwrap());
+    // No wait: the question is on screen as soon as Stop is pressed.
+    s.answer_stop("p", None).unwrap();
+    s.wait_idle();
+    assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
+}
+
+#[test]
 fn stop_asks_and_each_answer_ends_or_waits() {
     for (tag, answer) in [
         ("wrong idea", Some(StopAnswer::WrongIdea)),
@@ -1473,4 +1516,110 @@ fn a_run_that_was_going_when_xsi_started_waits_to_carry_on() {
     assert_eq!(w.ending(1).0, EndKind::Finished);
     assert_eq!(w.pretend.count("pathfinder"), 1);
     assert_eq!(w.pretend.count("plan"), 2);
+}
+
+/* ------------------------------------------------ versions (Phase 14) */
+
+#[test]
+fn xsi_and_the_skills_on_other_versions_start_no_run_until_they_are_level() {
+    use plan2code_xsi_lib::update::XSI_VERSION;
+    let w = World::new("versions differ");
+    let s = w.start();
+    s.compare_versions(Arc::new(|| Some("0.0.1".to_string())));
+    let differ = s.versions_differ().expect("the versions differ");
+    assert_eq!(differ.xsi, XSI_VERSION);
+    assert_eq!(differ.skills, "0.0.1");
+    s.run_now("p", true).unwrap();
+    w.settle(&s);
+    assert!(w.pretend.names().is_empty(), "{:?}", w.pretend.names());
+    assert!(s.shared.line.state().running.is_empty());
+    assert!(RunRecord::load(&w.home, "p", 1).unwrap().is_none());
+    // An unreadable skills version holds nothing back.
+    s.compare_versions(Arc::new(|| None));
+    assert!(s.versions_differ().is_none());
+    s.compare_versions(Arc::new(|| Some("0.0.1".to_string())));
+    w.settle(&s);
+    assert!(w.pretend.names().is_empty());
+    // Level again: the run that waited in line goes.
+    s.compare_versions(Arc::new(|| Some(XSI_VERSION.to_string())));
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+}
+
+#[test]
+fn a_run_going_goes_on_when_the_versions_differ_and_the_door_tells_its_step() {
+    let w = World::new("versions differ going");
+    w.pretend.on("plan", until_stopped());
+    let s = w.start();
+    assert_eq!(s.door_status().run, None);
+    assert!(!s.door_status().draining);
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    while !w.pretend.names().contains(&"plan".to_string()) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let status = s.door_status();
+    let run = status.run.expect("a run is going");
+    assert_eq!(run.project, "p");
+    // The step as the line keeps it, as the app's busy call tells it.
+    let going = s.shared.line.state().running[0].clone();
+    assert!(!run.step.is_empty());
+    assert_eq!(run.step, going.step);
+    assert_eq!(run.started, going.started);
+    assert!(run.started <= Utc::now());
+    assert!(!status.draining);
+    // Other versions start nothing more, and stop nothing going.
+    s.compare_versions(Arc::new(|| Some("0.0.1".to_string())));
+    s.tick().unwrap();
+    assert!(s.is_going("p"));
+    // Quit now, as the door's quit-now does: the run waits to carry on.
+    s.quit_runs(Duration::from_secs(20));
+    assert!(!s.any_going());
+    let status = s.door_status();
+    assert_eq!(status.run, None);
+    assert!(status.draining);
+    let line = s.shared.line.state();
+    assert_eq!(line.carrying[0].project, "p");
+}
+
+#[test]
+fn keep_running_takes_back_the_doors_wait_and_never_the_persons_quit() {
+    let w = World::new("keep running");
+    let s = w.start();
+    // The door's finish-then-quit: no run starts while the update waits.
+    s.drain_for_door();
+    assert!(s.door_status().draining);
+    s.run_now("p", true).unwrap();
+    w.settle(&s);
+    assert!(w.pretend.names().is_empty(), "{:?}", w.pretend.names());
+    // keep-running: the run that waited in line goes.
+    s.undrain();
+    assert!(!s.is_draining());
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+    // Quit pressed in the window stays, whatever the door asks and takes back.
+    s.drain();
+    s.drain_for_door();
+    s.undrain();
+    assert!(s.is_draining());
+    assert!(s.door_status().draining);
+}
+
+#[test]
+fn no_run_starts_while_xsis_own_update_is_on_its_way() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let w = World::new("updating");
+    let s = w.start();
+    assert!(!s.is_updating());
+    let going = Arc::new(AtomicBool::new(true));
+    let read = going.clone();
+    s.updating_by(Arc::new(move || read.load(Ordering::SeqCst)));
+    s.run_now("p", true).unwrap();
+    w.settle(&s);
+    assert!(w.pretend.names().is_empty(), "{:?}", w.pretend.names());
+    assert!(s.shared.line.state().running.is_empty());
+    // The helper ended with XSI still running: the run that waited goes.
+    going.store(false, Ordering::SeqCst);
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished);
 }

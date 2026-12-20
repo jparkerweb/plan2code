@@ -2,26 +2,38 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use plan2code_app_lib::log;
 use plan2code_xsi_lib::agent_runner;
+use plan2code_xsi_lib::commands;
 use plan2code_xsi_lib::door::{self, Door};
 use plan2code_xsi_lib::guard::{self, CheckJobs};
 use plan2code_xsi_lib::lifecycle::{self, Answer, Ask};
+use plan2code_xsi_lib::line::PauseLength;
+use plan2code_xsi_lib::notify::{self, Watcher};
 use plan2code_xsi_lib::run::answers::{self, Desk};
 use plan2code_xsi_lib::scheduler::{self, RealAgents, RunTiming, Scheduler, Shared};
-use tauri::menu::{Menu, MenuItem};
+use plan2code_xsi_lib::update::{self, XSI_VERSION};
+use plan2code_xsi_lib::{actions, quitting, remove, settings, views};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 
 const MAIN_WINDOW: &str = "main";
+const TRAY: &str = "xsi";
 /// Start with the window hidden: the start-at-sign-in entry passes it.
 const HIDDEN: &str = "--hidden";
 /// Add a project from a `project.json` and end: `--add-project <file>`.
 const ADD_PROJECT: &str = "--add-project";
 /// Take one run of a project with no window and end: `--run <project>`.
 const RUN_ONE: &str = "--run";
+/// Remove every project's copy and the sign-in entry, for the uninstaller.
+const REMOVE_COPIES: &str = "--remove-copies";
+/// How often the release check looks whether a day has gone by.
+const RELEASE_LOOK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Brings the window up. A missing window is not an error: this also runs when
 /// a second copy starts, at any moment of this one's life.
@@ -64,18 +76,76 @@ fn add_tray(app: &tauri::App) -> Result<(), String> {
     build_tray(app).map_err(|error| error.to_string())
 }
 
-fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open XSI", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+/// The icon's menu: Open XSI, the state in one line, an update's line when
+/// there is one, Pause or Resume, Quit.
+fn tray_menu(
+    app: &AppHandle,
+    state: &str,
+    paused: bool,
+    update: Option<&str>,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str, enabled: bool| {
+        MenuItem::with_id(app, id, text, enabled, None::<&str>)
+    };
+    let open = item("open", "Open XSI", true)?;
+    let line = item("state", state, false)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = item("quit", "Quit", true)?;
+    let update = update
+        .map(|words| item("update", words, true))
+        .transpose()?;
+    let top: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = match &update {
+        Some(update) => vec![&open, &line, update, &separator],
+        None => vec![&open, &line, &separator],
+    };
+    if paused {
+        let resume = item("resume", "Resume", true)?;
+        return Menu::with_items(app, &[&top[..], &[&resume, &quit]].concat());
+    }
+    let pause = Submenu::with_items(
+        app,
+        "Pause",
+        true,
+        &[
+            &item("pause-hours", "For a few hours", true)?,
+            &item("pause-day", "For a day", true)?,
+            &item("pause-week", "For a week", true)?,
+            &item("pause-untilResumed", "Until I turn it back on", true)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&top[..], &[&pause, &quit]].concat())
+}
 
-    let mut tray = TrayIconBuilder::with_id("xsi")
+fn pause_from_menu(app: &AppHandle, word: &str) {
+    let Some(window) = app.try_state::<commands::Window>() else {
+        return;
+    };
+    let done = match word {
+        "resume" => actions::resume(&window),
+        word => {
+            actions::pause_length(word, None).and_then(|l: PauseLength| actions::pause(&window, l))
+        }
+    };
+    if let Err(why) = done {
+        log::line(&format!("XSI: {why}"));
+    }
+    let _ = app.emit(commands::CHANGED, ());
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = tray_menu(app.handle(), "Nothing is running", false, None)?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("XSI")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_window(app),
-            "quit" if lifecycle::answer(Ask::Quit) == Answer::Exit => app.exit(0),
-            _ => {}
+            "open" | "update" => show_window(app),
+            "quit" => quitting::asked(app, show_window),
+            "resume" => pause_from_menu(app, "resume"),
+            id => {
+                if let Some(word) = id.strip_prefix("pause-") {
+                    pause_from_menu(app, word);
+                }
+            }
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -152,7 +222,7 @@ fn scheduler_for(open: &OpenDoor) -> Result<Arc<Scheduler>, String> {
         Arc::new(plan2code_xsi_lib::clock::SystemClock);
     let line = plan2code_xsi_lib::line::LineBook::open(&home, Arc::clone(&clock))
         .map_err(|e| e.to_string())?;
-    Ok(Scheduler::new(Shared {
+    let scheduler = Scheduler::new(Shared {
         home: home.clone(),
         clock,
         line: Arc::new(line),
@@ -166,7 +236,104 @@ fn scheduler_for(open: &OpenDoor) -> Result<Arc<Scheduler>, String> {
         skills: Default::default(),
         timing: RunTiming::default(),
         build: Default::default(),
-    }))
+    });
+    // A project's turn waits while a Plan2Code loop's mark names it.
+    if let Some(console) = plan2code_app_lib::session_reader::console_home() {
+        scheduler.watch_loop_marks(console);
+    }
+    // The app asks before a loop starts whether a run is going on its project.
+    scheduler::answer_busy(&scheduler);
+    // No run starts while XSI and the skills are on different versions.
+    scheduler.compare_versions(Arc::new(
+        plan2code_app_lib::versions::installed_skills_version,
+    ));
+    Ok(scheduler)
+}
+
+/// When the window was last looked at.
+#[derive(Default)]
+struct Presence(Mutex<Option<chrono::DateTime<chrono::Utc>>>);
+
+impl Presence {
+    fn seen(&self) {
+        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(chrono::Utc::now());
+    }
+
+    fn away(&self, focused: bool) -> bool {
+        let last = *self.0.lock().unwrap_or_else(|p| p.into_inner());
+        notify::away(focused, last, chrono::Utc::now())
+    }
+}
+
+/// What the icon shows: the state line, Pause or Resume, and the update's
+/// mark (its tooltip and menu line).
+type TrayShown = (String, bool, Option<(String, String)>);
+
+/// Keep the icon's state line, Pause and the update's mark up to date.
+fn keep_tray(app: &AppHandle, scheduler: &Scheduler, shown: &Mutex<TrayShown>) {
+    let state = scheduler.shared.line.state();
+    let now = chrono::Local::now();
+    let words = views::state_line(&state, now);
+    let paused = views::pause_words(&state, now).is_some();
+    let mark = update::tray_mark(
+        scheduler.versions_differ().is_some(),
+        update::seen_release(&scheduler.shared.home, XSI_VERSION).as_deref(),
+    );
+    let mut shown = shown.lock().unwrap_or_else(|p| p.into_inner());
+    let now_shown = (words, paused, mark);
+    if *shown == now_shown {
+        return;
+    }
+    let Some(tray) = app.tray_by_id(TRAY) else {
+        return;
+    };
+    let (words, paused, mark) = &now_shown;
+    let menu = tray_menu(app, words, *paused, mark.as_ref().map(|m| m.1.as_str()));
+    let tip = mark.as_ref().map_or("XSI", |m| m.0.as_str());
+    match menu
+        .and_then(|menu| tray.set_menu(Some(menu)))
+        .and_then(|()| tray.set_tooltip(Some(tip)))
+    {
+        Ok(()) => *shown = now_shown,
+        Err(error) => log::line(&format!("XSI: the icon's menu: {error}")),
+    }
+}
+
+fn notify_person(app: &AppHandle, scheduler: &Scheduler, watcher: &Mutex<Watcher>) {
+    let focused = app
+        .get_webview_window(MAIN_WINDOW)
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    let away = app.try_state::<Presence>().is_some_and(|p| p.away(focused));
+    let told = watcher.lock().unwrap_or_else(|p| p.into_inner()).look(
+        &scheduler.shared.home,
+        away,
+        chrono::Utc::now(),
+    );
+    if let Some((title, body)) = told {
+        if let Err(error) = app.notification().builder().title(title).body(body).show() {
+            log::line(&format!("XSI: the notification was not shown: {error}"));
+        }
+    }
+}
+
+/// Tell the window when a run starts, moves on or ends, keep the icon's menu
+/// and notify when something needs the person.
+fn watch_runs(app: AppHandle, home: PathBuf) -> impl Fn(&Scheduler) -> bool {
+    let last = Mutex::new(String::new());
+    let shown = Mutex::new((String::new(), false, None));
+    let watcher = Mutex::new(Watcher::new(&home));
+    move |scheduler| {
+        let line = scheduler.shared.line.state();
+        let now = format!("{:?}{:?}{:?}", line.running, line.carrying, line.presses);
+        let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
+        if *last != now {
+            *last = now;
+            let _ = app.emit(commands::CHANGED, ());
+        }
+        keep_tray(&app, scheduler, &shown);
+        notify_person(&app, scheduler, &watcher);
+        false
+    }
 }
 
 /// Whether another copy of XSI answers at the door `door.json` names.
@@ -243,9 +410,100 @@ fn command_line(args: &[String]) -> Option<i32> {
     Some(code)
 }
 
+/// `--remove-copies`, for the uninstaller: every project's copy and git's
+/// record of it, unfinished work saved first, then the sign-in entry. One
+/// plain line per project and action on stdout; 0 when everything went.
+fn remove_copies() -> i32 {
+    if xsi_is_running() {
+        println!("XSI is running: quit it first, then remove its copies.");
+        return 1;
+    }
+    let Some(home) = door::xsi_home() else {
+        println!("XSI's folder is not known.");
+        return 1;
+    };
+    let mut all_went = remove::remove_copies(&home, |line| println!("{line}"));
+    match remove::remove_sign_in() {
+        Ok(true) => println!("Removed XSI's start at sign-in."),
+        Ok(false) => println!("XSI did not start at sign-in, so there was nothing to remove."),
+        Err(why) => {
+            println!("XSI's start at sign-in was not removed: {why}");
+            all_went = false;
+        }
+    }
+    if let Err(why) = remove::note_sign_in_off(&home) {
+        println!("XSI's settings could not note that it no longer starts at sign-in: {why}");
+        all_went = false;
+    }
+    i32::from(!all_went)
+}
+
+/// At the first start of a new version: make the sign-in entry again when it
+/// was on (it names the program the update replaced), then keep the version.
+fn after_update(app: &tauri::App, home: &std::path::Path) {
+    let Ok(mut saved) = settings::load_app(home) else {
+        return;
+    };
+    if saved.last_started_version.as_deref() == Some(XSI_VERSION) {
+        return;
+    }
+    if update::renew_sign_in(&saved, XSI_VERSION) {
+        if let Err(error) = app.autolaunch().enable() {
+            log::line(&format!(
+                "XSI: the start at sign-in was not renewed: {error}"
+            ));
+            return;
+        }
+    }
+    saved.last_started_version = Some(XSI_VERSION.to_string());
+    if let Err(error) = settings::save_app(home, &saved) {
+        log::line(&format!("XSI: {error}"));
+    }
+}
+
+/// Look for a newer release once a day, on a thread of its own; the window
+/// and the icon are told when what was found changes.
+fn watch_releases(app: AppHandle, home: PathBuf, scheduler: Option<Arc<Scheduler>>) {
+    std::thread::spawn(move || {
+        let mut last = update::seen_release(&home, XSI_VERSION);
+        let mut said = None;
+        loop {
+            match update::look_for_release(
+                &home,
+                XSI_VERSION,
+                chrono::Utc::now(),
+                plan2code_app_lib::versions::check_new_release,
+            ) {
+                Ok(found) => {
+                    said = None;
+                    if found != last {
+                        last = found;
+                        let _ = app.emit(commands::CHANGED, ());
+                        if let Some(scheduler) = &scheduler {
+                            scheduler.poke();
+                        }
+                    }
+                }
+                // Said once, not every hour while the network is away.
+                Err(why) if said.as_ref() != Some(&why) => {
+                    log::line(&format!("XSI: {why}"));
+                    said = Some(why);
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(RELEASE_LOOK);
+        }
+    });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let hidden = args.iter().any(|arg| arg == HIDDEN);
+    // Before the scrub below, which takes PLAN2CODE_XSI_HOME away too: the
+    // installer's tests name a throwaway home with it. This starts no agent.
+    if args.iter().any(|arg| arg == REMOVE_COPIES) {
+        std::process::exit(remove_copies());
+    }
     // Nothing of the session XSI was started from reaches the agents it starts.
     agent_runner::scrub_inherited_env();
     if let Some(code) = command_line(&args) {
@@ -262,15 +520,40 @@ fn main() {
             Some(vec![HIDDEN]),
         ))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(commands::handler())
         .setup(move |app| {
+            app.manage(Presence::default());
+            let mut scheduler = None;
+            let mut door = None;
             if let Some(open) = open_door() {
                 match scheduler_for(&open) {
-                    Ok(scheduler) => {
-                        std::thread::spawn(move || scheduler.run(|_| false));
+                    Ok(started) => {
+                        // The installer asks what is going and quits XSI.
+                        quitting::answer_door(app.handle(), &started);
+                        if let Some(differ) = started.versions_differ() {
+                            log::line(&format!("XSI: {}", differ.line()));
+                        }
+                        scheduler = Some(Arc::clone(&started));
+                        let watch = watch_runs(app.handle().clone(), started.shared.home.clone());
+                        std::thread::spawn(move || started.run(watch));
                     }
                     Err(why) => log::line(&format!("XSI: the scheduler did not start: {why}")),
                 }
+                door = Some(Arc::clone(&open.door));
                 app.manage(open);
+            }
+            match door::xsi_home() {
+                Some(home) => {
+                    after_update(app, &home);
+                    watch_releases(app.handle().clone(), home.clone(), scheduler.clone());
+                    app.manage(commands::Window {
+                        home,
+                        door,
+                        scheduler,
+                    });
+                }
+                None => log::line("XSI: its folder is not known, so the window can do nothing."),
             }
             let tray = add_tray(app);
             if let Err(error) = &tray {
@@ -283,6 +566,12 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Looking at the window, or leaving it, counts as being there.
+            if let tauri::WindowEvent::Focused(_) = event {
+                if let Some(presence) = window.app_handle().try_state::<Presence>() {
+                    presence.seen();
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if lifecycle::answer(Ask::CloseWindow) == Answer::HideWindow {
                     api.prevent_close();

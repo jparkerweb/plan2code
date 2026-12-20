@@ -15,6 +15,7 @@ import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, ter
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
+import { xsiUpdateAsk, xsiUpdateChoice } from "../plan2code-app/ui/meter.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(HERE, "../plan2code-app/ui/index.html");
@@ -1693,4 +1694,46 @@ test("the launcher's permission answer reaches the auto-started agent, never a h
   assert.doesNotMatch(body, /mode: 'bypass'/);
   const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
   assert.match(main, /"launchMode": state\.launch\.mode\.map\(\|mode\| mode\.id\(\)\)/);
+});
+
+test("xsiUpdateAsk asks only while an XSI run is going: After the run is the focused primary, Now the middle choice", () => {
+  for (const run of [null, undefined, "build", 0]) assert.equal(xsiUpdateAsk(run), null, `no run (${run}): nothing is asked`);
+  const ask = xsiUpdateAsk({ project: "web", step: "build" });
+  assert.equal(ask.title, "Update while XSI is running?");
+  assert.deepEqual([ask.primary, ask.secondary, ask.cancel, ask.safeFirst], ["After the run", "Now", "Cancel", false]);
+  assert.deepEqual(confirmButtons({ safeFirst: ask.safeFirst, secondary: true }).focus, "primary", "Enter picks After the run");
+  const text = ask.lines.map((line) => line.text);
+  assert.equal(text[0], "XSI has a run going on web (step: build).");
+  assert.match(text[1], /^After the run: XSI starts no new turns and quits when the run ends, then the update goes ahead\.$/);
+  assert.match(text[2], /^Now: the run is cut off and carries on later from its last finished step\.$/);
+  assert.equal(xsiUpdateAsk({ project: "", step: "" }).lines[0].text, "XSI has a run going (step: starting).", "no name, no step: still asked");
+  assert.ok(!JSON.stringify(ask).includes("\u2014"), "no em dash in the words");
+});
+
+test("xsiUpdateChoice maps the confirm's answer to the update's xsi word, and Cancel or Escape to nothing", () => {
+  assert.equal(xsiUpdateChoice(true), "after");
+  assert.equal(xsiUpdateChoice("secondary"), "now");
+  for (const answer of [false, null, undefined, "primary"]) assert.equal(xsiUpdateChoice(answer), null, String(answer));
+});
+
+test("both updates ask XSI first through xsi_run_going, pass xsi only with a run going, and Cancel updates nothing", () => {
+  const ask = APP_JS.slice(APP_JS.indexOf("async function askXsiBeforeUpdate"), APP_JS.indexOf("async function updateAndRestart"));
+  assert.match(ask, /invoke\('xsi_run_going'\)/);
+  assert.match(ask, /const ask = xsiUpdateAsk\(run\);\s*if \(!ask\) return 'none';/, "no run: nothing is asked");
+  assert.match(ask, /xsiUpdateChoice\(await confirmModal\(ask\)\) \|\| 'cancel'/, "the app's own confirm, never window.confirm");
+  assert.doesNotMatch(APP_JS, /window\.confirm\(/);
+  const update = APP_JS.slice(APP_JS.indexOf("async function updateAndRestart"), APP_JS.indexOf("async function restartApp"));
+  assert.match(update, /const xsi = await askXsiBeforeUpdate\(\);\s*if \(xsi === 'cancel'\) return;\s*setNewRelease\(\{ latest, updating: '' \}\);/, "asked before the bar says it is updating");
+  assert.match(update, /if \(xsi === 'none'\) await invoke\('update_to_newest', \{ progress \}\);\s*else await invoke\('update_to_newest', \{ progress, xsi \}\);/);
+  const skills = APP_JS.slice(APP_JS.indexOf("async function updateSkills"), APP_JS.indexOf("async function restartConsole"));
+  assert.match(skills, /const xsi = await askXsiBeforeUpdate\(\);\s*if \(xsi === 'cancel'\) return;\s*setVersionState\(\{ kind: 'updating'/);
+  assert.match(skills, /invoke\('update_skills', xsi === 'none' \? \{ progress \} : \{ progress, xsi \}\)/);
+  const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
+  const handlers = main.slice(main.indexOf("tauri::generate_handler!["), main.indexOf("])", main.indexOf("tauri::generate_handler![")));
+  assert.match(handlers, /\bxsi_run_going,/, "the new command is registered");
+  for (const command of ["update_skills", "update_to_newest"]) {
+    const body = main.slice(main.indexOf(`async fn ${command}(`), main.indexOf("Ok(UpdateOutcome", main.indexOf(`async fn ${command}(`)));
+    assert.match(body, /xsi: Option<String>,/, command);
+    assert.match(body, /xsi\.as_deref\(\)\.and_then\(versions::XsiAnswer::from_word\)/, `${command} keeps only after or now`);
+  }
 });

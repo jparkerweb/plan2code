@@ -128,3 +128,50 @@ test("versions: the command exits 0 on agreement and 1 on a mismatch", () => {
   const noTag = spawnSync(process.execPath, [SCRIPT, "--tag"], { encoding: "utf8" });
   assert.equal(noTag.status, 2);
 });
+
+// XSI's places (Phase 14): read whenever plan2code-app/xsi/ is in the tree, and then they must
+// agree like any other.
+
+/** `tree()` plus XSI's folder at `xsi` (default the same version) and its lock entry. */
+function treeWithXsi(t, version = "3.0.0", xsi = {}) {
+  const lockXsi = xsi.lock ?? version;
+  return tree(t, version, {
+    "plan2code-app/xsi/Cargo.toml": `[package]\nname = "plan2code-xsi"\nversion = "${xsi.cargo ?? version}"\n\n[dependencies]\nserde = { version = "1" }\n`,
+    "plan2code-app/xsi/tauri.conf.json": JSON.stringify({ productName: "XSI", version: xsi.conf ?? version }),
+    "plan2code-app/Cargo.lock": `${cargoLock(version, version)}\n[[package]]\nname = "plan2code-xsi"\nversion = "${lockXsi}"\n`,
+  });
+}
+
+test("versions: with XSI's folder in the tree its three places are read and listed", (t) => {
+  const result = checkVersions(treeWithXsi(t));
+  assert.equal(result.ok, true, result.problems.join("; "));
+  assert.equal(result.versions.length, 15);
+  const files = result.versions.map((v) => v.file);
+  for (const file of ["plan2code-app/xsi/Cargo.toml", "plan2code-app/xsi/tauri.conf.json", "plan2code-app/Cargo.lock (plan2code-xsi)"]) assert.ok(files.includes(file), file);
+});
+
+test("versions: each of XSI's places disagreeing is named", (t) => {
+  for (const [over, named] of [
+    [{ cargo: "2.9.0" }, "plan2code-app/xsi/Cargo.toml says 2.9.0"],
+    [{ conf: "2.9.0" }, "plan2code-app/xsi/tauri.conf.json says 2.9.0"],
+    [{ lock: "2.9.0" }, "plan2code-app/Cargo.lock (plan2code-xsi) says 2.9.0"],
+  ]) {
+    const result = checkVersions(treeWithXsi(t, "3.0.0", over));
+    assert.deepEqual(result.problems, [`${named}, version.json says 3.0.0`]);
+  }
+});
+
+test("versions: with XSI's folder there, a missing XSI file or lock entry is a problem", (t) => {
+  const root = treeWithXsi(t);
+  fs.rmSync(path.join(root, "plan2code-app/xsi/tauri.conf.json"));
+  fs.writeFileSync(path.join(root, "plan2code-app/Cargo.lock"), cargoLock("3.0.0", "3.0.0"));
+  const problems = checkVersions(root).problems;
+  assert.ok(problems.some((p) => p.startsWith("plan2code-app/xsi/tauri.conf.json: cannot be read")), problems.join("; "));
+  assert.ok(problems.includes("plan2code-app/Cargo.lock (plan2code-xsi): no version found"), problems.join("; "));
+});
+
+test("versions: the real tree carries XSI's three places", () => {
+  const ROOT = path.resolve(path.dirname(SCRIPT), "..");
+  const files = checkVersions(ROOT).versions.map((v) => v.file);
+  assert.ok(files.includes("plan2code-app/xsi/Cargo.toml") && files.includes("plan2code-app/xsi/tauri.conf.json") && files.includes("plan2code-app/Cargo.lock (plan2code-xsi)"), files.join(", "));
+});

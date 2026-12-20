@@ -30,6 +30,11 @@ pub struct AppSettings {
     pub copies_folder: Option<PathBuf>,
     pub start_at_sign_in: bool,
     pub asked_about_sign_in: bool,
+    /// The version of XSI that last started: when it changes, XSI was
+    /// updated and renews its start-at-sign-in entry. An optional field, so
+    /// files of either form read in both versions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_started_version: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -41,6 +46,7 @@ impl Default for AppSettings {
             copies_folder: None,
             start_at_sign_in: false,
             asked_about_sign_in: false,
+            last_started_version: None,
         }
     }
 }

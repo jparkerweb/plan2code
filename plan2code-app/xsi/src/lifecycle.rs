@@ -24,6 +24,44 @@ pub enum Answer {
     Exit,
 }
 
+/// What Quit does while a run may be going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quit {
+    /// Nothing is going: quit at once.
+    Now,
+    /// A run is going: ask the person first.
+    Ask,
+}
+
+/// The person's answer to that question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// When the run is done; no new turns start.
+    WhenDone,
+    /// Now, and carry on later from the last finished step.
+    Now,
+    Cancel,
+}
+
+pub fn quit(run_going: bool) -> Quit {
+    if run_going {
+        Quit::Ask
+    } else {
+        Quit::Now
+    }
+}
+
+impl How {
+    pub fn of(word: &str) -> Option<How> {
+        match word {
+            "when-done" => Some(How::WhenDone),
+            "now" => Some(How::Now),
+            "cancel" => Some(How::Cancel),
+            _ => None,
+        }
+    }
+}
+
 pub fn answer(ask: Ask) -> Answer {
     match ask {
         Ask::CloseWindow => Answer::HideWindow,
@@ -50,6 +88,16 @@ mod tests {
     fn an_exit_with_a_code_goes_through() {
         assert_eq!(answer(Ask::Exit { code: Some(0) }), Answer::Exit);
         assert_eq!(answer(Ask::Exit { code: Some(1) }), Answer::Exit);
+    }
+
+    #[test]
+    fn quit_asks_only_while_a_run_is_going() {
+        assert_eq!(quit(false), Quit::Now);
+        assert_eq!(quit(true), Quit::Ask);
+        assert_eq!(How::of("when-done"), Some(How::WhenDone));
+        assert_eq!(How::of("now"), Some(How::Now));
+        assert_eq!(How::of("cancel"), Some(How::Cancel));
+        assert_eq!(How::of("later"), None);
     }
 
     #[test]

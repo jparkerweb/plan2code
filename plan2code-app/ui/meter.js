@@ -812,6 +812,40 @@ export function handoffChoice(answer) {
   return null;
 }
 
+/**
+ * The confirm an update asks while an XSI run is going (Task 14.11), or null when `run`
+ * (xsi_run_going's answer, `{ project, step }` or null) says no run is going: then nothing is
+ * asked. After the run is the default, the primary button with the focus; Now is the middle one.
+ */
+export function xsiUpdateAsk(run) {
+  if (!run || typeof run !== 'object') return null;
+  const project = typeof run.project === 'string' ? run.project.trim() : '';
+  const step = (typeof run.step === 'string' && run.step.trim()) || 'starting';
+  return {
+    title: 'Update while XSI is running?',
+    lines: [
+      { kind: 'text', text: `XSI has a run going${project ? ` on ${project}` : ''} (step: ${step}).` },
+      { kind: 'text', text: 'After the run: XSI starts no new turns and quits when the run ends, then the update goes ahead.' },
+      { kind: 'text', text: 'Now: the run is cut off and carries on later from its last finished step.' },
+    ],
+    primary: 'After the run',
+    secondary: 'Now',
+    cancel: 'Cancel',
+    safeFirst: false,
+  };
+}
+
+/**
+ * The XSI question's answer from confirmModal, as the update's `xsi` word: 'after' for After the
+ * run (the primary), 'now' for Now (the middle button), null for Cancel or Escape, which updates
+ * nothing.
+ */
+export function xsiUpdateChoice(answer) {
+  if (answer === true) return 'after';
+  if (answer === 'secondary') return 'now';
+  return null;
+}
+
 /** Where Tab goes inside the modal: it wraps, so focus never leaves it. `at` is -1 when focus is outside. */
 export function trapTab(shift, at, count) {
   if (!(count > 0)) return null;

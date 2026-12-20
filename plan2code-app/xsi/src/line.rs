@@ -334,6 +334,8 @@ pub struct World<'a> {
     pub waiting_runs: &'a BTreeMap<String, u32>,
     /// Projects a Plan2Code loop is working on.
     pub held_projects: &'a BTreeSet<String>,
+    /// Projects whose copy XSI's window is testing or trying a command in.
+    pub window_projects: &'a BTreeSet<String>,
 }
 
 /// Why a project waits.
@@ -357,6 +359,8 @@ pub enum Reason {
         limit: u32,
     },
     Loop,
+    /// XSI's window is using the project's copy.
+    Window,
     CarryOnLater,
     NotBefore {
         at: DateTime<Utc>,
@@ -409,7 +413,10 @@ impl Reason {
             Reason::WaitingRuns { waiting, limit } => format!(
                 "Runs waiting for your approval: {waiting} (the limit is {limit})."
             ),
-            Reason::Loop => "A Plan2Code loop is working on this project.".to_string(),
+            Reason::Loop => "A Plan2Code loop is running on this project.".to_string(),
+            Reason::Window => {
+                "XSI is testing or trying a command in this project's copy.".to_string()
+            }
             Reason::CarryOnLater => "Stopped: it carries on when you ask.".to_string(),
             Reason::NotBefore { at } => format!("It carries on at {}.", shown(*at, now)),
             Reason::NoSettings => "The project's settings cannot be read.".to_string(),
@@ -487,6 +494,7 @@ pub fn decide<Tz: TimeZone>(
     usage: &BTreeMap<String, Usage>,
     waiting_runs: &BTreeMap<String, u32>,
     held_projects: &BTreeSet<String>,
+    window_projects: &BTreeSet<String>,
     now: &DateTime<Tz>,
 ) -> Decision {
     let at = now.with_timezone(&Utc);
@@ -549,6 +557,9 @@ pub fn decide<Tz: TimeZone>(
         }
         if held_projects.contains(&project) {
             reasons.push(Reason::Loop);
+        }
+        if window_projects.contains(&project) {
+            reasons.push(Reason::Window);
         }
         if let Some(limit) = state.limit_on(agent, at) {
             reasons.push(Reason::AgentAtLimit {
@@ -854,8 +865,17 @@ impl LineBook {
                 usage,
                 waiting_runs,
                 held_projects,
+                window_projects,
             } = world;
-            let decision = decide(state, settings, usage, waiting_runs, held_projects, &now);
+            let decision = decide(
+                state,
+                settings,
+                usage,
+                waiting_runs,
+                held_projects,
+                window_projects,
+                &now,
+            );
             apply(state, &decision, settings, at);
             decision
         })
@@ -1022,6 +1042,18 @@ impl LineBook {
                 carry.asked = true;
             }
             state.settle(now);
+        })
+    }
+
+    /// Forget a removed project: its turns, presses and skipped turns.
+    pub fn forget(&self, project: &str) -> Result<(), StoreError> {
+        self.change(|state| {
+            state.running.retain(|r| r.project != project);
+            state.carrying.retain(|c| c.project != project);
+            state.presses.retain(|p| p.project != project);
+            state.turns.retain(|t| t.project != project);
+            state.skipped.retain(|s| s.project != project);
+            state.last_run.remove(project);
         })
     }
 

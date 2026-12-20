@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use plan2code_app_lib::agent_manager::{AgentEvent, AgentManager, AgentState, BeforeFresh, Sink};
@@ -18,6 +18,7 @@ use plan2code_app_lib::console_supervisor::{
 };
 use plan2code_app_lib::log;
 use plan2code_app_lib::loop_driver::{self, Hooks, LastLoop, LoopFacts, LoopSlot};
+use plan2code_app_lib::loop_mark::{LoopMark, MarkKind};
 use plan2code_app_lib::models;
 use plan2code_app_lib::node_check;
 use plan2code_app_lib::project::{self, ProjectDir};
@@ -30,6 +31,7 @@ use plan2code_app_lib::settings;
 use plan2code_app_lib::task_dialog;
 use plan2code_app_lib::ui_confirm;
 use plan2code_app_lib::versions;
+use plan2code_app_lib::xsi_busy;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -79,6 +81,12 @@ struct AppState {
     // whether the page has begun listening for requests (until then the OS box asks instead).
     confirms: ui_confirm::Pending,
     confirm_ready: AtomicBool,
+    // The mark XSI reads while a loop runs here (loop_mark.rs): taken once a
+    // loop has begun, kept between phases, dropped when it ends, stops or the
+    // app exits. `loop_ends` counts the loops' last events, so a mark taken
+    // just as its loop ended is let go at once.
+    loop_mark: Mutex<Option<LoopMark>>,
+    loop_ends: AtomicU64,
 }
 
 /// What the Node check found, as the page reads it (`app_state` and the
@@ -913,6 +921,7 @@ fn shutdown_now(app: &tauri::AppHandle) {
 fn shutdown_with(state: &AppState) {
     loop_driver::abandon(&state.loop_run);
     review_loop::abandon(&state.review_run);
+    drop_loop_mark(state);
     if let Some(agent) = current_agent(state) {
         agent.stop();
     }
@@ -1235,17 +1244,32 @@ struct UpdateOutcome {
     status: versions::VersionStatus,
 }
 
+/// The run XSI has going (its project and step), or null when it has none or is not running,
+/// asked through its door's `status` in two seconds at most. The page asks before an update, so
+/// it can ask the person whether to update after the run or now (Task 14.11).
+#[tauri::command]
+async fn xsi_run_going() -> Option<xsi_busy::XsiRun> {
+    tauri::async_runtime::spawn_blocking(xsi_busy::xsi_run)
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Run the existing installer's update, pinned to this app's own release tag. Only the bar's
 /// button asks for it: never silently. `progress` carries each line of the installer's own
-/// output live, for the bar to show while it runs.
+/// output live, for the bar to show while it runs. `xsi` is the person's answer while an XSI
+/// run is going, `after` or `now`, passed on as `--xsi`; any other word is ignored, and without
+/// one the update runs exactly as it always did.
 #[tauri::command]
 async fn update_skills(
     app: tauri::AppHandle,
     progress: Channel<String>,
+    xsi: Option<String>,
 ) -> Result<UpdateOutcome, String> {
     let version = app.package_info().version.to_string();
+    let xsi = xsi.as_deref().and_then(versions::XsiAnswer::from_word);
     let message = tauri::async_runtime::spawn_blocking(move || {
-        versions::run_update(&version, |line| {
+        versions::run_update_answering(&version, xsi, |line| {
             let _ = progress.send(line.to_string());
         })
     })
@@ -1260,14 +1284,17 @@ async fn update_skills(
 
 /// "Update and restart", step one: the installer unpinned (the newest release, not this app's
 /// own tag), with its output live on `progress`. On success the old app keeps running until
-/// `restart_app`; on failure it stays as it was and the error is a readable reason.
+/// `restart_app`; on failure it stays as it was and the error is a readable reason. `xsi` is
+/// read as `update_skills` reads it.
 #[tauri::command]
 async fn update_to_newest(
     app: tauri::AppHandle,
     progress: Channel<String>,
+    xsi: Option<String>,
 ) -> Result<UpdateOutcome, String> {
+    let xsi = xsi.as_deref().and_then(versions::XsiAnswer::from_word);
     let message = tauri::async_runtime::spawn_blocking(move || {
-        versions::run_update_newest(|line| {
+        versions::run_update_newest_answering(xsi, |line| {
             let _ = progress.send(line.to_string());
         })
     })
@@ -1706,10 +1733,71 @@ fn loop_hooks(app: &tauri::AppHandle) -> Hooks {
     let for_attention = app.clone();
     Hooks {
         emit: Box::new(move |event| {
+            if !event.running {
+                drop_loop_mark(&for_strip.state::<AppState>());
+            }
             let _ = for_strip.emit("loop-state", &event);
         }),
         attention: Box::new(move || apply_signal(&for_attention, Signal::Attention)),
     }
+}
+
+// Leave the mark XSI reads for a loop that has begun on `project`, off the
+// window's thread (it asks git for the common folder). No mark is fine: the
+// loop goes on exactly as it would without one.
+fn hold_loop_mark(app: &tauri::AppHandle, project: PathBuf, kind: MarkKind) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        settle_loop_mark(&app.state::<AppState>(), kind, || {
+            LoopMark::take(&project, kind)
+        });
+    });
+}
+
+// Takes a mark with `take` for a loop of `kind` that runs now, and keeps it
+// unless that loop ended meanwhile or a mark is already held. A mark not kept
+// is dropped here, which removes its files.
+fn settle_loop_mark(state: &AppState, kind: MarkKind, take: impl FnOnce() -> Option<LoopMark>) {
+    let ends = state.loop_ends.load(Ordering::SeqCst);
+    let running = match kind {
+        MarkKind::Implementation => loop_driver::is_running(&state.loop_run),
+        MarkKind::Review => review_loop::is_running(&state.review_run),
+    };
+    if !running {
+        return;
+    }
+    let Some(mark) = take() else {
+        return;
+    };
+    let Ok(mut slot) = state.loop_mark.lock() else {
+        return;
+    };
+    if keeps_new_mark(ends, state.loop_ends.load(Ordering::SeqCst), slot.is_some()) {
+        *slot = Some(mark);
+    }
+}
+
+// A new mark is kept only when no loop ended while it was made (`ends_before`
+// against `ends_now`) and no mark is held already (a Continue of the same run).
+fn keeps_new_mark(ends_before: u64, ends_now: u64, held: bool) -> bool {
+    ends_before == ends_now && !held
+}
+
+// The loop ended, stopped or was abandoned: the mark goes.
+fn drop_loop_mark(state: &AppState) {
+    state.loop_ends.fetch_add(1, Ordering::SeqCst);
+    let mark = state.loop_mark.lock().ok().and_then(|mut slot| slot.take());
+    drop(mark);
+}
+
+// Whether XSI is running on `project`, asked off the window's thread: two
+// seconds at most, and `None` for anything but a clear yes.
+async fn xsi_busy_off_thread(project: &Path) -> Option<String> {
+    let project = project.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || xsi_busy::xsi_busy(&project))
+        .await
+        .ok()
+        .flatten()
 }
 
 // Starts a loop on `spec`: checks, the app's own confirm, then the first phase.
@@ -1782,8 +1870,13 @@ async fn start_loop(
                     && last.confirmed_notify == notify
             });
     if !unchanged {
+        // XSI running on this project adds one line; otherwise the confirm is as it was.
+        let busy = xsi_busy_off_thread(&project).await;
         // The shell's modal: the quick check in a code block, the trunk warning as a callout.
-        let lines = loop_driver::confirm_lines(&record);
+        let mut lines = loop_driver::confirm_lines(&record);
+        if let Some(step) = &busy {
+            lines.push(ui_confirm::ConfirmLine::text(xsi_busy::notice_line(step)));
+        }
         let asker = app.clone();
         let asked = tauri::async_runtime::spawn_blocking(move || {
             ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
@@ -1803,7 +1896,14 @@ async fn start_loop(
             // The page cannot show it: the OS box, with the same words as one paragraph.
             None => app
                 .dialog()
-                .message(loop_driver::confirm_text(&record))
+                .message(match &busy {
+                    Some(step) => format!(
+                        "{} {}",
+                        loop_driver::confirm_text(&record),
+                        xsi_busy::notice_line(step)
+                    ),
+                    None => loop_driver::confirm_text(&record),
+                })
                 .title("Implementation Loop")
                 .kind(MessageDialogKind::Info)
                 .buttons(MessageDialogButtons::OkCancelCustom(
@@ -1824,6 +1924,7 @@ async fn start_loop(
         launch.clone(),
         loop_hooks(app),
     )?;
+    hold_loop_mark(app, project.clone(), MarkKind::Implementation);
     if let Ok(mut last) = state.last_loop.lock() {
         *last = Some(LastLoop {
             project,
@@ -1978,15 +2079,58 @@ async fn review_loop_start(
     setup: review_loop::ReviewRequest,
 ) -> Result<bool, String> {
     let (project, agent, launch) = review_target(&state)?;
+    // Refused before XSI is asked, so its confirm never shows for a loop that
+    // could not start anyway.
+    if loop_driver::is_running(&state.loop_run) || review_loop::is_running(&state.review_run) {
+        return Err("A loop is already running in this window.".to_string());
+    }
+    // The Review Loop starts without a confirm of its own; only while XSI is
+    // running on this project does the app ask first, with the one line.
+    if let Some(step) = xsi_busy_off_thread(&project).await {
+        let line = xsi_busy::notice_line(&step);
+        let lines = vec![ui_confirm::ConfirmLine::text(line.clone())];
+        let asker = app.clone();
+        let asked = tauri::async_runtime::spawn_blocking(move || {
+            ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
+                id,
+                title: "Start the Review Loop?".to_string(),
+                lines,
+                primary: "Start".to_string(),
+                cancel: "Cancel".to_string(),
+                danger: false,
+                safe_first: true,
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let go = match asked {
+            Some(go) => go,
+            None => app
+                .dialog()
+                .message(line)
+                .title("Review Loop")
+                .kind(MessageDialogKind::Info)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Start".to_string(),
+                    "Cancel".to_string(),
+                ))
+                .blocking_show(),
+        };
+        if !go {
+            return Ok(false);
+        }
+    }
     let loop_setup = loop_driver::read_setup(&project).unwrap_or_default();
     let setup = setup.into_setup(&loop_setup);
     let (slot, phases) = (state.review_run.clone(), state.loop_run.clone());
     let hooks = loop_hooks(&app);
+    let marked = project.clone();
     tauri::async_runtime::spawn_blocking(move || {
         review_loop::start_review_loop(&slot, &phases, agent, launch, project, setup, hooks)
     })
     .await
     .map_err(|e| e.to_string())??;
+    hold_loop_mark(&app, marked, MarkKind::Review);
     Ok(true)
 }
 
@@ -2047,7 +2191,7 @@ async fn review_loop_sign_off(
     let home = session_reader::console_home().ok_or("no home folder found")?;
     let (slot, phases) = (state.review_run.clone(), state.loop_run.clone());
     let hooks = loop_hooks(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    let signed = tauri::async_runtime::spawn_blocking(move || {
         review_loop::sign_off(
             &slot,
             &phases,
@@ -2061,7 +2205,12 @@ async fn review_loop_sign_off(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    // The Suggestions fix, when one was picked, runs as the loop again.
+    if signed.is_ok() {
+        hold_loop_mark(&app, project, MarkKind::Review);
+    }
+    signed
 }
 
 // The finished screen's PR Prep and Fix what's left by hand: an ordinary
@@ -2106,7 +2255,9 @@ async fn review_loop_continue(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    hold_loop_mark(&app, project, MarkKind::Review);
+    Ok(())
 }
 
 // The last loop, for the stop and finish screens' buttons.
@@ -2352,6 +2503,7 @@ fn main() {
             check_new_release,
             update_skills,
             update_to_newest,
+            xsi_run_going,
             restart_app,
             get_copy_on_select,
             set_copy_on_select,
@@ -3096,6 +3248,111 @@ mod tests {
         )
         .expect("start a real console for the test");
         Some((guard, sup))
+    }
+
+    /// A throwaway repository with one commit, for a real loop mark.
+    fn mark_repo(name: &str) -> Option<PathBuf> {
+        let root =
+            std::env::temp_dir().join(format!("plan2code-main-mark-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "first",
+            ][..],
+        ] {
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                assert!(
+                    std::env::var_os("CI").is_none(),
+                    "git could not make the fixture repository"
+                );
+                return None;
+            }
+        }
+        Some(repo)
+    }
+
+    #[test]
+    fn a_new_mark_is_kept_only_when_no_loop_ended_and_none_is_held() {
+        assert!(keeps_new_mark(3, 3, false));
+        assert!(
+            !keeps_new_mark(3, 4, false),
+            "the loop ended while it was made"
+        );
+        assert!(
+            !keeps_new_mark(3, 3, true),
+            "a Continue keeps the mark it holds"
+        );
+        assert!(!keeps_new_mark(3, 4, true));
+    }
+
+    #[test]
+    fn the_mark_is_held_while_a_loop_runs_and_goes_when_it_ends_or_the_app_quits() {
+        let Some(repo) = mark_repo("held") else {
+            return;
+        };
+        let home = repo.parent().unwrap().join("console");
+        let take = || LoopMark::take_in(&home, &repo, MarkKind::Implementation);
+        let held = || plan2code_app_lib::loop_mark::held_marks(&home).len();
+
+        // No loop running: nothing is taken.
+        let idle = state_with_loop(false);
+        let mut asked = false;
+        settle_loop_mark(&idle, MarkKind::Implementation, || {
+            asked = true;
+            take()
+        });
+        assert!(!asked && idle.loop_mark.lock().unwrap().is_none());
+
+        // A running loop keeps it, and a second take (a Continue) changes nothing.
+        let state = state_with_loop(true);
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert!(state.loop_mark.lock().unwrap().is_some());
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert_eq!(held(), 1, "the extra mark went at once");
+
+        // The loop's last event drops it, files and all.
+        drop_loop_mark(&state);
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+
+        // A loop that ends while its mark is made keeps none.
+        settle_loop_mark(&state, MarkKind::Implementation, || {
+            let mark = take();
+            drop_loop_mark(&state);
+            mark
+        });
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+
+        // Quitting drops it too.
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert_eq!(held(), 1);
+        shutdown_with(&state);
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+        let _ = std::fs::remove_dir_all(repo.parent().unwrap());
     }
 
     fn state_with_loop(running: bool) -> AppState {

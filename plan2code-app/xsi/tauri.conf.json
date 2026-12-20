@@ -1,10 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "XSI",
-  "version": "3.4.4",
+  "version": "3.5.0",
   "identifier": "com.plan2code.xsi",
   "build": {
-    "frontendDist": "ui"
+    "frontendDist": "ui",
+    "beforeDevCommand": "node xsi/scripts/vendor.mjs",
+    "beforeBuildCommand": "node xsi/scripts/vendor.mjs"
   },
   "app": {
     "windows": [

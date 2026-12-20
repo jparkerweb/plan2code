@@ -43,6 +43,7 @@ const { createTiming } = require('./src/installer/timing.js');
 const skillsCliRunner = require('./src/installer/skills-cli.js');
 const canonicalSkills = require('./src/installer/canonical-skills.js');
 const consoleStage = require('./src/installer/console-stage.js');
+const xsi = require('./src/installer/xsi.js');
 
 // Load project version metadata
 let projectVersion = { name: 'Plan2Code', version: 'unknown' };
@@ -1604,7 +1605,20 @@ function sharedConsoleCurrent(version = projectVersion.version) {
  * Execute installation. `unattended` (plan2code update) asks nothing and skips the getting-started
  * steps; `outcome` receives `skills` and `launcher` as true or false for update's per-piece report.
  */
-async function install({ unattended = false, outcome = {}, consoleOps, canonical: installCanonical = installCanonicalSkills } = {}) {
+async function install(options = {}) {
+  // An interactive install over an installed XSI stops it before anything an agent reads changes,
+  // and starts it again at the end (plan2code update does both around all of its pieces).
+  if (options.unattended) return installSkillsAndCommand(options);
+  await stopXsiBeforeChanges();
+  try {
+    return await installSkillsAndCommand(options);
+  } finally {
+    restartXsiIfStopped();
+  }
+}
+
+/** install()'s body: the skills, the command, the hooks, the desktop app and XSI. */
+async function installSkillsAndCommand({ unattended = false, outcome = {}, consoleOps, canonical: installCanonical = installCanonicalSkills } = {}) {
   // An unattended install (plan2code update) is compact: no heading box, no summary table, no
   // mascot and no closing banner. update() prints the one summary, and shows what is printed
   // here only when a step goes wrong.
@@ -1711,6 +1725,10 @@ async function install({ unattended = false, outcome = {}, consoleOps, canonical
   }
   const appState = desktopAppState(outcome);
 
+  // XSI after the app: asked about once (No as the default), or updated in place when installed.
+  // Unattended it does nothing here: plan2code update never adds XSI, and updates it as its own piece.
+  if (!failed && !launcherFailed) await offerXsi({ unattended, outcome });
+
   // Summary
   if (!unattended) {
     displaySectionHeader('Summary');
@@ -1722,6 +1740,10 @@ async function install({ unattended = false, outcome = {}, consoleOps, canonical
       row('Command', launcherFailed ? `${COLORS.RED}failed (see above)${COLORS.RESET}` : `${LAUNCHER_COMMAND}${launcherOutcome.pathMissing ? ` ${COLORS.YELLOW}(not on PATH yet)${COLORS.RESET}` : ''}`);
       const appColor = { installed: COLORS.GREEN, skipped: COLORS.DIM, failed: COLORS.RED }[appState];
       row('Desktop App', `${appColor}${appState}${COLORS.RESET}`);
+      // Only once XSI was installed or tried: a No leaves the summary as it was.
+      if (outcome.xsi === true || (outcome.xsi === false && !outcome.xsiMissing)) {
+        row('XSI', outcome.xsi ? `${COLORS.GREEN}installed${COLORS.RESET}` : `${COLORS.RED}failed${COLORS.RESET}`);
+      }
     }
     console.log('');
   }
@@ -1994,13 +2016,26 @@ function devToolCapabilities({ dir = __dirname } = {}) {
 }
 
 /**
+ * What the Advanced menu offers for XSI: `add` on a system with a build where it is not installed,
+ * `remove` where it is.
+ */
+function xsiCapability() {
+  const installed = xsiInstalled();
+  return { add: !installed && Boolean(xsi.xsiAssetName(projectVersion.version)), remove: installed };
+}
+
+/**
  * The Advanced menu for these capabilities: `{ lines, letters, notes, everything }`. From a git
  * checkout it is the full menu; otherwise the metrics and bot letters are left out, a dim note
  * says why, and Everything installs only what can be maintained (`everything` lists those pieces).
+ * `capabilities.xsi` (xsiCapability()) adds X to add XSI or R to remove it alone; without it the
+ * menu has no XSI lines.
  */
 function advancedMenu(capabilities = devToolCapabilities()) {
   const metrics = capabilities.metrics.maintainable;
   const bot = capabilities.bot.maintainable;
+  const xsiAdd = Boolean(capabilities.xsi && capabilities.xsi.add);
+  const xsiRemove = Boolean(capabilities.xsi && capabilities.xsi.remove);
   const all = metrics && bot;
   const lines = [
     `${COLORS.BRIGHT}Advanced options${COLORS.RESET}`,
@@ -2010,10 +2045,12 @@ function advancedMenu(capabilities = devToolCapabilities()) {
     `${COLORS.BRIGHT}S.${COLORS.RESET}  ${COLORS.GREEN}STATUS${COLORS.RESET}     Install Claude Code status line`,
     ...(bot ? [`${COLORS.BRIGHT}B.${COLORS.RESET}  ${COLORS.GREEN}BOT${COLORS.RESET}        Install plan2code-bot CLI only`] : []),
     `${COLORS.BRIGHT}D.${COLORS.RESET}  ${COLORS.GREEN}COMMAND${COLORS.RESET}    Install the plan2code command only`,
+    ...(xsiAdd ? [`${COLORS.BRIGHT}X.${COLORS.RESET}  ${COLORS.GREEN}XSI${COLORS.RESET}        Add XSI (experimental): agents on your projects on a schedule`] : []),
+    ...(xsiRemove ? [`${COLORS.BRIGHT}R.${COLORS.RESET}  ${COLORS.RED}REMOVE XSI${COLORS.RESET} Remove XSI only (your branches stay)`] : []),
     `${COLORS.BRIGHT}E.${COLORS.RESET}  ${COLORS.MAGENTA}EVERYTHING${COLORS.RESET} ${all ? 'Install Plan2Code + all dev tools' : 'Install Plan2Code + the dev tools this copy can keep up to date'}`,
     `${COLORS.BRIGHT}Q.${COLORS.RESET}  ${COLORS.DIM}BACK${COLORS.RESET}       Return to main menu`,
   ];
-  const letters = ['L', ...(metrics ? ['M'] : []), 'S', ...(bot ? ['B'] : []), 'D', 'E', 'Q'];
+  const letters = ['L', ...(metrics ? ['M'] : []), 'S', ...(bot ? ['B'] : []), 'D', ...(xsiAdd ? ['X'] : []), ...(xsiRemove ? ['R'] : []), 'E', 'Q'];
   const notes = [];
   if (!metrics) notes.push(`Metrics CLI: ${capabilities.metrics.reason}`);
   if (!bot) notes.push(`Bot CLI: ${capabilities.bot.reason}`);
@@ -2081,6 +2118,7 @@ function runInteractive() {
         rl.close();
         console.log(`${COLORS.BRIGHT}Removing Plan2Code${COLORS.RESET}`);
         const report = newUninstallReport();
+        await prepareXsiRemoval();
         const code = uninstallAll({ report });
         console.log('');
         printKeptData();
@@ -2096,7 +2134,7 @@ function runInteractive() {
     // A path: ADVANCED sub-menu
     if (input === 'A') {
       console.log('');
-      const menu = advancedMenu();
+      const menu = advancedMenu({ ...devToolCapabilities(), xsi: xsiCapability() });
       printBox(menu.lines);
       for (const note of menu.notes) console.log(`  ${COLORS.DIM}${note}${COLORS.RESET}`);
       console.log('');
@@ -2156,6 +2194,23 @@ function runInteractive() {
       if (customInput === 'D') {
         rl.close();
         process.exit(await installLauncher());
+      }
+
+      // A > X: add XSI later (experimental); the same as a yes to the install's question
+      if (customInput === 'X' && offered) {
+        rl.close();
+        const outcome = {};
+        const record = readInstallRecord();
+        // A remembered No is forgotten: this is the person asking for it.
+        if (record && (record.skipped || []).includes('xsi')) writeInstallRecord(record.pieces, record.skipped.filter((piece) => piece !== 'xsi'));
+        await offerXsi({ outcome, ask: async () => true });
+        process.exit(outcome.xsi === false && !outcome.xsiMissing ? 1 : 0);
+      }
+
+      // A > R: remove XSI alone
+      if (customInput === 'R' && offered) {
+        rl.close();
+        process.exit(await uninstallXsiAlone());
       }
 
       // A > Q: back to main menu
@@ -2971,12 +3026,15 @@ const USER_AGENTS_FILE = path.join(os.homedir(), '.plan2code', 'agents.json');
 const LAUNCHER_VERSION_DEST = path.join(path.dirname(LAUNCHER_DEST), 'version.json');
 // What a global install put on this machine, so `plan2code update` reinstalls exactly that.
 const INSTALL_RECORD = path.join(os.homedir(), '.plan2code', 'install.json');
-const INSTALL_PIECES = ['skills', 'launcher', 'hooks', 'app', 'statusline', 'metrics', 'bot'];
+const INSTALL_PIECES = ['skills', 'launcher', 'hooks', 'app', 'xsi', 'statusline', 'metrics', 'bot'];
 const LAUNCHER_PICK_FOLDER_FLAG = '--pick-folder';
 
 /**
  * `~/.plan2code/install.json` as `{ version, scope, pieces, appVersion? }`, or null when missing or unparsable.
  * `appVersion` is the release the desktop app file is, set when the app is placed (see appCurrent()).
+ * `xsiVersion` is the same for XSI's program (see xsiCurrent()), and `xsiMentioned` says the one
+ * line about XSI at the end of an update was already printed (see mentionXsi()). A record from
+ * before either existed simply lacks them.
  * `skipped` lists optional pieces (the desktop app) the person said no to, so an unattended
  * `plan2code update` does not install them; it is left out of the file while empty.
  */
@@ -2994,7 +3052,7 @@ function readInstallRecord() {
 let recordVersionHold = null;
 
 /** Temp file, then rename, so a crash never leaves a half-written record. A failure only skips the record. */
-function writeInstallRecord(pieces, skipped = (readInstallRecord() || {}).skipped || [], version = recordVersionHold ? recordVersionHold.version : projectVersion.version, appVersion = (readInstallRecord() || {}).appVersion) {
+function writeInstallRecord(pieces, skipped = (readInstallRecord() || {}).skipped || [], version = recordVersionHold ? recordVersionHold.version : projectVersion.version, appVersion = (readInstallRecord() || {}).appVersion, { xsiVersion = (readInstallRecord() || {}).xsiVersion, xsiMentioned = (readInstallRecord() || {}).xsiMentioned } = {}) {
   const record = {
     version,
     scope: 'global',
@@ -3003,6 +3061,9 @@ function writeInstallRecord(pieces, skipped = (readInstallRecord() || {}).skippe
   // Which release the desktop app file is, kept apart from `version`: that one is stamped by the
   // skills step before the app is placed, so it cannot say whether the app file is current.
   if (record.pieces.includes('app') && typeof appVersion === 'string' && appVersion) record.appVersion = appVersion;
+  // The same for XSI's program, which can also stay behind on its own.
+  if (record.pieces.includes('xsi') && typeof xsiVersion === 'string' && xsiVersion) record.xsiVersion = xsiVersion;
+  if (xsiMentioned === true) record.xsiMentioned = true;
   const declined = [...new Set(skipped)].filter((piece) => INSTALL_PIECES.includes(piece) && !record.pieces.includes(piece)).sort();
   if (declined.length > 0) record.skipped = declined;
   const tmp = `${INSTALL_RECORD}.${process.pid}.tmp`;
@@ -3037,10 +3098,28 @@ function installedLauncherVersion() {
   }
 }
 
-/** Add a piece after a successful global install; `appVersion` names the release the desktop app file is. */
-function recordInstalled(piece, { appVersion } = {}) {
+/**
+ * Add a piece after a successful global install; `appVersion` names the release the desktop app
+ * file is, `xsiVersion` the release XSI's program is.
+ */
+function recordInstalled(piece, { appVersion, xsiVersion } = {}) {
   const record = readInstallRecord();
-  writeInstallRecord([...(record ? record.pieces : []), piece], undefined, undefined, appVersion);
+  writeInstallRecord([...(record ? record.pieces : []), piece], undefined, undefined, appVersion, xsiVersion === undefined ? {} : { xsiVersion });
+}
+
+/**
+ * Whether XSI's program is the release `version`, judged like the app file (appCurrent()): true when
+ * the record lists no XSI, else only when its `xsiVersion` names that release.
+ */
+function xsiCurrent(version, record = readInstallRecord()) {
+  if (!record || !record.pieces.includes('xsi')) return true;
+  return record.xsiVersion === version;
+}
+
+/** Remember that the one line about XSI was printed, so an update never prints it again. */
+function recordXsiMentioned() {
+  const record = readInstallRecord();
+  if (record) writeInstallRecord(record.pieces, record.skipped || [], record.version, record.appVersion, { xsiMentioned: true });
 }
 
 /**
@@ -3916,6 +3995,187 @@ function uninstallDesktopApp() {
 }
 
 // ============================================================================
+// XSI (experimental): src/installer/xsi.js does the work, these call it
+// ============================================================================
+
+/** XSI's identifier (plan2code-app/xsi/tauri.conf.json), which names its webview data folders. */
+const XSI_IDENTIFIER = 'com.plan2code.xsi';
+
+// What stopping XSI for this update or install found ({ wasRunning, stopped, how }), or null when
+// it was not asked. Set before the skills change, read by the XSI step and the restart after.
+let xsiStopped = null;
+
+/** "after" or "now" from the terminal, while a run is going; null without a terminal. */
+async function askXsiWhen(run, { input = process.stdin, output = process.stdout } = {}) {
+  if (!input.isTTY) return null;
+  const rl = readline.createInterface({ input, output });
+  const answer = await new Promise((resolve) => {
+    rl.question(`  ${COLORS.CYAN}XSI is running a run on ${run.project} (step: ${run.step}). Update after the run, or now?${COLORS.RESET} ${COLORS.DIM}(After the run: no new turns start. Now: the run stops and carries on later from its last finished step.)${COLORS.RESET} (A/n): `, resolve);
+  });
+  rl.close();
+  return answer.trim().toLowerCase().startsWith('n') ? 'now' : 'after';
+}
+
+/**
+ * Stop XSI before anything an agent reads changes, so no run uses two versions. Only for a record
+ * that holds XSI; `answer` is `--xsi after|now`, else the terminal asks, else after the run.
+ */
+async function stopXsiBeforeChanges({ answer = null, record = readInstallRecord(), ...timing } = {}) {
+  if (!record || !record.pieces.includes('xsi')) return null;
+  // `timing` (pollMs, quitLimitMs) is for tests only.
+  xsiStopped = await xsi.stopXsiForUpdate({ answer, ask: process.stdin.isTTY ? (run) => askXsiWhen(run) : null, ...timing });
+  return xsiStopped;
+}
+
+/** Start XSI again, hidden, when stopping it found it running; once. */
+function restartXsiIfStopped() {
+  const stop = xsiStopped;
+  xsiStopped = null;
+  if (!stop || !stop.wasRunning || !stop.stopped) return;
+  if (xsi.startXsiHidden()) console.log(`  ${COLORS.DIM}Started XSI again.${COLORS.RESET}`);
+  else console.log(`  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} XSI could not be started again: start it yourself.`);
+}
+
+/**
+ * Download, check and place XSI for this release (`src/installer/xsi.js` installXsi(), with the
+ * app's download and swap helpers). No XSI file on the release is "no build yet", never a failure.
+ * An XSI that is still running is never replaced. Returns 0 or 1; `outcome.xsi` is true or false.
+ */
+async function installXsiPiece({ quiet = false, outcome = {} } = {}) {
+  if (quiet) console.log(`${COLORS.BRIGHT}Installing XSI${COLORS.RESET}`);
+  else displaySectionHeader('Installing XSI');
+  if (xsiStopped && !xsiStopped.stopped) {
+    outcome.xsi = false;
+    console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} XSI is still running, so its program was not replaced. Quit it from its icon, then run plan2code update again.`);
+    console.log('');
+    return 1;
+  }
+  const version = projectVersion.version;
+  const code = await xsi.installXsi({ version, base: releaseBase(version), download, checksumFor, place: placeApp, log: (line) => console.log(line), outcome });
+  if (code === 0 && outcome.xsi === true) recordInstalled('xsi', { xsiVersion: version });
+  console.log('');
+  return code;
+}
+
+/**
+ * The XSI step of an interactive install, after the desktop app. XSI already installed: it is
+ * updated in place with the rest. Otherwise ask once, No as the default, and remember a no; a
+ * remembered no is not asked again. Unattended (`plan2code update`), with no terminal, or on a
+ * system with no XSI build it does nothing: an update never adds XSI. `ask` is the y/N question.
+ */
+async function offerXsi({ unattended = false, outcome = {}, ask = askYesNo, tty = Boolean(process.stdin.isTTY), start = xsi.startXsiWindow } = {}) {
+  if (unattended || !tty) return;
+  if (!xsi.xsiAssetName(projectVersion.version)) return;
+  const record = readInstallRecord();
+  if (record && record.pieces.includes('xsi')) {
+    await installXsiPiece({ quiet: true, outcome });
+    return;
+  }
+  if (record && (record.skipped || []).includes('xsi')) return;
+  const yes = await ask(`  ${COLORS.CYAN}Also install XSI (experimental)? It runs agents on your projects on a schedule, with nobody watching.${COLORS.RESET} (y/N): `);
+  if (!yes) {
+    recordSkipped('xsi');
+    return;
+  }
+  await installXsiPiece({ quiet: true, outcome });
+  if (outcome.xsi !== true) return;
+  console.log(`  XSI is not code-signed. ${appAllowLine()}`);
+  console.log(`  ${COLORS.DIM}App guide: ${APP_GUIDE_URL}${COLORS.RESET}`);
+  if (start()) console.log(`  ${COLORS.DIM}Opening XSI's window.${COLORS.RESET}`);
+  console.log('');
+}
+
+/**
+ * The one line an update says about XSI, once, to a person who was never asked about it and has
+ * none, on a system with a build. Remembered in the record.
+ */
+function mentionXsi(record = readInstallRecord()) {
+  if (!record || record.pieces.includes('xsi') || (record.skipped || []).includes('xsi') || record.xsiMentioned) return false;
+  if (!xsi.xsiAssetName(projectVersion.version)) return false;
+  console.log(`${COLORS.DIM}New and optional: XSI (experimental) runs agents on your projects on a schedule; add it from the installer's Advanced menu (X).${COLORS.RESET}`);
+  recordXsiMentioned();
+  return true;
+}
+
+/** Take XSI off the record. Its owner knows it, so an update never mentions it as new. */
+function forgetXsi() {
+  forgetInstalled('xsi');
+  recordXsiMentioned();
+}
+
+// What quitXsiForRemoval() found for this uninstall ({ ok, refused, failed }), or null when it was
+// not asked (the XSI step then removes XSI only if it is not running).
+let xsiRemoval = null;
+
+/** "Stop the run?" during a removal: `ask` is the y/N question; `yes` (uninstall --yes) says yes. */
+function confirmStopFor({ ask = askYesNo, yes = false } = {}) {
+  return async (run) => yes || ask(`  ${COLORS.YELLOW}XSI is running a run on ${run.project} (step: ${run.step}). Stop it now so XSI can be removed? Its unfinished work is saved first.${COLORS.RESET} (y/N): `);
+}
+
+/** Whether XSI is installed: on the record, or its program on disk. */
+function xsiInstalled(record = readInstallRecord()) {
+  return Boolean((record && record.pieces.includes('xsi')) || fs.existsSync(xsi.xsiBinPath()));
+}
+
+/** Quit XSI before the uninstall's removals, asking first during a run. */
+async function prepareXsiRemoval(options = {}) {
+  xsiRemoval = xsiInstalled() ? await xsi.quitXsiForRemoval({ confirmStop: confirmStopFor(options) }) : null;
+  return xsiRemoval;
+}
+
+/**
+ * The uninstall step for XSI (quiet, sync): the copies and the program, after prepareXsiRemoval().
+ * XSI's own lines about its copies go to `copyLines` when given, so the uninstall can show them.
+ */
+function uninstallXsiPiece({ copyLines = null } = {}) {
+  const prepared = xsiRemoval;
+  xsiRemoval = null;
+  if (prepared && !prepared.ok) {
+    console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} XSI was not removed: ${prepared.failed.join('; ')}`);
+    return 1;
+  }
+  const result = xsi.removeXsiProgram({ log: (line) => console.log(line), copyLog: (line) => (copyLines ? copyLines.push(line) : console.log(line)) });
+  for (const message of result.failed) console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} ${message}`);
+  if (result.code === 0) forgetXsi();
+  return result.code;
+}
+
+/**
+ * Advanced → R: remove XSI alone. Confirm, stop a run only on a yes, remove the copies and the
+ * program, then ask whether XSI's settings, logs and kept work go too (No as the default, with
+ * their size). Branches in the person's projects always stay. Returns the exit code.
+ */
+async function uninstallXsiAlone({ ask = askYesNo } = {}) {
+  displaySectionHeader('Removing XSI');
+  if (!(await ask(`${COLORS.RED}Remove XSI? Its copies go; your branches stay.${COLORS.RESET} (y/N): `))) {
+    console.log(`\n${COLORS.YELLOW}${MARKS.WARN} CANCELED${COLORS.RESET}\n`);
+    return 0;
+  }
+  const result = await xsi.uninstallXsi({ confirmStop: confirmStopFor({ ask }), log: (line) => console.log(line) });
+  if (result.code !== 0) {
+    for (const message of result.failed) console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} ${message}`);
+    console.log('');
+    return 1;
+  }
+  forgetXsi();
+  const home = xsi.xsiHome();
+  const bytes = xsi.xsiDataBytes(home, pathBytes);
+  let code = 0;
+  if (bytes > 0) {
+    const wipe = await ask(`${COLORS.CYAN}Also delete XSI's settings, logs and kept work in ${home} (${formatBytes(bytes)})?${COLORS.RESET} (y/N): `);
+    if (wipe) {
+      if (xsi.deleteXsiData(home, (line) => console.log(line)) !== 0) code = 1;
+      if (purgeAppWebview(xsiWebviewDirs()) !== 0) code = 1;
+    } else {
+      console.log(`${COLORS.DIM}XSI's settings, logs and kept work in ${home} were kept.${COLORS.RESET}`);
+    }
+  }
+  console.log('');
+  if (code === 0) console.log(`${COLORS.GREEN}${MARKS.DONE} XSI is removed${COLORS.RESET}\n`);
+  return code;
+}
+
+// ============================================================================
 // UNINSTALL ALL (`plan2code uninstall` runs the npx install with --uninstall)
 // ============================================================================
 
@@ -4064,6 +4324,14 @@ const UNINSTALL_STEPS = {
   launcher: () => tallyCaptured(captureSync(removeLegacyLoopShims), captureSync(uninstallLauncher)),
   hooks: () => tallyCaptured(captureSync(uninstallConsoleHooks)),
   app: () => tallyCaptured(captureSync(uninstallDesktopApp)),
+  // XSI's own lines (where unfinished work was saved, a project skipped, why a copy could not go)
+  // are shown as they are; the rest is tallied like every piece.
+  xsi: () => {
+    const copyLines = [];
+    const tally = tallyCaptured(captureSync(() => uninstallXsiPiece({ copyLines })));
+    for (const line of copyLines) console.log(line);
+    return tally;
+  },
   statusline: () => tallyCaptured(captureSync(uninstallStatusLine)),
   metrics: () => tallyCaptured(captureSync(uninstallPlan2CodeMetrics)),
   bot: () => tallyCaptured(captureSync(uninstallPlan2CodeBot)),
@@ -4080,6 +4348,7 @@ const UNINSTALL_PROBES = {
     getLauncherBinCandidates().some((dir) => getLauncherShims(dir).some(({ file }) => isOurLauncherShim(file))),
   hooks: () => consoleHookFiles().length > 0,
   app: () => fs.existsSync(APP_DEST) || fs.existsSync(`${APP_DEST}.old`),
+  xsi: () => fs.existsSync(xsi.xsiBinPath()) || fs.existsSync(`${xsi.xsiBinPath()}.old`),
   statusline: () => fs.existsSync(path.join(os.homedir(), '.claude', 'plan2code-statusline.js')),
 };
 
@@ -4127,6 +4396,7 @@ const DATA_LABELS = {
   'models.json': 'Models you added',
   'agents.json': 'Agents you added',
   'app.json': 'Desktop app settings',
+  xsi: 'XSI settings, logs and kept work',
   'launcher.json': 'plan2code command settings',
 };
 
@@ -4190,12 +4460,27 @@ const PLAN2CODE_HOME = path.join(os.homedir(), '.plan2code');
 /**
  * Delete ~/.plan2code and everything left in it (notebooks, handoffs, console settings and
  * the installed console). Returns 0 when it is gone, 1 when something could not be removed.
+ * `keep` names entries to leave in place (the uninstall keeps `xsi` while XSI is still installed).
  */
-function purgeData(home = PLAN2CODE_HOME) {
+function purgeData(home = PLAN2CODE_HOME, { keep = [] } = {}) {
   displaySectionHeader('Deleting your Plan2Code data');
   if (!fs.existsSync(home)) {
     console.log(`  ${COLORS.DIM}No ${home} folder found${COLORS.RESET}\n`);
     return 0;
+  }
+  if (keep.length > 0) {
+    let code = 0;
+    for (const name of fs.readdirSync(home)) {
+      if (keep.includes(name)) continue;
+      try {
+        fs.rmSync(path.join(home, name), { recursive: true, force: true });
+      } catch (error) {
+        console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} Failed to remove ${path.join(home, name)}: ${error.message}`);
+        code = 1;
+      }
+    }
+    if (code === 0) console.log(`  ${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Removed everything in ${home} but ${keep.join(', ')}\n`);
+    return code;
   }
   try {
     fs.rmSync(home, { recursive: true, force: true });
@@ -4219,29 +4504,34 @@ const APP_IDENTIFIER = 'com.plan2code.desktop';
  * also lists the app's config folder (`app_config_dir()`), where the window-state plugin saves
  * the window's size and place.
  */
-function appWebviewDirs({ platform = process.platform, home = os.homedir(), env = process.env } = {}) {
+function appWebviewDirs({ platform = process.platform, home = os.homedir(), env = process.env, identifier = APP_IDENTIFIER, program = 'plan2code-app' } = {}) {
   if (platform === 'win32') {
     return [
-      path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), APP_IDENTIFIER),
-      path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), APP_IDENTIFIER),
+      path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), identifier),
+      path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), identifier),
     ];
   }
   if (platform === 'darwin') {
-    const names = [APP_IDENTIFIER, 'plan2code-app'];
+    const names = [identifier, program];
     return [
       ...['WebKit', 'Caches'].flatMap((dir) => names.map((name) => path.join(home, 'Library', dir, name))),
-      path.join(home, 'Library', 'Application Support', APP_IDENTIFIER),
+      path.join(home, 'Library', 'Application Support', identifier),
     ];
   }
   return [
-    path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), APP_IDENTIFIER),
-    path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), APP_IDENTIFIER),
-    path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), APP_IDENTIFIER),
+    path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), identifier),
+    path.join(env.XDG_CACHE_HOME || path.join(home, '.cache'), identifier),
+    path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), identifier),
   ];
 }
 
-/** Remove the app's webview data folders that exist. Returns 0, or 1 when one could not go. */
-function purgeAppWebview(dirs = appWebviewDirs()) {
+/** The same folders for XSI, its own Tauri app: its identifier and program name. */
+function xsiWebviewDirs(options = {}) {
+  return appWebviewDirs({ ...options, identifier: XSI_IDENTIFIER, program: 'plan2code-xsi' });
+}
+
+/** Remove the app's (and XSI's) webview data folders that exist. Returns 0, or 1 when one could not go. */
+function purgeAppWebview(dirs = [...appWebviewDirs(), ...xsiWebviewDirs()]) {
   let code = 0;
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) continue;
@@ -4287,7 +4577,7 @@ async function askYesNo(prompt, { input = process.stdin, output = process.stdout
  * `yes` skips the confirmation (the data stays unless `purge` is set); `purge` deletes the
  * data without asking. `ask` is the y/N prompt, replaced in tests. Returns the exit code.
  */
-async function uninstall({ yes = false, purge = false, ask = askYesNo, remove = (report) => uninstallAll({ report }), purgeIt = purgeData, purgeWebview = purgeAppWebview, running = appRunning } = {}) {
+async function uninstall({ yes = false, purge = false, ask = askYesNo, remove = (report) => uninstallAll({ report }), purgeIt = purgeData, purgeWebview = purgeAppWebview, running = appRunning, prepareXsi = prepareXsiRemoval } = {}) {
   displaySectionHeader('Uninstalling Plan2Code');
   console.log(`${COLORS.DIM}This removes the skills, the plan2code command, the desktop app and any dev tools.${COLORS.RESET}\n`);
   if (!yes && !process.stdin.isTTY && ask === askYesNo) {
@@ -4302,14 +4592,21 @@ async function uninstall({ yes = false, purge = false, ask = askYesNo, remove = 
     return 0;
   }
   const report = newUninstallReport();
+  // XSI is asked to quit first (and, during a run, the person whether to stop it); the XSI step in
+  // the removals then takes its copies and its program, or says why not.
+  await prepareXsi({ yes, ask });
   let code = await remove(report);
+  // XSI that was not removed (a run it was not allowed to stop, a copy it could not remove) keeps
+  // its folder: its copies are git worktrees, and deleting them would lose unfinished work.
+  const xsiLeft = xsiInstalled();
   const wipe = purge || (!yes && (await ask(`${COLORS.CYAN}Also delete your Plan2Code data (notebooks, handoffs, settings) in ${PLAN2CODE_HOME}?${COLORS.RESET} (y/N): `)));
   console.log('');
   if (wipe) {
+    if (xsiLeft) console.log(`${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} XSI was not removed, so its folder ${xsi.xsiHome()} is kept with its copies.`);
     // The data folder first, then the app's webview data outside it; both run even when the first fails.
-    const dataFailed = purgeIt() !== 0;
+    const dataFailed = (xsiLeft ? purgeIt(PLAN2CODE_HOME, { keep: ['xsi'] }) : purgeIt()) !== 0;
     // The app's webview data sits outside ~/.plan2code, in the OS's own app data folders.
-    const webviewFailed = purgeWebview() !== 0;
+    const webviewFailed = (xsiLeft ? purgeWebview(appWebviewDirs()) : purgeWebview()) !== 0;
     if (dataFailed || webviewFailed) {
       code = 1;
       report.failed.push('Your Plan2Code data');
@@ -4340,16 +4637,17 @@ const UPDATE_STEPS = {
   launcher: installLauncher,
   hooks: installConsoleHooks,
   app: installDesktopApp,
+  xsi: installXsiPiece,
   statusline: installStatusLine,
   metrics: installPlan2CodeMetrics,
   bot: installPlan2CodeBot,
 };
 
 /** The progress line an update shows as it starts a piece on its own (install() names its own steps). */
-const PIECE_PROGRESS = { launcher: 'Installing plan2code command…', app: 'Installing desktop app…', statusline: 'Installing status line…' };
+const PIECE_PROGRESS = { launcher: 'Installing plan2code command…', app: 'Installing desktop app…', xsi: 'Installing XSI…', statusline: 'Installing status line…' };
 
 /** The name of each installed piece as the update and uninstall summaries print it. */
-const PIECE_LABELS = { skills: 'Skills', launcher: 'plan2code command', hooks: 'Prompt hooks', app: 'Desktop app', statusline: 'Status line', metrics: 'Metrics', bot: 'Bot' };
+const PIECE_LABELS = { skills: 'Skills', launcher: 'plan2code command', hooks: 'Prompt hooks', app: 'Desktop app', xsi: 'XSI', statusline: 'Status line', metrics: 'Metrics', bot: 'Bot' };
 
 /**
  * Where an unattended update's coarse progress lines go while it runs, or null (an interactive
@@ -4405,7 +4703,7 @@ function releaseNotesUrl(version) {
  * hint. Each piece's own output is held back and shown only when that piece warns or fails.
  * Returns the exit code: 0 when every piece updated, 1 naming the pieces that failed.
  */
-async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims, force = false, skillsCurrent = canonicalSkillsCurrent, consoleCurrent = sharedConsoleCurrent, appInPlaceFor = appCurrent, progress = writeProgressToStdout, devTools = devToolCapabilities() } = {}) {
+async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims, force = false, skillsCurrent = canonicalSkillsCurrent, consoleCurrent = sharedConsoleCurrent, appInPlaceFor = appCurrent, xsiInPlaceFor = xsiCurrent, progress = writeProgressToStdout, devTools = devToolCapabilities(), xsiAnswer = null, stopXsi = stopXsiBeforeChanges, restartXsi = restartXsiIfStopped } = {}) {
   const record = readInstallRecord();
   const version = projectVersion.version;
   const before = record && typeof record.version === 'string' ? record.version : null;
@@ -4424,7 +4722,9 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
   // And the desktop app file: the record's version is stamped before the app step runs, so an app
   // left on an older release under a new record would otherwise never be fetched.
   const appInPlace = sameVersion && pieces.includes('app') ? appInPlaceFor(version, record) : true;
-  if (sameVersion && skillsInPlace && consoleInPlace && appInPlace && !force) {
+  // And XSI's program, which has its own recorded version for the same reason.
+  const xsiInPlace = sameVersion && pieces.includes('xsi') ? xsiInPlaceFor(version, record) : true;
+  if (sameVersion && skillsInPlace && consoleInPlace && appInPlace && xsiInPlace && !force) {
     console.log(`${COLORS.GREEN}${MARKS.DONE}${COLORS.RESET} Already on ${version}`);
     console.log(`${COLORS.DIM}Run plan2code update --force to install it again.${COLORS.RESET}`);
     return 0;
@@ -4433,12 +4733,15 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
   if (before === version && launcherVersion !== version && !force) {
     console.log(`${COLORS.DIM}The plan2code command is still on ${launcherVersion || 'an unknown version'}, so everything is installed again.${COLORS.RESET}`);
   }
-  if (sameVersion && (!skillsInPlace || !consoleInPlace || !appInPlace) && !force) {
-    const unfinished = [!skillsInPlace && 'the installed skills do not match it on disk', !consoleInPlace && 'the shared console is not complete', !appInPlace && `the desktop app is not recorded at ${version}`].filter(Boolean).join(' and ');
+  if (sameVersion && (!skillsInPlace || !consoleInPlace || !appInPlace || !xsiInPlace) && !force) {
+    const unfinished = [!skillsInPlace && 'the installed skills do not match it on disk', !consoleInPlace && 'the shared console is not complete', !appInPlace && `the desktop app is not recorded at ${version}`, !xsiInPlace && `XSI is not recorded at ${version}`].filter(Boolean).join(' and ');
     console.log(`${COLORS.DIM}${version} is installed, but ${unfinished}, so it is installed again.${COLORS.RESET}`);
   }
   if (!record) console.log(`${COLORS.DIM}No install record found; updating the skills and the plan2code command.${COLORS.RESET}`);
 
+  // XSI stops before the skills change, so no run uses two versions; it starts again after.
+  // A record without XSI asks nothing and prints nothing more.
+  if (pieces.includes('xsi')) await stopXsi({ answer: xsiAnswer, record });
   recordVersionHold = { version: before };
   progressWriter = progress;
   try {
@@ -4446,6 +4749,7 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
   } finally {
     recordVersionHold = null;
     progressWriter = null;
+    if (pieces.includes('xsi')) restartXsi();
   }
 }
 
@@ -4485,8 +4789,11 @@ async function updatePieces({ steps, cleanShims, pieces, before, version, devToo
       results[piece] = run.value === 0 ? 'updated' : 'failed: see the messages above';
       // The release has no app file yet: the installed one stays, and the update does not fail.
       if (piece === 'app' && run.value === 0 && outcome.appMissing) results[piece] = 'kept (no new desktop app file yet)';
+      // The same for XSI: its own release files may be missing while the rest went out.
+      if (piece === 'xsi' && run.value === 0 && outcome.xsiMissing) results[piece] = 'kept (no new XSI file yet)';
     }
     if (outcome.appSize) details.app = formatBytes(outcome.appSize);
+    if (outcome.xsiSize) details.xsi = formatBytes(outcome.xsiSize);
     // install() returns 1 when only the command failed, so its outcome says how the skills
     // themselves went; a command it put in place has updated the launcher too, and one it
     // could not is retried on its own as the next piece.
@@ -4528,10 +4835,13 @@ async function updatePieces({ steps, cleanShims, pieces, before, version, devToo
   // at "Already on" and never fetches the app once the file is attached.
   // Otherwise every piece is in: only now does the record name the new version.
   const appKept = typeof results.app === 'string' && results.app.startsWith('kept');
-  setRecordVersion(before && appKept ? before : version);
+  const xsiKept = typeof results.xsi === 'string' && results.xsi.startsWith('kept');
+  setRecordVersion(before && (appKept || xsiKept) ? before : version);
   console.log(`${COLORS.GREEN}${MARKS.DONE} Plan2Code is up to date (v${version})${COLORS.RESET}`);
   console.log(`What's new: ${releaseNotesUrl(version)}`);
   console.log('Close any open Plan2Code console or app and start `plan2code` again.');
+  // The one line about XSI, once, for a person who was never asked and has none.
+  mentionXsi();
   console.log('');
   return 0;
 }
@@ -4666,14 +4976,36 @@ async function redirectToRelease(argv) {
 // MAIN
 // ============================================================================
 
+/**
+ * `--update`'s options: `--force` and `--xsi after|now` (the answer to "update after XSI's run,
+ * or now?", from the launcher or the desktop app). `{ answer, rest }`, or null for anything else.
+ */
+function parseXsiFlag(args) {
+  const rest = [];
+  let answer = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--xsi') {
+      if (answer || !['after', 'now'].includes(args[i + 1])) return null;
+      answer = args[++i];
+    } else if (args[i] === '--force') {
+      rest.push(args[i]);
+    } else {
+      return null;
+    }
+  }
+  return { answer, rest };
+}
+
 function runCommand(argv) {
-  if (argv[0] === '--update' && argv.slice(1).every((a) => a === '--force')) {
-    update({ force: argv.includes('--force') }).then((code) => process.exit(code));
+  const xsiFlag = parseXsiFlag(argv.slice(1));
+  if (argv[0] === '--update' && xsiFlag) {
+    update({ force: xsiFlag.rest.includes('--force'), xsiAnswer: xsiFlag.answer }).then((code) => process.exit(code));
   } else if (argv[0] === '--uninstall' && argv.slice(1).every((a) => a === '--yes' || a === '--purge')) {
     uninstall({ yes: argv.includes('--yes'), purge: argv.includes('--purge') }).then((code) => process.exit(code));
   } else if (argv.length > 0) {
     console.error(`Unknown option(s): ${argv.join(' ')}`);
     console.error('Usage: node install.js [--build-skills | --verify-skills | --update [--force] | --uninstall [--yes] [--purge]]');
+    console.error('       node install.js --update [--force] --xsi after|now   (during an XSI run: update after the run, or now)');
     console.error('Run with no options for the interactive installer.');
     process.exit(1);
   } else {
@@ -4713,4 +5045,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
+module.exports = { installXsiPiece, offerXsi, mentionXsi, xsiCurrent, xsiCapability, xsiWebviewDirs, uninstallXsiPiece, uninstallXsiAlone, prepareXsiRemoval, stopXsiBeforeChanges, restartXsiIfStopped, parseXsiFlag, installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };

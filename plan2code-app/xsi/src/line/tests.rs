@@ -34,6 +34,7 @@ struct Rig {
     usage: BTreeMap<String, Usage>,
     waiting_runs: BTreeMap<String, u32>,
     held: BTreeSet<String>,
+    window: BTreeSet<String>,
     book: LineBook,
 }
 
@@ -64,6 +65,7 @@ impl Rig {
             usage: BTreeMap::new(),
             waiting_runs: BTreeMap::new(),
             held: BTreeSet::new(),
+            window: BTreeSet::new(),
             book,
         };
         rig.look();
@@ -107,6 +109,7 @@ impl Rig {
             usage: &self.usage,
             waiting_runs: &self.waiting_runs,
             held_projects: &self.held,
+            window_projects: &self.window,
         }
     }
 
@@ -117,6 +120,7 @@ impl Rig {
             &self.usage,
             &self.waiting_runs,
             &self.held,
+            &self.window,
             &self.clock.now(),
         )
     }
@@ -351,6 +355,12 @@ fn a_loop_on_the_project_and_the_waiting_limit_hold_turns() {
         }]
     );
     rig.held.clear();
+    rig.window.insert("a".into());
+    assert!(
+        rig.decide().start.iter().all(|s| s.project != "a"),
+        "the window has its copy"
+    );
+    rig.window.clear();
     rig.waiting_runs.insert("b".into(), 2);
     assert_eq!(rig.next(), ["a", "b"]);
 }

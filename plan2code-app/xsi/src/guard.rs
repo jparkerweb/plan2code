@@ -790,8 +790,8 @@ pub fn version_hunks(diff: &str, own: &BTreeSet<usize>) -> Vec<(usize, String)> 
 
 /// The line numbers (from 1) of the project's own version lines in a version
 /// file, not a dependency's: in JSON the top-level `version` and a lockfile's
-/// root entry (`packages[""].version`); in TOML the `[package]`, `[project]`,
-/// `[tool.poetry]` and `[workspace.package]` tables, and in a lockfile the
+/// root entry (`packages[""].version`); in TOML the top level, the `[package]`,
+/// `[project]`, `[tool.poetry]` and `[workspace.package]` tables, and in a lockfile the
 /// project's own entries: in `Cargo.lock` those with no `source`, in `uv.lock`
 /// those whose source is an editable or virtual folder. Any other file: every
 /// version line.
@@ -814,7 +814,8 @@ pub fn own_version_lines(name: &str, text: &str) -> BTreeSet<usize> {
 
 fn toml_own_lines(text: &str) -> BTreeSet<usize> {
     let mut own = BTreeSet::new();
-    let mut in_own = false;
+    // Lines before the first table are the project's own.
+    let mut in_own = true;
     for (i, line) in text.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
@@ -1144,6 +1145,12 @@ mod tests {
         assert!(under("db/schema.sql", "db/schema.sql"));
         assert!(!under("secrets-old/a.txt", "secrets"));
         assert!(!under("a.txt", ""));
+    }
+
+    #[test]
+    fn a_top_level_toml_version_is_the_projects_own() {
+        let text = "name = \"a\"\nversion = \"1.0.0\"\n[deps.b]\nversion = \"2.0.0\"\n";
+        assert_eq!(own_version_lines("Project.toml", text), [2].into());
     }
 
     #[test]

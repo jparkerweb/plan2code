@@ -378,7 +378,10 @@ const KEPT_CONSOLE_ENTRIES = new Set([...PROTECTED_CONSOLE_FILES, "sessions", "r
 // (~/.plan2code/console/<version>/) and removes the old ones, so Cleanup never
 // offers it.
 export const CONSOLE_VERSION_DIR = /^\d+\.\d+\.\d+$/;
-export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews"]);
+// The mark the desktop app leaves while a loop runs (loop_mark.rs), which XSI
+// reads: a loop can run for hours, so it is kept however old. The app removes it.
+export const LOOP_MARK_FILE = /^loop-running-\d+-\d+\.(lock|txt)$/;
+export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews", "xsi"]);
 // A stray must sit untouched this long before Cleanup lists it. The same
 // folders hold files that live for milliseconds -- a held
 // `workspaces.json.lock`, a `<file>.<pid>.tmp` between its write and its
@@ -421,6 +424,7 @@ function strayEntries(dir, kept, where, now, keptPattern = null) {
   const settled = (p) => now - newestMtime(p) >= STRAY_GRACE_MS;
   return entries
     .filter((e) => !kept.has(e.name) && !(keptPattern && e.isDirectory() && keptPattern.test(e.name)))
+    .filter((e) => !(where === "console" && LOOP_MARK_FILE.test(e.name)))
     .map((e) => ({ id: where + ":" + e.name, where, name: e.name, kind: entryKind(e), path: path.join(dir, e.name) }))
     .filter((e) => settled(e.path));
 }

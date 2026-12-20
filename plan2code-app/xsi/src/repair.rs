@@ -141,6 +141,9 @@ pub struct RepairJob<'a> {
     pub run: &'a RunCommits,
     /// Runs this one was built on that are no longer under it.
     pub left_out: &'a [RunCommits],
+    /// Where the repair works: [`repair_folder`] for a rebuild, a folder of
+    /// its own for Approve, which may run at the same time.
+    pub worktree: PathBuf,
     pub limit: Duration,
 }
 
@@ -308,7 +311,7 @@ pub fn marker_left(folder: &Path, files: &[String]) -> Option<String> {
 /// commit and the agent's report, or why the repair was not accepted.
 pub fn repair(job: &RepairJob, agent: &dyn RepairAgent) -> Result<Repaired, String> {
     let folder = &job.copy.folder;
-    let scratch = Scratch::new(folder, &repair_folder(job.copy), job.current)?;
+    let scratch = Scratch::new(folder, &job.worktree, job.current)?;
     let path = scratch.path.clone();
     copy_private_files(folder, &path, &job.project.private_files);
     let one = as_one_commit(folder, job.run)?;

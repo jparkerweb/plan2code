@@ -19,7 +19,9 @@ use crate::checks::{new_failures, run_checks, CheckResult};
 use crate::git::{self, GitError, Options};
 use crate::project_check::BRANCH;
 use crate::project_copy::{ref_part, run_setup, save_unfinished, CopyOf};
-use crate::repair::{self, author_of, message_of, FileReport, RepairAgent, RepairJob, RunCommits};
+use crate::repair::{
+    self, author_of, message_of, repair_folder, FileReport, RepairAgent, RepairJob, RunCommits,
+};
 use crate::settings::ProjectSettings;
 use crate::store::{read_json, write_json, Stored};
 
@@ -78,6 +80,49 @@ pub struct Stack {
     pub kept: Vec<String>,
     /// What happened to it, for the log.
     pub notes: Vec<String>,
+    /// The branches Approve copied it to; XSI never touches them again.
+    pub approved_branches: Vec<String>,
+    /// Why the person rejected it, while it is rejected.
+    pub rejected: Option<crate::reject::Rejection>,
+}
+
+/// Held while a `run.json` stack is read and written again, so a press
+/// (approve, reject) and a rebuild never overwrite each other.
+pub(crate) fn stack_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// A rebuild's new state for one run, keeping what changed on disk while the
+/// rebuild ran: the person's approval or rejection counts.
+fn merged(planned: &RunFile, before: Option<&RunFile>, disk: Option<&RunFile>) -> RunFile {
+    let mut run = planned.clone();
+    let (Some(before), Some(disk)) = (before, disk) else {
+        return run;
+    };
+    if before == disk {
+        return run;
+    }
+    run.rest = disk.rest.clone();
+    run.stack.approved = disk.stack.approved;
+    run.stack.approved_branches = disk.stack.approved_branches.clone();
+    run.stack.rejected = disk.stack.rejected.clone();
+    if disk.stack.place != before.stack.place {
+        run.stack.place = disk.stack.place;
+        run.stack.order = disk.stack.order;
+        run.stack.aside_reason = disk.stack.aside_reason.clone();
+    }
+    for (mine, theirs) in [
+        (&mut run.stack.kept, &disk.stack.kept),
+        (&mut run.stack.notes, &disk.stack.notes),
+    ] {
+        for one in theirs {
+            if !mine.contains(one) {
+                mine.push(one.clone());
+            }
+        }
+    }
+    run
 }
 
 impl Stack {
@@ -139,11 +184,11 @@ pub fn save_run(home: &Path, name: &str, number: u32, run: &RunFile) -> Result<(
     write_json(&run_file(home, name, number), run).map_err(|e| e.to_string())
 }
 
-fn top_order(runs: &BTreeMap<u32, RunFile>) -> u64 {
+pub(crate) fn top_order(runs: &BTreeMap<u32, RunFile>) -> u64 {
     runs.iter().map(|(n, r)| order_of(*n, r)).max().unwrap_or(0)
 }
 
-fn order_of(number: u32, run: &RunFile) -> u64 {
+pub(crate) fn order_of(number: u32, run: &RunFile) -> u64 {
     if run.stack.order > 0 {
         run.stack.order
     } else {
@@ -728,6 +773,7 @@ fn stack(
                             current: &current,
                             run: &commits,
                             left_out: &left_out,
+                            worktree: repair_folder(b.copy),
                             limit: b.repair_limit,
                         };
                         let done = repair::repair(&job, agent);
@@ -864,9 +910,14 @@ fn finish(
         &["update-ref", &planned_ref(&b.copy.name), &pass.commit],
     )
     .map_err(said)?;
-    for (number, run) in &runs {
-        if original.get(number) != Some(run) {
-            save_run(b.home, &b.copy.name, *number, run)?;
+    {
+        let _held = stack_lock();
+        let disk = load_runs(b.home, &b.copy.name)?;
+        for (number, run) in &runs {
+            if original.get(number) != Some(run) {
+                let run = merged(run, original.get(number), disk.get(number));
+                save_run(b.home, &b.copy.name, *number, &run)?;
+            }
         }
     }
     let mut rebuilt = pass.rebuilt;
@@ -920,6 +971,7 @@ pub fn answer_in_main(
     number: u32,
     in_main: bool,
 ) -> Result<(), String> {
+    let _held = stack_lock();
     let runs = load_runs(home, &copy.name)?;
     let mut run = runs
         .get(&number)
@@ -965,4 +1017,28 @@ pub fn try_again(b: &Builder, number: u32) -> Result<Rebuilt, String> {
     run.stack.notes.push("You pressed Try again.".into());
     save_run(b.home, &b.copy.name, number, &run)?;
     rebuild(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_made_while_the_branch_is_rebuilt_counts() {
+        let mut before = RunFile::default();
+        before.stack.place = Place::OnStack;
+        before.stack.head = "old".into();
+        let mut planned = before.clone();
+        planned.stack.head = "moved".into();
+        let mut disk = before.clone();
+        disk.stack.place = Place::Rejected;
+        disk.stack.approved = true;
+        disk.stack.notes.push("Rejected.".into());
+        let run = merged(&planned, Some(&before), Some(&disk));
+        assert_eq!(run.stack.place, Place::Rejected);
+        assert!(run.stack.approved);
+        assert_eq!(run.stack.head, "moved");
+        assert_eq!(run.stack.notes, ["Rejected."]);
+        assert_eq!(merged(&planned, Some(&before), Some(&before)), planned);
+    }
 }

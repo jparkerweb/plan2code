@@ -457,6 +457,30 @@ test("cleanup never offers the loop's report lock, however old, beside the repor
   }
 });
 
+test("cleanup never offers or removes a running loop's mark, however old", async () => {
+  const plan2code = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-loop-mark-"));
+  const consoleDir = path.join(plan2code, "console");
+  try {
+    fs.mkdirSync(consoleDir, { recursive: true });
+    // The two files the app's loop_mark.rs leaves while a loop runs (a loop may run for hours).
+    const lock = path.join(consoleDir, "loop-running-4242-1.lock");
+    const text = path.join(consoleDir, "loop-running-4242-1.txt");
+    fs.writeFileSync(lock, "");
+    fs.writeFileSync(text, "{}");
+    backdate(lock);
+    backdate(text);
+    assert.deepEqual(staleScratch(consoleDir, Date.now(), SESSION_MAX_AGE_MS), []);
+    const { items } = await cleanupFindings({ consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(items.map((i) => i.id), []);
+    const done = await removeCleanup(["console:loop-running-4242-1.lock", "console:loop-running-4242-1.txt"], { consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(done.removed, []);
+    assert.ok(fs.existsSync(lock));
+    assert.ok(fs.existsSync(text));
+  } finally {
+    fs.rmSync(plan2code, { recursive: true, force: true });
+  }
+});
+
 const SESSION_STATE = JSON.stringify({ title: "shop", workflow: "pathfinder" });
 
 test("cleanup finds old sessions and strays in both folders, and keeps every protected name and this session", async () => {
@@ -538,6 +562,9 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "overviews", "my-app-0123456789ab", "plan.html"), "x"));
     backdate(path.join(plan2code, "overviews", "my-app-0123456789ab"));
     backdate(path.join(plan2code, "overviews"));
+    // XSI's program, settings, logs and copies, however old: never offered here.
+    backdate(put(path.join(plan2code, "xsi", "settings.json"), "{}"));
+    backdate(path.join(plan2code, "xsi"));
     // In use right now: a held lock and a temp between its write and rename.
     const live = [put(path.join(consoleDir, "workspaces.json.lock"), ""), put(path.join(plan2code, "models.json.123.tmp"))];
     kept.push(...live);
@@ -554,7 +581,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.
