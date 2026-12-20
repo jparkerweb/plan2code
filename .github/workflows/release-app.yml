@@ -15,6 +15,11 @@ name: release-app
 #
 # XSI (experimental) is built by jobs of its own, build-xsi and publish-xsi, and attached after the
 # release is out; publish needs neither, so a failed XSI build never holds back a release.
+#
+# A trial run (a manual run with dry_run ticked, from any branch) proves the builds and publishes
+# nothing: build and build-xsi run as usual, publish is skipped (no tag, no release, no move of the
+# release branch, no install-vX.Y.Z), and publish-xsi checks its files and writes its checksum file
+# but uploads nothing. The built files stay on the run as its artifacts.
 
 on:
   workflow_dispatch:
@@ -31,6 +36,11 @@ on:
         description: 'Release notes (Markdown)'
         required: false
         type: string
+      dry_run:
+        description: 'Trial run: build everything, publish nothing (no tag, no release, no install refs)'
+        required: false
+        type: boolean
+        default: false
   release:
     types: [published]
   push:
@@ -213,6 +223,9 @@ jobs:
     name: attach XSI to the release
     # After the release is out: XSI's files are added to it, never part of creating it.
     needs: [build-xsi, publish]
+    # As without this line, both jobs must have passed. A trial run skips publish, so it is let
+    # through there, and its upload step below is skipped.
+    if: ${{ !cancelled() && needs.build-xsi.result == 'success' && (needs.publish.result == 'success' || (inputs.dry_run && needs.publish.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -246,11 +259,17 @@ jobs:
           sha256sum plan2code-xsi-* > "plan2code-xsi-${VERSION}-SHA256SUMS.txt"
           cat "plan2code-xsi-${VERSION}-SHA256SUMS.txt"
       - name: Upload to the release that is already out
+        if: ${{ !inputs.dry_run }}
         run: gh release upload "$TAG" dist/* --clobber
+      - name: 'Trial run: list what a release would upload'
+        if: ${{ inputs.dry_run }}
+        run: ls -l dist
 
   publish:
     name: attach to the release
     needs: build
+    # A trial run stops here: nothing below may run without a real release.
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
