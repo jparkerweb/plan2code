@@ -37,6 +37,12 @@ Paths: src/web-console/public/**
 - Why: Reviews found Random, Delete, Back to default and the guided setup each missing the call.
 - Noted: 2026-12-18, quick-task
 
+### A page screen never imports another screen (the shape test forbids it): what two screens share, such as the loop setup field builders, goes in a module beside state.js, like public/loop-parts.js.
+- Kind: convention
+- About: src/web-console/public/loop-parts.js
+- Why: The shape test fails any screen that imports another screen.
+- Noted: 2026-11-28, implement-review, checked 2026-12-19
+
 ### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
 - Kind: correction
 - About: src/web-console/public/styles

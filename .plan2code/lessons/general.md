@@ -30,11 +30,6 @@
 - Why: A patch key validate() does not know is refused with exit 3, and a send pointersForSend() does not map leaves the agent without console-launches.md.
 - Noted: 2026-11-17, quick-task, checked 2026-11-28
 
-### A page screen never imports another screen (the shape test forbids it): what two screens share, such as the loop setup field builders, goes in a module beside state.js, like public/loop-parts.js.
-- Kind: convention
-- About: src/web-console/public/loop-parts.js
-- Noted: 2026-11-28, implement-review
-
 ### Fixtures cannot hold a specs/ folder (.gitignore drops it): name it in case.json's spec field and seed its files from a spec/ folder beside project/, as scripts/fixtures/overview/ does.
 - Kind: how-it-works
 - About: scripts/fixtures

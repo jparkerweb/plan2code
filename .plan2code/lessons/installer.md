@@ -29,6 +29,12 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - About: scripts/bench-install-update.mjs
 - Noted: 2026-12-03, implement-review
 
+### release-app.yml has no rehearsal: any run needs an exact vX.Y.Z tag matching version.json, moves the public release branch and writes install-vX.Y.Z for good, even for a GitHub pre-release.
+- Kind: how-it-works
+- About: .github/workflows/release-app.yml, scripts/publish-install-refs.mjs
+- Why: The XSI spec and the release checklist both plan hand checks from a pre-release, which would have shipped 3.5.0 to everyone.
+- Noted: 2026-12-19, implement-review
+
 ### skills@1.5.x skips every agent link when skills add gets the canonical store as its source, so agentLinkSource() gives that pin the built skills/ folder.
 - Kind: how-it-works
 - About: src/installer/skills-cli.js, install.js
