@@ -100,7 +100,8 @@
             "Quota exhausted"
           ]
         },
-        "usage": { "kind": "none" }
+        "usage": { "kind": "none" },
+        "triedOnWholeRuns": true
       }
     },
     {

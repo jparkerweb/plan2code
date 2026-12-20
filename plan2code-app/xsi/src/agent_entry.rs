@@ -372,6 +372,7 @@ mod tests {
             Some(vec!["--respect-workspace-trust".into(), "false".into()])
         );
         assert!(devin.no_services_args.is_none());
+        assert_eq!(devin.tried_on_whole_runs, Some(true));
         assert!(devin.limit.unwrap().reset_pattern.is_none());
 
         let codex = unattended_from(&builtin("codex"), BAKED_AGENTS, None);

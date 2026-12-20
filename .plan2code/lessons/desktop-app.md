@@ -26,6 +26,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Shows in: plan2code-app/src-tauri/tests/console_supervisor.rs | should match | GET /state HTTP/1.0
 - Noted: 2026-12-13, quick-task
 
+### A real plan2code-xsi ignores PLAN2CODE_XSI_HOME (main() scrubs PLAN2CODE_* first; only --remove-copies reads it before), so never run the binary in a check expecting a throwaway home.
+- Kind: correction
+- About: plan2code-app/xsi/src/main.rs
+- Why: A hand check of --remove-copies with a scratch home removed the real XSI copy of a person's project.
+- Noted: 2026-12-19, implement-review
+
 ### A review round's critical and warning counts are what it found before fixing, not what is left open.
 - Kind: how-it-works
 - About: plan2code-app/src-tauri/src/round_logic.rs, plan2code-app/src-tauri/src/phase_rounds.rs
@@ -42,11 +48,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: Without ui/vendor/ app.js stops at its top-level await, and from file:// the module never loads, so fitBar() never ran.
 - Noted: 2026-12-03, implement-review
 
-### Before sending a key to an iframe in Playwright, click inside the frame: locator('body').press() alone leaves the keyboard in the outer page.
-- Kind: how-it-works
-- About: scripts/capture-app-shots.mjs
-- Why: The app screenshot script's Escape never reached the dashboard frame until a click went first.
-- Noted: 2026-12-08, quick-task
+### Before deleting a folder under a name the caller sends, also refuse names ending in a dot or a space: Windows strips them, so "..." names the parent.
+- Kind: correction
+- About: plan2code-app/xsi/src/actions.rs
+- Why: A single-component check still let "..." through to remove_dir_all on the whole projects folder.
+- Noted: 2026-12-19, implement-review
 
 ### Claude Code's trust question says 'this repository' in a git worktree such as XSI's copy and 'this folder' elsewhere, so an entry's trust.sees must match both wordings.
 - Kind: how-it-works
@@ -113,6 +119,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: A doubled PATH plus npm's node_modules/.bin folders crossed the limit and npm ci's install script could not find node in XSI's first real run.
 - Noted: 2026-12-18, implement
 
+### Run cargo test --workspace in plan2code-app only while npm test is not running: together they fail git fixtures (unable to write new index file) and loop_driver tests that pass alone.
+- Kind: command
+- About: plan2code-app/src-tauri/src/round_boundary.rs, plan2code-app/src-tauri/src/loop_driver.rs
+- Why: Run together in Phase 14 they failed loop_driver, review_loop and round_boundary tests that all passed when cargo test ran alone.
+- Noted: 2026-12-19, implement-review
+
 ### Tests under xsi/tests/ cannot reach agent_runner's crate-private fake_agent_tests: build fake-agent with env!("CARGO") and drive it through agent_runner::start_with.
 - Kind: how-it-works
 - About: plan2code-app/xsi/tests
@@ -144,6 +156,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Kind: how-it-works
 - About: plan2code-app/xsi/src/outside.rs
 - Noted: 2026-12-18, implement-review
+
+### XSI keeps a branch named XSI in each project, so git on Windows and macOS cannot create branches under xsi/ there (ref names ignore case); XSI names its approved branches xsi-... instead.
+- Kind: how-it-works
+- About: plan2code-app/xsi/src/approve.rs
+- Why: A branch folder xsi/ beside the XSI branch fails where file names ignore case.
+- Noted: 2026-12-19, implement-review
 
 ### XSI never runs a bare git worktree prune in the person's repository; it removes its own short-lived worktree with git worktree remove --force --force, which works when the folder is gone.
 - Kind: convention

@@ -43,6 +43,16 @@ Paths: src/web-console/public/**
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
+### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
+- Kind: how-it-works
+- About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
+- Noted: 2026-11-19, quick-task
+
+### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
+- Kind: how-it-works
+- About: src/web-console/public/md-field.js
+- Noted: 2026-11-17, quick-task
+
 ### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
@@ -58,6 +68,11 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
 - Noted: 2026-12-15, quick-task
+
+### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
+- Kind: how-it-works
+- About: src/web-console/public/screens/agents
+- Noted: 2026-11-17, implement-review
 
 ### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
 - Kind: how-it-works

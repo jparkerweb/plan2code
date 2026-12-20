@@ -1,5 +1,11 @@
 # General
 
+### A file the app or XSI keeps in ~/.plan2code/console/ for over an hour needs a keep rule in sessions.mjs (KEPT_CONSOLE_ENTRIES or a pattern like LOOP_MARK_FILE), or Cleanup offers to delete it.
+- Kind: convention
+- About: src/web-console/sessions.mjs
+- Why: A running loop's mark files would have been offered by Cleanup after an hour, and removing a held mark lets XSI start beside the loop.
+- Noted: 2026-12-19, implement-review
+
 ### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
 - Kind: convention
 - About: src/web-console/public/help.js
@@ -29,22 +35,6 @@
 - About: src/web-console/public/loop-parts.js
 - Noted: 2026-11-28, implement-review
 
-### A test that sets a PLAN2CODE_*_DIR variable read by files.mjs must import web-console-test-helpers.mjs dynamically after setting it: the helpers load files.mjs, which reads each variable once at load.
-- Kind: correction
-- About: scripts/web-console-test-helpers.mjs, src/web-console/files.mjs
-- Why: A static helpers import pointed the new overviews test at the real ~/.plan2code/overviews/ and it wrote there.
-- Noted: 2026-12-07, implement-review
-
-### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
-- Kind: how-it-works
-- About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
-- Noted: 2026-11-19, quick-task
-
-### Every question card already has an attach row in its notes area, so a page test for the row under a text box must select .attach-row.is-under, not .attach-row.
-- Kind: how-it-works
-- About: src/web-console/public/screens/cards.js
-- Noted: 2026-12-06, quick-task
-
 ### Fixtures cannot hold a specs/ folder (.gitignore drops it): name it in case.json's spec field and seed its files from a spec/ folder beside project/, as scripts/fixtures/overview/ does.
 - Kind: how-it-works
 - About: scripts/fixtures
@@ -55,11 +45,6 @@
 - Kind: command
 - About: scripts/browser.mjs
 - Noted: 2026-12-14, quick-task
-
-### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
-- Kind: how-it-works
-- About: src/web-console/public/md-field.js
-- Noted: 2026-11-17, quick-task
 
 ### In a node:test file, start fixtures such as a test server in a root before hook, never with a top-level await after the first test(), which lets the runner run after hooks early
 - Kind: correction
@@ -79,15 +64,11 @@
 - Why: A run put the returning-context line in finish.command and the finish screen offered to re-run the skill as the next step.
 - Noted: 2026-12-09, quick-task
 
-### skillPath() reads ~/.agents/skills/ only in an installed console, so a test that a name never reaches the store runs skills/_console/<version>/console.mjs with HOME and USERPROFILE at a temp home.
+### The US English test reads only files git tracks (git ls-files), so check a new, unadded file for spelling by hand.
 - Kind: how-it-works
-- About: src/web-console/cmd-post-wait.mjs
-- Noted: 2026-12-13, implement-review
-
-### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
-- Kind: how-it-works
-- About: src/web-console/public/screens/agents
-- Noted: 2026-11-17, implement-review
+- About: scripts/test-us-english.mjs
+- Why: A new guide such as docs/xsi.md passes the test untested until it is added to git.
+- Noted: 2026-12-19, implement-review, kept over the check
 
 ### To drive several launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): each prompt opens a new readline on stdin, so piping all answers at once loses every one after the first.
 - Kind: how-it-works

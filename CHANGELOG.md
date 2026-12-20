@@ -8,10 +8,13 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### Highlights
 
+- XSI (experimental): unattended self-improvement runs on your projects, on a schedule, that you judge run by run.
 - Compare theme drafts by clicking them: each shows as a picture tile, and the whole page changes at once.
+- Quick Task can draw a prototype with you before it builds: **Prototype it first** on the Build this plan? card.
 
 ### ✨ Added
 
+- **XSI (experimental)**: an optional second program. Each run takes one idea that serves your goals from plan to a reviewed change on the project's `XSI` branch, which you approve or reject. It never pushes by itself and never writes to main. The installer asks about it, with No as the default. See `docs/xsi.md`.
 - **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 - **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.
 

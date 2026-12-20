@@ -120,6 +120,10 @@ Use the installer rather than calling `skills add` against the repository root: 
 would also find maintainer-only skills under `.claude/skills/`. The installer targets `skills/`
 explicitly.
 
+### XSI (experimental)
+
+The installer also offers **XSI** (off by default): a background program that runs your agent on your projects on a schedule, with nobody watching, and leaves each change on an `XSI` branch for you to approve or reject. Read its warning before you add a project: [docs/xsi.md](docs/xsi.md).
+
 <details>
 <summary>Prefer to clone?</summary>
 
