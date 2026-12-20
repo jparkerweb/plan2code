@@ -9,12 +9,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { MODELS_DIR } from "./web-console-test-helpers.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 const PROJECT = {
   "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
@@ -40,11 +41,6 @@ async function openReview(t, { spec = null } = {}) {
   const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT) });
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   const answer = await frameInFakeApp(s);
   await s.page.evaluate(async (pick) => {
     const m = await import(new URL("screens/review-loop-setup.js", document.baseURI).href);

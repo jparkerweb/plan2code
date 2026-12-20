@@ -12,11 +12,12 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, drawn, sendAndCollect, itemCard , fillBox, boxValue, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, drawn, sendAndCollect, itemCard , fillBox, boxValue, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { cli, until, CONSOLE_CLI } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, listTabs, readNotepad, removeImage, saveNote } from "../src/web-console/notepads.mjs";
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 // Set up (AGENTS.md), with one documented spec for Revise plan to target.
 const PROJECT = {
@@ -59,17 +60,11 @@ async function noteTab(s, name, text, pictures) {
   return id;
 }
 
-// Past Planny's wake-up and, on this console home's first run, the Welcome,
-// to the menu.
+// Past Planny's wake-up, to the menu.
 async function toTheMenu(s) {
   await skipWake(s.page);
   const main = s.page.locator("#main");
   await main.getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   return main;
 }
 

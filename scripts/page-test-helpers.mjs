@@ -9,7 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { cli, payload, until, HOME, REMEMBERED } from "./web-console-test-helpers.mjs";
+import { cli, payload, until, CONSOLE_VERSION, HOME, REMEMBERED } from "./web-console-test-helpers.mjs";
 import { launchBrowser } from "./browser.mjs";
 
 // `test` is node:test's test function (or any context with .after): the
@@ -23,6 +23,17 @@ export function pageSuite(test) {
   return {
     browser: () => (launching ??= launchBrowser()),
   };
+}
+
+/**
+ * Starts the console home as one that has seen the Welcome and What's New, for a file whose tests
+ * work the dashboard. Closing the Welcome by hand is not enough: the page saves that at once but
+ * marks What's New only after asking for the version, so a test that ended first left What's New
+ * over the dashboard of every later one.
+ */
+export function seeFirstRunDialogs() {
+  fs.mkdirSync(HOME, { recursive: true });
+  fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
 }
 
 // Past the dashboard's wake-up by Escape, which works on a first run too, when

@@ -1416,12 +1416,18 @@ test("a workflow page uses its modules: the full footer, the session meter, @ su
 
 // The Welcome opens a moment after the page is drawn, so a one-shot
 // isVisible() can miss it and leave it covering the page. Give it a short
-// wait to appear; a console home that has seen it never shows it.
+// wait to appear; a console home that has seen it never shows it. Closing it also
+// marks What's New as seen, a moment later: wait for that too, or What's New
+// covers the next test's dashboard.
 async function dismissWelcome(s) {
   const done = s.page.getByRole("button", { name: "Start building" });
   const shown = await done.waitFor({ timeout: 2500 }).then(() => true, () => false);
   if (shown) await done.click();
   await done.waitFor({ state: "hidden" });
+  if (!shown) return;
+  const file = path.join(HOME, "looks.json");
+  const saved = () => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, "utf8")).looks.whatsNewSeen;
+  assert.ok(await until(saved, 10000), "What's New was never marked as seen");
 }
 
 // The dashboard, past Planny's wake-up and the first-run Welcome.

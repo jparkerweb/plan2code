@@ -11,19 +11,12 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { pageSuite, openSession, tempProject, textOf, styleOf, stylesOf, itemCard, sendAndCollect, settled, scrollCard, skipWake } from "./page-test-helpers.mjs";
-import { cli, until, CONSOLE_VERSION, HOME } from "./web-console-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, stylesOf, itemCard, sendAndCollect, settled, scrollCard, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
+import { cli, until } from "./web-console-test-helpers.mjs";
 import { recordFollow, writePause, writeWaiting } from "../src/web-console/learning.mjs";
 
 const suite = pageSuite(test);
-
-// Every test here works the dashboard, so the Welcome and What's New count as
-// seen from the start. Closing the Welcome by hand is not enough: the page saves
-// that at once but marks What's New only after asking for the version, so a test
-// that ended first left What's New over the dashboard of every later one.
-fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
+seeFirstRunDialogs();
 
 const SETTINGS = (learning) => ({ ".plan2code/settings.json": JSON.stringify({ format: 1, learning }) + "\n" });
 const PROJECT = (learning) => ({ "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n", ...(learning ? SETTINGS(learning) : {}) });

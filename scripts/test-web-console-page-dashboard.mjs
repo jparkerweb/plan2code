@@ -11,12 +11,13 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { cli, until, CONSOLE_CLI, HOME, JPEG, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, markTabSent, saveNote } from "../src/web-console/notepads.mjs";
 import { steadyColumns } from "../src/web-console/public/card-rows.js";
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 // A project that is set up (AGENTS.md) with one spec holding a Plan draft.
 // A PLAN-DRAFT whose Status line says only "Draft" (no "Resume at Phase N")
@@ -109,18 +110,12 @@ function fixedProject() {
   return project;
 }
 
-// Past Planny's wake-up and, on this console home's first run, the Welcome,
-// to the menu.
+// Past Planny's wake-up, to the menu.
 async function toTheMenu(s) {
   await skipWake(s.page);
   const main = s.page.locator("#main");
   const heading = main.getByRole("heading", { name: "What are we doing today?" });
   await heading.waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   return main;
 }
 
@@ -462,6 +457,7 @@ test("a spec not documented yet shows its Map and Plan draft as tabs, and a docu
 
 test("the first-ever wake-up offers no Skip button, and Escape still ends it", async (t) => {
   fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  t.after(seeFirstRunDialogs);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   await s.page.locator("#wake").waitFor();
   assert.equal(await s.page.getByRole("button", { name: "Skip the intro" }).isVisible(), false);
@@ -472,6 +468,7 @@ test("the first-ever wake-up offers no Skip button, and Escape still ends it", a
 
 test("Escape after the waking click ends the first wake-up and leaves the Welcome open", async (t) => {
   fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  t.after(seeFirstRunDialogs);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   await s.page.locator("#wake").click();
   await skipWake(s.page);
@@ -998,7 +995,7 @@ function savedLooksFile(t, looks) {
   const file = path.join(HOME, "looks.json");
   fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ looks }));
-  t.after(() => fs.rmSync(file, { force: true }));
+  t.after(seeFirstRunDialogs);
 }
 
 test("before the first launch the dashboard holds the role line and draws Learning at the bottom", async (t) => {
