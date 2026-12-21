@@ -9,7 +9,7 @@
 - **The Loop.** It builds every remaining phase of a spec, one fresh agent per phase, while you do something else.
 - **Plain files in your repo.** What you decide lands as specs, so the next session, agent and engineer start from the same plan.
 
-<img src="docs/banner.jpg" alt="Plan2Code: Planny walking the steps from Pathfinder to Finalize" width="1024">
+<img src="https://raw.githubusercontent.com/jparkerweb/plan2code/main/docs/banner.jpg" alt="banner" style="max-width:1024px;">
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
