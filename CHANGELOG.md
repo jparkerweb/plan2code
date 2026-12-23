@@ -4,6 +4,27 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
+## v3.5.0 (2026-12-18)
+
+### Highlights
+
+- XSI (experimental): unattended self-improvement runs on your projects, on a schedule, that you judge run by run.
+- Compare theme drafts by clicking them: each shows as a picture tile, and the whole page changes at once.
+- Quick Task can draw a prototype with you before it builds: **Prototype it first** on the Build this plan? card.
+
+### ✨ Added
+
+- **XSI (experimental)**: an optional second program. Each run takes one idea that serves your goals from plan to a reviewed change on the project's `XSI` branch, which you approve or reject. It never pushes by itself and never writes to main. The installer asks about it, with No as the default. See `docs/xsi.md`.
+- **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
+- **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.
+
+### 🐛 Fixed
+
+- **Web console**: a post that reuses an answered card's id with new things to answer, such as a second lessons card, is now refused with a message naming the card. Before, it merged into the answered card and the page was left with nothing to answer.
+- **Dashboard**: while the Learning banner is opening, tidying up or saving your lessons, the skill cards, the left rail, a handoff's and a spec's buttons, the Learning row and the Theme picker's Make a theme, Import, Export and Fix it all wait until it is done, and say why on hover. Before, pressing one reached Plan2Code mid-job and cut that job off.
+- **Implementation Loop**: when a loop stops or finishes after a phase's extra review rounds, its stop or finish card now stays on screen. Before, the window could stay on the last review round's page, showing Starting Review and no buttons, and pressing Ask a question pulled it back there even after it had moved to the card.
+- **Implementation Loop**: warnings that a phase's last extra review round fixed no longer count as left, so a phase whose rounds fixed everything they found goes on, and its report says those fixes had no second review. Before, it stopped with "3 Warning left after the re-check" for warnings already fixed. A finding an earlier round could not fix still stops the phase.
+
 ## v3.4.4 (2026-12-15)
 
 ### 🐛 Fixed

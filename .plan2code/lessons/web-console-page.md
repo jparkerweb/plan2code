@@ -1,6 +1,19 @@
 # Web console page
 Paths: src/web-console/public/**
 
+### A choice option drawn as a tile makes its label the tile's whole box: with display: contents the gaps and padding between its parts do not pick it.
+- Kind: correction
+- About: src/web-console/public/draft-tiles.js
+- Why: A click on the gap inside a draft picture tile did nothing until the label became the tile's box.
+- Noted: 2026-12-18, quick-task
+
+### A dashboard or left rail control that sends to the agent (launch, pick-up, delete, Learning) is also disabled while lessonsWorking() holds, with LESSONS_WORKING as its title.
+- Kind: convention
+- About: src/web-console/public/selectors.js, src/web-console/public/screens/dashboard.js, src/web-console/public/screens/core.js
+- Why: A send pressed while Review, Tidy up or a lessons save runs lands mid-job and interrupts it; only the banner's own button was locked before.
+- Shows in: src/web-console/public/screens/dashboard.js | should match | lessonsWorking()
+- Noted: 2026-12-18, quick-task
+
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
@@ -18,11 +31,33 @@ Paths: src/web-console/public/**
 - Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
 - Noted: 2026-11-15, quick-task
 
+### A new page control that changes the saved theme calls dropPreview() from draft-tiles.js before it changes looks, or a picked theme draft goes back up over the new theme.
+- Kind: convention
+- About: src/web-console/public/draft-tiles.js
+- Why: Reviews found Random, Delete, Back to default and the guided setup each missing the call.
+- Noted: 2026-12-18, quick-task
+
+### A page screen never imports another screen (the shape test forbids it): what two screens share, such as the loop setup field builders, goes in a module beside state.js, like public/loop-parts.js.
+- Kind: convention
+- About: src/web-console/public/loop-parts.js
+- Why: The shape test fails any screen that imports another screen.
+- Noted: 2026-11-28, implement-review, checked 2026-12-19
+
 ### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
 - Kind: correction
 - About: src/web-console/public/styles
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
+
+### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
+- Kind: how-it-works
+- About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
+- Noted: 2026-11-19, quick-task
+
+### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
+- Kind: how-it-works
+- About: src/web-console/public/md-field.js
+- Noted: 2026-11-17, quick-task
 
 ### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
 - Kind: how-it-works
@@ -39,6 +74,11 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
 - Noted: 2026-12-15, quick-task
+
+### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
+- Kind: how-it-works
+- About: src/web-console/public/screens/agents
+- Noted: 2026-11-17, implement-review
 
 ### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
 - Kind: how-it-works

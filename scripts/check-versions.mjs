@@ -1,7 +1,9 @@
 // Checks that every file carrying the product's version agrees, the desktop app's included:
 // version.json, package.json, CHANGELOG.md's top heading, README's "Version X.Y.Z" line, and the
 // app's tauri.conf.json, package.json, package-lock.json (two lines), src-tauri/Cargo.toml,
-// fake-agent/Cargo.toml and Cargo.lock (the plan2code-app and fake-agent entries). `npm test` runs
+// fake-agent/Cargo.toml and Cargo.lock (the plan2code-app and fake-agent entries), and XSI's
+// xsi/Cargo.toml, xsi/tauri.conf.json and its plan2code-xsi entry in Cargo.lock whenever XSI's
+// folder is in the tree (XSI and the skills are always the same version). `npm test` runs
 // it on this tree, and the release-app workflow runs it before building, with --tag <the release
 // tag>, so a release cannot ship a file that names another version.
 //
@@ -49,6 +51,19 @@ const SOURCES = [
   { file: "plan2code-app/Cargo.lock", label: "plan2code-app/Cargo.lock (fake-agent)", read: lockEntry("fake-agent") },
 ];
 
+/** XSI's own places, read whenever its folder (`XSI_DIR`) is in the tree. */
+const XSI_DIR = "plan2code-app/xsi";
+export const XSI_SOURCES = [
+  { file: "plan2code-app/xsi/Cargo.toml", read: readCargoToml },
+  { file: "plan2code-app/xsi/tauri.conf.json", read: readJson },
+  { file: "plan2code-app/Cargo.lock", label: "plan2code-app/Cargo.lock (plan2code-xsi)", read: lockEntry("plan2code-xsi") },
+];
+
+/** The places to read in the tree at `root`: XSI's too when its folder is there. */
+function sourcesIn(root) {
+  return fs.existsSync(path.join(root, XSI_DIR)) ? [...SOURCES, ...XSI_SOURCES] : SOURCES;
+}
+
 /**
  * `{ ok, versions: [{ file, version }], problems: [string] }` for the tree at `root`. A file that
  * is missing or has no readable version is a problem, as is any disagreement, and a `tag`
@@ -57,7 +72,7 @@ const SOURCES = [
 export function checkVersions(root = ROOT, { tag } = {}) {
   const versions = [];
   const problems = [];
-  for (const { file, label = file, read } of SOURCES) {
+  for (const { file, label = file, read } of sourcesIn(root)) {
     let version;
     try {
       version = read(path.join(root, file));

@@ -11,6 +11,20 @@
 
 export const WHATS_NEW = Object.freeze([
   {
+    version: "3.5.0",
+    title: "Meet XSI (experimental), and theme drafts as pictures",
+    items: [
+      {
+        title: "Improvements while you are away",
+        text: "XSI (experimental) is an optional program that runs on a schedule, builds one idea that serves your goals and leaves it on an XSI branch for you to approve or reject. The installer asks about it, and No is the default.",
+      },
+      {
+        title: "Theme drafts as pictures",
+        text: "When the Themes skill offers drafts, each shows as a picture tile on one card. Click one and the whole page changes to it at once, so you can compare them before you keep one.",
+      },
+    ],
+  },
+  {
     version: "3.4.1",
     title: "A fix for linked folders on a Mac",
     items: [

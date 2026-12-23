@@ -8,6 +8,7 @@
 // session, asking first when another skill is running (FR-32).
 
 import { activeThemeInfo, applyLooks, effectiveTheme, looks, reloadLooks, renderSwatches, saveLooks, setThemeLink } from "../looks.js";
+import { dropPreview } from "../draft-tiles.js";
 import { DEFAULT_ACCENT } from "../palette.js";
 import { groupThemes, switchedNote } from "../themes.js";
 import { themeCardNode, wireThemeCardKeys } from "../theme-cards.js";
@@ -16,6 +17,7 @@ import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
 import { bootData, page, redraw, saveNow } from "../state.js";
+import { lessonsWorking, LESSONS_WORKING } from "../selectors.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -110,6 +112,7 @@ function applyTheme(id) {
 function pickCard(id) {
   const entry = entryOf(id);
   if (!entry) return;
+  if (!entry.broken) dropPreview();
   selectedId = id;
   confirmingDelete = null;
   detailError = "";
@@ -156,6 +159,7 @@ function focusCard(id) {
 // Use Default, the key and the console command all land here: Default at once,
 // the theme left as it was in the picker, and Undo for a few seconds.
 export function useDefault() {
+  dropPreview();
   const before = { themeId: looks.themeId, accent: looks.accent };
   const onDraft = draftShowing;
   const changed = before.themeId !== DEFAULT_THEME_ID || activeId() !== DEFAULT_THEME_ID || onDraft;
@@ -203,6 +207,7 @@ export function noticeThemeReset(theme, firstLoad) {
   }
   if (!reset || reset === seenReset) return;
   seenReset = reset;
+  dropPreview();
   const before = { themeId: looks.themeId, accent: looks.accent };
   reloadLooks().then((read) => {
     if (!read) return;
@@ -391,6 +396,7 @@ async function deleteSelected(entry) {
     return;
   }
   detailError = "";
+  dropPreview();
   if (wasActive) {
     // The route already wrote Default; saving it here swaps the link and keeps
     // this tab's copy in step. No Undo: the theme it would go back to is gone.
@@ -502,6 +508,7 @@ function rollRandom() {
   }
   const entry = choices[Math.floor(Math.random() * choices.length)];
   const mode = Math.random() < 0.5 ? "light" : "dark";
+  dropPreview();
   const before = { themeId: looks.themeId, accent: looks.accent, theme: looks.theme };
   selectedId = entry.id;
   confirmingDelete = null;
@@ -605,6 +612,13 @@ async function sendThemesLaunch(task, theme) {
   if (!entry) return;
   if (page.gone || page.pendingResult || page.local.launching) {
     launchError = "Your last send is still being picked up. Try again in a moment.";
+    drawDetail();
+    return;
+  }
+  // The dashboard's Learning banner is mid-job: a launch now would cut it off.
+  // Said here rather than grayed, since the picker is not redrawn when it ends.
+  if (lessonsWorking()) {
+    launchError = `${LESSONS_WORKING} Try again once it is done.`;
     drawDetail();
     return;
   }

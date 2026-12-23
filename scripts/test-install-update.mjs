@@ -622,7 +622,7 @@ function npxCopy(commit, { lsRemote = TAGS + "\n", scoped = false } = {}) {
   fs.copyFileSync(INSTALL, path.join(pkg, "install.js"));
   fs.copyFileSync(path.join(ROOT, "version.json"), path.join(pkg, "version.json"));
   fs.copyFileSync(path.join(ROOT, "src", "web-console", "update-check.mjs"), path.join(pkg, "src", "web-console", "update-check.mjs"));
-  for (const file of ["timing.js", "skills-cli.js", "canonical-skills.js", "console-stage.js"]) {
+  for (const file of ["timing.js", "skills-cli.js", "canonical-skills.js", "console-stage.js", "xsi.js"]) {
     fs.copyFileSync(path.join(ROOT, "src", "installer", file), path.join(pkg, "src", "installer", file));
   }
   if (commit) {

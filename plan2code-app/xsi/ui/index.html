@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>XSI</title>
+    <link rel="stylesheet" href="vendor/tokens.css" />
+    <link rel="stylesheet" href="vendor/xterm.css" />
+    <link rel="stylesheet" href="vendor/diff.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="theme-early.js"></script>
+    <script src="vendor/xterm.js" defer></script>
+  </head>
+  <body>
+    <div id="frame">
+      <nav id="side" aria-label="Projects"></nav>
+      <main id="main"></main>
+    </div>
+    <div id="alerts" role="alert"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

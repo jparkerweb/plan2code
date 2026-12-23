@@ -116,6 +116,9 @@ function letterOptions(patchList) {
 // The question a card asks. If a patch rewrites any of these on a known id, it
 // is a new question wearing an old id.
 const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
+// What the person answers on a card, as against its wording: new values here
+// under an answered card's id are a new question (dropStaleSubmissions()).
+const ANSWER_FIELDS = ["options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
 
 /**
  * Merge item patches by id, and keep a reused id from inheriting the person's
@@ -139,30 +142,39 @@ function dropStaleSubmissions(currentItems, before, patchList, stands = new Set(
       const item = merged.find((x) => x.id === entry.id);
       if (item && (reworded || settled || stands.has(entry.id))) delete item.noted;
     }
-    // A whole new question under an answered card's id is not a typo fix: the
+    // New things to answer under an answered card's id are not a typo fix: the
     // card would stay answered and nothing would be left for the person, who
     // sees a dead page. Refuse it so the agent picks a new id on the spot.
-    // A change of kind is not this case: the merge below reopens it as a new
-    // question on its own, so nothing stays answered.
+    // That is new answerable content (a lessons card re-posted with new rows
+    // under the same title was one), or a new title with a new body or options.
+    // A body edited alone stays a typo fix. A change of kind is not this case:
+    // the merge below reopens it as a new question, so nothing stays answered.
+    const changed = (f) => f in entry && JSON.stringify(entry[f]) !== JSON.stringify(prev[f]);
     if (
       prev &&
       (prev.status === "answered" || prev.status === "skipped") &&
-      !("status" in entry) &&
+      // Only a reopen asks again: a copied "answered" or "skipped" status with
+      // new rows would leave the same dead page. Recording an answer is fine.
+      entry.status !== "open" &&
+      entry.status !== "reopened" &&
       !("answer" in entry) &&
-      (!("kind" in entry) || entry.kind === prev.kind) &&
-      "title" in entry &&
-      entry.title !== prev.title &&
-      (("body" in entry && entry.body !== prev.body) ||
-        ("options" in entry && JSON.stringify(entry.options) !== JSON.stringify(prev.options)))
+      (!("kind" in entry) || entry.kind === prev.kind)
     ) {
-      throw new Error(
-        rule(
-          `item "${entry.id}"`,
-          "id",
-          `was already used for the answered question "${prev.title}", so this new question ("${entry.title}") would stay answered and the person would see nothing to answer. Give it a new id, or set status to "reopened" to ask the old one again`,
-          { id: "q12", kind: entry.kind || prev.kind, title: entry.title },
-        ),
-      );
+      const fresh = ANSWER_FIELDS.filter(changed);
+      const retitled = changed("title") && (changed("body") || changed("options"));
+      if (fresh.length || retitled) {
+        const what = retitled
+          ? `was already used for the answered question "${prev.title}", so this new question ("${entry.title}") would stay answered`
+          : `was already answered ("${prev.title}"), so its new ${fresh.map((f) => `"${f}"`).join(", ")} would stay answered and hidden`;
+        throw new Error(
+          rule(
+            `item "${entry.id}"`,
+            "id",
+            `${what}, and the person would see nothing to answer. Give it a new id, or set status to "reopened" to ask the old one again`,
+            { id: "q12", kind: entry.kind || prev.kind, title: entry.title || prev.title },
+          ),
+        );
+      }
     }
     if (!prev || (prev.submitted === undefined && prev.answer === undefined)) continue;
     const rewritten = QUESTION_FIELDS.some(
@@ -1194,6 +1206,12 @@ export function validate(state) {
     }
     if ((item.kind === "choice" || item.kind === "multi") && !Array.isArray(item.options)) {
       problems.push(rule(at, "options", `is a ${item.kind} and needs "options"`, OPTIONS_RIGHT));
+    }
+    for (const o of Array.isArray(item.options) ? item.options : []) {
+      if (!isPlainObject(o) || o.preview === undefined || o.preview === null) continue;
+      if (item.kind !== "choice" || (o.preview !== "current" && !isDraftName(o.preview))) {
+        problems.push(rule(at, "options", `option "${o.k}" has a "preview" that is not "current" or a theme draft's file name (draft-<name>.json) on a choice card`, { text: "Draft 1", preview: "draft-1.json" }));
+      }
     }
     if ((item.kind === "choice" || item.kind === "multi") && Array.isArray(item.options)) {
       item.options.forEach((o, i) => {

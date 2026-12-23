@@ -16,7 +16,7 @@ import { PassThrough } from "node:stream";
 // The page's pure answer-shaping logic. app.js itself cannot be imported here
 // (it touches `document` at module scope and starts a session on import), which
 // is exactly why this lives in its own file.
-import {
+import { previewWanted,
   ALL_DONE_LEAD,
   ALL_DONE_REST,
   APPROVAL_HINT,
@@ -1813,6 +1813,30 @@ test("validate: a lessons item takes rows each with a type and its own choices, 
   assert.deepEqual(answered, [], "an answered card does not count");
 });
 
+test("previewWanted: the pick on an open card, until the session finishes or the person leaves it", () => {
+  const card = { id: "q1", kind: "choice", status: "open", options: [{ k: "A", preview: "draft-1.json" }, { k: "B", preview: "current" }, { k: "C" }] };
+  const wanted = (pick, extra = {}, item = card) => previewWanted([item], { answerOf: () => pick, ...extra });
+  assert.deepEqual(wanted({ k: "A" }), { id: "q1", name: "draft-1.json" });
+  assert.deepEqual(wanted({ k: "B" }), { id: "q1", name: "current" });
+  assert.equal(wanted({ k: "C" }), null, "a plain row");
+  assert.equal(wanted({ text: "something else" }), null, "their own words");
+  assert.equal(wanted(undefined), null, "nothing picked");
+  assert.equal(wanted({ k: "A" }, { finished: true }), null, "a finished session");
+  assert.equal(wanted({ k: "A" }, { muted: "q1:draft-1.json" }), null, "left for a theme picked elsewhere");
+  assert.deepEqual(wanted({ k: "A" }, { muted: "q1:draft-2.json" }), { id: "q1", name: "draft-1.json" });
+  assert.equal(wanted({ k: "A" }, {}, { ...card, status: "answered" }), null, "an answered card");
+});
+
+test("validate: a choice option may name a draft to preview, or current", () => {
+  const ask = (preview, kind = "choice") => validate({ items: [{ id: "q1", kind, title: "This one", body: "Which?", status: "open", options: [{ k: "A", text: "Draft 1", preview }, { k: "B", text: "Other" }], thread: [] }] });
+  assert.deepEqual(ask("draft-1.json"), []);
+  assert.deepEqual(ask("current"), []);
+  for (const preview of ["state.json", "../draft-1.json", "draft.json", "", 5]) {
+    assert.ok(ask(preview).some((p) => p.includes('"preview"')), JSON.stringify(preview));
+  }
+  assert.ok(ask("draft-1.json", "multi").some((p) => p.includes('"preview"')), "choice cards only");
+});
+
 test("validate: a theme patch takes a reset (an ISO time) and a draft (null or a bare .json name)", () => {
   assert.deepEqual(validate({ items: [], theme: { reset: "2026-12-06T10:00:00.000Z" } }), []);
   assert.deepEqual(validate({ items: [], theme: { draft: "draft-1.json" } }), []);
@@ -3173,6 +3197,75 @@ test("defaults: a new item gets status, required and allowOther filled, and a gi
   assert.deepEqual(a.thread, []);
   assert.equal(b.required, false);
   assert.equal(b.allowOther, false);
+});
+
+// An agent re-posted a lessons card under the id of one the person had
+// already answered. Same kind, same title, new rows: it merged into the
+// answered card, the post came back { ok, open: 0 } and the page showed
+// nothing, while the agent waited for an answer that could never come.
+const answeredLessons = () => ({
+  ...wireState(),
+  items: [{
+    id: "lessons", kind: "lessons", title: "Keep lessons?", body: "Pick what to keep.", status: "answered",
+    rows: [{ id: "w1", type: "lesson", text: "Run one page test alone.", choices: ["Keep", "Drop"] }],
+    answer: { decisions: [{ id: "w1", choice: "Keep" }] }, submitted: { at: "t1", decisions: [{ id: "w1", choice: "Keep" }] },
+    thread: [], options: [], required: true, allowOther: true,
+  }],
+});
+const newRows = [{ id: "w2", type: "lesson", text: "Stub a route with a regex.", choices: ["Keep", "Drop"] }];
+
+test("an answered card given new things to answer under its id is refused, naming the item and the fix", () => {
+  const refused = (entry, why) =>
+    assert.throws(
+      () => applyPatch(answeredLessons(), { items: [{ id: "lessons", ...entry }] }),
+      (e) => /item "lessons"/.test(e.message) && /new id/.test(e.message) && /"reopened"/.test(e.message),
+      why,
+    );
+  refused({ kind: "lessons", title: "Keep lessons?", rows: newRows }, "new rows, same title");
+  refused({ rows: newRows }, "new rows alone");
+  refused({ options: [{ text: "Yes" }, { text: "No" }] }, "new options");
+  refused({ firstAsk: { lesson: { text: "x" } } }, "a new first ask");
+  refused({ steps: ["Do it"] }, "new steps");
+  refused({ doc: "report" }, "a new doc to review");
+  refused({ verdicts: [{ id: "ok", label: "OK" }] }, "new verdicts");
+  refused({ summary: "- new" }, "a new summary");
+  refused({ title: "Something else", body: "A different question" }, "a new title and body, as before");
+  refused({ status: "answered", rows: newRows }, "a copied answered status does not let new rows through");
+  refused({ status: "skipped", rows: newRows }, "nor does a copied skipped status");
+  const skipped = answeredLessons();
+  skipped.items[0].status = "skipped";
+  assert.throws(() => applyPatch(skipped, { items: [{ id: "lessons", rows: newRows }] }), /item "lessons"/, "a skipped card too");
+});
+
+test("an answered card still takes the updates that ask nothing new", () => {
+  // Applies the patch, checks the card's status and returns it.
+  const ok = (patch, why, status = "answered", state = answeredLessons()) => {
+    const item = applyPatch(state, patch).items.find((i) => i.id === "lessons");
+    assert.equal(item?.status, status, why);
+    return item;
+  };
+  const same = answeredLessons().items[0];
+  ok({ items: [{ id: "lessons", thread: [{ who: "agent", text: "Saved." }] }] }, "thread reply");
+  ok({ items: [{ id: "lessons", answer: { decisions: [] } }] }, "recording an answer");
+  ok({ items: [{ id: "lessons", status: "answered", answer: { decisions: [] } }] }, "settling it");
+  // A settle in the same post as a send on another card leaves this one as it was.
+  const withSent = answeredLessons();
+  withSent.items.push({ id: "q2", kind: "text", title: "Name", status: "open", submitted: { at: "t2", text: "Ada" }, thread: [], options: [] });
+  const settled = applyPatch(withSent, { settle: ["q2"], items: [{ id: "lessons", thread: [{ who: "agent", text: "Noted." }] }] });
+  assert.equal(settled.items.find((i) => i.id === "q2").status, "answered", "settle reached the sent card");
+  ok({ settle: ["q2"], items: [{ id: "lessons", thread: [{ who: "agent", text: "Noted." }] }] }, "settle beside an answered card", "answered", withSent);
+  ok({ items: [{ id: "lessons", stands: true }] }, "stands");
+  assert.equal(applyPatch(answeredLessons(), { items: [{ id: "lessons", _delete: true }] }).items.length, 0, "_delete");
+  ok({ items: [{ id: "lessons", kind: same.kind, title: same.title, body: same.body, rows: same.rows }] }, "an identical re-send");
+  ok({ items: [{ id: "lessons", body: "Pick which to keep." }] }, "a body typo fix");
+  assert.deepEqual(ok({ items: [{ id: "lessons", status: "reopened", rows: newRows }] }, "an explicit reopen", "reopened").rows, newRows);
+  ok({ items: [{ id: "lessons", status: "open", rows: newRows }] }, "status open", "open");
+  ok({ items: [{ id: "lessons", kind: "confirm", title: "Go on?", body: "Continue?" }] }, "a change of kind reopens on its own, so nothing is hidden", "open");
+  // An identical re-send of lettered options: the stored keys came from letterOptions().
+  const choice = applyPatch(wireState(), { items: [wireItem("choice", [{ text: "CSV" }, { text: "Excel" }])] });
+  choice.items[0].status = "answered";
+  choice.items[0].answer = { k: "A" };
+  assert.equal(applyPatch(choice, { items: [wireItem("choice", [{ text: "CSV" }, { text: "Excel" }])] }).items[0].status, "answered");
 });
 
 test("readPatch: indented, minified, BOM and UTF-16 patches all read the same", () => {

@@ -71,6 +71,8 @@ import {
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
   topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
+  lessonsWorking,
+  LESSONS_WORKING,
 } from "../selectors.js";
 import { sound } from "../sound.js";
 import { renderConfirm, renderDashboard } from "./dashboard.js";
@@ -80,7 +82,8 @@ import { renderLaunching, renderWaiting } from "./starting.js";
 import { attachFiles, findSetAside, heldNotes, noteImages, pendingNotes, purgeImages } from "../uploads.js";
 import { closeMentions } from "../mention-box.js";
 import { destroyFields } from "../md-field.js";
-import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { buildPager, fitGrowBox, inFlightFor, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { followPreview, repaintTiles } from "../draft-tiles.js";
 import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
 import { renderOverviewButton } from "./overview.js";
@@ -124,6 +127,9 @@ export { startWelcome, wireWelcomeSetup } from "./welcome-setup.js";
 // A theme, mode or highlight change: the Preferences picker and the first-run
 // setup's step on screen both follow it.
 export function themeChanged() {
+  // A highlight changed under a preview: put the draft back up with it.
+  followPreview(inFlightFor);
+  repaintTiles();
   pickerThemeChanged();
   welcomeThemeChanged();
 }
@@ -293,7 +299,7 @@ async function pushDraft() {
     await fetch("draft", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded }),
+      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded, mutedPreview: page.local.mutedPreview }),
     });
   } catch {}
 }
@@ -396,6 +402,7 @@ export function adopt(body) {
       page.local.images = body.draft.images || {};
       // A draft saved by an older page has no `seeded`: none were seeded.
       page.local.seeded = body.draft.seeded || {};
+      page.local.mutedPreview = body.draft.mutedPreview;
       settleStaleUploads();
     }
   }
@@ -983,6 +990,7 @@ export function render() {
   } finally {
     rendering = false;
   }
+  followPreview(inFlightFor);
   autoSuggest();
 }
 
@@ -1767,6 +1775,8 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
+    // Read once: every skill below locks while the Learning banner works.
+    const locked = lessonsWorking();
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1781,8 +1791,9 @@ export function renderSidebar() {
           "rail-item" + (av.on ? "" : " is-unavailable") + (av.recommended ? " is-suggested" : "")
         );
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || !av.on;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked || !av.on;
         if (!av.on && av.reason) b.title = av.reason;
+        else if (locked) b.title = LESSONS_WORKING;
         const isGoing = page.local.launching && !page.local.launching.local && (page.local.launching.skill === e.skill || page.local.launching.skill === e.review);
         const isPicked = Boolean(page.dashPick && !page.dashPick.local && page.dashPick.skill === e.skill);
         b.setAttribute("aria-current", String(isPicked));
@@ -1825,8 +1836,9 @@ export function renderSidebar() {
       for (const e of locals) {
         const b = el("button", "rail-item");
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
-        if (e.fullBlurb) b.title = e.fullBlurb;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked;
+        if (locked) b.title = LESSONS_WORKING;
+        else if (e.fullBlurb) b.title = e.fullBlurb;
         const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
         const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
         b.setAttribute("aria-current", String(isPicked));

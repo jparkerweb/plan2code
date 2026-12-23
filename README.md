@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.4.4 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.5.0 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -119,6 +119,10 @@ agents that maintain their own directory. To update, run `plan2code update` (or 
 Use the installer rather than calling `skills add` against the repository root: recursive discovery
 would also find maintainer-only skills under `.claude/skills/`. The installer targets `skills/`
 explicitly.
+
+### XSI (experimental)
+
+The installer also offers **XSI** (off by default): a background program that runs your agent on your projects on a schedule, with nobody watching, and leaves each change on an `XSI` branch for you to approve or reject. Read its warning before you add a project: [docs/xsi.md](docs/xsi.md).
 
 <details>
 <summary>Prefer to clone?</summary>

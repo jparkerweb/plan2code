@@ -161,6 +161,15 @@ impl PtyHost {
         })
     }
 
+    /// The command's process id, which is also its process group's id on
+    /// macOS and Linux. `None` on Windows, where the Job Object ends the tree.
+    pub fn process_id(&self) -> Option<u32> {
+        #[cfg(unix)]
+        return self.pid;
+        #[cfg(windows)]
+        return None;
+    }
+
     /// Send keystrokes (or pasted text) to the command.
     pub fn write(&self, bytes: &[u8]) -> Result<(), String> {
         let mut writer = self.writer.lock().map_err(err)?;

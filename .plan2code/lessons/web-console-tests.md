@@ -29,6 +29,23 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - About: scripts/test-web-console-local-skills.mjs
 - Noted: 2026-12-13, implement-review
 
+### A test that sets a PLAN2CODE_*_DIR variable read by files.mjs must import web-console-test-helpers.mjs dynamically after setting it: the helpers load files.mjs, which reads each variable once at load.
+- Kind: correction
+- About: scripts/web-console-test-helpers.mjs, src/web-console/files.mjs
+- Why: A static helpers import pointed the new overviews test at the real ~/.plan2code/overviews/ and it wrote there.
+- Noted: 2026-12-07, implement-review
+
+### Before sending a key to an iframe in Playwright, click inside the frame: locator('body').press() alone leaves the keyboard in the outer page.
+- Kind: how-it-works
+- About: scripts/capture-app-shots.mjs
+- Why: The app screenshot script's Escape never reached the dashboard frame until a click went first.
+- Noted: 2026-12-08, quick-task
+
+### Every question card already has an attach row in its notes area, so a page test for the row under a text box must select .attach-row.is-under, not .attach-row.
+- Kind: how-it-works
+- About: src/web-console/public/screens/cards.js
+- Noted: 2026-12-06, quick-task
+
 ### In a page test, stub a console route with a regex such as /\/overviews\?/, never a glob like **/overviews*: the glob also catches the page module overviews.js and the page stops loading.
 - Kind: correction
 - About: scripts/page-test-helpers.mjs
@@ -39,6 +56,11 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - Kind: command
 - About: scripts/test-web-console-page-session.mjs
 - Noted: 2026-11-17, implement-review, checked 2026-12-08
+
+### skillPath() reads ~/.agents/skills/ only in an installed console, so a test that a name never reaches the store runs skills/_console/<version>/console.mjs with HOME and USERPROFILE at a temp home.
+- Kind: how-it-works
+- About: src/web-console/cmd-post-wait.mjs
+- Noted: 2026-12-13, implement-review
 
 ### textOf() in page-test-helpers.mjs reads innerText, so a heading styled text-transform: uppercase (such as .dash-group-title) reads in capitals; compare its textContent() for the words as written.
 - Kind: how-it-works

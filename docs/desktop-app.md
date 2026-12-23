@@ -382,6 +382,13 @@ New Session keeps the same choice. Started from `plan2code`, the app skips the c
 the launcher's own permission question instead. Work in a folder you are happy for the agent to change, and keep it under
 version control.
 
+## XSI (experimental)
+
+XSI is a separate optional program that runs your agent on your projects on a schedule, with nobody
+watching. The app and XSI work side by side: a turn of XSI waits while an Implementation Loop or a Review
+Loop is running on the same project, and if XSI is working on the project when you start
+either loop, the app says so before it begins. Setting it up, judging runs and removing it: [xsi.md](xsi.md).
+
 ## Remove it
 
 Choose **Uninstall** in the installer menu: it removes the app with everything else Plan2Code

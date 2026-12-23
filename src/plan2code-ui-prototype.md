@@ -19,7 +19,7 @@ When this file is `references/ui-prototype.md` inside Pathfinder, Plan, Revise p
 - `<S>` is the host's `scripts/` folder (`../scripts/` from this file); the references below are the files beside this one.
 - Skip Interface (use the host's console session, or its terminal), Project Context's `AGENTS.md` read (the host has done it) and Step 7's folder list.
 - On the console, read `<D>/notes/ui-prototype.md` once for its cards (the host's `<D>`); its finish is the host's, not yours.
-- A save goes into the host's spec folder. Quick Task has none: it saves only when the person asks, and then offers the folder list.
+- A save goes into the host's spec folder. Quick Task has none: it saves only when the person asks, and then offers the folder list; started from its Prototype it first, the name it hands over is the prototype's name and its folder: Step 4.1 uses it, Step 7 asks neither where nor the name, and the save goes into `specs/<name>/`.
 - When the person picks Done, or after a save, return to the host at the step that made the offer, handing it the read-back of the block and, when saved, the two paths (`html`, `md`). The host records the choice in its own place.
 
 ## Project Context

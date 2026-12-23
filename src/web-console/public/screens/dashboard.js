@@ -13,6 +13,8 @@ import {
   learningBusyNow,
   LEARNING_BUSY_MS,
   learningBusyLimit,
+  lessonsWorking,
+  LESSONS_WORKING,
 } from "../selectors.js";
 import { whenTitle, whenWords } from "../labels.js";
 import { hooks, page, redraw, saveNow } from "../state.js";
@@ -556,6 +558,8 @@ function hideUnavailableToggle() {
    no send — so it costs nothing to change your mind. */
 function renderSpecPicker(specs) {
   const sel = selSpec();
+  // Read once: every spec's delete locks while the Learning banner works.
+  const locked = lessonsWorking();
   const handoffs = handoffList();
   const pickedHandoff = selHandoff();
   const box = el("section", "spec-pick");
@@ -609,7 +613,8 @@ function renderSpecPicker(specs) {
       del.type = "button";
       del.title = `Delete ${spec.dir}/`;
       del.setAttribute("aria-label", `Delete the spec ${spec.name}`);
-      del.disabled = deleting || Boolean(page.local.deleting) || page.gone || page.pendingResult || Boolean(page.local.launching);
+      del.disabled = deleting || Boolean(page.local.deleting) || page.gone || page.pendingResult || Boolean(page.local.launching) || locked;
+      if (locked) del.title = LESSONS_WORKING;
       del.addEventListener("click", () => openDeleteConfirm(spec));
       wrap.appendChild(del);
     }
@@ -664,11 +669,13 @@ function renderHandoffPreview(h) {
     box.appendChild(el("p", "handoff-preview-label", "Next task"));
     box.appendChild(el("p", "handoff-preview-next", h.next));
   }
-  const busy = Boolean(page.local.launching || page.local.deleting) || page.gone || page.pendingResult;
+  const working = lessonsWorking();
+  const busy = Boolean(page.local.launching || page.local.deleting) || page.gone || page.pendingResult || working;
   const actions = el("div", "handoff-preview-actions");
   const go = el("button", "btn primary", "Pick it up here");
   go.type = "button";
   go.disabled = busy;
+  if (working) go.title = LESSONS_WORKING;
   go.addEventListener("click", () => pickUpHandoff(h));
   const read = el("button", "btn", "Read it all");
   read.type = "button";
@@ -687,6 +694,7 @@ function renderHandoffPreview(h) {
   const del = el("button", "btn danger", "Delete");
   del.type = "button";
   del.disabled = busy;
+  if (working) del.title = LESSONS_WORKING;
   del.addEventListener("click", () => openHandoffDelete(h));
   actions.append(go, read, copy, del);
   box.appendChild(actions);
@@ -724,7 +732,7 @@ async function copyHandoffText(text, id, label) {
 // CLI reads the stored skill and spec, marks the handoff used and falls back
 // to Quick Task if either is gone.
 async function pickUpHandoff(h) {
-  if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
+  if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish() || lessonsWorking()) return;
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(h.spec || "");
   try {
@@ -781,8 +789,10 @@ function dashCard(entry, menu) {
     "dash-card" + (presentation.recommended ? " is-suggested" : "") + (going ? " is-going" : "")
   );
   b.type = "button";
-  b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || loopDriving() || !presentation.on;
+  const locked = lessonsWorking();
+  b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || loopDriving() || locked || !presentation.on;
   if (!presentation.on && presentation.reason) b.title = presentation.reason;
+  else if (locked) b.title = LESSONS_WORKING;
 
   const head = el("span", "dash-card-head");
   head.appendChild(el("span", "pill is-neutral is-caps dash-chip", entry.chip));
@@ -832,8 +842,10 @@ function localCard(entry) {
   const going = Boolean(page.local.launching) && page.local.launching.local === entry.dir;
   const b = el("button", "dash-card" + (going ? " is-going" : ""));
   b.type = "button";
-  b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || loopDriving();
-  if (entry.fullBlurb) b.title = entry.fullBlurb;
+  const locked = lessonsWorking();
+  b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || loopDriving() || locked;
+  if (locked) b.title = LESSONS_WORKING;
+  else if (entry.fullBlurb) b.title = entry.fullBlurb;
   b.appendChild(cardTitle(entry));
   b.appendChild(el("span", "dash-card-blurb", entry.blurb));
   const foot = el("span", "dash-card-foot");
@@ -1215,7 +1227,9 @@ export function renderConfirm(main, entry) {
   const actions = el("div", "confirm-actions");
   const start = el("button", "btn primary", "Start " + entry.title);
   start.type = "button";
-  start.disabled = page.gone || page.pendingResult;
+  const locked = lessonsWorking();
+  start.disabled = page.gone || page.pendingResult || locked;
+  if (locked) start.title = LESSONS_WORKING;
   start.addEventListener("click", () => {
     if (!looping()) return launchSkill(launchVariant(entry, Boolean(review) && review.checked));
     if (entry.loop === "plan2code-loop") hooks.openLoopSetup(selSpec());
@@ -1290,7 +1304,7 @@ function localInputBox(entry) {
 // marks the action as being about the session, and it reaches the agent
 // through the same wait loop. The dashboard reads `skill` off it.
 export async function launchSkill(entry) {
-  if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish()) return;
+  if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish() || lessonsWorking()) return;
   const target = entry.local ? null : launchTarget(entry, selSpec());
   // The card was clickable, so this should never fire — but a spec picked in
   // one tab could have shifted the ground under a stale render in another.
@@ -1402,7 +1416,7 @@ let deleteWarnDefault = null;
 // A handoff's Delete reuses the same dialog in one step: no name to type, and
 // the warning says where the file lives instead of what git does not track.
 function openHandoffDelete(h) {
-  if (page.gone || page.pendingResult || page.local.launching || page.local.deleting) return;
+  if (page.gone || page.pendingResult || page.local.launching || page.local.deleting || lessonsWorking()) return;
   deleteTarget = { handoff: h };
   $("delete-title").textContent = "Delete this handoff?";
   $("delete-blurb").textContent = "This handoff will be deleted from ~/.plan2code/handoffs/.";
@@ -1431,7 +1445,7 @@ function openHandoffDelete(h) {
 }
 
 function openDeleteConfirm(spec) {
-  if (!isDeletableSpecDir(spec.dir) || page.gone || page.pendingResult || page.local.launching || page.local.deleting) return;
+  if (!isDeletableSpecDir(spec.dir) || page.gone || page.pendingResult || page.local.launching || page.local.deleting || lessonsWorking()) return;
   deleteTarget = spec;
   // A finished spec (a fixed bug, a done upgrade): one confirm, and a warning that says so.
   const fixed = Boolean(stateFor(spec.state)?.finished);

@@ -561,6 +561,25 @@ test("release workflow: synthetic-ref publication is the publish job's last step
   assert.doesNotMatch(code, /git push/, "the publisher does the only push");
 });
 
+test("release workflow: a trial run (dry_run) skips publish whole and stops publish-xsi before its upload", () => {
+  const { yml } = publishSteps();
+  const input = yml.slice(yml.indexOf("\n      dry_run:\n"), yml.indexOf("\n  release:\n"));
+  assert.match(input, /type: boolean/, "dry_run is a manual-run input");
+  assert.match(input, /default: false/, "a real release is the default");
+  // The job that makes the tag, the release and the install refs is gated as a whole, never step by step.
+  const publishHead = yml.slice(yml.indexOf("\n  publish:\n"), yml.indexOf("\n    steps:\n", yml.indexOf("\n  publish:\n")));
+  assert.match(publishHead, /\n    if: \$\{\{ !inputs\.dry_run \}\}\n/, "publish does not run in a trial run");
+  const xsi = yml.slice(yml.indexOf("\n  publish-xsi:\n"), yml.indexOf("\n  publish:\n"));
+  assert.match(xsi, /needs: \[build-xsi, publish\]/);
+  assert.match(xsi, /needs\.build-xsi\.result == 'success'/, "publish-xsi still needs its builds");
+  assert.match(xsi, /needs\.publish\.result == 'success' \|\| \(inputs\.dry_run && needs\.publish\.result == 'skipped'\)/, "a skipped publish lets publish-xsi through only in a trial run");
+  const upload = xsi.split("\n      - ").find((step) => /gh release upload/.test(step));
+  assert.ok(upload, "publish-xsi has its upload step");
+  assert.match(upload, /\n        if: \$\{\{ !inputs\.dry_run \}\}\n/, "the upload is skipped in a trial run");
+  const writes = yml.split("\n").filter((line) => !/^\s*#/.test(line) && /gh release (create|upload|edit)|publish-install-refs\.mjs/.test(line));
+  assert.equal(writes.length, 5, "every line that writes to GitHub is one this test knows about");
+});
+
 test("an older or equal release never moves the release branch back, unless --allow-older says so", (t) => {
   const fx = createSource();
   t.after(fx.cleanup);

@@ -13,6 +13,10 @@ use serde::Serialize;
 
 /// How long `run_update` lets the installer run before giving up on it.
 pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
+/// How much longer it may take when the person chose to update after XSI's run: the installer
+/// waits for the run to end first. A run is cut off after 6 hours of work by default, and a
+/// cut-off one may wait up to 24 hours to carry on, so a day covers it.
+pub const XSI_AFTER_RUN_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct VersionStatus {
@@ -222,14 +226,61 @@ pub enum UpdateTarget<'a> {
     Newest,
 }
 
+/// The person's answer to XSI's question while a run is going (Task 14.11): update after the
+/// run (XSI starts no new turns and quits when it ends, then the update goes ahead) or now (the
+/// run is cut off and carries on later from its last finished step). Passed on as
+/// `--xsi after|now`; with no run going there is no answer and no flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XsiAnswer {
+    After,
+    Now,
+}
+
+impl XsiAnswer {
+    /// `after` or `now`, exactly; any other word is no answer.
+    pub fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "after" => Some(Self::After),
+            "now" => Some(Self::Now),
+            _ => None,
+        }
+    }
+
+    /// The word the launcher's `--xsi` takes.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::After => "after",
+            Self::Now => "now",
+        }
+    }
+}
+
 /// The launcher's arguments after its script path for `target`.
 pub fn update_args(target: UpdateTarget) -> Vec<String> {
+    update_args_answering(target, None)
+}
+
+/// [`update_args`], with `--xsi after|now` at the end when there is an answer to XSI's question.
+/// Without one the arguments are exactly [`update_args`]'s.
+pub fn update_args_answering(target: UpdateTarget, xsi: Option<XsiAnswer>) -> Vec<String> {
     let mut args = vec!["update".to_string()];
     if let UpdateTarget::Pinned(version) = target {
         args.push("--tag".to_string());
         args.push(format!("v{version}"));
     }
+    if let Some(answer) = xsi {
+        args.push("--xsi".to_string());
+        args.push(answer.word().to_string());
+    }
     args
+}
+
+// The whole time an update may take: longer only when it first waits for XSI's run.
+fn update_timeout(xsi: Option<XsiAnswer>) -> Duration {
+    match xsi {
+        Some(XsiAnswer::After) => UPDATE_TIMEOUT + XSI_AFTER_RUN_WAIT,
+        _ => UPDATE_TIMEOUT,
+    }
 }
 
 /// Run the existing installer's update (`plan2code update`, through the launcher's own copy),
@@ -242,10 +293,34 @@ pub fn run_update(app_version: &str, on_line: impl FnMut(&str)) -> Result<String
     run_update_within(app_version, UPDATE_TIMEOUT, on_line)
 }
 
+/// [`run_update`] with the person's answer to XSI's question, passed on as `--xsi`. `None` runs
+/// exactly what [`run_update`] runs.
+pub fn run_update_answering(
+    app_version: &str,
+    xsi: Option<XsiAnswer>,
+    on_line: impl FnMut(&str),
+) -> Result<String, String> {
+    run_installer(
+        UpdateTarget::Pinned(app_version),
+        xsi,
+        update_timeout(xsi),
+        on_line,
+    )
+}
+
 /// "Update and restart"'s install: the same installer and progress readout, unpinned, so the
 /// launcher installs the newest release (the newest-tag rule of `plan2code update`).
 pub fn run_update_newest(on_line: impl FnMut(&str)) -> Result<String, String> {
-    run_installer(UpdateTarget::Newest, UPDATE_TIMEOUT, on_line)
+    run_update_newest_answering(None, on_line)
+}
+
+/// [`run_update_newest`] with the person's answer to XSI's question, passed on as `--xsi`.
+/// `None` runs exactly what [`run_update_newest`] runs.
+pub fn run_update_newest_answering(
+    xsi: Option<XsiAnswer>,
+    on_line: impl FnMut(&str),
+) -> Result<String, String> {
+    run_installer(UpdateTarget::Newest, xsi, update_timeout(xsi), on_line)
 }
 
 /// `run_update`, with the timeout as a parameter so a test can use a short one instead of
@@ -255,11 +330,12 @@ fn run_update_within(
     timeout: Duration,
     on_line: impl FnMut(&str),
 ) -> Result<String, String> {
-    run_installer(UpdateTarget::Pinned(app_version), timeout, on_line)
+    run_installer(UpdateTarget::Pinned(app_version), None, timeout, on_line)
 }
 
 fn run_installer(
     target: UpdateTarget,
+    xsi: Option<XsiAnswer>,
     timeout: Duration,
     mut on_line: impl FnMut(&str),
 ) -> Result<String, String> {
@@ -279,7 +355,7 @@ fn run_installer(
     command.env("PATH", crate::node_check::resolved_path());
     command
         .arg(&launcher)
-        .args(update_args(target))
+        .args(update_args_answering(target, xsi))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -509,6 +585,64 @@ mod tests {
             vec!["update", "--tag", "v3.1.0"]
         );
         assert_eq!(update_args(UpdateTarget::Newest), vec!["update"]);
+    }
+
+    #[test]
+    fn an_xsi_answer_adds_its_flag_last_and_no_answer_adds_nothing() {
+        assert_eq!(
+            update_args_answering(UpdateTarget::Pinned("3.1.0"), Some(XsiAnswer::After)),
+            vec!["update", "--tag", "v3.1.0", "--xsi", "after"]
+        );
+        assert_eq!(
+            update_args_answering(UpdateTarget::Newest, Some(XsiAnswer::Now)),
+            vec!["update", "--xsi", "now"]
+        );
+        for target in [UpdateTarget::Pinned("3.1.0"), UpdateTarget::Newest] {
+            assert_eq!(update_args_answering(target, None), update_args(target));
+        }
+    }
+
+    #[test]
+    fn only_after_and_now_are_an_xsi_answer() {
+        assert_eq!(XsiAnswer::from_word("after"), Some(XsiAnswer::After));
+        assert_eq!(XsiAnswer::from_word("now"), Some(XsiAnswer::Now));
+        for word in ["", "After", "NOW", " now", "later", "after "] {
+            assert_eq!(XsiAnswer::from_word(word), None, "{word:?}");
+        }
+        assert_eq!(XsiAnswer::After.word(), "after");
+        assert_eq!(XsiAnswer::Now.word(), "now");
+    }
+
+    #[test]
+    fn only_after_the_run_waits_longer_than_an_update_may_take() {
+        assert_eq!(update_timeout(None), UPDATE_TIMEOUT);
+        assert_eq!(update_timeout(Some(XsiAnswer::Now)), UPDATE_TIMEOUT);
+        assert_eq!(
+            update_timeout(Some(XsiAnswer::After)),
+            UPDATE_TIMEOUT + XSI_AFTER_RUN_WAIT
+        );
+    }
+
+    #[test]
+    fn the_installer_gets_the_xsi_answer_after_the_tag() {
+        let echo = "console.log(process.argv.slice(2).join(' '));";
+        let pinned = with_fake_launcher("xsi-pinned", echo, || {
+            run_installer(
+                UpdateTarget::Pinned("9.9.9"),
+                Some(XsiAnswer::After),
+                Duration::from_secs(60),
+                |_| {},
+            )
+        });
+        assert_eq!(pinned, Ok("update --tag v9.9.9 --xsi after".to_string()));
+        let newest = with_fake_launcher("xsi-newest", echo, || {
+            run_update_newest_answering(Some(XsiAnswer::Now), |_| {})
+        });
+        assert_eq!(newest, Ok("update --xsi now".to_string()));
+        let none = with_fake_launcher("xsi-none", echo, || {
+            run_update_newest_answering(None, |_| {})
+        });
+        assert_eq!(none, Ok("update".to_string()));
     }
 
     #[test]
