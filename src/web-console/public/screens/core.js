@@ -2067,15 +2067,17 @@ function paintMain(main) {
   // question will appear" is true of a pause between questions and false of
   // an ending, and until there was a way to tell the two apart the page said
   // it in both. The ending has its own page now, reached from the rail.
-  if (!finish() && !myTurn().length && !stagedCount()) {
+  // None while the agent is not running or the page is not connected either:
+  // the status line says so, and "On it!" beside it would be untrue.
+  if (betweenQuestions() && !agentAdrift() && !page.gone) {
     const lull = el("div", "callout is-info card-note card-lead");
     lull.appendChild(el("p", "note-kicker", "All caught up"));
-    lull.appendChild(el("h3", "note-title", "Nothing needs you right now"));
+    lull.appendChild(el("h3", "note-title", "On it! We'll let you know when we need your help"));
     lull.appendChild(
       el(
         "p",
         null,
-        "Plan2Code has everything it asked for. Leave this tab open: the next question will appear here on its own."
+        "You're all set for now. Leave this tab open: the next question will appear here on its own."
       )
     );
     // Between questions in a build, the answer to "what now?" is what it is
@@ -2093,6 +2095,10 @@ function paintMain(main) {
   const pager = buildPager(item);
   if (pager) main.appendChild(pager);
 }
+
+// A card on show, nothing open and nothing waiting to be sent, in a session
+// still going. Never the dashboard, whose menu is not a card.
+const betweenQuestions = () => !isDashboard() && asked().length > 0 && !finish() && !myTurn().length && !stagedCount();
 
 export function renderFooter() {
   // The dashboard has no Send: a card click is the answer and it goes on its
@@ -2877,6 +2883,8 @@ export function startClock() {
       if (page.S) {
         renderFooter();
         renderStopControls();
+        // The waiting note on the card comes and goes with the agent.
+        if (page.view === "questions" && betweenQuestions()) render();
       }
     }
     // Crossing the working grace period is the same kind of quiet change: the

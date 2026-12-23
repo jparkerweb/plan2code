@@ -114,8 +114,8 @@ function renderCloseGuide(shape, fin = {}) {
       "safe",
       "Safe to close",
       page.inApp
-        ? "This window is only a view: whatever this session wrote is on disk, and nothing here needs you."
-        : "This tab is only a window: whatever this session wrote is on disk, and nothing here needs you.",
+        ? "This window is only a view: whatever this session wrote is safely on disk, so you're free to go."
+        : "This tab is only a window: whatever this session wrote is safely on disk, so you're free to go.",
     ],
     [
       "fresh",
@@ -612,7 +612,7 @@ export function renderHandoff(fin) {
       "p",
       "handoff-close",
       !ended && reviewPending() === "open"
-        ? "The review is optional. Skip it and nothing else here needs you."
+        ? "The review is optional. Skip it if you like: you're all set here."
         : "That is everything on this page."
     )
   );

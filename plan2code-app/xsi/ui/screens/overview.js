@@ -134,7 +134,7 @@ export function overviewScreen(app) {
       { className: 'card stack', id: 'needs', 'aria-label': 'What needs you' },
       h('h2', {}, 'What needs you'),
       needs.length === 0
-        ? h('p', { className: 'mut' }, 'Nothing needs you.')
+        ? h('p', { className: 'mut' }, "You're all caught up.")
         : h(
             'ul',
             {},

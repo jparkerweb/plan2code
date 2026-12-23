@@ -103,7 +103,7 @@ function standIn(setup) {
     leftovers: [{ idea: "Sort the list", goal: "Readable", reason: "Not now", run: 10 }],
   };
   const kept = [9, 8].map((run) => ({ run, kind: run === 9 ? "Set aside" : "Rejected", reason: "Too large", idea: `Idea ${run}`, size: run * 1048576, canTryAgain: true, canPutBack: run === 8, hasSpec: true }));
-  const project = (name) => ({ name, settings, missing: [], test: null, keepsServices: false, running: false, firstRun: null, goalsHint: null, passedOver: [] });
+  const project = (name) => ({ name, settings, missing: [], test: null, keepsServices: false, running: false, firstRun: null, goalsHint: null, passedOver: [], waiting: ["Run 14: Name the failed file"] });
   const commands = {
     state: () => ({ projects: world.projects.map(project), problems: [], startAtSignIn: false, askedAboutSignIn: true, update: world.update ?? null }),
     agent_list: () => [],
@@ -134,10 +134,10 @@ function standIn(setup) {
     },
     stop_run: () => (world.stopped = true),
     answer_stop: () => null,
-    judge: () => (world.judged ? { ...judge, waiting: false, status: "Approved." } : judge),
+    judge: () => (world.judged ? { ...judge, waiting: false, status: "Approved." } : { ...judge, otherRuns: world.otherRuns ?? judge.otherRuns }),
     changes: () => [{ path: "src/<img src=x>.js", status: "modified", added: 1, removed: 1 }],
     file_diff: () => "diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1 +1 @@\n-old line\n+new line\n",
-    approval_plan: ({ runs }) => ({ runs, branch: "XSI-approved", needs: [], mainNote: null }),
+    approval_plan: ({ runs }) => ({ runs, branch: "XSI-approved", needs: world.needsRun && !runs.includes(world.needsRun) ? [{ run: 14, needs: [world.needsRun] }] : [], mainNote: null }),
     suggest_release: ({ runs }) => ({ plan: { runs, branch: "XSI-approved", needs: [], mainNote: null }, version: "2.1.0", change: "minor", breaks: true, why: "A new message.", release: { token: runs.length } }),
     approve_runs: ({ branch, version }) => {
       world.judged = true;
@@ -159,7 +159,7 @@ function standIn(setup) {
     save_app_settings: () => null,
     remove_project: () => {
       world.projects = [];
-      return { keptBytes: 3 * 1048576 };
+      return { keptBytes: 3 * 1048576, keptRuns: ["refs/xsi/kiln/runs/14/removed"] };
     },
     delete_project_data: () => null,
     rebuild_copy: () => "The copy was rebuilt.",
@@ -218,7 +218,7 @@ async function judging(setup) {
 
 test("with nothing waiting the overview says so, and pauses and resumes", { skip }, async () => {
   const { page, errors } = await open();
-  await page.getByText("Nothing needs you.").waitFor();
+  await page.getByText("You're all caught up.").waitFor();
   await page.getByText("Next turn: Today at 2:00 PM").waitFor();
   await page.click("#pause");
   await page.click("#pause-hours-go");
@@ -342,6 +342,43 @@ test("two runs are approved with another version typed, which a reload keeps", {
   await done(page, errors);
 });
 
+test("a run judged since it was ticked is left out of the approval", { skip }, async () => {
+  const { page, errors } = await judging();
+  await page.click("#approve");
+  await page.check("#also-12");
+  await page.waitForFunction(() => window.world.calls.some(([c, a]) => c === "suggest_release" && a.runs.length === 2));
+  await page.click("#approve-close");
+  // Run 12 is rejected: it has no box any more.
+  await page.evaluate(() => { window.world.otherRuns = []; });
+  await changed(page);
+  await page.click("#approve");
+  await page.locator("#approve-go").waitFor();
+  assert.equal(await page.locator("#also-12").count(), 0);
+  await page.waitForFunction(() => !document.querySelector("#approve-go")?.disabled);
+  await page.click("#approve-go");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "approve_runs"));
+  assert.deepEqual((await calls(page, "approve_runs"))[0].runs, [14]);
+  await done(page, errors);
+});
+
+test("a run that needs an approved one gets a box for it", { skip }, async () => {
+  const { page, errors } = await judging();
+  await page.evaluate(() => { Object.assign(window.world, { needsRun: 11, otherRuns: [{ run: 11, idea: "Base idea", approved: true }, { run: 10, idea: "Not needed", approved: true }] }); });
+  await changed(page);
+  await page.click("#approve");
+  await page.getByText("Run 14 needs run 11: tick it too.").waitFor();
+  await page.getByText("Include run 11 again (approved already, not in main yet): Base idea").waitFor();
+  assert.equal(await page.locator("#also-10").count(), 0);
+  assert.equal(await page.isDisabled("#approve-go"), true);
+  await page.check("#also-11");
+  await page.waitForFunction(() => !document.querySelector("#approve-go")?.disabled);
+  assert.equal(await page.isChecked("#also-11"), true);
+  await page.click("#approve-go");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "approve_runs"));
+  assert.deepEqual((await calls(page, "approve_runs"))[0].runs, [11, 14]);
+  await done(page, errors);
+});
+
 test("Reject names the newer runs and says that skipping means never again", { skip }, async () => {
   const { page, errors } = await judging();
   await page.click("#reject");
@@ -407,6 +444,12 @@ test("settings, quitting, and removing a project with No first", { skip }, async
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => window.world.calls.some(([c]) => c === "quit"));
   assert.deepEqual(await calls(page, "quit"), [{ how: "cancel" }]);
+  // No run, but an approval or a repair is at work.
+  await emit(page, "xsi-ask-quit", { run: false });
+  await page.getByText("XSI is still working on something you asked for.").waitFor();
+  await page.click("#quit-when-done");
+  await page.waitForFunction(() => window.world.calls.filter(([c]) => c === "quit").length === 2);
+  assert.deepEqual((await calls(page, "quit"))[1], { how: "when-done" });
 
   await page.click("#open-kiln");
   await page.getByText("brings no changelog entries").waitFor();
@@ -414,7 +457,9 @@ test("settings, quitting, and removing a project with No first", { skip }, async
   await page.click("#rebuild-copy");
   await page.getByText("The copy was rebuilt.").waitFor();
   await page.click("#remove-project");
+  await page.getByText("Runs waiting for you leave XSI for good, also when you add the project again: Run 14: Name the failed file.").waitFor();
   await page.click("#confirm-yes");
+  await page.getByText("The commits of its waiting runs are kept under refs/xsi/kiln/runs/14/removed.").waitFor();
   await page.getByText("Also delete its saved specs and log (3.0 MB)?").waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), "confirm-no");
   await page.keyboard.press("Enter");

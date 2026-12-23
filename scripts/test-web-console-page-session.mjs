@@ -566,6 +566,30 @@ test("under the app, the not running line's continue is a button that asks the a
   assert.ok(await press.isDisabled(), "held off, so a double press does not type it twice");
 });
 
+test("the waiting note goes away while Plan2Code is not running, and comes back with it", async (t) => {
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    clock: true,
+    payload: {
+      items: [{ id: "q1", kind: "choice", title: "Export format", body: "Which format?", options: [{ text: "CSV" }, { text: "JSON" }], status: "answered", answer: { k: "A" } }],
+      agent: { status: "waiting" },
+    },
+  });
+  const note = s.page.locator("#main .card-lead");
+  await note.waitFor();
+  assert.match(await textOf(note), /On it! We'll let you know when we need your help/);
+  assert.doesNotMatch(await textOf(note), /your answers/, "a loop may have answered, so it thanks nobody");
+
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code is not running right now\./);
+  await note.waitFor({ state: "detached" });
+
+  await s.page.clock.setSystemTime(Date.now());
+  s.post({ agent: { status: "waiting" } });
+  await note.waitFor();
+});
+
 // The app's word on its terminal panel, from a real window standing in as the
 // parent (onAppMessage hears the parent only). Keeps FAKE_APP_FRAME's record.
 async function tellTerminal(s, collapsed) {
