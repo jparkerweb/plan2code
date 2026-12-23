@@ -122,7 +122,7 @@ The easy way in is the dashboard: type `/plan2code` in your agent, or run `plan2
 - **Local skills.** When your repository keeps skills of its own, in `.claude/skills/` or `.agents/skills/`, a **Local skills** group comes last on the dashboard and at the bottom of the left rail, one card per skill (a name found in both folders shows once; a skill marked `user-invocable: false` is left out). Its **Start** pane has an optional **Starting input** box: what you type there reaches the skill as if typed after its command. A local skill always runs as your repository's own, even when it shares a name with a Plan2Code skill, and runs on the page: its questions come as cards. When it asks for a password, token or key, the page tells you to type it in the terminal, and it never appears on the page. Only the repository's folders are read: skills installed for your whole machine (your home folder's skills) are not listed. Stopped with a handoff, a local skill is picked up in Quick task with the note, since a handoff cannot find the skill's folder again.
 - **Specs and their states.** The picker at the top chooses the spec. A diagnosed bug reads *Bug diagnosed* (Quick task suggested, Plan lit), then *Bug fixed* once Quick task has fixed it; a held-back upgrade from Update dependencies reads *Upgrade ready*, then *Upgrade done*. A finished one can be archived, or deleted from its chip. The delete dialog's **Folder** value is a link that shows that folder in File Explorer, Finder or your file manager.
 - **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below), by the Handoff skill, and by the desktop app's **New Session** when you pick **With a handoff** in its confirm.
-- **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete; outside a repository it offers to start one. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
+- **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete (**Commit and push** is the exception: pressing it is the yes). Its Save step is a form with the commit message, where to commit, your files and an **Add to .gitignore** box on each new one; after **Commit it now** the suggested message and its files are waiting there, ready to change. Outside a repository it offers to start one. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
 - **Learning.** A row shows *Not set up*, *Off*, *On* or *Paused for you*; **Pause for me** pauses it for you alone. A banner offers **Review** while lessons are waiting. Before you see them, each waiting lesson is checked against the code by a separate reader, and the card shows any Doubt or Fail with its reason (and, where it helps, a better wording to use); you still decide. The lessons reader shows how often each lesson was followed. **More, Tidy up lessons** (and a banner nudge once general lessons reach 22 of 25, or an area file 30) has the agent propose merges, rewords, retires and moves, one change each, checked like any lesson and applied only on your **Apply**. Kept lessons go to `.plan2code/lessons/` in the project; waiting lessons and your pause stay on this machine, and nothing is committed for you.
 - **Planny wakes up.** A fresh dashboard starts with him asleep; click to wake him (**Skip** or Escape skips it, and reduced motion shows the awake dashboard at once).
 
@@ -329,8 +329,8 @@ working in.
   Markdown (saved as the tab's `note.md`, up to 1 MB).
 - **Pictures beside it.** Paste a screenshot, drop files on the dialog or press
   **Add picture**: each becomes a thumbnail in a strip under the text (up to 200
-  per tab). Click one for a full-screen preview (arrow keys step through, Esc
-  closes); its **X** asks before it deletes.
+  per tab). Click one for a full-screen preview (arrow keys step through; Esc or a
+  click off the picture closes); its **X** asks before it deletes.
 - **It saves itself**, about a second after you stop typing, when you close the
   dialog and before you switch tabs. If a tab's text cannot be saved, switching
   is refused ("Not saved yet, so staying on this tab") rather than losing it.
@@ -487,7 +487,8 @@ conversation, as a dashboard card would. It disappears once the session meter is
 red, when a fresh conversation is the better choice. A finished Quick task or
 Finalize that ends on a commit can also offer **Update CHANGELOG first**, beside
 **Commit it now**: it opens Changelog right there, and Changelog's yes to
-*Commit this now?* carries on to Git.
+*Commit this now?* carries on to Git. Either way, the suggested message and
+its files wait in the Save step, ready to change.
 
 The first two also carry a **Back to the dashboard** button (beside the next
 step, or as the main button under "All done"). Press it and the same page turns

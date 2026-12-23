@@ -70,6 +70,7 @@
     <link rel="modulepreload" href="app-bridge.js" />
     <link rel="modulepreload" href="git-board.js" />
     <link rel="modulepreload" href="git-board-view.js" />
+    <link rel="modulepreload" href="git-save-view.js" />
     <link rel="modulepreload" href="pr-url.js" />
     <link rel="modulepreload" href="vendor/marked.esm.js" />
     <link rel="modulepreload" href="notepad.js" />
@@ -1696,8 +1697,8 @@
           <li>
             Pictures go in the strip under the text. Paste one, drop one on the
             notebook or press <strong>Add picture</strong>. Click a picture to see
-            it full screen: the arrow keys step through them and
-            <kbd>Esc</kbd> closes it. The <strong>×</strong> on a picture asks
+            it full screen: the arrow keys step through them, and
+            <kbd>Esc</kbd> or a click off the picture closes it. The <strong>×</strong> on a picture asks
             before it deletes it.
           </li>
           <li>
@@ -2894,14 +2895,39 @@
             it: Commit, Push, Publish, Open pull request, and so on.
           </li>
           <li>
-            On the Save stop it lists your changed files with their ticks, so you
-            pick and commit in one place. On the default branch its button is
-            <strong>Start a branch and commit</strong>, with
-            <strong>Commit on ‹branch›</strong> as the quieter choice.
+            On the Save stop it is a form: the commit message, where to commit,
+            the buttons and your changed files with their ticks. Leave the
+            message empty and Plan2Code drafts one for you to agree to.
           </li>
           <li>
-            Held-back files never count toward the next step. The board offers
-            to add them to <code>.gitignore</code> instead.
+            <strong>Commit to</strong> has up to three choices: <strong>A new
+            branch</strong>, the branch you are on, or <strong>Another
+            branch</strong> (shown when you have another local branch). A new
+            branch is preset on the default branch, the branch you are on
+            everywhere else. On a detached HEAD only a new branch is offered,
+            and before the first commit there is no choice to make.
+          </li>
+          <li>
+            With a message filled in, <strong>Commit</strong> and, with a
+            remote, <strong>Commit and push</strong> run as you press them: the
+            press is your yes. A held-back file you ticked is still asked about
+            first.
+          </li>
+          <li>
+            When a finished skill hands you here, its suggested message is filled
+            in, with your files in two groups: <strong>Suggested files</strong>,
+            already ticked, and <strong>Other changes</strong>, left out unless
+            you tick them.
+          </li>
+          <li>
+            Every file and folder git does not track yet has its own
+            <strong>Add to .gitignore</strong> box on its row.
+          </li>
+          <li>
+            Held-back files never count toward the next step. For one git does
+            not track yet, the board offers to add it to <code>.gitignore</code>
+            instead. A new folder with such a file inside starts unticked, and
+            only the whole folder can be ignored from here.
           </li>
           <li>
             When the remotes were last checked over an hour ago, it says
@@ -2913,9 +2939,10 @@
             remote.
           </li>
           <li>
-            Push, Publish, Delete and Clean up always show exactly what will
-            happen and wait for your yes. Nothing is ever force-pushed, and a
-            remote branch is never deleted.
+            Push, Publish, Delete and Clean up show exactly what will happen and
+            wait for your yes. <strong>Commit and push</strong> is the one
+            exception: it pushes straight after the commit. Nothing is ever
+            force-pushed, and a remote branch is never deleted.
           </li>
         </ul>
         <h4>Moving between tabs</h4>
@@ -2934,7 +2961,15 @@
             folds, so nothing queues up behind the running command.
           </li>
           <li>What is running shows in the task card.</li>
-          <li>Plan2Code's questions appear under the path.</li>
+          <li>
+            Plan2Code's questions appear under the path. While one waits, the
+            card says <strong>Answer the question above to use this.</strong>
+          </li>
+          <li>
+            A commit that fails keeps the form: your message, branch choice and
+            ticks are still there. If the branch was already made or switched
+            to, the form shows it as the branch you are on.
+          </li>
           <li>
             When it is done, a result line says what happened, with the commit
             hashes, and the board redraws from the repository as it now stands.
@@ -4048,20 +4083,21 @@
           Highlight color, a card for each theme drawn in that theme's own look, grouped
           <strong>Built-in</strong> then <strong>Yours</strong>. A click applies
           it and saves it at once, with <strong>Undo</strong> for a few seconds.
-          There are forty-eight built-in themes: <strong>Default</strong> (the
+          There are fifty-two built-in themes: <strong>Default</strong> (the
           look you have had all along), <strong>Campfire</strong>,
-          <strong>Arcade</strong>, <strong>Pixel Garden</strong> and forty-four
+          <strong>Arcade</strong>, <strong>Pixel Garden</strong> and forty-eight
           more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord,
           Evergreen, Groove, Mirage, Blueprint and Skyline), nature ones (Meadow, Tidepool, Canopy,
-          Maplewood and Bamboo Grove), cozy ones
+          Maplewood, Bamboo Grove and Harbor Day), cozy ones
           (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber
           Duck,
-          Toadstool, Lo-Fi, Up and Away and Lanterns) and fantasy ones
+          Toadstool, Lo-Fi, Up and Away, Lanterns and Moonlit Apothecary) and fantasy ones
           (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower,
           Alchemist, Crypt, Faerie Ring, Tavern and Old Map) to livelier ones
           (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora,
-          Orbit and Outrun). Fjord, Blueprint, Nightshade, Deep Sea, Outrun and
-          Pixel Garden bring a locked highlight color of their own; every other
+          Orbit, Outrun, South Beach and Sunset Limited). Fjord, Harbor Day,
+          Moonlit Apothecary, South Beach, Sunset Limited, Blueprint,
+          Nightshade, Deep Sea, Outrun and Pixel Garden bring a locked highlight color of their own; every other
           theme starts yours at its own default, and the swatches above can
           still change it. <strong>Mode</strong> (Follow my
           system, Light or Dark) is a separate choice above it. The first time

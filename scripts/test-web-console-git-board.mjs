@@ -16,17 +16,23 @@ import {
   boardPath,
   busyMode,
   cardShowsFiles,
+  commitAction,
+  formSpent, commitLanded,
   commitTicks,
   controlAllowed,
   createSources,
   gitReply,
   nextStep,
   pickTab,
+  readSuggestion,
+  resultText,
+  saveForm,
   tabBadges,
 } from "../src/web-console/public/git-board.js";
 import { drawGitBoard } from "../src/web-console/public/git-board-view.js";
 
 const VIEW_SRC = fs.readFileSync(new URL("../src/web-console/public/git-board-view.js", import.meta.url), "utf8");
+const SAVE_SRC = fs.readFileSync(new URL("../src/web-console/public/git-save-view.js", import.meta.url), "utf8");
 
 const MODES = ["offline", "running", "card", "idle"];
 const ROLES = ["nav", "action", "done"];
@@ -61,7 +67,7 @@ test("git board rules: held-back files never drive the step, and fill an empty s
   assert.equal(held.tab, "changes");
 
   const dirty = step("cp-dirty");
-  assert.equal(dirty.primary.label, "Commit 3 files", "4 changes minus the held-back .env.local");
+  assert.equal(dirty.primary.why, "3 files changed on feature/ABC-12001-export-csv.", "4 changes minus the held-back .env.local");
   assert.equal(dirty.held, "`.env.local` held back");
 
   const two = nextStep({
@@ -70,8 +76,8 @@ test("git board rules: held-back files never drive the step, and fill an empty s
       count: 2,
       heldBack: 2,
       files: [
-        { path: ".env.local", state: "new", risky: true },
-        { path: "dump.sql", state: "new", risky: true },
+        { path: ".env.local", state: "new", untracked: true, risky: true },
+        { path: "dump.sql", state: "new", untracked: true, risky: true },
       ],
       untrackedDirs: [],
     },
@@ -135,11 +141,20 @@ test("git board rules: mid-operation, Fix the files while markers remain, then C
   assert.equal(am.secondary[0].label, "Abort the git am");
 });
 
-test("git board rules: on the default branch, a branch is suggested and committing there is the secondary", () => {
-  const n = step("nb-main-dirty");
-  assert.equal(n.primary.label, "Start a branch for 2 files");
-  assert.equal(n.secondary[0].label, "Commit on main");
-  assert.equal(n.secondary[0].tab, "changes");
+test("git board rules: a Save step that commits is one step, and a push or pull that waits is the quieter one", () => {
+  const main = step("nb-main-dirty");
+  assert.deepEqual([main.primary.op, main.primary.label], ["create-commit", "Save your work"]);
+  assert.notEqual(main.secondary[0].op, "commit", "no second way to commit");
+  const git = STATES["nb-main-dirty"].git;
+  const waiting = (head) => nextStep({ ...git, head: { ...git.head, ...head } }, { now: NOW }).secondary[0].op;
+  assert.equal(waiting({ ahead: 2 }), "push");
+  assert.equal(waiting({ ahead: 2, behind: 1 }), "pull");
+
+  const detached = step("e-detached-dirty");
+  assert.equal(detached.primary.label, "Save your work");
+  assert.equal(detached.primary.why, "You're on commit a1b2c3d, not a branch. Your changes go on a new one.");
+  assert.equal(step("cp-dirty").primary.label, "Save your work");
+  assert.equal(step("e-first-commit").primary.label, "Make the first commit");
 });
 
 test("git board badges: each tab badges what it has waiting", () => {
@@ -295,42 +310,33 @@ function fakeOn() {
     calls,
     send: rec("send"), redraw: rec("redraw"), pickTab: rec("pickTab"), openPanel: rec("openPanel"), toggleTools: rec("toggleTools"),
     closePanel: rec("closePanel"), pickPrHost: rec("pickPrHost"), persist: rec("persist"),
+    setForm: rec("setForm"), setPicks: rec("setPicks"), commit: rec("commit"),
   };
 }
 
-// The Create prompt's fields as openCreate() in app.js seeds them.
-const seedCreate = (git, commit = false) => ({
-  from: createSources(git, commit).preset,
-  type: BRANCH_TYPES[0],
-  description: "",
-  name: null,
-  commit,
-  files: commit ? [...commitTicks(git.changes)] : null,
-  ignore: [],
-});
+// The Create prompt's fields as openCreate() in git-host.js seeds them.
+const seedCreate = (git) => ({ from: createSources(git).preset, type: BRANCH_TYPES[0], description: "", name: null });
 
-// The panels each tab can draw; "create-commit" is the create panel in commit mode, on Changes.
-const PANELS = { changes: [null, "commit", "create-commit"], branches: [null, "create", "cleanup"], sync: [null] };
+// The panels each tab can draw.
+const PANELS = { changes: [null], branches: [null, "create", "cleanup"], sync: [null] };
 
-function draw(id, { mode = "idle", tab = null, panel = null, create = null, tools = false } = {}) {
-  const s = STATES[id];
-  const git = s.git;
+// `save` is what the host holds of the Save form: { form, ticks, ignore }, plus the agent's `board`.
+// `git` and `notice` stand in for the state's own.
+function draw(id, { mode = "idle", tab = null, panel = null, create = null, tools = false, save = {}, git = STATES[id].git, notice = STATES[id].result || null } = {}) {
   const step = nextStep(git, { now: NOW });
-  const badges = tabBadges(git, { now: NOW });
   const board = {
-    tab,
-    tools,
-    panel: panel === "create-commit" ? "create" : panel,
-    create: create || (panel === "create" ? seedCreate(git) : panel === "create-commit" ? seedCreate(git, true) : null),
-    ticks: null, ignore: new Set(), sweep: null, query: "", showAll: false, remoteOpen: null, base: null,
+    tab, tools, panel,
+    create: create || (panel === "create" ? seedCreate(git) : null),
+    sweep: null, query: "", showAll: false, remoteOpen: null, base: null,
   };
   const h = fakeH();
   const on = fakeOn();
+  const form = saveForm(git, save);
   const out = drawGitBoard({
-    git, board, now: NOW, mode, step, badges, notice: s.result || null, activity: s.busy || null,
+    git, board, form, now: NOW, mode, step, badges: tabBadges(git, { now: NOW }), notice, activity: STATES[id].busy || null,
     hasCard: false, offlineReason: "gone", h, on,
   });
-  return { ...out, h, on, board, step };
+  return { ...out, h, on, board, step, form };
 }
 
 function walk(node, out = []) {
@@ -349,6 +355,10 @@ function* everyRender(modes = ["idle", "running", "card", "offline"]) {
   for (const id of Object.keys(STATES)) {
     for (const mode of modes) {
       for (const tab of TAB_IDS) for (const panel of PANELS[tab]) yield { id, mode, tab, panel, r: draw(id, { mode, tab, panel, tools: true }) };
+      // The Save form's other branch, its select on show, and a name that is taken.
+      for (const form of [{ where: "other" }, { where: "new", branchName: "chore/bump-deps" }]) {
+        yield { id, mode, tab: "changes", panel: form.where, r: draw(id, { mode, tab: "changes", tools: true, save: { form } }) };
+      }
     }
   }
 }
@@ -383,21 +393,22 @@ test("git board view: every function of today's board is reachable in the card o
     }
   };
   for (const { r } of everyRender(["idle"])) take(r);
+  take(draw("nb-main-dirty", { save: { form: { where: "other" } } }));
   // A name that is taken offers Switch to it.
   take(draw("cp-dirty", { tools: true, tab: "branches", panel: "create", create: { ...seedCreate(STATES["cp-dirty"].git), name: "main" } }));
 
   // Exact, except the labels that carry a count ("Commit 3 files", "Show all 179").
   const has = (want, prefix = false) => [...texts].some((t) => t === want || (prefix && t.startsWith(`${want} `)));
   for (const want of [
-    "Add to .gitignore", "Create branch", "New branch", "Create", "Switch", "Delete", "Choose which to clean up…",
+    "Add to .gitignore", "Commit and push", "New branch", "Create", "Switch", "Delete", "Choose which to clean up…",
     "Refresh", "Pull", "Publish", "Open pull request", "Copy", "Abort the rebase", "Continue", "Done with git",
     "Switch to it",
   ]) {
     assert.ok(has(want), `"${want}" is drawn somewhere`);
   }
   for (const want of ["Commit", "Show all", "Clean up", "Push"]) assert.ok(has(want, true), `"${want} …" is drawn somewhere`);
-  for (const id of ["git-pr-base", "git-new-from", "git-new-type"]) assert.ok(ids.select.has(id), `select #${id}`);
-  for (const id of ["git-search", "git-new-desc", "git-new-name"]) assert.ok(ids.input.has(id), `input #${id}`);
+  for (const id of ["git-pr-base", "git-new-from", "git-new-type", "git-save-other"]) assert.ok(ids.select.has(id), `select #${id}`);
+  for (const id of ["git-search", "git-new-desc", "git-new-name", "git-subject", "git-save-name", "git-where-new", "git-where-here", "git-where-other"]) assert.ok(ids.input.has(id), `input #${id}`);
 
   for (const [id, s] of Object.entries(STATES)) {
     const head = draw(id).node.children.find((c) => c.tag === "header");
@@ -418,12 +429,18 @@ test("git board view: every function of today's board is reachable in the card o
 });
 
 test("git board view: pins on its source and on a few states", () => {
-  for (const word of ["document", "window", "querySelector", "getBoundingClientRect", ".style"]) {
-    assert.ok(!VIEW_SRC.includes(word), `git-board-view.js never names ${word}`);
+  const sources = [
+    ["git-board-view.js", VIEW_SRC, ["./git-board.js", "./git-save-view.js"]],
+    ["git-save-view.js", SAVE_SRC, ["./git-board.js"]],
+  ];
+  for (const [file, src, allowed] of sources) {
+    for (const word of ["document", "window", "querySelector", "getBoundingClientRect", ".style"]) {
+      assert.ok(!src.includes(word), `${file} never names ${word}`);
+    }
+    const imports = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
+    assert.deepEqual(imports, allowed, `${file} imports only ${allowed.join(" and ")}`);
+    assert.doesNotMatch(src, /\bimport\s*\(/, "and nothing dynamically");
   }
-  const imports = [...VIEW_SRC.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
-  assert.deepEqual(imports, ["./git-board.js"], "it imports only ./git-board.js");
-  assert.doesNotMatch(VIEW_SRC, /\bimport\s*\(/, "and nothing dynamically");
 
   const conflict = controls(draw("pc-conflict").node).filter((c) => c.textContent.startsWith("Abort"));
   assert.equal(conflict.length, 1, "mid-rebase, Abort is offered once");
@@ -454,7 +471,8 @@ test("git board view: a working line carries the spinner, and only while running
   assert.equal(lines(draw("cp-committing", { mode: "idle", tab: "changes" })).length, 0, "idle shows no working line");
 });
 
-const click = (n) => n.listeners.click.forEach((fn) => fn());
+// As in a browser, a disabled button does nothing.
+const click = (n) => !n.disabled && n.listeners.click.forEach((fn) => fn());
 // The card's buttons (and links), not the file table's ticks inside it.
 const stepButtons = (r) => controls(walk(r.node).find((n) => n.classes.has("git-step"))).filter((c) => c.tag !== "input");
 
@@ -467,39 +485,15 @@ test("git board view: each step's click goes out as the board offers it", () => 
   click(stepButtons(unpublished).find((c) => c.textContent === "Publish"));
   assert.deepEqual(unpublished.on.calls, [["send", "publish", { remote: "origin" }]]);
 
+  // On a Save stop the form's buttons are the card's only ones.
   const main = draw("nb-main-dirty");
-  const [branch, onMain] = stepButtons(main);
-  click(branch);
-  click(onMain);
-  const mainFiles = [...commitTicks(STATES["nb-main-dirty"].git.changes)];
-  assert.deepEqual(main.on.calls, [["openPanel", "create", { commit: true, files: mainFiles, ignore: [] }], ["send", "commit", { files: mainFiles, ignore: [] }]]);
+  assert.deepEqual(stepButtons(main).filter((c) => !c.classes.has("git-stale-refresh")).map(words), ["Commit 2 files", "Commit and push"]);
+  stepButtons(main).forEach(click);
+  assert.deepEqual(main.on.calls, [], "with no name for the branch yet, neither is live");
 
-  // The commit table is in the card, so the card's Commit sends what it has
-  // ticked rather than "opening" a panel already open.
   const dirty = draw("cp-dirty", { tab: "changes" });
-  const ticked = [...commitTicks(STATES["cp-dirty"].git.changes)];
-  const top = stepButtons(dirty).find((c) => c.textContent.startsWith("Commit "));
-  assert.equal(top.textContent, `Commit ${ticked.length} file${ticked.length === 1 ? "" : "s"}`);
-  click(top);
-  assert.deepEqual(dirty.on.calls, [["send", "commit", { files: ticked, ignore: [] }]]);
-
-  const unticked = draw("cp-dirty", { tab: "changes" });
-  unticked.board.ticks.clear();
-  const redrawn = drawGitBoard({
-    git: STATES["cp-dirty"].git, board: unticked.board, now: NOW, mode: "idle", step: unticked.step,
-    badges: tabBadges(STATES["cp-dirty"].git, { now: NOW }), notice: null, activity: null, hasCard: false, h: fakeH(), on: fakeOn(),
-  });
-  const none = controls(walk(redrawn.node).find((n) => n.classes.has("git-step"))).find((c) => c.textContent.startsWith("Commit "));
-  assert.ok(none.disabled, "nothing ticked: the step's Commit is grayed, like the table's");
-
-  const one = draw("cp-dirty", { tab: "changes" });
-  one.board.ticks = new Set([ticked[0]]);
-  const again = drawGitBoard({
-    git: STATES["cp-dirty"].git, board: one.board, now: NOW, mode: "idle", step: one.step,
-    badges: tabBadges(STATES["cp-dirty"].git, { now: NOW }), notice: null, activity: null, hasCard: false, h: fakeH(), on: fakeOn(),
-  });
-  const card = walk(again.node).find((n) => n.classes.has("git-step"));
-  assert.equal(walk(card).find((n) => n.classes.has("git-step-title")).textContent, "Commit 1 file", "the card's title follows the ticks too");
+  stepButtons(dirty).forEach(click);
+  assert.deepEqual(dirty.on.calls, [["commit", { push: false }], ["commit", { push: true }]]);
 
   const fix = draw("pc-conflict");
   assert.ok(!walk(fix.node).some((n) => n.classes.has("git-hint")), "no hint pointing at another tab");
@@ -510,29 +504,21 @@ test("git board view: each step's click goes out as the board offers it", () => 
   assert.deepEqual(op.on.calls, [["send", "continue", {}, { operation: "rebase" }], ["send", "abort", {}, { operation: "rebase" }]]);
 });
 
-test("git board view: a .gitignore-only pick commits just .gitignore, and never on a detached HEAD", () => {
-  const ignoreHeld = (git) => ({ ...git, changes: STATES["e-held-only"].git.changes });
-  const opened = (git) => {
-    const step = nextStep(git, { now: NOW });
-    const board = { tab: "changes", tools: true, panel: "commit", create: null, ticks: new Set(), ignore: new Set([".env.local"]), sweep: null, query: "", showAll: false, remoteOpen: null, base: null };
-    const h = fakeH();
-    const on = fakeOn();
-    const { node } = drawGitBoard({ git, board, now: NOW, mode: "idle", step, badges: tabBadges(git, { now: NOW }), notice: null, activity: null, h, on });
-    return { node, on };
-  };
-
-  const onMain = opened(STATES["e-held-only"].git);
-  const add = controls(onMain.node).find((c) => c.textContent === "Add 1 to .gitignore");
+test("git board view: with only held-back files left, the Changes tab draws the same form, and never commits onto a detached HEAD", () => {
+  const save = { form: { where: "here" }, ticks: new Set(), ignore: new Set([".env.local"]) };
+  const main = draw("e-held-only", { tools: true, tab: "changes", save });
+  const panel = walk(main.node).find((n) => n.id === "git-panel-changes");
+  const add = controls(panel).find((c) => c.textContent === "Add 1 to .gitignore");
   assert.ok(add && !add.disabled);
   click(add);
-  assert.deepEqual(onMain.on.calls, [["send", "commit", { files: [], ignore: [".env.local"] }]]);
+  assert.deepEqual(main.on.calls, [["commit", { push: false }]]);
+  assert.equal(commitAction(STATES["e-held-only"].git, main.form).op, "commit");
 
-  const detached = opened(ignoreHeld(STATES["e-detached"].git));
-  assert.ok(!controls(detached.node).some((c) => c.textContent === "Add 1 to .gitignore"), "no commit straight onto a detached HEAD");
-  const make = controls(detached.node).find((c) => c.textContent === "Create branch");
-  assert.ok(make && !make.disabled, "the branch comes first, .gitignore pick and all");
-  click(make);
-  assert.deepEqual(detached.on.calls, [["openPanel", "create", { commit: true, files: [], ignore: [".env.local"] }]]);
+  const git = { ...STATES["e-detached"].git, changes: STATES["e-held-only"].git.changes };
+  const detached = draw("e-detached", { tools: true, tab: "changes", save, git });
+  assert.equal(detached.step.primary.op, "create", "nothing to save: the step is only the branch");
+  assert.equal(detached.form.where, "new", "the branch comes first, .gitignore pick and all");
+  assert.ok(!controls(detached.node).some((c) => c.id === "git-where-here"));
 
   assert.equal(gitReply("commit", { files: [], ignore: [".env.local"] }), "Add .env.local to .gitignore and commit just .gitignore.");
   assert.equal(
@@ -557,10 +543,6 @@ test("git board host: the host draws the board only through drawGitBoard, and th
   assert.ok(servable.includes('"screens/git-host.js"'), "SERVABLE includes screens/git-host.js");
 });
 
-// The commit table's ticks and the click that re-seeds them are page tests now
-// ("the commit table keeps the person's ticks across an agent post, and a click
-// re-seeds them" and its neighbors in test-web-console-page-git.mjs).
-
 test("git board docs: the agent prose, Help topic and readme describe the tabbed board", () => {
   const read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
   const notes = read("../src/web-console/notes/git.md");
@@ -574,22 +556,15 @@ test("git board docs: the agent prose, Help topic and readme describe the tabbed
   const start = html.indexOf('<section class="help-panel" data-tab="git">');
   const help = html.slice(start, html.indexOf("</section>", start));
   for (const word of ["Changes", "Branches", "Sync", "Done with git"]) assert.ok(help.includes(word), `Help's git topic mentions ${word}`);
-  for (const old of ["one board", "one page"]) assert.ok(!help.includes(old), `Help's git topic no longer says "${old}"`);
+  // Help's text wraps inside a sentence, so it is read with the line breaks taken out.
+  const words = help.replace(/\s+/g, " ");
+  for (const button of ["Commit and push", "Add to .gitignore"]) assert.ok(words.includes(button), `Help's git topic names ${button}`);
+  for (const old of ["one board", "one page", "Start a branch and commit"]) assert.ok(!words.includes(old), `Help's git topic no longer says "${old}"`);
   assert.ok(!read("../.readme/web-console.md").includes("commits on one page"), "the readme no longer says commits on one page");
 });
 
 test("git board view: a landed result splits the task card into Just landed and Still on the tree", () => {
-  const landed = (id, notice) => {
-    const s = STATES[id];
-    const git = s.git;
-    const step = nextStep(git, { now: NOW });
-    const badges = tabBadges(git, { now: NOW });
-    const board = { tab: null, panel: null, create: null, ticks: null, ignore: new Set(), sweep: null, query: "", showAll: false, remoteOpen: null, base: null };
-    const h = fakeH();
-    const on = fakeOn();
-    const { node } = drawGitBoard({ git, board, now: NOW, mode: "idle", step, badges, notice, activity: null, hasCard: false, h, on });
-    return { node, on, step };
-  };
+  const landed = (id, notice) => draw(id, { notice });
   const notice = { id: "git-result", kind: "notice", op: "commit", title: "Committed 1eef797", body: "Mark the last-used model in the launcher menu (3 files, +845/-71)." };
 
   const r = landed("cp-dirty", notice);
@@ -600,11 +575,16 @@ test("git board view: a landed result splits the task card into Just landed and 
   assert.ok(left, "the landed zone is there");
   assert.ok(rest, "the still-on-the-tree zone is there");
   assert.ok(left.textContent.includes("Committed 1eef797"), "the landed zone carries the notice");
-  assert.ok(rest.textContent.includes("Commit other changes"), "the leftover commit is relabeled");
+  assert.ok(rest.textContent.includes("Still on the tree"));
+  assert.equal(walk(rest).filter((n) => n.classes.has("git-save")).length, 1, "the form replaces the table and its button");
   assert.ok(!walk(r.node).some((n) => n.classes.has("git-result")), "no thin result line beside the zones");
-  const commit = controls(rest).find((c) => c.textContent === "Commit other changes");
-  click(commit);
-  assert.deepEqual(r.on.calls[0], ["send", "commit", { files: [...commitTicks(STATES["cp-dirty"].git.changes)], ignore: [] }], "the leftover offer runs the same op the primary would");
+  click(controls(rest).find((c) => c.textContent === "Commit 3 files"));
+  assert.deepEqual(r.on.calls[0], ["commit", { push: false }]);
+  assert.equal(controls(left).length, 1, "the landed zone keeps its one follow-through");
+  const onMain = STATES["nb-main-dirty"].git;
+  const ahead = draw("nb-main-dirty", { notice, git: { ...onMain, head: { ...onMain.head, ahead: 1 } } });
+  const push = controls(walk(ahead.node).find((n) => n.classes.has("git-landed")));
+  assert.deepEqual(push.map(words), ["Push 1"], "on the default branch too");
 
   const plain = landed("cp-dirty", { id: "git-result", kind: "notice", title: "Committed 1eef797", body: "no op marker" });
   assert.ok(walk(plain.node).some((n) => n.classes.has("git-result")), "a notice with no op keeps the thin line");
@@ -625,7 +605,7 @@ const PATH_AT = {
   "pc-diverged": "share", "pc-pulling": "share", "pc-conflict": null, "pc-resolved": null, "pc-continuing": null,
   "pc-rebased": "share", "pc-pushing": "share", "pc-pushed": "review",
   "e-caught-up": null, "e-stale": null, "e-held-only": null, "e-gone": "share", "e-no-remote": null,
-  "e-first-commit": "save", "e-detached": "save", "e-many-branches": "tidy",
+  "e-first-commit": "save", "e-detached": "save", "e-detached-dirty": "save", "e-many-branches": "tidy",
 };
 
 test("git board path: four stops, Save, Share, Review and Tidy, in that order", () => {
@@ -651,14 +631,8 @@ test("git board path: every sample state lands on its stop; stops before it are 
 
 test("git board path: the card shows the file table only on a Save stop that commits", () => {
   const shows = (id) => cardShowsFiles(STATES[id].git, nextStep(STATES[id].git, { now: NOW }));
-  for (const id of ["cp-dirty", "nb-main-dirty", "e-first-commit"]) assert.equal(shows(id), true, id);
+  for (const id of ["cp-dirty", "nb-main-dirty", "e-first-commit", "e-detached-dirty"]) assert.equal(shows(id), true, id);
   for (const id of ["e-detached", "e-held-only", "pc-conflict", "cp-ahead", "e-caught-up"]) assert.equal(shows(id), false, id);
-});
-
-test("git board path: the branch-and-commit step's button says what it does", () => {
-  const s = step("nb-main-dirty");
-  assert.equal(s.primary.label, "Start a branch for 2 files");
-  assert.equal(s.primary.action, "Start a branch and commit");
 });
 
 test("git board badges: no tab is marked as the next step any more", () => {
@@ -705,14 +679,11 @@ test("git board view: opening the fold-out shows the tabs and the active tab's p
   assert.deepEqual(r.on.calls, [["toggleTools"]], "the toggle asks the host to flip it");
 });
 
-test("git board view: on a Save stop the file table sits in the task card, with one set of commit buttons", () => {
+test("git board view: on a Save stop the file table sits in the task card, in the one commit form", () => {
   const main = draw("nb-main-dirty", { tools: true, tab: "changes" });
   const card = walk(main.node).find((n) => n.classes.has("git-step"));
   assert.ok(walk(card).some((n) => n.classes.has("git-files")), "the file table is in the card");
-  const labels = controls(main.node).map((c) => words(c));
-  assert.equal(labels.filter((t) => t === "Start a branch and commit").length, 1, "one branch-and-commit button");
-  assert.equal(labels.filter((t) => t === "Commit on main").length, 1, "one commit-on-main button");
-  assert.ok(!labels.includes("Create branch"), "the table's old You're on main buttons are gone");
+  assert.equal(walk(main.node).filter((n) => n.classes.has("git-save")).length, 1, "one form on the whole board, tools open");
   const changes = walk(main.node).find((n) => n.id === "git-panel-changes");
   assert.ok(!walk(changes).some((n) => n.classes.has("git-files")), "the Changes tab does not draw the table twice");
   assert.ok(changes.textContent.includes("in the Save step above"), "the Changes tab points at the card");
@@ -733,22 +704,467 @@ test("git board view: mid-operation the card is the operation, and Sync does not
   assert.equal(controls(r.node).filter((c) => c.textContent === "Continue").length, 1, "Continue once");
 });
 
-test("git board view: with only .gitignore picks, the card commits just .gitignore", () => {
-  const r = draw("cp-dirty");
-  r.board.ticks = new Set();
-  r.board.ignore = new Set([".env.local"]);
-  const git = STATES["cp-dirty"].git;
-  const on = fakeOn();
-  const { node } = drawGitBoard({ git, board: r.board, now: NOW, mode: "idle", step: r.step, badges: tabBadges(git, { now: NOW }), notice: null, activity: null, hasCard: false, h: fakeH(), on });
-  const card = walk(node).find((n) => n.classes.has("git-step"));
-  assert.equal(walk(card).find((n) => n.classes.has("git-step-title")).textContent, "Add 1 to .gitignore", "the title says what the click does");
-  const add = controls(card).filter((c) => c.tag !== "input").find((c) => c.textContent === "Add 1 to .gitignore");
-  assert.ok(add && !add.disabled, "the card's button is live with only a .gitignore pick");
-  click(add);
-  assert.deepEqual(on.calls, [["send", "commit", { files: [], ignore: [".env.local"] }]]);
+test("git board view: with only .gitignore picks the button says so, and with nothing picked it is off and says why", () => {
+  const form = (save) => walk(draw("cp-dirty", { save }).node).find((n) => n.classes.has("git-save"));
+  const main = (node) => controls(node).find((c) => c.classes.has("primary"));
+  const only = form({ ticks: new Set(), ignore: new Set([".env.local"]) });
+  assert.equal(main(only).textContent, "Add 1 to .gitignore");
+  assert.ok(!main(only).disabled);
 
-  r.board.ignore = new Set();
-  const empty = drawGitBoard({ git, board: r.board, now: NOW, mode: "idle", step: r.step, badges: tabBadges(git, { now: NOW }), notice: null, activity: null, hasCard: false, h: fakeH(), on: fakeOn() });
-  const none = controls(walk(empty.node).find((n) => n.classes.has("git-step"))).find((c) => c.textContent === "Commit 0 files");
-  assert.ok(none && none.disabled, "nothing ticked and nothing to ignore: grayed");
+  const none = form({ ticks: new Set() });
+  assert.equal(main(none).textContent, "Commit 0 files");
+  assert.ok(main(none).disabled);
+  assert.equal(main(none).title, "Tick a file, or add one to .gitignore.");
+  assert.ok(none.textContent.includes("Tick a file, or add one to .gitignore."), "beside the buttons too");
 });
+
+test("git board view: the form says when .gitignore edits go along unticked, and when its message is not used", () => {
+  const git = { ...onFeature, changes: { ...onFeature.changes, files: [...onFeature.changes.files, { path: ".gitignore", state: "modified" }] } };
+  const text = (save) => formIn(draw("cp-dirty", { git, save })).textContent;
+  const ALONG = "Your other changes in .gitignore go with it.";
+  const UNUSED = "This message is about other files, so Plan2Code will suggest one for .gitignore.";
+  const ignore = new Set([DIR]);
+  assert.ok(text({ ticks: new Set([MINE]), ignore }).includes(ALONG));
+  assert.ok(!text({ ticks: new Set([MINE, ".gitignore"]), ignore }).includes(ALONG), "ticked: they chose it");
+  assert.ok(!text({ ticks: new Set([MINE]) }).includes(ALONG), "nothing to ignore: .gitignore stays out");
+
+  const board = suggest([MINE]);
+  assert.ok(text({ board, ticks: new Set(), ignore }).includes(UNUSED));
+  assert.ok(!text({ board, ticks: new Set([MINE]), ignore }).includes(UNUSED));
+  assert.ok(!text({ board, ticks: new Set() }).includes(UNUSED), "nothing is going at all");
+  assert.ok(!text({ ticks: new Set(), ignore, form: { subject: "Ignore the fixtures" } }).includes(UNUSED), "typed: it is used");
+});
+
+test("git board rules: a kept form is spent once its files are committed, not on an empty pick, ignore picks or an unread tree", () => {
+  const spent = (git, ticks, more = {}) => formSpent(git, ticks, saveForm(git, { ticks, ...more }));
+  assert.equal(spent(onFeature, new Set(["gone.js"])), true);
+  assert.equal(spent(onFeature, new Set(["gone.js", MINE])), false);
+  assert.equal(spent(onFeature, new Set()), false, "they unticked everything");
+  assert.equal(spent(onFeature, null), false);
+  assert.equal(spent(onFeature, new Set([".gitignore"]), { ignore: new Set([DIR]) }), false);
+  assert.equal(spent({ ...onFeature, changes: { files: [], untrackedDirs: [] } }, null), true, "a clean tree");
+  assert.equal(spent({ ...onFeature, changes: null }, new Set([MINE])), false);
+});
+
+/* ------------------------------------------------- the form as drawn */
+
+const SAVE_STATES = ["cp-dirty", "nb-main-dirty", "e-first-commit", "e-detached-dirty"];
+const formIn = (r) => walk(r.node).find((n) => n.classes.has("git-save"));
+const byIdIn = (node, id) => walk(node).find((n) => n.id === id);
+const radios = (node) => walk(node).filter((n) => n.type === "radio");
+const type = (input, value) => {
+  input.value = value;
+  input.listeners.input.forEach((fn) => fn());
+};
+const change = (input, value) => {
+  if (typeof value === "boolean") input.checked = value;
+  else if (value !== undefined) input.value = value;
+  input.listeners.change.forEach((fn) => fn());
+};
+const button = (node, name) => controls(node).find((c) => c.tag === "button" && words(c) === name);
+
+test("git board view: the form runs message, branch, buttons, files, and offers the branches each case allows", () => {
+  const order = (id) => radios(formIn(draw(id))).map((n) => n.id.replace("git-where-", ""));
+  assert.deepEqual(order("nb-main-dirty"), ["new", "here", "other"], "a new branch first on the default one");
+  assert.deepEqual(order("cp-dirty"), ["here", "new", "other"], "the branch they are on first elsewhere");
+  assert.deepEqual(order("e-detached-dirty"), ["new"], "only a new branch from a detached HEAD");
+  assert.deepEqual(order("e-first-commit"), [], "no choice before the first commit");
+  assert.ok(!walk(draw("e-first-commit").node).some((n) => n.tag === "fieldset"));
+
+  const main = formIn(draw("nb-main-dirty"));
+  assert.deepEqual(main.children.map((c) => c.tag), ["div", "fieldset", "div", "table"]);
+  assert.ok(byIdIn(main.children[0], "git-subject"));
+  assert.ok(main.children[2].classes.has("git-step-actions"));
+  for (const r of radios(main)) assert.equal(r.attrs.name, "git-where", "one radio group");
+  assert.ok(main.textContent.includes("Starts from main, your changes come along"));
+  assert.ok(formIn(draw("e-detached-dirty")).textContent.includes("Starts from a1b2c3d, your changes come along"));
+
+  const git = STATES["nb-main-dirty"].git;
+  const lone = draw("nb-main-dirty", { git: { ...git, branches: git.branches.filter((b) => b.current || b.remote) } });
+  assert.deepEqual(radios(formIn(lone)).map((n) => n.id), ["git-where-new", "git-where-here"], "no other local branch, no third choice");
+  assert.ok(button(formIn(draw("nb-main-dirty")), "Commit and push"));
+  assert.ok(!button(formIn(draw("e-first-commit")), "Commit and push"), "no remote, no push");
+  assert.ok(!formIn(draw("pc-conflict")), "no form mid-rebase");
+});
+
+test("git board view: the message line hints, counts and says what is wrong, without a redraw", () => {
+  const save = { board: suggest([LOGIN_JS], { branch: "fix/login" }) };
+  const r = draw("nb-main-dirty", { save });
+  const form = formIn(r);
+  const box = byIdIn(form, "git-subject");
+  const note = byIdIn(form, "git-subject-note");
+  const count = walk(form).find((n) => n.classes.has("git-save-count"));
+  assert.equal(box.value, "Add the export");
+  assert.equal(note.textContent, "Suggested for these files. Edit it freely.");
+  assert.equal(note.attrs["aria-live"], "polite");
+  assert.equal(box.attrs["aria-describedby"], "git-subject-note");
+  assert.equal(count.textContent, "14 of 100");
+  const commit = button(form, "Commit 1 file");
+  assert.ok(!commit.disabled);
+
+  type(box, "It works!");
+  assert.match(note.textContent, /^Leave out the !/);
+  assert.equal(box.attrs["aria-invalid"], "true");
+  assert.equal(count.textContent, "9 of 100");
+  assert.ok(commit.disabled);
+  assert.match(commit.title, /^Leave out the !/);
+  type(box, "It works");
+  assert.ok(!commit.disabled);
+  assert.equal(box.attrs["aria-invalid"], undefined);
+  assert.deepEqual(r.on.calls, [["setForm", { subject: "It works!" }], ["setForm", { subject: "It works" }]], "saved, never redrawn");
+
+  const second = formIn(draw("nb-main-dirty", { save: { board: suggest([LOGIN_JS], { part: 1, of: 2 }) } }));
+  assert.equal(byIdIn(second, "git-subject-note").textContent, "Commit 1 of 2, suggested for these files. Edit it freely.");
+  const bare = formIn(draw("cp-dirty"));
+  assert.equal(byIdIn(bare, "git-subject-note").textContent, "", "no suggestion, no hint");
+  assert.equal(byIdIn(bare, "git-subject").placeholder, "Leave empty and Plan2Code suggests one");
+});
+
+test("git board view: the branch name line says whether it is free, and a taken one can be picked", () => {
+  const r = draw("nb-main-dirty", { save: { board: suggest([LOGIN_JS], { branch: "fix/login" }) } });
+  const form = formIn(r);
+  const name = byIdIn(form, "git-save-name");
+  const line = byIdIn(form, "git-save-name-note");
+  assert.equal(line.textContent, "That name is free.");
+  type(name, "chore/bump-deps");
+  assert.match(line.textContent, /^chore\/bump-deps already exists here\./);
+  assert.ok(button(form, "Commit 1 file").disabled);
+  click(button(line, "Commit to it"));
+  assert.deepEqual(r.on.calls.slice(1), [["setForm", { where: "other", otherBranch: "chore/bump-deps" }], ["redraw"]]);
+  r.on.calls.length = 0;
+  type(name, "main");
+  click(button(line, "Commit to it"));
+  assert.deepEqual(r.on.calls.slice(1), [["setForm", { where: "here" }], ["redraw"]], "the branch they are on is no other branch");
+  type(name, "docs/readme-console");
+  assert.equal(line.textContent, "origin/docs/readme-console already exists on origin. Pick another name.");
+  assert.ok(!button(line, "Commit to it"), "a branch only on the remote is not committed to from here");
+  type(name, "");
+  assert.equal(line.textContent, "Name the new branch.");
+  type(name, "fix/one");
+  const said = line.children[0];
+  type(name, "fix/ones");
+  assert.equal(line.children[0], said, "the same words are not said again");
+
+  const detached = formIn(draw("e-detached-dirty"));
+  type(byIdIn(detached, "git-save-name"), "main");
+  const taken = byIdIn(detached, "git-save-name-note");
+  assert.equal(taken.textContent, "main already exists here. Pick another name.");
+  assert.ok(!button(taken, "Commit to it"), "no button for a branch the form cannot pick");
+});
+
+test("git board view: a new branch can be picked when its suggested name is the branch they are on", () => {
+  const current = STATES["cp-dirty"].git.head.branch;
+  const board = suggest([MINE], { branch: current });
+  const r = draw("cp-dirty", { save: { board } });
+  change(byIdIn(r.node, "git-where-new"), true);
+  assert.deepEqual(r.on.calls[0], ["setForm", { where: "new", branchName: "" }]);
+  const picked = draw("cp-dirty", { save: { board, form: r.on.calls[0][1] } });
+  assert.equal(picked.form.where, "new");
+  assert.equal(byIdIn(picked.node, "git-save-name-note").textContent, "Name the new branch.");
+});
+
+test("git board view: a folder with a held-back file inside says why it is not ticked", () => {
+  const base = STATES["cp-dirty"].git;
+  const git = { ...base, changes: { ...base.changes, untrackedDirs: [{ path: DIR, files: 6, held: true }] } };
+  const row = walk(draw("cp-dirty", { git }).node).find((n) => n.tag === "tr" && n.children[1] && n.children[1].textContent === DIR);
+  assert.ok(row.textContent.includes("has held-back files"));
+  assert.ok(!byIdIn(row, "git-tick-d0").checked);
+});
+
+test("git board view: picking a branch redraws, and another branch goes out by name", () => {
+  const r = draw("nb-main-dirty");
+  const other = r.form.others[0];
+  change(byIdIn(r.node, "git-where-other"), true);
+  change(byIdIn(r.node, "git-where-here"), true);
+  assert.deepEqual(r.on.calls, [["setForm", { where: "other", otherBranch: other }], ["redraw"], ["setForm", { where: "here" }], ["redraw"]]);
+
+  const picked = draw("nb-main-dirty", { save: { form: { where: "other", otherBranch: other } } });
+  const select = byIdIn(picked.node, "git-save-other");
+  assert.deepEqual(select.children.map((o) => o.value), picked.form.others);
+  assert.equal(select.value, other);
+  assert.ok(!byIdIn(picked.node, "git-save-name"), "the name box shows only for a new branch");
+  change(select, picked.form.others[1]);
+  assert.deepEqual(picked.on.calls, [["setForm", { where: "other", otherBranch: picked.form.others[1] }], ["redraw"]]);
+});
+
+test("git board view: the files come in groups, and only what git does not track can go to .gitignore", () => {
+  for (const id of SAVE_STATES) {
+    const { changes } = STATES[id].git;
+    const form = formIn(draw(id));
+    const can = walk(form).filter((n) => n.id.startsWith("git-ignore-")).map((n) => n.attrs["aria-label"]);
+    const want = [...changes.files.filter((f) => f.untracked), ...changes.untrackedDirs].map((f) => `Add to .gitignore: ${f.path}`);
+    assert.deepEqual(can, want, id);
+    assert.equal(walk(form).filter((n) => n.id.startsWith("git-tick-")).length, changes.files.length + changes.untrackedDirs.length, `${id}: every file has a tick`);
+  }
+  const r = draw("cp-dirty", { save: { board: suggest([MINE]), ignore: new Set([".env.local"]) } });
+  const groups = walk(r.node).filter((n) => n.classes.has("git-files-group")).map((n) => n.textContent);
+  assert.deepEqual(groups, ["Suggested files (1)", "Other changes, left out unless you tick them (3)"]);
+  const row = (path) => walk(r.node).find((n) => n.tag === "tr" && n.children[1] && n.children[1].textContent === path);
+  assert.ok(row(".env.local").classes.has("is-ignored"));
+  assert.ok(!row(MINE).classes.has("is-ignored"));
+
+  // Either box clears the other, on new sets: the ones drawn from stay as they were.
+  change(byIdIn(r.node, "git-ignore-d0"), true);
+  change(byIdIn(r.node, "git-tick-f2"), true);
+  change(byIdIn(r.node, "git-tick-f0"), false);
+  assert.deepEqual(r.on.calls, [
+    ["setPicks", { ticks: new Set([MINE]), ignore: new Set([".env.local", DIR]) }],
+    ["setPicks", { ticks: new Set([MINE, ".env.local"]), ignore: new Set() }],
+    ["setPicks", { ticks: new Set(), ignore: new Set([".env.local"]) }],
+  ]);
+  assert.deepEqual([...r.form.ticks], [MINE]);
+});
+
+test("git board view: an open question says why the card is locked, and only then", () => {
+  for (const id of Object.keys(STATES)) {
+    for (const mode of MODES) {
+      for (const notice of [null, { id: "git-result", kind: "notice", op: "commit", title: "Committed" }]) {
+        const lines = walk(draw(id, { mode, notice }).node).filter((n) => n.classes.has("git-locked"));
+        assert.deepEqual(lines.map((n) => n.textContent), mode === "card" ? ["Answer the question above to use this."] : [], `${id} · ${mode}`);
+      }
+    }
+  }
+});
+
+test("git board view: while the agent works, one line stands where the form's buttons were", () => {
+  for (const notice of [null, { id: "git-result", kind: "notice", op: "commit", title: "Committed" }]) {
+    const r = draw("cp-dirty", { mode: "running", notice });
+    assert.ok(!button(formIn(r), "Commit 3 files"));
+    assert.equal(walk(r.node).filter((n) => n.classes.has("git-activity")).length, 1);
+  }
+});
+
+test("git board view: a first commit with nothing on the tree has a grayed button and no form", () => {
+  const git = { ...STATES["e-first-commit"].git, changes: { count: 0, heldBack: 0, files: [], untrackedDirs: [] } };
+  const r = draw("e-first-commit", { git });
+  assert.ok(!formIn(r));
+  assert.ok(button(r.node, "Make the first commit").disabled);
+});
+
+test("git board view: mid-operation the Changes tab lists the files, every box grayed, with no form", () => {
+  const git = { ...STATES["pc-conflict"].git, changes: STATES["cp-dirty"].git.changes };
+  const r = draw("pc-conflict", { git, tools: true, tab: "changes" });
+  const panel = walk(r.node).find((n) => n.id === "git-panel-changes");
+  assert.ok(!formIn(r));
+  assert.ok(controls(panel).length > 0 && controls(panel).every((c) => c.disabled));
+});
+
+test("git board rules: a commit landed when a new result names it, whatever was on show before", () => {
+  const done = { op: "commit", title: "Committed 2 files", body: "`abc1234`" };
+  const sent = { at: 1, result: null };
+  for (const op of ["commit", "push", "publish"]) assert.equal(commitLanded(sent, { ...done, op }), true, op);
+  for (const op of ["switch", "create", "refresh", undefined]) assert.equal(commitLanded(sent, { ...done, op }), false, String(op));
+  assert.equal(commitLanded(sent, null), false);
+  assert.equal(commitLanded(null, done), false);
+  const again = { at: 1, result: resultText(done) };
+  assert.equal(commitLanded(again, done), false, "the result on show at the press answers an older one");
+  assert.equal(commitLanded(again, { ...done, body: "`def5678`" }), true);
+  assert.equal(resultText(null), null);
+});
+
+test("git board rules: a held-back file git tracks gets the held line and no .gitignore offer", () => {
+  const base = STATES["e-held-only"].git;
+  const file = { path: ".env", state: "modified", staged: false, risky: true };
+  const n = nextStep({ ...base, changes: { count: 1, heldBack: 1, files: [file], untrackedDirs: [] } }, { now: NOW });
+  assert.equal(n.held, "`.env` held back");
+  assert.ok(!n.secondary.some((s) => s.op === "ignore"));
+});
+
+/* ----------------------------------------------------------- the Save form */
+
+const onFeature = STATES["cp-dirty"].git; // two edits, a held-back .env.local, a new folder
+const onMain = STATES["nb-main-dirty"].git; // login.js edited, test-login.mjs new
+const MINE = "src/web-console/public/audit-export.js";
+const CSS = "src/web-console/public/app.css";
+const DIR = "scripts/fixtures/audit/";
+const LOGIN_JS = "src/web-console/public/login.js";
+const LOGIN_TEST = "scripts/test-login.mjs";
+const suggest = (files, more = {}) => ({ suggest: { subject: "Add the export", files, ...more } });
+const paths = (rows) => rows.map((r) => r.path);
+const titles = (view) => view.groups.map((g) => g.title);
+
+test("git board rules: readSuggestion keeps what is left of the suggestion, never a held-back file", () => {
+  for (const bad of [undefined, null, "x", 7, [], {}, { subject: "", files: [MINE] }, { subject: "x" }, { subject: "x", files: "a" }, { subject: "x", files: [null, 3] }]) {
+    assert.equal(readSuggestion(onFeature, bad), null, JSON.stringify(bad));
+  }
+  assert.equal(readSuggestion(null, suggest([MINE]).suggest), null);
+  assert.equal(readSuggestion(onFeature, suggest(["gone.js", ".env.local"]).suggest), null, "nothing left");
+  const got = readSuggestion(onFeature, suggest([MINE, ".env.local", "gone.js", `${DIR}a.json`, `${DIR}b.json`], { branch: "feature/x", part: 1, of: 2 }).suggest);
+  assert.deepEqual(paths(got.files), [MINE, DIR], "the folder once, the held-back file dropped");
+  assert.deepEqual([got.subject, got.branch, got.part, got.of], ["Add the export", "feature/x", 1, 2]);
+  assert.deepEqual(paths(readSuggestion(onFeature, suggest(["scripts/fixtures/audit"]).suggest).files), [DIR]);
+  const half = readSuggestion(onFeature, suggest([MINE], { part: 1 }).suggest);
+  assert.deepEqual([half.branch, half.part, half.of], [null, null, null]);
+});
+
+test("git board rules: a suggested folder that a failed commit had added still counts as suggested, file by file", () => {
+  const added = [`${DIR}one.json`, `${DIR}deep/two.json`];
+  const files = [{ path: MINE, state: "modified" }, ...added.map((path) => ({ path, state: "new" })), { path: `${DIR}.env`, state: "new", risky: true }];
+  const git = { ...onFeature, changes: { ...onFeature.changes, files, untrackedDirs: [] } };
+  assert.deepEqual(paths(readSuggestion(git, suggest([DIR], { part: 1, of: 2 }).suggest).files), added, "only a folder: kept, less what is held back");
+  const view = saveForm(git, { board: suggest([MINE, DIR]) });
+  assert.deepEqual(titles(view), ["Suggested files (3)", "Other changes, left out unless you tick them (1)"]);
+  assert.deepEqual([...view.ticks], [MINE, ...added]);
+  assert.equal(readSuggestion(git, suggest(["scripts/fixtures/aud/"]).suggest), null, "another folder is not it");
+});
+
+test("git board rules: saveForm on main presets a new branch and the suggestion's files", () => {
+  const board = { describe: "login redirect", ...suggest([LOGIN_JS]) };
+  const view = saveForm(onMain, { board });
+  assert.equal(view.where, "new");
+  assert.deepEqual(view.choices, ["new", "here", "other"]);
+  assert.equal(view.branchName, "feature/login-redirect");
+  assert.equal(view.subject, "Add the export");
+  assert.deepEqual([...view.ticks], [LOGIN_JS]);
+  assert.equal(view.from, "main");
+  assert.equal(view.canPush, true);
+  assert.ok(!view.others.includes("main"));
+  assert.equal(view.otherBranch, view.others[0]);
+  assert.deepEqual(titles(view), ["Suggested files (1)", "Other changes, left out unless you tick them (1)"]);
+  const act = commitAction(onMain, view, { push: true });
+  assert.deepEqual(act, {
+    op: "create",
+    fields: { name: "feature/login-redirect", from: "main", then: "commit", files: [LOGIN_JS], ignore: [], subject: "Add the export", push: true },
+    problem: null,
+  });
+});
+
+test("git board rules: saveForm on a feature branch, without a suggestion, commits here as before", () => {
+  const view = saveForm(onFeature);
+  assert.equal(view.suggestion, null);
+  assert.equal(view.subject, "");
+  assert.equal(view.where, "here");
+  assert.equal(view.branchName, "");
+  assert.deepEqual([...view.ticks].sort(), [...commitTicks(onFeature.changes)].sort());
+  assert.ok(!view.ticks.has(".env.local"));
+  assert.deepEqual(titles(view), ["Changed files (4)"]);
+  const act = commitAction(onFeature, view);
+  assert.equal(act.op, "commit");
+  assert.deepEqual(Object.keys(act.fields), ["files", "ignore"], "no message, no push");
+  assert.equal(act.problem, null);
+  const all = saveForm(onFeature, { board: suggest([MINE, CSS, DIR]) });
+  assert.deepEqual(titles(all), ["Suggested files (3)", "Other changes, left out unless you tick them (1)"]);
+});
+
+test("git board rules: saveForm detached, before the first commit, with no remote and with one branch", () => {
+  const dirty = onMain.changes;
+  const detached = { ...onMain, head: { branch: null, detached: "9f3c2ab" } };
+  const d = saveForm(detached, { board: suggest([LOGIN_JS], { branch: "fix/login" }) });
+  assert.deepEqual([d.choices, d.where, d.from], [["new"], "new", "9f3c2ab"]);
+  assert.equal(commitAction(detached, d).fields.from, "9f3c2ab");
+
+  const first = { ...onMain, hasCommits: false, branches: [] };
+  const f = saveForm(first, { board: suggest([LOGIN_JS]) });
+  assert.deepEqual(f.choices, []);
+  assert.equal(commitAction(first, f).op, "commit");
+
+  assert.equal(saveForm({ ...onMain, remotes: [] }).canPush, false);
+  const lone = saveForm({ ...onMain, branches: onMain.branches.filter((b) => b.current), changes: dirty });
+  assert.deepEqual([lone.choices, lone.others, lone.otherBranch], [["new", "here"], [], null]);
+});
+
+test("git board rules: .gitignore picks alone go without the suggested message", () => {
+  const view = saveForm(onFeature, { board: suggest([MINE]), ticks: new Set(), ignore: new Set([".env.local", "gone"]) });
+  assert.deepEqual([...view.ignore], [".env.local"]);
+  assert.deepEqual(commitAction(onFeature, view).fields, { files: [], ignore: [".env.local"] });
+  assert.equal(commitAction(onFeature, view, { subjectTyped: true }).fields.subject, "Add the export");
+  const seeded = saveForm(onFeature, { ignore: [DIR] });
+  assert.ok(!seeded.ticks.has(DIR), "null ticks leave out what is going into .gitignore");
+});
+
+test("git board rules: an accepted message kept after a failed commit still counts as suggested", () => {
+  const save = { ticks: new Set(), ignore: new Set([".env.local"]) };
+  const kept = saveForm(onFeature, { ...save, form: { subject: "Add the export", accepted: true } });
+  assert.equal(kept.subject, "Add the export");
+  assert.deepEqual(commitAction(onFeature, kept).fields, { files: [], ignore: [".env.local"] });
+  const typed = saveForm(onFeature, { ...save, form: { subject: "Ignore the keys", accepted: false } });
+  assert.equal(commitAction(onFeature, typed).fields.subject, "Ignore the keys");
+});
+
+test("git board rules: a .gitignore written before a failed commit goes without the suggested message, unless it is about that file", () => {
+  const written = { path: ".gitignore", state: "modified" };
+  const git = { ...onFeature, changes: { ...onFeature.changes, files: [...onFeature.changes.files, written] } };
+  const ticks = new Set([".gitignore"]);
+  const kept = { subject: "Add the export", accepted: true };
+  assert.deepEqual(commitAction(git, saveForm(git, { ticks, form: kept })).fields, { files: [".gitignore"], ignore: [] });
+  const both = saveForm(git, { ticks: new Set([MINE, ".gitignore"]), form: kept });
+  assert.equal(commitAction(git, both).fields.subject, "Add the export");
+  const about = saveForm(git, { board: suggest([".gitignore"], { subject: "Ignore the keys" }) });
+  assert.deepEqual(commitAction(git, about).fields, { files: [".gitignore"], ignore: [], subject: "Ignore the keys" });
+});
+
+test("git board rules: an emptied message stays empty over its own suggestion, and takes a different one", () => {
+  const form = { subject: "", emptiedOver: "Add the export" };
+  assert.equal(saveForm(onFeature, { board: suggest([MINE]), form }).subject, "");
+  const next = saveForm(onFeature, { board: suggest([MINE], { subject: "Export as CSV" }), form });
+  assert.deepEqual([next.subject, next.subjectTyped], ["Export as CSV", false]);
+  assert.equal(saveForm(onFeature, { board: suggest([MINE], { subject: "Export as CSV" }), form: { subject: "" } }).subject, "", "emptied, not sent yet");
+  assert.equal(saveForm(onFeature, { board: suggest([MINE]), form: { ...form, subject: "Mine" } }).subject, "Mine");
+});
+
+test("git board rules: a ticked folder that a failed commit had added stays ticked, file by file", () => {
+  const added = [`${DIR}one.json`, `${DIR}deep/two.json`];
+  const files = [
+    { path: MINE, state: "modified" },
+    ...added.map((path) => ({ path, state: "added" })),
+    { path: `${DIR}.env`, state: "added", risky: true },
+    { path: "scripts/fixtures/audit-old.json", state: "modified" },
+  ];
+  const git = { ...onFeature, changes: { ...onFeature.changes, files, untrackedDirs: [] } };
+  assert.deepEqual([...saveForm(git, { ticks: new Set([MINE, DIR]) }).ticks], [MINE, ...added]);
+  assert.deepEqual([...saveForm(git, { ticks: new Set([MINE]) }).ticks], [MINE], "an unticked folder's files stay out");
+});
+
+test("git board rules: commitAction says why it cannot go", () => {
+  const nothing = saveForm(onFeature, { ticks: new Set() });
+  assert.equal(commitAction(onFeature, nothing).problem, "Tick a file, or add one to .gitignore.");
+  const loud = saveForm(onFeature, { form: { subject: "It works!" } });
+  assert.match(commitAction(onFeature, loud).problem, /Leave out the !/);
+  const taken = saveForm(onMain, { form: { where: "new", branchName: "chore/bump-deps" } });
+  assert.equal(commitAction(onMain, taken).problem, "chore/bump-deps already exists here.");
+  const unnamed = saveForm(onMain);
+  assert.equal(commitAction(onMain, unnamed).problem, "Name the new branch.");
+  const other = saveForm(onMain, { form: { where: "other", otherBranch: "chore/bump-deps" } });
+  assert.deepEqual([commitAction(onMain, other).op, commitAction(onMain, other).fields.branch], ["switch", "chore/bump-deps"]);
+});
+
+test("git board rules: a failed commit on a branch that now exists commits there", () => {
+  const made = saveForm(onFeature, { form: { where: "new", branchName: onFeature.head.branch } });
+  assert.equal(made.where, "here");
+  const switched = saveForm(onFeature, { form: { where: "other", otherBranch: onFeature.head.branch } });
+  assert.equal(switched.where, "here");
+  assert.equal(commitAction(onFeature, switched).op, "commit");
+});
+
+test("git board rules: a changed field outlives a second suggestion, and the input is not touched", () => {
+  const input = {
+    board: suggest([LOGIN_JS], { branch: "fix/one" }),
+    form: { subject: "Mine", where: null, branchName: "fix/mine", otherBranch: null },
+    ticks: new Set([LOGIN_TEST, "gone"]),
+    ignore: new Set(),
+  };
+  const before = structuredClone(input);
+  saveForm(onMain, input);
+  const view = saveForm(onMain, { ...input, board: { suggest: { subject: "Theirs", files: [LOGIN_JS], branch: "fix/two" } } });
+  assert.deepEqual([view.subject, view.branchName, [...view.ticks]], ["Mine", "fix/mine", [LOGIN_TEST]]);
+  assert.deepEqual(input, before);
+});
+
+test("git board rules: the default other branch, stored with the pick, lands on here after its switch", () => {
+  const first = saveForm(onFeature, { form: { where: "other" } });
+  const stored = { where: "other", otherBranch: first.otherBranch };
+  const switched = {
+    ...onFeature,
+    head: { ...onFeature.head, branch: first.otherBranch },
+    branches: onFeature.branches.map((b) => ({ ...b, current: !b.remote && b.name === first.otherBranch })),
+  };
+  assert.equal(saveForm(switched, { form: stored }).where, "here");
+});
+
+test("git board rules: a folder with a held-back file inside is never ticked by default", () => {
+  const git = { ...onFeature, changes: { ...onFeature.changes, untrackedDirs: [{ path: DIR, files: 6, held: true }] } };
+  assert.ok(!saveForm(git).ticks.has(DIR));
+  assert.ok(!saveForm(git, { board: suggest([MINE, DIR]) }).ticks.has(DIR));
+  assert.ok(saveForm(git, { ticks: new Set([DIR]) }).ticks.has(DIR), "the person's own tick stands");
+});
+

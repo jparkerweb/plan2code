@@ -32,6 +32,7 @@ Which checks cover which files, read by PR Prep and Test (`test-map.mjs read` ch
 | Desktop app | `plan2code-app/**` | `cd plan2code-app && cargo test` | no |
 | Metrics | `plan2code-metrics/**` | `cd plan2code-metrics && npm test` | no |
 | Bot | `plan2code-bot/**` | `cd plan2code-bot && npm test` | no |
+| Git board | `src/web-console/public/git-*.js`, `src/web-console/public/screens/git-host.js`, `src/web-console/public/styles/git.css`, `src/web-console/git-repo.mjs`, `src/plan2code-git.md`, `src/web-console/notes/git.md` | `npm run build:skills && node scripts/node-test.mjs scripts/test-git-repo.mjs scripts/test-script-git.mjs scripts/test-web-console-git.mjs scripts/test-web-console-git-board.mjs scripts/test-console-wire-budgets.mjs && npm run test:page -- scripts/test-web-console-page-git.mjs` | no |
 | Web console page shell and styles | `src/web-console/public/styles/**`, `src/web-console/public/index.html` | `npm run test:page -- scripts/test-web-console-page-layout.mjs` | no |
 | Shared code | `install.js`, `src/web-console/public/skills.js`, `src/web-console/console.mjs`, `src/web-console/routes.mjs`, `src/web-console/static.mjs`, `scripts/*-helpers.mjs` | `npm test` | yes |
 | Docs only | `**/*.md` | `node --test scripts/test-us-english.mjs scripts/test-line-endings.mjs` | no |

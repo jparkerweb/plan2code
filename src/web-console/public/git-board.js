@@ -156,10 +156,10 @@ export function nameStatus(name, git) {
 /**
  * Where a new branch can start: `{ preset, here, options }`. origin/<default>
  * when that remote branch exists, else the local default, else the current
- * branch (or, detached, the commit). A commit from a detached HEAD belongs on
- * the commit it was made at.
+ * branch (or, detached, the commit). The Save form does not ask: its new
+ * branch starts where the person is, so their changes come along.
  */
-export function createSources(git, commit = false) {
+export function createSources(git) {
   const g = git || {};
   const def = g.defaultBranch;
   const rows = list(g.branches).filter(Boolean);
@@ -170,7 +170,7 @@ export function createSources(git, commit = false) {
       : null;
   const localDef = def && rows.some((b) => !b.remote && b.name === def) ? def : null;
   const here = h.branch || h.detached || null;
-  const preset = (commit && h.detached) || originDef || localDef || here || "HEAD";
+  const preset = originDef || localDef || here || "HEAD";
   return { preset, here, options: [...new Set([originDef, localDef, here, preset].filter(Boolean))] };
 }
 
@@ -301,6 +301,20 @@ function filePhrase(files, count) {
 // Nothing ticked, only .gitignore picks: the commit takes .gitignore alone.
 const ignoreOnly = (f) => !names(f.files).length && !Number(f.count) && names(f.ignore).length > 0;
 
+// What a commit commits, then the message and the push sent along with it.
+function commitPhrase(f) {
+  const ignore = names(f.ignore);
+  const tail = ignore.length ? ` Add ${ignore.join(", ")} to .gitignore.` : "";
+  const what = ignoreOnly(f)
+    ? `Add ${ignore.join(", ")} to .gitignore and commit just .gitignore.`
+    : `Commit ${filePhrase(names(f.files), f.count)}.${tail}`;
+  const message = blank(f.subject) ? "" : ` Message: "${f.subject}".`;
+  return `${what}${message}${f.push === true ? " Then push." : ""}`;
+}
+
+// The same, after a branch is made or switched to: "Then add ..." or "Then commit ...".
+const thenCommit = (start, f) => `${start} Then ${commitPhrase(f).replace(/^./, (c) => c.toLowerCase())}`;
+
 /** The plain instruction a board button sends the agent, one sentence per op. */
 export function gitReply(op, fields = {}) {
   const f = fields || {};
@@ -314,15 +328,13 @@ export function gitReply(op, fields = {}) {
     case "publish":
       // No remote named: there are several, and the agent asks which.
       return f.remote ? `Publish to ${f.remote}.` : "Publish.";
-    case "switch":
-      return `Switch to ${f.branch}.`;
+    case "switch": {
+      const start = `Switch to ${f.branch}.`;
+      return f.then === "commit" ? thenCommit(start, f) : start;
+    }
     case "create": {
       const start = `Create ${f.name} from ${f.from}.`;
-      if (f.then !== "commit") return start;
-      const ignore = names(f.ignore);
-      if (ignoreOnly(f)) return `${start} Then add ${ignore.join(", ")} to .gitignore and commit just .gitignore.`;
-      const tail = ignore.length ? ` Add ${ignore.join(", ")} to .gitignore.` : "";
-      return `${start} Then commit ${filePhrase(names(f.files), f.count)}.${tail}`;
+      return f.then === "commit" ? thenCommit(start, f) : start;
     }
     case "delete":
       return `Delete ${f.branch}.`;
@@ -331,12 +343,8 @@ export function gitReply(op, fields = {}) {
       const n = Number.isInteger(f.count) ? f.count : branches.length;
       return `Clean up ${plural(n, "branch", "branches")}${branches.length ? `: ${branches.join(", ")}` : ""}.`;
     }
-    case "commit": {
-      const ignore = names(f.ignore);
-      if (ignoreOnly(f)) return `Add ${ignore.join(", ")} to .gitignore and commit just .gitignore.`;
-      const tail = ignore.length ? ` Add ${ignore.join(", ")} to .gitignore.` : "";
-      return `Commit ${filePhrase(names(f.files), f.count)}.${tail}`;
-    }
+    case "commit":
+      return commitPhrase(f);
     case "abort":
       return `Abort the ${f.operation === "am" ? "git am" : f.operation || "rebase"}.`;
     case "continue":
@@ -349,6 +357,232 @@ export function gitReply(op, fields = {}) {
     default:
       return `${op}.`;
   }
+}
+
+/* ------------------------------------------------------ commit message */
+
+export const SUBJECT_MAX = 100;
+
+// What commit-msg.mjs refuses; scripts/fixtures/commit-subjects.json holds the two together.
+const SUBJECT_REFUSED = /["`$\\!\u201C-\u201F]/;
+
+/** Why `text` cannot be a commit subject, as one sentence; null when it can, or is blank (the agent then drafts). */
+export function subjectProblem(text) {
+  const subject = String(text ?? "").trim();
+  if (!subject) return null;
+  if (/[\r\n]/.test(subject)) return "Keep the message to one line.";
+  if (subject.length > SUBJECT_MAX) return `${subject.length} characters; the limit is ${SUBJECT_MAX}.`;
+  const refused = subject.match(SUBJECT_REFUSED);
+  return refused ? `Leave out the ${refused[0]}: it reads differently in some shells.` : null;
+}
+
+/* ----------------------------------------------------------- save form */
+
+// The untracked folder row that `path` names or sits inside, else null.
+const folderRow = (dirs, path) => dirs.find((d) => d.path === path || d.path === `${path}/` || path.startsWith(d.path)) || null;
+
+function snapshotRows(git) {
+  const changes = (git && git.changes) || {};
+  const named = (r) => r && typeof r.path === "string";
+  return { files: list(changes.files).filter(named), dirs: list(changes.untrackedDirs).filter(named) };
+}
+
+/**
+ * The agent's suggested commit held against the snapshot: `{ subject, branch,
+ * part, of, files }`, `files` being snapshot rows (held-back files left out, a
+ * path inside an untracked folder named as that folder, once). null when the
+ * suggestion is missing or malformed, or none of its files is left.
+ */
+export function readSuggestion(git, suggest) {
+  if (!suggest || typeof suggest !== "object" || blank(suggest.subject)) return null;
+  const { files, dirs } = snapshotRows(git);
+  const rows = new Set();
+  for (const path of names(suggest.files)) {
+    const file = files.find((f) => f.path === path);
+    const dir = file ? null : folderRow(dirs, path);
+    // A folder git lists file by file now (a failed commit had added them) stands for those files.
+    const found = file ? [file] : dir ? [dir] : path.endsWith("/") ? files.filter((f) => f.path.startsWith(path)) : [];
+    for (const row of found) if (!row.risky) rows.add(row);
+  }
+  if (!rows.size) return null;
+  const counted = Number.isInteger(suggest.part) && Number.isInteger(suggest.of);
+  return {
+    subject: suggest.subject,
+    branch: blank(suggest.branch) ? null : suggest.branch,
+    part: counted ? suggest.part : null,
+    of: counted ? suggest.of : null,
+    files: [...rows],
+  };
+}
+
+/**
+ * The Save form as drawn: each field is the person's (`form`, `ticks`,
+ * `ignore`) where they changed it (not null), else the suggestion's, else the
+ * default. `board` is state.board. Never mutates its input.
+ *
+ * Whoever holds `form` stores `where` and `otherBranch` together when "other"
+ * is picked, and again before sending, the listed default included. Without
+ * the name, a switch whose commit then fails cannot be told apart and the form
+ * would offer to switch away again. A suggested message kept after a press
+ * carries `accepted: true`: it is held like a typed one, but was not typed. A
+ * suggested message they emptied before a press leaves it in `emptiedOver`: the
+ * box stays empty over that one, and a different suggestion fills it.
+ */
+export function saveForm(git, { board = null, form = null, ticks = null, ignore = null } = {}) {
+  const g = git || {};
+  const head = g.head || {};
+  const hasCommits = g.hasCommits !== false;
+  const { files, dirs } = snapshotRows(g);
+  const all = [...files, ...dirs];
+  const inSnapshot = new Set(all.map((r) => r.path));
+  const present = (paths) => new Set([...(paths || [])].filter((p) => inSnapshot.has(p)));
+  // A ticked folder whose files git lists one by one now (a commit that failed
+  // had added them) stands for those files; a held-back one is theirs to tick.
+  const unfold = (path) =>
+    path.endsWith("/") && !inSnapshot.has(path) ? files.filter((f) => !f.risky && f.path.startsWith(path)).map((f) => f.path) : [path];
+
+  const suggestion = readSuggestion(g, board && board.suggest);
+  const ignored = present(ignore);
+  let ticked;
+  if (ticks) ticked = present([...ticks].flatMap(unfold));
+  else {
+    ticked = present(suggestion ? suggestion.files.map((r) => r.path) : commitTicks(g.changes));
+    for (const p of ignored) ticked.delete(p);
+    // A folder with a held-back file inside is the person's to tick.
+    for (const d of dirs) if (d.held) ticked.delete(d.path);
+  }
+
+  const others = orderBranches(g.branches).top.filter((b) => !b.current && b.name !== head.branch).map((b) => b.name);
+  const detached = hasCommits && !head.branch;
+  const choices = !hasCommits ? [] : detached ? ["new"] : ["new", "here", ...(others.length ? ["other"] : [])];
+
+  const typed = form || {};
+  const redrafted = Boolean(suggestion) && blank(typed.subject) && typed.emptiedOver != null && typed.emptiedOver !== suggestion.subject;
+  const own = redrafted ? null : typed.subject ?? null;
+  const branchName = typed.branchName ?? (suggestion && suggestion.branch) ?? composeBranchName({ description: board && board.describe });
+  const otherBranch = others.includes(typed.otherBranch) ? typed.otherBranch : others[0] ?? null;
+
+  const preset = detached || head.branch === g.defaultBranch ? "new" : "here";
+  let where = choices.includes(typed.where) ? typed.where : choices.length ? preset : "here";
+  // The branch was made or switched to and then the commit failed: they are on it now.
+  const arrived = (where === "new" && branchName === head.branch) || (where === "other" && typed.otherBranch === head.branch);
+  if (arrived && head.branch) where = "here";
+
+  let groups;
+  const group = (title, rows) => (rows.length ? [{ title: `${title} (${rows.length})`, rows }] : []);
+  if (suggestion) {
+    const suggested = new Set(suggestion.files);
+    groups = [
+      ...group("Suggested files", all.filter((r) => suggested.has(r))),
+      ...group("Other changes, left out unless you tick them", all.filter((r) => !suggested.has(r))),
+    ];
+  } else groups = group("Changed files", all);
+
+  return {
+    suggestion,
+    subject: own ?? (suggestion ? suggestion.subject : ""),
+    ticks: ticked,
+    ignore: ignored,
+    subjectTyped: own != null && !typed.accepted,
+    choices,
+    where,
+    branchName,
+    others,
+    otherBranch,
+    from: head.branch || head.detached || null,
+    canPush: list(g.remotes).length > 0,
+    groups,
+  };
+}
+
+/** Why `name` cannot be the new branch, as one sentence; null when it is free. */
+export function newNameProblem(name, git) {
+  const st = nameStatus(name, git);
+  if (st.kind === "free") return null;
+  if (st.kind === "invalid") return st.reason;
+  if (st.kind === "local") return `${st.branch} already exists here.`;
+  if (st.kind === "remote") return `${st.remote}/${st.branch} already exists on ${st.remote}.`;
+  if (st.kind === "nested") return `It clashes with ${st.clash}: one branch cannot be a folder of another.`;
+  return "Name the new branch.";
+}
+
+/**
+ * The one `__git` action the Save form sends: `{ op, fields, problem }`, where
+ * `view` is saveForm()'s result and `problem` says why it cannot go yet, or is
+ * null. A message the person did not type goes with .gitignore alone, picked or
+ * already written, only when it was suggested for that file: otherwise it
+ * describes files that are not going.
+ */
+export function commitAction(git, view, { push = false, subjectTyped = view.subjectTyped } = {}) {
+  const files = [...view.ticks];
+  const ignore = [...view.ignore];
+  const suggested = new Set(view.suggestion ? view.suggestion.files.map((r) => r.path) : []);
+  const described = files.some((f) => f !== ".gitignore" || suggested.has(f));
+  const subject = described || subjectTyped ? String(view.subject ?? "").trim() : "";
+  const where = git && git.hasCommits !== false ? view.where : "here";
+  const picks = { files, ignore, ...(subject ? { subject } : {}), ...(push ? { push: true } : {}) };
+
+  let op = "commit";
+  let fields = picks;
+  if (where === "new") {
+    op = "create";
+    fields = { name: view.branchName, from: view.from, then: "commit", ...picks };
+  } else if (where === "other") {
+    op = "switch";
+    fields = { branch: view.otherBranch, then: "commit", ...picks };
+  }
+
+  const problem =
+    (!files.length && !ignore.length ? "Tick a file, or add one to .gitignore." : null) ||
+    subjectProblem(subject) ||
+    (where === "new" ? newNameProblem(view.branchName, git) : null);
+  return { op, fields, problem };
+}
+
+/**
+ * What the press will do that the form does not show by itself, a sentence
+ * each: .gitignore is committed whole, so edits of theirs in it go along even
+ * unticked, and a message about other files is not used for .gitignore alone.
+ */
+export function saveNotes(git, view) {
+  if (!view.ticks.size && !view.ignore.size) return [];
+  const notes = [];
+  const edited = snapshotRows(git).files.some((f) => f.path === ".gitignore");
+  if (view.ignore.size && edited && !view.ticks.has(".gitignore") && !view.ignore.has(".gitignore")) {
+    notes.push("Your other changes in .gitignore go with it.");
+  }
+  if (!blank(view.subject) && !commitAction(git, view).fields.subject) {
+    notes.push("This message is about other files, so Plan2Code will suggest one for .gitignore.");
+  }
+  return notes;
+}
+
+/**
+ * Whether a form kept on the board has nothing left to be about: the tree is
+ * clean, or files were ticked and none is changed any more (a commit made
+ * through a card, such as Commit first). `ticks` is what is stored, `view`
+ * saveForm()'s result for it. Never on a snapshot git could not read.
+ */
+export function formSpent(git, ticks, view) {
+  if (!git || !git.changes || view.ignore.size) return false;
+  return !view.groups.length || Boolean(ticks && ticks.size && !view.ticks.size);
+}
+
+/** A `git-result` notice as text, to tell one result from the next; null when there is none. */
+export function resultText(result) {
+  return result ? JSON.stringify([result.op ?? null, result.title ?? null, result.body ?? null]) : null;
+}
+
+// What a result's `op` says once the commit is in: it is named for the push when one followed.
+const LANDED_OPS = new Set(["commit", "push", "publish"]);
+
+/**
+ * Whether the commit in `sent` (`{ at, result }`, `result` being resultText()
+ * at the press) landed, now that `result` is the notice on show. A failure
+ * carries no `op`, and a result that has not changed answers an older press.
+ */
+export function commitLanded(sent, result) {
+  return Boolean(sent && result && LANDED_OPS.has(result.op) && resultText(result) !== sent.result);
 }
 
 /* ---------------------------------------------------------------- time */
@@ -502,20 +736,21 @@ function matches(git) {
     out.push({ op: "commit", label: "Make the first commit", why: `Nothing saved yet. ${files(count)} ready.` });
     return out;
   }
-  // 3. Detached HEAD.
-  if (!head.branch) out.push({ op: "create", label: "Make a branch here", why: `You're on commit ${head.detached || "an unknown commit"}, not a branch.` });
+  // 3. Detached HEAD with nothing to save; with changes, saving them makes the branch.
+  const detachedAt = `You're on commit ${head.detached || "an unknown commit"}, not a branch.`;
+  if (!head.branch && !count) out.push({ op: "create", label: "Make a branch here", why: detachedAt });
   // 4. Uncommitted changes, held-back files left out.
   if (count > 0) {
-    if (onDefault) {
+    if (!head.branch) {
+      out.push({ op: "create-commit", label: "Save your work", why: `${detachedAt} Your changes go on a new one.` });
+    } else if (onDefault) {
       out.push({
         op: "create-commit",
-        label: `Start a branch for ${files(count)}`,
-        action: "Start a branch and commit",
+        label: "Save your work",
         why: `You're on ${head.branch}. Work usually goes on its own branch, so ${head.branch} stays clean; your changes come along.`,
       });
-      out.push({ op: "commit", label: `Commit on ${head.branch}`, why: "Commit straight to the default branch.", forced: true });
     } else {
-      out.push({ op: "commit", label: `Commit ${files(count)}`, why: `${files(count)} changed on ${head.branch || "this commit"}.` });
+      out.push({ op: "commit", label: "Save your work", why: `${files(count)} changed on ${head.branch}.` });
     }
   }
   // 5. Behind, 6. ahead.
@@ -542,10 +777,14 @@ function matches(git) {
 function heldOut(git) {
   const held = heldPaths(git);
   if (!held.length) return { held: null, ignore: null };
-  const what = held.length === 1 ? "`" + held[0] + "`" : `${held.length} held-back files`;
+  const line = held.length === 1 ? "`" + held[0] + "` held back" : `${held.length} files held back`;
+  // .gitignore does nothing for a file git already tracks, so it is never offered one.
+  const offer = list(git.changes.files).filter((f) => f && f.risky && f.untracked && typeof f.path === "string").map((f) => f.path);
+  if (!offer.length) return { held: line, ignore: null };
+  const what = offer.length === 1 ? "`" + offer[0] + "`" : `${offer.length} held-back files`;
   return {
-    held: held.length === 1 ? `${what} held back` : `${held.length} files held back`,
-    ignore: { op: "ignore", label: `Add ${what} to .gitignore`, why: `Keep ${held.length === 1 ? "it" : "them"} out of every commit.`, files: held },
+    held: line,
+    ignore: { op: "ignore", label: `Add ${what} to .gitignore`, why: `Keep ${offer.length === 1 ? "it" : "them"} out of every commit.`, files: offer },
   };
 }
 
@@ -563,9 +802,8 @@ const withTab = (step) => (step ? { ...step, tab: tabOf(step) } : step);
 /**
  * The board's suggested next step: `{ primary, secondary, stale, held, line,
  * tab }`. `primary` is the first matching rule or null; `secondary` an array
- * with at most one quieter step (the default-branch commit, else the next
- * match, else the held-back .gitignore offer), or the two quiet actions when
- * there is no primary. `stale` never changes the step. Every step carries the
+ * with at most one quieter step (the next match, else the held-back
+ * .gitignore offer), or the two quiet actions when there is no primary. `stale` never changes the step. Every step carries the
  * `tab` it lives on, and `tab` is the one that owns the suggestion.
  */
 export function nextStep(git, { now = Date.now() } = {}) {
@@ -585,7 +823,7 @@ export function nextStep(git, { now = Date.now() } = {}) {
   }
   const [first, ...rest] = all;
   const primary = withTab(first);
-  const second = rest.find((s) => s.forced) || rest[0] || ignore;
+  const second = rest[0] || ignore;
   return { primary, secondary: second ? [withTab(second)] : [], stale, held, line: primary.why, tab: primary.tab };
 }
 
@@ -677,9 +915,9 @@ export function boardPath(git, step) {
 }
 
 /**
- * Whether the task card carries the commit table: its step commits (on this
+ * Whether the task card carries the Save form: its step commits (on this
  * branch, or on a new one) and there is something on the tree to tick.
- * Otherwise the table stays on the Changes tab inside the tools.
+ * Otherwise the form stays on the Changes tab inside the tools.
  */
 export function cardShowsFiles(git, step) {
   const g = git || {};

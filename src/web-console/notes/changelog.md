@@ -10,5 +10,5 @@
 | package.json | `confirm`, `old → new` in `consequences`. |
 | Commit now? | `confirm` "Commit this now?" |
 
-A yes ends no session (no `finish`): settle the card, resume as `git` (`open --resume <sid> --no-open --workflow git`), read `~/.agents/skills/plan2code-git/SKILL.md` and start its commit flow.
+A yes ends no session (no `finish`): settle the card, resume as `git` (`open --resume <sid> --no-open --workflow git`), read `~/.agents/skills/plan2code-git/SKILL.md` and follow its Hand-off: it suggests the commit in the board's form and asks nothing.
 A no finishes with `"dashboard":true`, version and entries in `body`, no `command`. A stop's `command` is `/plan2code-changelog`.

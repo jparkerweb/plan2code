@@ -23,6 +23,8 @@ import { breakdownFrom, pointsFrom } from "../src/web-console/public/meter.js";
 import {
   BRANCH_TYPES,
   REMOTE_FOLD,
+  SUBJECT_MAX,
+  subjectProblem,
   UNTRACKED_TICK_LIMIT,
   boardActions,
   boardAwaiting,
@@ -590,7 +592,7 @@ test("git board: the page draws it from git-board.js, with no inline styles", ()
   const dir = path.join(path.dirname(CONSOLE_CLI), "public");
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   const view = fs.readFileSync(path.join(dir, "git-board-view.js"), "utf8");
-  for (const m of ["git-board.js", "git-board-view.js", "pr-url.js"]) assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
+  for (const m of ["git-board.js", "git-board-view.js", "git-save-view.js", "pr-url.js"]) assert.ok(html.includes(`rel="modulepreload" href="${m}"`), `the page preloads ${m}`);
   const selectors = fs.readFileSync(path.join(dir, "selectors.js"), "utf8");
   assert.match(selectors, /const isGitBoard = \(\) => page\.S && page\.S\.workflow === "git" && page\.S\.git;/);
   assert.match(view, /a\.rel = "noopener"/, "the PR link opens with rel=noopener");
@@ -611,13 +613,14 @@ test("git: a board action round-trips as one __git action with its fields intact
         headers: { "content-type": "application/json", cookie: s.cookie, connection: "close" },
         body: JSON.stringify(body),
       });
+    const sent = { op: "switch", branch: "main", then: "commit", files: ["a.txt"], ignore: ["dist/"], subject: "Add a", push: true };
     assert.equal(
-      (await post({ actions: [{ i: "__git", type: "git", op: "switch", branch: "main" }], reply: "Switch to main." })).status,
+      (await post({ actions: [{ i: "__git", type: "git", ...sent }], reply: "Switch to main." })).status,
       200
     );
     const res = r.cli(["wait", "--session", opened.sid, "--seconds", "10"]);
     assert.equal(res.status, 0);
-    assert.deepEqual(res.json.session, [{ i: "__git", op: "switch", branch: "main" }]);
+    assert.deepEqual(res.json.session, [{ i: "__git", ...sent }]);
     assert.equal(res.json.reply, "Switch to main.");
     const state = readState(opened.session);
     assert.ok(state.items.every((i) => i.id !== "__git"), "a board action must not become a question");
@@ -640,3 +643,143 @@ test("git: a board.describe post lands in state for the Create panel to read", a
     r.cleanup();
   }
 });
+
+/* ------------------------------------------- the Save step: message, suggestion */
+
+const SUBJECTS = JSON.parse(fs.readFileSync(new URL("./fixtures/commit-subjects.json", import.meta.url), "utf8"));
+
+test("git board: subjectProblem agrees with the shared table, and names what it refuses", () => {
+  for (const { subject, ok } of SUBJECTS) assert.equal(subjectProblem(subject) === null, ok, JSON.stringify(subject));
+  assert.equal(subjectProblem("   "), null, "blank: the agent drafts");
+  assert.equal(subjectProblem(`  ${"x".repeat(SUBJECT_MAX)}  `), null, "trimmed first");
+  assert.equal(subjectProblem("x".repeat(112)), "112 characters; the limit is 100.");
+  assert.equal(subjectProblem("Charge $5"), "Leave out the $: it reads differently in some shells.");
+});
+
+const SUGGEST = { subject: "Say why the picker failed", files: ["src/picker.mjs", "dist/"], branch: "fix/picker", part: 1, of: 2 };
+
+test("git: a board.suggest post lands in state, a bad one is refused naming its field", () => {
+  const r = gitBoardRepo("git-suggest");
+  try {
+    const { sid, session } = r.open("--workflow", "git").json;
+    const post = (board) => r.cli(["post", "--session", sid, "--file", payload("suggest.json", { board })]);
+    const good = post({ describe: "picker", suggest: SUGGEST });
+    assert.equal(good.status, 0, good.stderr);
+    assert.deepEqual(readState(session).board.suggest, SUGGEST);
+
+    const bad = [
+      ["board.suggest must be an object", "text"],
+      ["not extra", { ...SUGGEST, extra: 1 }],
+      ["board.suggest.subject", { ...SUGGEST, subject: " " }],
+      ["board.suggest.subject", { ...SUGGEST, subject: "It works!" }],
+      ["board.suggest.files", { ...SUGGEST, files: [] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: [""] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: ["/etc/passwd"] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: ["C:/x"] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: ["a\\b"] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: ["a\nb"] }],
+      ["board.suggest.files[0]", { ...SUGGEST, files: ["a/../b"] }],
+      ["board.suggest.branch", { ...SUGGEST, branch: "" }],
+      ["board.suggest.of", { ...SUGGEST, of: undefined }],
+      ["board.suggest.part", { ...SUGGEST, part: undefined }],
+      ["board.suggest.part", { ...SUGGEST, part: 0 }],
+      ["board.suggest.part", { ...SUGGEST, part: 3 }],
+    ];
+    for (const [field, suggest] of bad) {
+      const res = post({ suggest });
+      assert.equal(res.status, 3, JSON.stringify(suggest));
+      assert.ok(res.stderr.includes(field), `${field}: ${res.stderr}`);
+      assert.match(res.stderr, /Like this: \{"board":\{"suggest"/);
+    }
+    assert.deepEqual(readState(session).board.suggest, SUGGEST, "a refused post changes nothing");
+
+    assert.equal(post({ suggest: null }).status, 0, "null is accepted");
+    assert.equal(post({ describe: "picker", suggest: SUGGEST }).status, 0);
+    assert.equal(post({ describe: "next" }).status, 0);
+    assert.equal(readState(session).board.suggest, undefined, "a board without suggest clears it");
+    r.cli(["stop", "--session", sid, "--force"]);
+
+    const plan = r.open("--workflow", "plan").json;
+    const off = r.cli(["post", "--session", plan.sid, "--file", payload("suggest.json", { board: { suggest: SUGGEST } })]);
+    assert.equal(off.status, 3);
+    assert.match(off.stderr, /board\.suggest is only accepted on the git workflow/);
+    r.cli(["stop", "--session", plan.sid, "--force"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("git: a suggestion is dropped once none of its files is changed, and only then", () => {
+  const r = gitBoardRepo("git-suggest-used");
+  try {
+    const { sid, session } = r.open("--workflow", "git").json;
+    const post = (patch) => r.cli(["post", "--session", sid, "--file", payload("suggest-used.json", { reread: true, ...patch })]);
+    const suggest = { subject: "Change a", files: ["a.txt"] };
+    fs.appendFileSync(path.join(r.repo, "a.txt"), "more\n");
+    assert.equal(post({ board: { describe: "a", suggest } }).status, 0);
+    assert.equal(post({}).status, 0);
+    assert.deepEqual(readState(session).board.suggest, suggest, "kept while its file is changed");
+    r.git("commit", "-q", "-am", "Change a");
+    assert.equal(post({}).status, 0);
+    assert.deepEqual(readState(session).board, { describe: "a" }, "gone once it landed");
+    fs.appendFileSync(path.join(r.repo, "a.txt"), "again\n");
+    assert.equal(post({}).status, 0);
+    assert.equal(readState(session).board.suggest, undefined, "a later edit does not bring it back");
+    assert.equal(post({ board: { suggest: { ...suggest, files: [] } } }).status, 3, "a malformed one is still refused");
+    r.cli(["stop", "--session", sid, "--force"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("git: a re-posted git-result without op drops the last success's op", () => {
+  const r = gitBoardRepo("git-result-op");
+  try {
+    const { sid, session } = r.open("--workflow", "git").json;
+    const post = (entry) => {
+      const res = r.cli(["post", "--session", sid, "--file", payload("git-result.json", { items: [{ id: "git-result", ...entry }] })]);
+      assert.equal(res.status, 0, res.stderr);
+      return readState(session).items.find((i) => i.id === "git-result");
+    };
+    assert.equal(post({ kind: "notice", title: "Committed 2 files", body: "Done.", op: "commit" }).op, "commit");
+    assert.equal(post({ title: "The commit failed", body: "A hook refused it." }).op, undefined);
+    assert.equal(post({ title: "Committed 1 file", body: "Done.", op: "commit" }).op, "commit");
+    assert.equal(post({ status: "answered" }).op, "commit", "settling it says nothing new");
+    r.cli(["stop", "--session", sid, "--force"]);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("git board: gitReply carries the switch, the message and the push", () => {
+  const two = { files: ["a.js", "b.js"] };
+  assert.equal(gitReply("switch", { branch: "main" }), "Switch to main.");
+  assert.equal(gitReply("switch", { branch: "x", then: "commit", ...two }), "Switch to x. Then commit these 2 files: a.js, b.js.");
+  assert.equal(
+    gitReply("switch", { branch: "x", then: "commit", files: [], ignore: ["dist/"] }),
+    "Switch to x. Then add dist/ to .gitignore and commit just .gitignore."
+  );
+  assert.equal(gitReply("commit", { ...two, subject: "Add b", push: true }), 'Commit these 2 files: a.js, b.js. Message: "Add b". Then push.');
+  assert.equal(
+    gitReply("create", { name: "f/x", from: "main", then: "commit", files: ["a.js"], ignore: ["dist/"], subject: "Add a", push: true }),
+    'Create f/x from main. Then commit this file: a.js. Add dist/ to .gitignore. Message: "Add a". Then push.'
+  );
+  assert.equal(gitReply("commit", { files: ["a.js"], push: false, subject: "" }), "Commit this file: a.js.");
+});
+
+test("git: switching out of git in place drops the suggestion, so later posts still land", () => {
+  const r = gitBoardRepo("git-suggest-leave");
+  try {
+    const { sid, session } = r.open("--workflow", "git").json;
+    assert.equal(r.cli(["post", "--session", sid, "--file", payload("suggest.json", { board: { suggest: SUGGEST } })]).status, 0);
+    r.cli(["open", "--resume", sid, "--no-open", "--workflow", "changelog"]);
+    assert.equal(readState(session).workflow, "changelog");
+    assert.equal(readState(session).board, undefined);
+    const res = r.cli(["post", "--session", sid, "--file", payload("after.json", { items: [gitCard] })]);
+    assert.equal(res.status, 0, res.stderr);
+    r.cli(["stop", "--session", sid, "--force"]);
+  } finally {
+    r.cleanup();
+  }
+});
+

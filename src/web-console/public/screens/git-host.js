@@ -1,7 +1,10 @@
 // Plan2Code Web Console - hosts the git board: tabs, panels and what each click sends.
 
 import { hooks, page, saveNow, redraw } from "../state.js";
-import { GIT_TABS, busyMode, cardShowsFiles, gitReply, pickTab, nextStep, tabBadges, createSources, BRANCH_TYPES, commitTicks, cleanupGroups } from "../git-board.js";
+import {
+  GIT_TABS, BRANCH_TYPES, busyMode, cardShowsFiles, cleanupGroups, commitAction, formSpent, commitLanded, createSources, gitReply, nextStep, pickTab, resultText,
+  saveForm, tabBadges,
+} from "../git-board.js";
 import { finish, agentWorking, agentAdrift, gitAwaiting, myTurn, byId, activity } from "../selectors.js";
 import { drawGitBoard, activeTab } from "../git-board-view.js";
 import { el, md, copyButton } from "../render.js";
@@ -17,11 +20,19 @@ import { postJson } from "../net.js";
 
 const $ = (id) => document.getElementById(id);
 
+// The Save form with nothing changed. A function: each reset gets its own to write to.
+const blankForm = () => ({ subject: null, accepted: false, emptiedOver: null, where: null, branchName: null, otherBranch: null });
+
 // What the person has typed or ticked on the board. Every state frame redraws
 // the board from state.git, so this is what carries their place across it.
-//   panel     the open panel: "create", "commit" or "cleanup", or null
+//   panel     the open panel: "create" or "cleanup", or null
 //   create    the Create prompt's fields, while it is open
-//   ticks     the commit table's ticked paths; ignore, its .gitignore toggles
+//   form      what they changed on the Save form: the message, and which branch;
+//             null for a field they left alone, which then follows the suggestion;
+//             accepted marks a message they sent as suggested, not typed;
+//             emptiedOver is the suggested message they emptied before a press
+//   ticks     the Save form's ticked paths, null until they change one; ignore, its .gitignore boxes
+//   sent      the commit on its way, { at, result }: when it went, and the git-result on show then
 //   sweep     the cleanup list's ticked branches
 //   base      the pull-request base the picker chose
 //   settled   cards the agent settled since the last click on the board
@@ -40,8 +51,10 @@ export const board = {
   remoteOpen: null,
   panel: null,
   create: null,
+  form: blankForm(),
   ticks: null,
   ignore: new Set(),
+  sent: null,
   sweep: null,
   base: null,
   settled: new Set(),
@@ -61,14 +74,16 @@ const boardBlank = {
   remoteOpen: null,
   panel: null,
   create: null,
+  form: null,
   ticks: null,
+  sent: null,
   sweep: null,
   base: null,
 };
 
-// Each reset gets its own scroll memory: boardBlank's must never be the one written to.
+// Each reset gets its own scroll memory and form: boardBlank's must never be the ones written to.
 export const resetBoard = () => {
-  Object.assign(board, boardBlank, { scroll: { ...boardBlank.scroll } });
+  Object.assign(board, boardBlank, { scroll: { ...boardBlank.scroll }, form: blankForm() });
   board.ignore.clear();
 };
 
@@ -92,7 +107,9 @@ const hydrateBoard = () => {
     remoteOpen: g.remoteOpen ?? null,
     panel: g.panel || null,
     create: g.create || null,
+    form: { ...blankForm(), ...(g.form || {}) },
     ticks: g.ticks ? new Set(g.ticks) : null,
+    sent: g.sent || null,
     sweep: g.sweep ? new Set(g.sweep) : null,
     base: g.base || null,
     ignore: new Set(g.ignore || []),
@@ -110,7 +127,9 @@ const persistBoard = () => {
     remoteOpen: board.remoteOpen,
     panel: board.panel,
     create: board.create,
+    form: { ...board.form },
     ticks: board.ticks ? [...board.ticks] : null,
+    sent: board.sent,
     sweep: board.sweep ? [...board.sweep] : null,
     base: board.base,
     ignore: [...board.ignore],
@@ -136,12 +155,12 @@ const gitMode = () =>
 const gitLocked = () => gitMode() !== "idle";
 
 // `wording` only shapes the sentence (the operation an Abort names, say); it
-// is not part of the action.
+// is not part of the action. True once it went out.
 async function sendGit(op, fields = {}, wording = {}) {
-  if (page.gone || finish()) return;
+  if (page.gone || finish()) return false;
   if (page.pendingResult) {
     page.pendingBannerUp = hooks.banner("Your last click is still being picked up. One moment.", "info");
-    return;
+    return false;
   }
   try {
     const res = await fetch("submit", {
@@ -156,26 +175,89 @@ async function sendGit(op, fields = {}, wording = {}) {
       page.pendingResult = true;
       page.pendingBannerUp = hooks.banner("Your last click is still being picked up. One moment.", "info");
       redraw();
-      return;
+      return false;
     }
     if (!res.ok) throw new Error(String(res.status));
     board.settled.clear();
     board.panel = null;
     board.create = null;
     board.sweep = null;
-    // The commit table is always on show: a click drops its picks, and the
-    // redraw that follows re-seeds them from the snapshot the page already has.
-    board.ticks = null;
-    board.ignore = new Set();
+    // The next result answers this click; commitForm() sets it again for a commit.
+    board.sent = null;
+    // The Save form is left as it is, whatever the click: settleSent() clears it once a commit landed.
     page.pendingResult = true;
     page.local.gitSentAt = Date.now();
     saveNow();
     // The draw after this persists it with the rest of the board.
     board.repickAt = page.local.gitSentAt;
     redraw();
+    return true;
   } catch {
     hooks.banner("That did not go through. Nothing was lost; try again.", "warn");
+    return false;
   }
+}
+
+// The Save form as it stands: what they changed over the suggestion and the defaults.
+const formView = () => saveForm(page.S.git, { board: page.S.board, form: board.form, ticks: board.ticks, ignore: board.ignore });
+
+const gitResult = () => {
+  const r = byId("git-result");
+  return r && r.kind === "notice" ? r : null;
+};
+
+// The Save form's press: one action, the form kept until the commit landed.
+async function commitForm({ push = false } = {}) {
+  if (gitLocked()) return;
+  const git = page.S.git;
+  const view = formView();
+  const { op, fields, problem } = commitAction(git, view, { push });
+  if (problem) return;
+  const result = resultText(gitResult());
+  if (!(await sendGit(op, fields))) return;
+  // What went out, accepted parts included: a failure's post may drop the
+  // suggestion, and after a branch step the defaults are others. A blank
+  // message stays open to the one the agent drafts, unless they emptied a suggested one.
+  Object.assign(board.form, {
+    where: view.where,
+    subject: fields.subject ?? (view.suggestion ? board.form.subject : null),
+    accepted: !view.subjectTyped,
+    emptiedOver: view.suggestion && view.subjectTyped && !fields.subject ? view.suggestion.subject : null,
+    ...(view.where === "new" ? { branchName: view.branchName } : {}),
+    ...(view.where === "other" ? { otherBranch: view.otherBranch } : {}),
+  });
+  board.ticks = new Set(view.ticks);
+  board.ignore = new Set(view.ignore);
+  board.sent = { at: page.local.gitSentAt, result };
+  persistBoard();
+}
+
+const clearForm = () => {
+  board.form = blankForm();
+  board.ticks = null;
+  board.ignore = new Set();
+};
+
+// With no commit of the form's on its way, a form whose files are all committed
+// (Commit first, from a card) is cleared too, or its old message would win over
+// the next suggestion. Once the agent has answered a commit: a landed one
+// clears the form, so it takes the next suggestion; a failed one leaves it as
+// it was sent. An agent gone quiet mid-commit (a slow hook) unlocks the board
+// with no answer yet, so nothing is decided until it posts one.
+function settleSent() {
+  if (!board.sent) {
+    if (!gitLocked() && formSpent(page.S.git, board.ticks, formView())) clearForm();
+    return;
+  }
+  if (gitLocked() || !(Date.parse(page.S.updatedAt) > board.sent.at)) return;
+  const landed = commitLanded(board.sent, gitResult());
+  if (!landed && agentWorking()) return;
+  if (landed) clearForm();
+  // The agent writes .gitignore before it commits. An ignored path git no longer
+  // lists says it did, so the file goes with the second press; a press stopped
+  // before that leaves its tick alone.
+  else if (page.S.git.changes && formView().ignore.size < board.ignore.size) board.ticks = new Set([...(board.ticks || []), ".gitignore"]);
+  board.sent = null;
 }
 
 // What the view may ask of the page. Built once: every handler reads the
@@ -183,6 +265,18 @@ async function sendGit(op, fields = {}, wording = {}) {
 const gitOn = {
   send: sendGit,
   redraw: () => redraw(),
+  // Typing keeps its place without a redraw; a pick asks for one itself.
+  setForm: (fields) => {
+    Object.assign(board.form, fields, "subject" in fields ? { accepted: false, emptiedOver: null } : {});
+    persistBoard();
+  },
+  setPicks: ({ ticks, ignore }) => {
+    board.ticks = ticks;
+    board.ignore = ignore;
+    persistBoard();
+    redraw();
+  },
+  commit: (opts) => commitForm(opts),
   pickTab: (id) => {
     board.tab = id;
     board.tools = true;
@@ -225,16 +319,17 @@ export function renderGitBoard(main, card = null, pager = null) {
   const git = page.S.git;
   const step = nextStep(git);
   resolveGitTab(step);
-  const result = byId("git-result");
+  settleSent();
   const { node, cardSlot } = drawGitBoard({
     git,
     board,
+    form: formView(),
     now: Date.now(),
     mode: gitMode(),
     offlineReason: page.gone ? "gone" : page.pendingResult ? "pending" : null,
     step,
     badges: tabBadges(git),
-    notice: result && result.kind === "notice" ? result : null,
+    notice: gitResult(),
     activity: activity(),
     hasCard: Boolean(card),
     h: { el, md, copyButton },
@@ -292,30 +387,28 @@ async function pickPrHost(host, kind) {
 }
 
 // Opening a panel moves to the tab that draws it, and opens the tools when
-// that tab lives there, so a panel is never open out of sight. The commit
-// table and its new-branch prompt sit in the task card on a Save stop, so
-// those leave the tools as they are. `opts.ticks` / `opts.ignore` set the
-// commit panel's picks (the held-back .gitignore offer opens it with nothing
-// ticked).
+// that tab lives there, so a panel is never open out of sight. "commit" is the
+// held-back .gitignore offer: the Save form with `opts.ignore` set to be
+// ignored and `opts.ticks` (none) ticked, committed on the branch they are on.
+// On a Save stop the form is in the task card, so the tools stay as they are.
 function openPanel(name, opts = {}) {
   if (gitLocked()) return;
   const git = page.S.git;
-  const inCard = cardShowsFiles(git, nextStep(git));
   if (name === "commit") {
     board.tab = "changes";
-    if (!inCard) board.tools = true;
-    if (opts.ticks) board.ticks = new Set(opts.ticks);
-    if (opts.ignore) board.ignore = new Set(opts.ignore);
-    if (board.panel !== "commit") return openCommit(git);
+    if (!cardShowsFiles(git, nextStep(git))) board.tools = true;
+    board.panel = null;
+    board.create = null;
+    board.form.where = "here";
+    board.ticks = new Set(opts.ticks);
+    board.ignore = new Set(opts.ignore);
     persistBoard();
     return redraw();
   }
   if (name === "create") {
-    board.tab = opts.commit ? "changes" : "branches";
-    if (!(opts.commit && inCard)) board.tools = true;
-    // A branch for the commit takes what the commit table has ticked, not a fresh default.
-    if (opts.commit && !opts.files) return openCreate(git, { ...opts, ...tablePicks(git) });
-    return openCreate(git, opts);
+    board.tab = "branches";
+    board.tools = true;
+    return openCreate(git);
   }
   if (name === "cleanup") {
     board.tab = "branches";
@@ -330,49 +423,21 @@ const closePanel = () => {
   redraw();
 };
 
-// In commit mode the commit panel hands over what it would have sent (its
-// ticked files and .gitignore picks, already checked against the snapshot);
-// a detached commit, which never shows the panel, starts from commitTicks().
-function openCreate(git, { commit = false, files = null, ignore = [] } = {}) {
+function openCreate(git) {
   if (gitLocked()) return;
   // The agent's description is of the changes waiting: with none left (they
   // were committed since), it describes nothing on this tree.
   const pending = Number(page.S.git && page.S.git.changes && page.S.git.changes.count) || 0;
   const describe = pending && page.S.board && typeof page.S.board.describe === "string" ? page.S.board.describe : "";
   board.create = {
-    from: createSources(git, commit).preset,
+    from: createSources(git).preset,
     type: BRANCH_TYPES[0],
     description: describe,
     name: null,
-    commit,
-    files: commit ? files || [...commitTicks(git.changes)] : null,
-    ignore: commit ? ignore : [],
   };
   board.panel = "create";
   redraw();
   $("git-new-desc")?.focus();
-}
-
-// The commit table's picks, checked against the snapshot: `{ files, ignore }`.
-// Seeded from commitTicks() when the table has not been drawn yet.
-function tablePicks(git) {
-  const ch = git.changes || {};
-  const known = new Set([...(ch.files || []), ...(ch.untrackedDirs || [])].map((f) => f.path));
-  const ticks = board.ticks || (board.ticks = commitTicks(ch));
-  return { files: [...ticks].filter((p) => known.has(p)), ignore: [...board.ignore].filter((p) => known.has(p)) };
-}
-
-// The commit table is always on show, so opening its panel keeps what the
-// person has already ticked; sendGit() re-seeds the picks after each click.
-function openCommit(git) {
-  if (gitLocked()) return;
-  if (board.panel === "commit") return closePanel();
-  const picks = tablePicks(git);
-  // Detached: there is no branch to commit on, so the commit makes one.
-  if (git.hasCommits !== false && !(git.head || {}).branch) return openCreate(git, { commit: true, ...picks });
-  board.panel = "commit";
-  board.create = null;
-  redraw();
 }
 
 function openCleanup(git) {

@@ -38,7 +38,7 @@ A **pause** (a stop request, an abort that keeps its place, a checkpoint that sa
 | `__changelog` | Run its `resume` (no `finish`, no `stop`), read the Changelog skill (`skillFile`, or `~/.agents/skills/plan2code-changelog/SKILL.md`) and follow it (`notes/changelog.md`). Leave the commit command where it is |
 | `__launch` | Continue here: run its `resume`, read `skillFile` with your file-read tool (never a skill-invocation tool), follow it from the top. No `stop`. Into a different skill the page is cleared; when the `resume` keeps your own workflow (a phase finish into the same Implement), your first post of the new run carries `"finish":null` |
 | `__review` or `__done` | `building-review.md` (quick task only) |
-| `__commit` | Run its `resume` (`--workflow git`; no `finish`, no `stop`), read the Git skill (`skillFile`, or `~/.agents/skills/plan2code-git/SKILL.md`), start with its commit flow over the board (they pressed Commit it now), then the board with Push lit. Leave the printed commit command where it is |
+| `__commit` | Run its `resume` (`--workflow git`; no `finish`, no `stop`), read the Git skill (`skillFile`, or `~/.agents/skills/plan2code-git/SKILL.md`), follow its Hand-off (they pressed Commit it now): the commit is suggested in the board's form, with no card. Leave the printed commit command where it is |
 | `wait` exit 20 | `open --resume <sid> --workflow <yours>`, give the new link, keep waiting; give up only if the resume fails |
 | Session ends without a press | Nothing for you: an unfetched press stays on disk (`pendingResult`) for a resumed session |
 

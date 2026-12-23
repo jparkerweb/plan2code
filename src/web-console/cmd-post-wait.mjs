@@ -34,6 +34,7 @@ import { snapshot } from "./git-repo.mjs";
 import { handoffsDir, isHandoffId, markHandoffUsed, readHandoffMeta } from "./handoffs.mjs";
 import { RUN_EVENTS, TASK_EVENTS, MAX_COMMITS, MAX_TASKS, isTaskCount, progressEntry } from "./public/meter.js";
 import { blockFor, offered } from "./public/subagents.js";
+import { readSuggestion } from "./public/git-board.js";
 import { changeLine } from "./public/workspace.js";
 import { duePointers, pointersForSend, rememberPointers } from "./pointers.mjs";
 import { resolveLocalSkill } from "./local-skills.mjs";
@@ -255,6 +256,12 @@ function postOnce() {
       }
       problems = validate(next);
       if (!problems.length && patch.chat) problems = validateChat(next, readChat(dir));
+      // A suggestion none of whose files is changed any more is used up. Left in,
+      // it would offer its old message for the next edit of one of them. After
+      // validate(), so a malformed one is still refused, not dropped.
+      if (snap && !problems.length && next.git.changes && next.board?.suggest && !readSuggestion(next.git, next.board.suggest)) {
+        delete next.board.suggest;
+      }
       return problems.length ? null : next;
     });
   } catch (e) {

@@ -1,0 +1,17 @@
+[
+  {"subject": "Add the export endpoint", "ok": true},
+  {"subject": "Say xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ok": true},
+  {"subject": "Don't drop the 'quoted' name", "ok": true},
+  {"subject": "Close issue #42", "ok": true},
+  {"subject": "Raise coverage to 100%", "ok": true},
+  {"subject": "Escape <b> in titles", "ok": true},
+  {"subject": "Fix the café menu", "ok": true},
+  {"subject": "Say xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "ok": false},
+  {"subject": "First line\nSecond line", "ok": false},
+  {"subject": "Say \"hello\"", "ok": false},
+  {"subject": "Say “hello”", "ok": false},
+  {"subject": "Run `build`", "ok": false},
+  {"subject": "Charge $5", "ok": false},
+  {"subject": "Use a\\b paths", "ok": false},
+  {"subject": "It works!", "ok": false}
+]

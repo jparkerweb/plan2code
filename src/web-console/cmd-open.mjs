@@ -293,6 +293,9 @@ export async function cmdOpen() {
         });
       } else if (switching) {
         s.workflow = args.workflow;
+        // Only the git board reads `board`, and a commit suggestion left in it
+        // would have every later post refused.
+        if (args.workflow !== "git") delete s.board;
         // An inline switch (into Review) is not a loop phase.
         if (!LOOP_WORKFLOWS.includes(args.workflow) || args.workflow === "review") {
           delete s.loopOutcome;

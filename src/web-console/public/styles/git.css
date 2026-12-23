@@ -168,8 +168,31 @@
 .git-step-why, .git-step-label { margin: 0; font-size: var(--fs-md); color: var(--ink-2); }
 .git-step-label { font-weight: 600; color: var(--ink); }
 .git-step-actions, .git-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8px * var(--density)); }
-/* The file table inside the task card, on a Save stop. */
-.git-step .git-files, .git-left .git-files { margin: var(--sp-1) 0; }
+.git-locked { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--stage); }
+/* The Save form: message, branch, buttons, then the files. */
+.git-save { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(14px * var(--density)); margin-top: var(--sp-2); }
+.git-save-field { display: grid; gap: var(--sp-1); }
+.git-save-label { padding: 0; font-size: var(--fs-md); font-weight: 600; }
+.git-save-under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); color: var(--ink-2); }
+.git-save-under > * { min-width: 0; overflow-wrap: anywhere; }
+.git-save-note { margin: 0; }
+.git-save-note.is-problem { color: var(--warn); }
+.git-save-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.git-save [aria-invalid="true"] { border-color: var(--warn); }
+.git-save-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.git-save-where > .git-save-label { margin-bottom: var(--sp-1); }
+.git-save-pick { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-md); cursor: pointer; }
+.git-save-pick > span { min-width: 0; overflow-wrap: anywhere; }
+.git-save-pick input, .git-files input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
+/* A picked branch's own field sits under its words, past the radio. */
+.git-save-sub { display: grid; gap: var(--sp-1); max-width: 100%; margin-left: calc(17px + var(--sp-2)); }
+select.git-save-sub { justify-self: start; max-width: calc(100% - 17px - var(--sp-2)); }
+.git-save-why { font-size: var(--fs-md); color: var(--ink-2); }
+.git-save-why:empty { display: none; }
+.git-files td:first-child { width: 34px; }
+.git-files .git-path { overflow-wrap: anywhere; }
+.git-files .git-files-group th { padding-top: var(--sp-3); font-size: var(--fs-md); white-space: normal; }
+.git-files .is-ignored .git-path { color: var(--ink-3); text-decoration: line-through; }
 .git-stale { display: flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--density)); margin: 0; font-size: var(--fs-md); color: var(--stage); }
 .git-held { font-size: var(--fs-md); color: var(--ink-2); }
 .git-held .md-p { margin: 0; }
@@ -179,6 +202,8 @@
 /* A landed result replaces the step strip with two zones: the result (green)
    beside the leftover step (muted). The headline goes to what happened. */
 .git-duo { display: grid; grid-template-columns: 3fr 2fr; gap: calc(10px * var(--density)); align-items: start; }
+/* The Save form needs the width: the result sits above it. */
+.git-duo:has(.git-save) { grid-template-columns: minmax(0, 1fr); }
 .git-landed, .git-left { display: grid; gap: calc(6px * var(--density)); padding: calc(14px * var(--density)) calc(18px * var(--density)); border-radius: var(--radius); }
 .git-landed .git-step-kicker { color: var(--ok); }
 .git-landed .git-result-body { font-size: var(--fs-md); color: var(--ink-2); }
@@ -248,9 +273,8 @@
 .git-name-status.is-free { color: var(--ok); }
 .git-name-status.is-invalid, .git-name-status.is-nested { color: var(--warn); }
 .git-name-status.is-local, .git-name-status.is-remote { color: var(--stage); }
-.git-offer { margin: 0 auto 0 0; font-size: var(--fs-md); }
 .git-sweep { margin: 0; padding: 0; list-style: none; display: grid; gap: calc(4px * var(--density)); font-family: var(--mono); font-size: var(--fs-md); }
-.git-ignore { margin-left: calc(8px * var(--density)); white-space: nowrap; }
+.git-ignore { display: inline-flex; align-items: flex-start; gap: var(--sp-1); margin-left: calc(8px * var(--density)); vertical-align: bottom; white-space: nowrap; cursor: pointer; }
 .git-tools { display: flex; gap: calc(8px * var(--density)); align-items: center; margin-bottom: calc(8px * var(--density)); }
 .git-search { flex: 1 1 auto; }
 .git-branches { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(10px * var(--density)); }
@@ -290,4 +314,5 @@
   .git-head-meta { flex-direction: column; align-items: flex-start; }
   .git-step-actions, .git-sync-actions, .git-op-actions, .git-panel-actions { flex-wrap: wrap; }
   .git-step-actions .btn, .git-op-actions .btn { flex: 1 1 auto; }
+  .git-files .git-ignore { display: flex; margin: var(--sp-1) 0 0; }
 }
