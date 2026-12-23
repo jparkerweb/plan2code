@@ -96,7 +96,9 @@ test("a broken theme is never applied", async (t) => {
   // Built-in first, then Yours A to Z.
   const builtins = await s.page.locator("#theme-list-builtin .theme-card .theme-card-name").allInnerTexts();
   assert.deepEqual(builtins, [
-    "Default", "Outrun", "Evergreen", "Fjord", "Blueprint", "Pixel Garden", "Graphite", "Mirage",
+    "Default", "Outrun", "Evergreen", "Fjord",
+    "Harbor Day", "Moonlit Apothecary", "South Beach", "Sunset Limited",
+    "Blueprint", "Pixel Garden", "Graphite", "Mirage",
     "Skyline", "Elvenwood", "Honeybee", "Canopy", "Paper", "Solstice", "Arcade", "Tidepool",
     "Groove", "Meadow", "Campfire", "Boba", "Slate", "Toadstool", "Winter Wonderland", "Maplewood",
     "Bamboo Grove", "Book Nook", "Sweater Weather", "Rubber Duck", "Lo-Fi", "Up and Away", "Lanterns", "Rosewood",

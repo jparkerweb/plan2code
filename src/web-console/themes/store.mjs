@@ -23,7 +23,9 @@ import { isDefaultSky } from "./skies.mjs";
 // The built-ins in the order every theme list shows them: Default first, the
 // rest as the owner arranged them.
 export const BUILTIN_ORDER = Object.freeze([
-  "default", "outrun", "evergreen", "fjord", "blueprint", "pixel-garden", "graphite", "mirage",
+  "default", "outrun", "evergreen", "fjord",
+  "harbor-day", "moonlit-apothecary", "south-beach", "sunset-limited",
+  "blueprint", "pixel-garden", "graphite", "mirage",
   "skyline", "elvenwood", "honeybee", "canopy", "paper", "solstice", "arcade", "tidepool",
   "groove", "meadow", "campfire", "boba", "slate", "toadstool", "winter-wonderland", "maplewood",
   "bamboo-grove", "book-nook", "sweater-weather", "rubber-duck", "lo-fi", "up-and-away", "lanterns", "rosewood",

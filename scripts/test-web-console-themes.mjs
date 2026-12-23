@@ -535,9 +535,8 @@ test("themes: Default passes the shared check with no warnings in both halves, f
 
 // The clashes each built-in that uses the person's highlight keeps on purpose,
 // by half: empty today, so a palette change that makes a highlight color read
-// badly fails here and is noticed. Fjord, Blueprint, Nightshade, Deep Sea, Outrun
-// and Pixel Garden bring a locked highlight of their own, so they have none to
-// pin.
+// badly fails here and is noticed. The themes in FIXED_HIGHLIGHT below bring a
+// locked highlight of their own, so they have none to pin.
 const STARTER_CLASHES = {
   campfire: { light: [], dark: [] },
   arcade: { light: [], dark: [] },
@@ -628,10 +627,17 @@ const STARTER_DEFAULTS = {
   aurora: "aqua",
   orbit: "indigo",
 };
-const FIXED_HIGHLIGHT = ["fjord", "blueprint", "nightshade", "deep-sea", "outrun", "pixel-garden"];
+const FIXED_HIGHLIGHT = [
+  "fjord", "harbor-day", "moonlit-apothecary", "south-beach", "sunset-limited",
+  "blueprint", "nightshade", "deep-sea", "outrun", "pixel-garden",
+];
 // The built-ins drawn for one half only, by design: that half and nothing else.
 // None today (Pixel Garden gained its night half); a one-half built-in joins here.
 const ONE_HALF = {};
+
+test("themes: the four themes after Fjord sit in the owner's order, before Blueprint", () => {
+  assert.deepEqual(BUILTIN_ORDER.slice(3, 9), ["fjord", "harbor-day", "moonlit-apothecary", "south-beach", "sunset-limited", "blueprint"]);
+});
 
 test("themes: every built-in passes with no warnings, has both halves unless it is a one-half theme, and the starters' clashes are pinned", () => {
   const dir = path.join(CONSOLE_DIR, "themes", "builtin");
