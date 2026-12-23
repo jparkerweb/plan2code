@@ -29,7 +29,8 @@ plan2code/
 │   │   ├── reviewer-brief.md               # Fill-in brief for the one fresh helper that runs the analysis
 │   │   └── session-end.md                  # Next-step routing at review session end
 │   ├── plan2code-init-update-references/ # Reference files for init-update skill
-│   │   └── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
+│   │   ├── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
+│   │   └── memory-sweep.md                 # Step 8: sort the notes agents keep about the project
 │   ├── plan2code-4-finalize-references/ # Reference files for finalize skill
 │   │   └── community-feedback-submission.md # STEP 6.5 payload schema + submission tiers
 │   ├── plan2code-dead-code-references/ # Reference files for dead-code skill
@@ -39,8 +40,8 @@ plan2code/
 │   │   ├── ui-prototype-design.md          # Making each variant look designed: structure, type, color, the dials
 │   │   ├── ui-prototype-rounds.md          # Rounds, the paste back, the save into a spec
 │   │   └── ui-prototype-shell/             # The page shell the script assembles every round from (shell.html, shell.js, shell.css, base.css)
-│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, changes, ui-prototype*, overview* and map-read (the Visual overview), common)
-│   └── plan2code-<skill>-scripts/    # A skill's own scripts, same copy rule (pathfinder, finalize, changelog, git, xray, pr-prep, test, dead-code, deps and themes each have one)
+│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, secrets, changes, ui-prototype*, overview* and map-read (the Visual overview), common)
+│   └── plan2code-<skill>-scripts/    # A skill's own scripts, same copy rule (init-update, pathfinder, finalize, changelog, git, xray, pr-prep, test, dead-code, deps and themes each have one)
 ├── plan2code-bot/            # Autonomous end-to-end workflow test runner (TypeScript, tsup, Claude Agent SDK, vitest); user docs in .readme/test-bot.md
 ├── plan2code-metrics/        # Recursive self-improvement toolchain
 │   ├── src/                    # TypeScript source
@@ -144,7 +145,7 @@ Launchers older than the release channel can still fetch `main`, so `install.js`
 |------|------|---------|
 | `plan2code.md` | — | The dashboard: opens the web console's skill menu and launches the picked skill into its own session |
 | `plan2code-init.md` | Init | Generate AGENTS.md as index + `.agents-docs/` section files (progressive discovery) |
-| `plan2code-init-update.md` | Update | Update AGENTS.md with learnings; detects and routes edits to `.agents-docs/` files |
+| `plan2code-init-update.md` | Update | Update AGENTS.md with learnings; detects and routes edits to `.agents-docs/` files; sorts the notes agents keep about the project |
 | `plan2code-0-pathfinder.md` | 0 | Chart a foggy idea as a map (local files, or GitHub Issues) of decision questions under `specs/<idea>/pathfinder/`, resolve them one at a time, hand a seeded PLAN-DRAFT to Step 1; ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype, which replaces the runnable UI sketch |
 | `plan2code-quick-task.md` | quick | Lightweight planning for small tasks (standalone — not a pipeline step); ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype |
 | `plan2code-1-plan.md` | 1 | Requirements analysis & architecture; ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype |
@@ -164,7 +165,7 @@ Launchers older than the release channel can still fetch `main`, so `install.js`
 | `plan2code-ui-prototype.md` | ui-prototype | Draw several versions of a screen or flow on one page with live dials (drafts under `~/.plan2code/prototypes/`), bring the pick back by Copy and paste for the next round, and save the pair into `specs/<spec>/prototypes/` only on a yes; never changes code |
 | `plan2code-changelog.md` | changelog | Check the CHANGELOG version against the default branch, suggest editable entries for new work, keep `package.json` aligned, offer to commit the result through Git |
 | `plan2code-themes.md` | themes | Make, preview and share themes for the console and the app: a theme from plain words, a copy of a built-in or an attached picture, two or three live drafts on the page (Keep, Try another, Back to my theme), checked and saved into `~/.plan2code/themes/` (Replace keeps the old one in `.previous/`), exported to Downloads and imported back. Its script is `themes.mjs` (own) |
-| `plan2code-git.md` | git | Branches, pull (with conflict help), push, publish and commits (clear message, suggested splits) on the web console's git board, or plain instructions in the terminal (`switch to main`, `commit and push`); asks before every push, publish and delete |
+| `plan2code-git.md` | git | Branches, pull (with conflict help), push, publish and commits (clear message, suggested splits) on the web console's git board, or plain instructions in the terminal (`switch to main`, `commit and push`); asks before every push, publish and delete (on the board, **Commit and push** is the yes for its own push) |
 
 ## Naming Convention
 
@@ -186,7 +187,7 @@ Some workflows use companion reference files for depth that does not need to loa
 
 **How the installer handles them:** the directory is copied verbatim to `skills/<skill-name>/references/`, so `Read references/<file>.md` resolves consistently for every agent. There is one output format, with no flat-file sibling directory or path rewrite.
 
-Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
+Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7, `memory-sweep` for its Step 8), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
 
 ## Shared Console
 

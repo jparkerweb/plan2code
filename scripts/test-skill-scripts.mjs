@@ -34,8 +34,10 @@ test("every skill with scripts ships common.mjs and version.json; the dashboard 
   for (const s of withScripts) {
     for (const f of ["common.mjs", "version.json"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
   }
-  // The dashboard runs the approval step (lessons.mjs) and nothing else.
-  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["common.mjs", "glob.mjs", "lessons.mjs", "test-map.mjs", "version.json"]);
+  // The dashboard runs the approval step (lessons.mjs, with its secret list) and nothing else.
+  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["common.mjs", "glob.mjs", "lessons.mjs", "secrets.mjs", "test-map.mjs", "version.json"]);
+  const agentList = (...p) => fs.readFileSync(path.join(...p, "agents.json"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(agentList(SKILLS, "plan2code-init-update", "scripts"), agentList(ROOT, "src", "launcher"), "the memory step ships the agent list as it is");
   const v = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
   assert.equal(JSON.parse(fs.readFileSync(path.join(SKILLS, "plan2code-4-finalize", "scripts", "version.json"), "utf8")).version, v);
 });
@@ -103,7 +105,8 @@ test("scripts are self-contained: built-ins and siblings only", () => {
         // A skill's own script may import a shared script too: the build lays
         // both in one scripts/ folder, and the check below holds the skill to
         // shipping it.
-        const sibling = /^\.\/[\w-]+\.mjs$/.test(m[1]) && (fs.existsSync(path.join(dir, m[1])) || fs.existsSync(path.join(shared, m[1])));
+        // The agent lookup is one of its dataFiles, copied from the console.
+        const sibling = /^\.\/[\w-]+\.mjs$/.test(m[1]) && (fs.existsSync(path.join(dir, m[1])) || fs.existsSync(path.join(shared, m[1])) || m[1] === "./agent-lookup.mjs");
         assert.ok(m[1].startsWith("node:") || m[1] === "./common.mjs" || sibling, `${f} imports ${m[1]}`);
       }
       assert.ok(!/[\u0000-\u0008]/.test(t), `${f} contains a control character (an escape lost in an edit?)`);
@@ -567,6 +570,87 @@ test("agents-md: structure, budget, orphans, broken links, inline rules", () => 
   const fn = runScript("plan2code-init", "agents-md.mjs", ["filename", "Development Commands"]);
   assert.equal(fn.json.file, ".agents-docs/AGENTS-development-commands.md");
   assert.equal(fn.json.link, "Details: [Development Commands](./.agents-docs/AGENTS-development-commands.md)");
+});
+
+test("agents-md: the personal file alone does not make a single-file AGENTS.md progressive", () => {
+  const root = tmp("personal-only");
+  write(root, "AGENTS.md", "# AGENTS.md\n\n## Code Style\n\nThing.\n");
+  write(root, ".agents-docs/AGENTS-personal.md", "# Personal notes\n");
+  const structure = () => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.structure;
+  assert.equal(structure(), "single-file");
+  write(root, ".agents-docs/AGENTS-testing.md", "# Testing\n");
+  assert.equal(structure(), "progressive");
+  const orphans = () => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.orphans;
+  assert.ok(orphans().includes(".agents-docs/AGENTS-personal.md"), "a file git would see is like any other");
+  write(root, ".gitignore", ".agents-docs/AGENTS-personal.md\n");
+  assert.deepEqual(orphans(), [".agents-docs/AGENTS-testing.md"]);
+});
+
+test("agents-md: inline triple backticks hide no section, and a repeated hard line is listed once", () => {
+  const root = tmp("fences");
+  write(root, "AGENTS.md", "# AGENTS.md\n\n## A\n\n```npm test``` runs it.\n\n## B\n\n- Never do x.\n- Never do x.\n");
+  const run = (cmd) => runScript("plan2code-init-update", "agents-md.mjs", [cmd, "--root", root]).json;
+  assert.deepEqual(run("inspect").sections.map((s) => s.name), ["A", "B"]);
+  assert.deepEqual(run("hard-lines").lines.map((l) => [l.line, l.also]), [[9, [10]]]);
+});
+
+test("agents-md: a missing personal file is a broken link only when it is not gitignored", () => {
+  const personal = ".agents-docs/AGENTS-personal.md";
+  const agents = `# AGENTS.md\n\n## Code Style\n\n[Personal](./${personal}) (read it if it exists).\n`;
+  const broken = (root) => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.brokenLinks;
+  const repo = tmp("personal");
+  gitInit(repo);
+  write(repo, "AGENTS.md", agents);
+  assert.deepEqual(broken(repo), [personal], "not gitignored");
+  write(repo, ".gitignore", ".agents-docs/*personal*\n");
+  assert.deepEqual(broken(repo), [], "gitignored, by a pattern only git can read");
+  assert.deepEqual(runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", repo]).json.problems, []);
+  write(repo, "AGENTS.md", `${agents}[Testing](./.agents-docs/AGENTS-testing.md)\n`);
+  write(repo, ".gitignore", ".agents-docs/\n");
+  assert.deepEqual(broken(repo), [".agents-docs/AGENTS-testing.md"], "only the personal file is excused");
+
+  const plain = tmp("personal-nogit");
+  write(plain, "AGENTS.md", agents);
+  assert.deepEqual(broken(plain), [personal], "no git, no .gitignore");
+  write(plain, ".gitignore", `node_modules\r\n${personal}\r\n`);
+  assert.deepEqual(broken(plain), [], "no git, the exact line");
+});
+
+test("agents-md hard-lines: hard words by file and section, fences and headings skipped, stable ids", () => {
+  const root = tmp("hardlines");
+  write(root, "AGENTS.md", [
+    "# AGENTS.md", "Always read this first.", "", "## Never a heading", "",
+    "- never push to main.", "Cleanup never offers it, and you must not mind.", "Run it. do not skip it.",
+    "You MUST NEVER do that.", "CRITICAL: back up.", "PLEASE READ THIS first.", "The API and URL, a must-have.",
+    "Set `NEVER DO THIS` and `Always`.", "",
+    "````md", "```", "Never inside a fence.", "````", "",
+    "| Must | Note |", "|------|------|", "| x | don't |", "", "```npm test``` runs it.", "Never two.", "",
+  ].join("\n"));
+  write(root, ".agents-docs/AGENTS-git.md", "# Git\n\n## Commits\n\n### Always a heading\n\nIMPORTANT: Don't amend.\n");
+  const run = () => runScript("plan2code-init-update", "agents-md.mjs", ["hard-lines", "--root", root]);
+  const first = run();
+  assert.equal(first.code, 0, first.stderr);
+  const lines = first.json.lines;
+  assert.deepEqual(lines.map((l) => [l.line, l.words]), [
+    [2, ["Always"]],
+    [6, ["never"]],
+    [8, ["do not"]],
+    [9, ["MUST", "NEVER"]],
+    [10, ["CRITICAL"]],
+    [11, ["PLEASE READ THIS"]],
+    [22, ["don't"]],
+    [25, ["Never"]],
+    [7, ["IMPORTANT", "Don't"]],
+  ]);
+  assert.equal(lines[0].section, null);
+  assert.equal(lines[1].section, "Never a heading");
+  assert.deepEqual({ ...lines.at(-1), id: "" }, { id: "", file: ".agents-docs/AGENTS-git.md", section: "Commits", line: 7, text: "IMPORTANT: Don't amend.", words: ["IMPORTANT", "Don't"] });
+  assert.equal(new Set(lines.map((l) => l.id)).size, lines.length);
+  assert.deepEqual(run().json, first.json, "an unchanged run");
+  write(root, "AGENTS.md", `New first line.\n${read(root, "AGENTS.md")}`);
+  const moved = run().json.lines;
+  assert.deepEqual(moved.map((l) => l.id), lines.map((l) => l.id), "an edit above keeps the ids");
+  assert.equal(moved[0].line, lines[0].line + 1);
 });
 
 /* ============================================================ review-scope.mjs */

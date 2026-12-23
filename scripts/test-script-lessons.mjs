@@ -282,7 +282,7 @@ test("lessons: a missing console folder gives exit 3 no-console", () => {
   const base = tmp("lessons-alone");
   const scripts = path.join(base, "skill", "scripts");
   fs.mkdirSync(scripts, { recursive: true });
-  for (const f of ["lessons.mjs", "common.mjs", "glob.mjs", "test-map.mjs"]) fs.copyFileSync(path.join(SKILLS, "plan2code-quick-task", "scripts", f), path.join(scripts, f));
+  for (const f of ["lessons.mjs", "common.mjs", "glob.mjs", "test-map.mjs", "secrets.mjs"]) fs.copyFileSync(path.join(SKILLS, "plan2code-quick-task", "scripts", f), path.join(scripts, f));
   const emptyHome = tmp("lessons-console-home");
   const r = spawnSync(process.execPath, [path.join(scripts, "lessons.mjs"), "state"], {
     cwd: repo(),

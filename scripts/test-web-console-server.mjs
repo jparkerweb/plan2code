@@ -565,6 +565,11 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     // XSI's program, settings, logs and copies, however old: never offered here.
     backdate(put(path.join(plan2code, "xsi", "settings.json"), "{}"));
     backdate(path.join(plan2code, "xsi"));
+    // Notes files the memory step changed or deleted: swept by age by Update
+    // AGENTS.md's own script, never offered here.
+    backdate(put(path.join(plan2code, "memory-backups", "2025-01-01-my-app", "MEMORY.md"), "x"));
+    backdate(path.join(plan2code, "memory-backups", "2025-01-01-my-app"));
+    backdate(path.join(plan2code, "memory-backups"));
     // In use right now: a held lock and a temp between its write and rename.
     const live = [put(path.join(consoleDir, "workspaces.json.lock"), ""), put(path.join(plan2code, "models.json.123.tmp"))];
     kept.push(...live);
@@ -581,7 +586,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi", "root:memory-backups"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.

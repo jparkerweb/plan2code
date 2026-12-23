@@ -68,6 +68,7 @@ Every item: `id` (new for each question, whole session), `kind`, `title` (2 to 4
 | `checklist` | steps only they can do | `steps`, `valuesLabel` | `{done?,state?,text?}` |
 | `list` | reorder or edit a breakdown | `rows:[{id,title,body}]` | `{rows,text?}` (untouched: "kept as it is") |
 | `lessons` | approve lessons | `rows`, `opening`, `firstAsk` (`lessons.mjs list`), `suggested` | `{decisions}` or `{firstAsk}` |
+| `sort` | sort notes into places | `groups`, `rows`, `spots` | `{sorted}` |
 | `notice` | read, no answer | none | none |
 
 Items show in the order sent, so send them in answering order.

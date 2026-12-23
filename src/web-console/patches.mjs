@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkHelpers } from "./public/subagents.js";
+import { subjectProblem } from "./public/git-board.js";
 import { nowIso, SCHEMA } from "./files.mjs";
 import { TASK_LINE_RE } from "./spec-files.mjs";
 import { OVERVIEW_NAME_RE } from "./sessions.mjs";
@@ -115,10 +116,11 @@ function letterOptions(patchList) {
 
 // The question a card asks. If a patch rewrites any of these on a known id, it
 // is a new question wearing an old id.
-const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
+const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts", "groups", "spots"];
 // What the person answers on a card, as against its wording: new values here
 // under an answered card's id are a new question (dropStaleSubmissions()).
-const ANSWER_FIELDS = ["options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
+// A sort card's answer is its picks on `rows` and its spot picks on `spots`.
+const ANSWER_FIELDS = ["options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts", "spots"];
 
 /**
  * Merge item patches by id, and keep a reused id from inheriting the person's
@@ -586,6 +588,15 @@ export function resolveDocImages(patch, state, dir) {
   return { ...patch, docs };
 }
 
+// A re-posted `git-result` is a new result: one without `op` must not keep the
+// last success's `op` through the merge by id, or a failure shows as landed. A
+// post that only settles or deletes it (no title, no body) says nothing new.
+function dropOldGitOp(items, patchList) {
+  const fresh = patchList.some((e) => e?.id === "git-result" && !("op" in e) && (e.title !== undefined || e.body !== undefined));
+  const stored = fresh && items.find((i) => i.id === "git-result");
+  if (stored) delete stored.op;
+}
+
 /**
  * Apply an agent patch to the session state.
  *
@@ -636,6 +647,7 @@ export function applyPatch(state, patch) {
             return rest;
           });
           next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(list), state.items), stands);
+          if (state.workflow === "git") dropOldGitOp(next.items, list);
           break;
         }
       case "topics":
@@ -875,6 +887,7 @@ export const ITEM_KINDS = new Set([
   "menu",
   "list",
   "lessons",
+  "sort",
   "notice",
 ]);
 
@@ -1032,6 +1045,135 @@ function lessonsProblems(item, at) {
       }
     }
   }
+  return problems;
+}
+
+// The sort card: a project's notes to sort into the repo, the personal store,
+// leave, or delete. Each row names its group and the words it may take, with
+// one suggestion; nothing arrives chosen for the person.
+export const SORT_CHOICES = ["repo", "personal", "leave", "delete", "soften", "keep", "leave-for-now", "reword"];
+const SORT_GROUP_RIGHT = { id: "g1", title: "Repeats of a rule", bulk: "Select the suggested" };
+const SORT_SPOTS_RIGHT = { spots: ["AGENTS.md", "Failure log"] };
+const SORT_ROW_RIGHT = {
+  id: "s1",
+  group: "g1",
+  text: "Run a page test alone first.",
+  agent: "AGENTS.md",
+  file: "AGENTS.md",
+  evidence: "A note from the last run.",
+  suggested: "repo",
+  choices: ["repo", "leave", "delete"],
+  spot: "AGENTS.md",
+};
+const SORT_RIGHT = { kind: "sort", groups: [SORT_GROUP_RIGHT], spots: SORT_SPOTS_RIGHT.spots, rows: [SORT_ROW_RIGHT] };
+
+// A spot a row may name: a project-relative path (not absolute, no ".." segment),
+// or the literal "Failure log".
+export function isProjectSpot(s) {
+  if (s === "Failure log") return true;
+  if (typeof s !== "string" || !s.trim()) return false;
+  if (path.isAbsolute(s) || s.startsWith("/") || s.startsWith("\\") || /^[A-Za-z]:/.test(s)) return false;
+  return !s.split(/[\\/]/).includes("..");
+}
+
+// What is wrong with a sort item, as rule() sentences.
+export function sortProblems(item, at) {
+  const problems = [];
+  const groupIds = new Set();
+  if (!Array.isArray(item.groups) || !item.groups.length) {
+    problems.push(rule(at, "groups", "must be a non-empty array of { id, title, bulk }", { groups: [SORT_GROUP_RIGHT] }));
+  } else {
+    item.groups.forEach((g, i) => {
+      if (!isPlainObject(g) || typeof g.id !== "string" || !g.id.trim()) {
+        problems.push(rule(at, `groups[${i}]`, 'needs a string "id"', { groups: [SORT_GROUP_RIGHT] }));
+        return;
+      }
+      if (groupIds.has(g.id)) problems.push(rule(at, `group "${g.id}"`, "is used twice. Each group has its own id", { groups: [SORT_GROUP_RIGHT] }));
+      groupIds.add(g.id);
+      if (typeof g.title !== "string" || !g.title.trim()) problems.push(rule(at, `group "${g.id}" title`, "must be a non-empty string", { groups: [SORT_GROUP_RIGHT] }));
+      if (typeof g.bulk !== "string" || !g.bulk.trim()) {
+        problems.push(rule(at, `group "${g.id}" bulk`, "must be the bulk button's label, a non-empty string", { groups: [SORT_GROUP_RIGHT] }));
+      }
+    });
+  }
+
+  const spots = Array.isArray(item.spots) ? item.spots : null;
+  if (!spots) {
+    problems.push(rule(at, "spots", 'must be an array of project-relative paths, and the literal "Failure log"', SORT_SPOTS_RIGHT));
+  } else {
+    spots.forEach((s, i) => {
+      if (!isProjectSpot(s)) {
+        problems.push(rule(at, `spots[${i}]`, 'must be a project-relative path (not absolute, no ".." segment) or the literal "Failure log"', SORT_SPOTS_RIGHT));
+      }
+    });
+  }
+
+  if (!Array.isArray(item.rows) || !item.rows.length) {
+    problems.push(rule(at, "rows", "must be a non-empty array of rows", { rows: [SORT_ROW_RIGHT] }));
+  }
+  const seen = new Set();
+  (Array.isArray(item.rows) ? item.rows : []).forEach((row, i) => {
+    const where = `rows[${i}]`;
+    if (!isPlainObject(row)) {
+      problems.push(rule(at, where, "must be an object", SORT_RIGHT));
+      return;
+    }
+    const name = typeof row.id === "string" && row.id.trim() ? `row "${row.id}"` : where;
+    if (typeof row.id !== "string" || !row.id.trim()) problems.push(rule(at, where, 'needs a string "id"', SORT_RIGHT));
+    else if (seen.has(row.id)) problems.push(rule(at, name, "is used twice. Each row is one note", SORT_RIGHT));
+    else seen.add(row.id);
+
+    if (typeof row.group !== "string" || !groupIds.has(row.group)) {
+      problems.push(rule(at, `${name} group`, `must name a listed group (${[...groupIds].join(", ") || "none is listed"})`, SORT_RIGHT));
+    }
+    if (typeof row.text !== "string" || !row.text.trim()) problems.push(rule(at, `${name} text`, "must be a non-empty string (what the person reads)", SORT_RIGHT));
+    for (const key of ["agent", "file", "evidence"]) {
+      if (typeof row[key] !== "string") problems.push(rule(at, `${name} ${key}`, "must be a string", SORT_RIGHT));
+    }
+
+    const choices = row.choices;
+    const choicesOk = Array.isArray(choices) && choices.length > 0 && choices.every((c) => SORT_CHOICES.includes(c));
+    if (!choicesOk) {
+      problems.push(rule(at, `${name} choices`, `must be a non-empty array of ${SORT_CHOICES.join(", ")}`, SORT_RIGHT));
+    }
+    if (!Array.isArray(choices) || !choices.includes(row.suggested)) {
+      problems.push(rule(at, `${name} suggested`, `must be one of that row's choices (${Array.isArray(choices) ? choices.join(", ") : "none given"})`, SORT_RIGHT));
+    }
+
+    if (row.spot != null && !(spots || []).includes(row.spot)) {
+      problems.push(rule(at, `${name} spot`, "must be one of the card's spots", SORT_RIGHT));
+    }
+    if (row.suggested === "repo" && row.spot == null) {
+      problems.push(rule(at, `${name} spot`, 'is needed when the suggestion is "repo": name the spot the note moves to', SORT_RIGHT));
+    }
+
+    if (row.secret != null) {
+      const s = row.secret;
+      if (!isPlainObject(s) || typeof s.kind !== "string" || !s.kind.trim() || typeof s.part !== "string") {
+        problems.push(rule(at, `${name} secret`, "must be { kind, part }, two strings", { secret: { kind: "aws-access-key", part: "AKIA" } }));
+      } else if ([...s.part].length > 5) {
+        problems.push(rule(at, `${name} secret part`, "must be the masked cut of at most five characters, never the whole value", { secret: { kind: "aws-access-key", part: "AKIA" } }));
+      }
+      if (Array.isArray(choices) && choices.includes("repo")) {
+        problems.push(rule(at, `${name} choices`, 'a secret row cannot offer "repo": it offers reword, personal, leave or delete', { choices: ["reword", "personal", "leave", "delete"] }));
+      }
+    }
+    if (row.flag != null) {
+      const f = row.flag;
+      const ok =
+        isPlainObject(f) &&
+        Object.keys(f).every((k) => k === "kind" || k === "reason") &&
+        typeof f.kind === "string" && f.kind.trim() !== "" &&
+        typeof f.reason === "string" && f.reason.trim() !== "";
+      if (!ok) problems.push(rule(at, `${name} flag`, 'must be { kind, reason }, two non-empty strings', { flag: { kind: "private", reason: "Names a person." } }));
+    }
+    if (row.noCloseFit != null && typeof row.noCloseFit !== "boolean") {
+      problems.push(rule(at, `${name} noCloseFit`, "must be true or false, or left out", { noCloseFit: true }));
+    }
+    for (const key of ["proposal", "reason", "more"]) {
+      if (row[key] != null && typeof row[key] !== "string") problems.push(rule(at, `${name} ${key}`, "must be a string, or left out", { [key]: "Why it matters." }));
+    }
+  });
   return problems;
 }
 
@@ -1290,6 +1432,7 @@ export function validate(state) {
       problems.push(rule(at, "options", `${recs.length} options are marked recommended; at most one`, [{ text: "A", recommended: true }, { text: "B" }]));
     }
     if (item.kind === "lessons") problems.push(...lessonsProblems(item, at));
+    if (item.kind === "sort") problems.push(...sortProblems(item, at));
     // Which cards the Implementation Loop answers itself; the page draws them.
     if (item.handledBy != null) {
       if (item.handledBy !== "loop") problems.push(rule(at, "handledBy", 'can only be "loop"', { handledBy: "loop" }));
@@ -1305,6 +1448,8 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
+  // The git agent's suggested commit, which seeds the board's Save step.
+  if (state.board?.suggest !== undefined && state.board.suggest !== null) problems.push(...suggestProblems(state.board.suggest, state.workflow));
   // The Visual overview's state, answering the page's `__overview` send.
   if (state.overview !== undefined) problems.push(...overviewProblems(state.overview));
   // The `theme` console command's reset signal (state.theme = { reset }).
@@ -1496,6 +1641,12 @@ export function validate(state) {
     if (item.kind === "lessons") {
       delete item.rows;
       if (isPlainObject(item.firstAsk)) item.firstAsk = { ...item.firstAsk, lesson: undefined };
+    }
+    // A sort card's rows quote notes and rules written elsewhere, so their text,
+    // more, proposal and evidence are not scanned, as a lessons card's rows are
+    // not. The row's group, agent, file and reason are still scanned.
+    if (item.kind === "sort" && Array.isArray(item.rows)) {
+      item.rows = item.rows.map((r) => (isPlainObject(r) ? { ...r, text: undefined, more: undefined, proposal: undefined, evidence: undefined } : r));
     }
     scan(item, `item "${item.id}"`);
   }
@@ -1764,6 +1915,40 @@ export function loopSuggestProblems(v) {
       else p.push(...proseProblems(pick.why, `loopSuggest.picks[${i}].why`));
     }
   });
+  return p;
+}
+
+/**
+ * Problems with a `board.suggest`: the commit the git agent suggests, which
+ * seeds the Save step. `{ subject, files, branch?, part?, of? }`, the paths as
+ * state.git lists them (repository-relative, forward slashes).
+ */
+const SUGGEST_KEYS = ["subject", "files", "branch", "part", "of"];
+export function suggestProblems(suggest, workflow) {
+  const p = [];
+  const right = ' Like this: {"board":{"suggest":{"subject":"Say why the picker failed","files":["src/picker.mjs"],"branch":"fix/picker","part":1,"of":2}}}';
+  const bad = (field, rule) => p.push(`board.suggest${field} ${rule}.${right}`);
+  if (workflow !== "git") return [`board.suggest is only accepted on the git workflow.${right}`];
+  if (!isPlainObject(suggest)) return [`board.suggest must be an object.${right}`];
+  const extra = Object.keys(suggest).filter((k) => !SUGGEST_KEYS.includes(k));
+  if (extra.length) bad("", `only takes ${SUGGEST_KEYS.join(", ")} (not ${extra.join(", ")})`);
+
+  const { subject, files, branch, part, of } = suggest;
+  if (typeof subject !== "string" || !subject.trim()) bad(".subject", "must be the commit message, one line");
+  else if (subjectProblem(subject)) bad(".subject", `is refused: ${subjectProblem(subject).replace(/\.$/, "")}`);
+  if (!Array.isArray(files) || !files.length) bad(".files", "must be a non-empty array of paths");
+  else {
+    files.forEach((f, i) => {
+      const fine = typeof f === "string" && f.trim() && !/^(\/|[A-Za-z]:)|[\\\r\n]/.test(f) && !f.split("/").includes("..");
+      if (!fine) bad(`.files[${i}]`, 'must be a path inside the repository, with forward slashes and no ".."');
+    });
+  }
+  if (branch !== undefined && (typeof branch !== "string" || !branch.trim() || /[\r\n]/.test(branch))) bad(".branch", "must be a branch name on one line");
+  if (part !== undefined || of !== undefined) {
+    if (!isPosInt(part)) bad(".part", 'must be a positive whole number, and goes with "of"');
+    if (!isPosInt(of)) bad(".of", 'must be a positive whole number, and goes with "part"');
+    else if (isPosInt(part) && part > of) bad(".part", 'cannot be above "of"');
+  }
   return p;
 }
 

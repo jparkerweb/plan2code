@@ -261,7 +261,7 @@ Each one is a card on the dashboard and a command in your agent. Which cards lig
 |---------|--------------|
 | `/plan2code` | Open the dashboard: every skill below as a card, launched on the page |
 | `/plan2code-init` | Set up this project: reads it and writes AGENTS.md, the guide every later step works from |
-| `/plan2code-init-update` | Refresh AGENTS.md with what the project has learned lately |
+| `/plan2code-init-update` | Refresh AGENTS.md with what the project has learned lately, and sort the notes agents keep about it on this machine |
 | `/plan2code-0-pathfinder` | Pathfinder: turn a foggy idea into decisions, one question at a time, and hand a plan draft to Plan |
 | `/plan2code-1-plan` | Plan: requirements, technical design and your approval |
 | `/plan2code-2-document` | Document: turn the plan into phase files of small tasks |

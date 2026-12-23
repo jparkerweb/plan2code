@@ -125,6 +125,23 @@ test("loadAgentList: helpers is true for claude, false for every other shipped e
   assert.deepEqual(loadAgentList({ dir }).templates.map((a) => a.helpers), [false, false]);
 });
 
+test("loadAgentList: each entry's memory object is kept unchanged", (t) => {
+  const file = JSON.parse(fs.readFileSync(path.join(ROOT, "src", "launcher", "agents.json"), "utf8"));
+  const { builtins, templates } = loadAgentList({ dir: path.join(ROOT, "src", "launcher") });
+  for (const entry of [...builtins, ...templates]) {
+    assert.deepEqual(entry.memory, file.agents.find((a) => a.id === entry.id).memory, entry.id);
+  }
+});
+
+test("every shipped agent says where it keeps its notes", () => {
+  const { agents } = JSON.parse(fs.readFileSync(path.join(ROOT, "src", "launcher", "agents.json"), "utf8"));
+  for (const { id, memory } of agents) {
+    assert.ok(["local", "cloud", "none"].includes(memory?.where), `${id}: memory.where`);
+    if (memory.where === "local") assert.ok(memory.root && memory.naming, `${id}: a local folder needs root and naming`);
+    if (memory.where === "cloud") assert.match(memory.reviewUrl || "", /^https:\/\//, `${id}: a cloud agent needs reviewUrl`);
+  }
+});
+
 test("every shipped template passes normalizeAgents() with no warnings", () => {
   const { templates } = loadAgentList({ dir: path.join(ROOT, "src", "launcher") });
   const { agents, warnings } = normalizeAgents(JSON.stringify({ schema: 1, agents: templates }));

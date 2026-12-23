@@ -115,9 +115,9 @@ export const SKILLS = Object.freeze([
       chip: "Set up",
       title: "Refresh AGENTS.md",
       icon: "init-update",
-      blurb: "Brings AGENTS.md and its notes up to date with what the project has learned lately.",
+      blurb: "Brings AGENTS.md up to date and sorts the notes your agents keep about the project.",
       about:
-        "The project moved on since AGENTS.md was written: new commands, new habits, new gotchas. This re-reads the project, asks what changed, and folds it into AGENTS.md and the notes beside it. Cheaper than a fresh setup, and whatever is still right is kept.",
+        "The project moved on since AGENTS.md was written: new commands, new habits, new gotchas. This re-reads the project, asks what changed, and folds it into AGENTS.md and the notes beside it. It ends by sorting the notes your agents keep about the project on this machine, and nothing changes until you approve. Cheaper than a fresh setup, and whatever is still right is kept.",
     },
   }),
   skill({

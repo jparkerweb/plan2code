@@ -1,0 +1,12 @@
+/* The sort card (screens/cards/sort-card.js). Its rows, choices and notes
+   wear the lessons card's classes (learning.css); only what differs is here. */
+.sort-group { margin-top: calc(20px * var(--density)); }
+.sort-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8px * var(--density)) calc(12px * var(--density)); }
+.sort-group-title { margin: 0; font-size: var(--fs-md); }
+.sort-group-head .btn { margin-left: auto; }
+.sort-group .lessons-rows { margin-top: calc(10px * var(--density)); }
+.sort-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sort-more { margin: 0 0 calc(6px * var(--density)); }
+.sort-spot,
+.sort-words { margin-top: calc(10px * var(--density)); }
+.sort-box { min-height: 72px; }

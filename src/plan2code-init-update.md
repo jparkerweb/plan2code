@@ -25,6 +25,7 @@ The FIRST thing you do, before anything else in this file — before the Awarene
 - `node "<S>/agents-md.mjs" inspect`: AGENTS.md's facts (exists, `lines` and `budget` against 500, `structure`, `sections` with their `details` link, `.agents-docs/` files, `brokenLinks`, `orphans`, `problems`).
 - `node "<S>/agents-md.mjs" filename "<Section Name>"`: a new section file's name, link line and header.
 - `node "<S>/agent-files.mjs" detect` / `apply <id> ...`: Step 7.
+- `node "<S>/agent-memory.mjs" find` / `plan` / `apply` / `restore` and `agents-md.mjs hard-lines`: Step 8.
 - `node "<S>/commit-msg.mjs" --subject "<subject>"`: the Session End commit.
 - `node "<S>/test-map.mjs" read` / `write --rows <file>` and `node "<S>/test-commands.mjs" discover`: the `## Test map` (Testing, Step 4); the rows file goes in the session folder or the OS temp folder, never the project.
 - `node "<S>/lessons.mjs" agents [--dry-run]`: the line in AGENTS.md that points every agent at the project's saved lessons (Lessons Pointer, Step 1).
@@ -82,13 +83,14 @@ The `Failure log` section below is a recording of mistakes made by previous AI A
 
 When you make a mistake, get corrected, or discover something about this codebase that wasn't written down:
 
-1. Add one line to the `Failure log` below, in the imperative, describing the correct behavior.
-2. Keep it specific to this repo. General advice belongs nowhere.
-3. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
-4. Include the change in the same commit and mention it in your summary.
-5. A rule broken twice becomes an automated check (a test, a lint rule or a script), not more prose.
-6. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
-7. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
+1. Add one line to the `Failure log` below, describing the correct behavior and why.
+2. A rule is a suggestion with its reason; word it hard ("Never", "Always") only where breaking it loses data or work, leaks a secret, or breaks the build or a shipped contract, and give the reason there too.
+3. Keep it specific to this repo. General advice belongs nowhere.
+4. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
+5. Include the change in the same commit and mention it in your summary.
+6. A rule broken twice becomes an automated check (a test, a lint rule or a script), not more prose.
+7. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
+8. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
 
 ## Failure log
 
@@ -99,11 +101,11 @@ When you make a mistake, get corrected, or discover something about this codebas
 If the section is missing, flag it:
 > "Your Keeping this file current section is missing. Want me to add it?"
 
-If it exists but lacks any of rules 5 to 7, offer to add them (keep the repo's own wording of rules it already has).
+If it exists but lacks rule 2 (the wording step) or any of rules 6 to 8, offer to add them (keep the repo's own wording of rules it already has).
 
 If user confirms, add/update the section before proceeding. If user declines, continue.
 
-**Tidy the log** on every run, per rules 6 and 7: find entries that share a topic or cause, and, over 17 entries, the lowest-value ones. Propose merges (each merged line, and the lines it replaces) and removals (each with its reason) as one preview; apply only on yes. Nothing to merge and at or under 17: say so in one line.
+**Tidy the log** on every run, per rules 7 and 8: find entries that share a topic or cause, and, over 17 entries, the lowest-value ones. Propose merges (each merged line, and the lines it replaces) and removals (each with its reason) as one preview; apply only on yes. Nothing to merge and at or under 17: say so in one line.
 
 ### Lessons Pointer
 
@@ -175,7 +177,7 @@ Present the user with update options:
 | Testing | Commands? Test map `Paths` still match real files and `Run` commands still exist (`test-map.mjs read` problems, `test-commands.mjs discover`)? Quick checks stale? Fixtures? Mocking? No map but tests exist: offer to create one, written only on a yes through `test-map.mjs write`. |
 | Environment | Local/CI/deploy? Env vars/files? |
 | Rules | Project-wide or specific? Why? |
-| Failure Log | What went wrong? Correct behavior (imperative, one line)? Merge into an entry on the same topic if one exists; over 17 entries, propose what to prune (rule 7). |
+| Failure Log | What went wrong? Correct behavior and why (one line)? Merge into an entry on the same topic if one exists; over 17 entries, propose what to prune (rule 8). |
 | Other | "Tell me what to add." |
 | Sync & Maintain | Scope: all surfaces or specific? Then follow the Sync & Maintain section. |
 | Review | Per section: "Still accurate?" |
@@ -202,6 +204,8 @@ Keep every doc surface accurate and in sync. **Deep-audit surfaces this session 
 ---
 
 ## Step 5: Confirm & Apply
+
+Every AGENTS.md or Failure log line you write follows the wording step in Keeping this file current.
 
 Before changes, route edits to the correct file when `.agents-docs/` exists:
 - Always-inline sections (Project Overview, How to Use This File, Keeping this file current / Failure log) → edit AGENTS.md directly
@@ -252,11 +256,21 @@ If yes, return to Step 3. If done, proceed to Step 7.
 
 ## Step 7: AI Agent File Sync
 
-Check for other AI agent config files (`CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.cursor/rules/*.md`, `.windsurf/rules/*.md`) and offer to replace them with AGENTS.md references. **No files found:** skip silently, end workflow.
+Check for other AI agent config files (`CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, `.cursor/rules/*.md`, `.windsurf/rules/*.md`) and offer to replace them with AGENTS.md references. **Nothing to offer:** skip silently. After the sync, or a No, go on to Step 8.
 
 Read references/ai-agent-file-sync.md
 
 > Fallback: `agent-files.mjs detect`, then offer Yes/Select/No for what it found (relay its `warnings`), then `agent-files.mjs apply <confirmed ids>`; it writes the CLAUDE.md template and the relative-path pointers itself.
+
+---
+
+## Step 8: Agent Memory Sweep
+
+Runs on every Update AGENTS.md run (not in Sync & Maintain): sort the notes agents keep about this project outside the repository, and review hard-worded rules. **Nothing found:** say nothing, end workflow.
+
+Read references/memory-sweep.md
+
+> Fallback: if `agent-memory.mjs` cannot run, say so in one line and skip this step.
 
 ---
 

@@ -192,7 +192,7 @@ const SOURCE_PROMPTS = [
     // what the model is shown. Every other skill is started from here by reading its SKILL.md.
     modelInvocable: true,
     skillDescription: "opens the Plan2Code dashboard, a card menu that starts any Plan2Code workflow (Pathfinder, Plan, Implement, Review and more). Use when the person asks to start, open or launch Plan2Code or its dashboard, or says to use the plan2code skill. Not for questions about Plan2Code's own source code.",
-    scripts: ['lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
@@ -207,7 +207,7 @@ const SOURCE_PROMPTS = [
     displayName: 'Init Mode',
     description: 'Generate AGENTS.md file for project-specific guidance',
     isUtility: true,
-    scripts: ['agents-md.mjs', 'agent-files.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs'],
+    scripts: ['agents-md.mjs', 'agent-files.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' }
@@ -220,7 +220,14 @@ const SOURCE_PROMPTS = [
     displayName: 'Init Update Mode',
     description: 'Update existing AGENTS.md with new learnings',
     isUtility: true,
-    scripts: ['agents-md.mjs', 'agent-files.mjs', 'commit-msg.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs'],
+    scripts: ['agents-md.mjs', 'agent-files.mjs', 'commit-msg.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs'],
+    // Files from src/ copied into scripts/ beside the scripts that read them: the
+    // memory step reads the agent list, and looks agents up by the launcher's own
+    // rule, on a skills-only install too.
+    dataFiles: [
+      { source: 'launcher/agents.json', target: 'agents.json' },
+      { source: 'web-console/agent-lookup.mjs', target: 'agent-lookup.mjs' }
+    ],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' }
@@ -235,7 +242,7 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
+    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -257,7 +264,7 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'changes.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
@@ -281,7 +288,7 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -300,7 +307,7 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -316,7 +323,7 @@ const SOURCE_PROMPTS = [
     name: 'document',
     displayName: 'Documentation Mode',
     description: 'Transform planning output into structured implementation docs',
-    scripts: ['specs.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -332,7 +339,7 @@ const SOURCE_PROMPTS = [
     description: 'Execute implementation phase by phase',
     // review.md rides along for the web console's review offer on the sign-off
     // card, which runs the review in the same session before the phase is approved.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'changes.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
@@ -351,7 +358,7 @@ const SOURCE_PROMPTS = [
     name: 'implement-review',
     displayName: 'Implementation + Review Mode',
     description: 'Implement one phase, review it, then request sign-off',
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'changes.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'plan2code-3-implement.md', target: 'implement.md' },
@@ -374,7 +381,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a change, branch or spec needs an independent review for bugs, spec drift and gaps, before a commit or pull request. Run it as /plan2code-review.",
     isUtility: true,
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
@@ -392,7 +399,7 @@ const SOURCE_PROMPTS = [
     description: 'Validate, summarize, and archive completed work',
     // review.md rides along for Step 2.5's final review, which runs in the
     // same session before the summary is written and the spec is archived.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -422,7 +429,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when you want to understand how and why an area of the code works, or find its rough spots worth fixing. Run it as /plan2code-xray.",
     isUtility: true,
-    scripts: ['lessons.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
+    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -440,7 +447,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a bug's cause is unknown and you want it found and written up without a fix. Run it as /plan2code-diagnose.",
     isUtility: true,
-    scripts: ['specs.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'map-read.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
@@ -459,7 +466,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a branch is nearly done and you want its checks run, a readiness verdict and a pull-request description. Run it as /plan2code-pr-prep.",
     isUtility: true,
-    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs'],
+    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -476,7 +483,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when code has no tests or weak ones and you want unit and integration tests written in the project's own style. Run it as /plan2code-test.",
     isUtility: true,
-    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs'],
+    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -498,7 +505,7 @@ const SOURCE_PROMPTS = [
     // review.md rides along for Step 7.5's final review of the removals, which
     // runs in the same session, as Finalize's Step 2.5 does, with the scripts
     // review.md names.
-    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs', 'specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs'],
+    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs', 'specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'plan2code-dead-code-references/caller-search.md', target: 'caller-search.md' },
@@ -536,7 +543,7 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when you want to see several versions of a screen or flow, tune them with live dials and bring your choice back. Run it as /plan2code-ui-prototype.",
     isUtility: true,
-    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -998,6 +1005,14 @@ function computeExpectedSkills() {
       // The version the scripts report (the finalize feedback payload needs it, and an
       // installed skill has no repo version.json to read).
       scripts.set('version.json', readBuildSource(path.join(__dirname, 'version.json')));
+    }
+    for (const file of prompt.dataFiles || []) {
+      const abs = path.join(SRC_DIR, file.source);
+      if (!fs.existsSync(abs)) {
+        errors.push(`src/${file.source} (named by ${skillName}) does not exist`);
+        continue;
+      }
+      scripts.set(file.target, readBuildSource(abs));
     }
     for (const [name, content] of scripts) {
       expected.set(`${SKILLS_DIR_NAME}/${skillName}/scripts/${name}`, content);
@@ -1609,7 +1624,7 @@ async function install(options = {}) {
   // An interactive install over an installed XSI stops it before anything an agent reads changes,
   // and starts it again at the end (plan2code update does both around all of its pieces).
   if (options.unattended) return installSkillsAndCommand(options);
-  await stopXsiBeforeChanges();
+  if (xsiStillRuns(await stopXsiBeforeChanges(), 'the installer')) return 1;
   try {
     return await installSkillsAndCommand(options);
   } finally {
@@ -2614,6 +2629,7 @@ async function installStatusLine({ quiet = false, unattended = false } = {}) {
         }
 
         const rl2 = readline.createInterface({ input: process.stdin, output: process.stdout });
+        leaveOnCtrlC(rl2, process.stdout);
         const answer = await new Promise(resolve => {
           rl2.question(`  ${COLORS.CYAN}Replace with Plan2Code status line?${COLORS.RESET} (Y/n): `, resolve);
         });
@@ -3426,6 +3442,7 @@ async function offerDesktopShortcut(binDir) {
   if (!process.stdin.isTTY) return 0;
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  leaveOnCtrlC(rl, process.stdout);
   const answer = await new Promise((resolve) => {
     rl.question(`  ${COLORS.CYAN}Also add a ${SHORTCUT_NAME} shortcut to your desktop?${COLORS.RESET} (y/N): `, resolve);
   });
@@ -3960,6 +3977,7 @@ async function offerDesktopApp({ unattended = false, outcome = {} } = {}) {
   }
   if (!process.stdin.isTTY) return;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  leaveOnCtrlC(rl, process.stdout);
   const answer = await new Promise((resolve) => {
     rl.question(`  ${COLORS.CYAN}Also install the Plan2Code desktop app?${COLORS.RESET} (Y/n): `, resolve);
   });
@@ -4004,13 +4022,37 @@ const XSI_IDENTIFIER = 'com.plan2code.xsi';
 // What stopping XSI for this update or install found ({ wasRunning, stopped, how }), or null when
 // it was not asked. Set before the skills change, read by the XSI step and the restart after.
 let xsiStopped = null;
+// Takes away the handlers that start XSI again when the installer is ended early.
+let releaseXsiHold = null;
+
+function dropXsiHold() {
+  if (releaseXsiHold) releaseXsiHold();
+  releaseXsiHold = null;
+}
+
+/**
+ * Readline swallows Ctrl+C while it owns the terminal: pass it on, so a question can be left and
+ * whatever holds Ctrl+C (holdUntilRestart starts XSI again first) still acts.
+ */
+function leaveOnCtrlC(rl, output) {
+  rl.on('SIGINT', () => {
+    rl.close();
+    output.write('\n');
+    if (!process.emit('SIGINT')) process.exit(130);
+  });
+}
 
 /** "after" or "now" from the terminal, while a run is going; null without a terminal. */
 async function askXsiWhen(run, { input = process.stdin, output = process.stdout } = {}) {
   if (!input.isTTY) return null;
   const rl = readline.createInterface({ input, output });
+  leaveOnCtrlC(rl, output);
   const answer = await new Promise((resolve) => {
-    rl.question(`  ${COLORS.CYAN}XSI is running a run on ${run.project} (step: ${run.step}). Update after the run, or now?${COLORS.RESET} ${COLORS.DIM}(After the run: no new turns start. Now: the run stops and carries on later from its last finished step.)${COLORS.RESET} (A/n): `, resolve);
+    // Something pressed in its window (an approval) does not carry on later, as a run does.
+    const [question, detail] = run.window
+      ? [`XSI is still working on something you asked for on ${run.project}. Update after it, or now?`, '(After it: no new turns start. Now: it may be cut off, and then you have to ask for it again.)']
+      : [`XSI is running a run on ${run.project} (step: ${run.step}). Update after the run, or now?`, '(After the run: no new turns start. Now: the run stops and carries on later from its last finished step.)'];
+    rl.question(`  ${COLORS.CYAN}${question}${COLORS.RESET} ${COLORS.DIM}${detail}${COLORS.RESET} (A/n): `, resolve);
   });
   rl.close();
   return answer.trim().toLowerCase().startsWith('n') ? 'now' : 'after';
@@ -4023,14 +4065,34 @@ async function askXsiWhen(run, { input = process.stdin, output = process.stdout 
 async function stopXsiBeforeChanges({ answer = null, record = readInstallRecord(), ...timing } = {}) {
   if (!record || !record.pieces.includes('xsi')) return null;
   // `timing` (pollMs, quitLimitMs) is for tests only.
-  xsiStopped = await xsi.stopXsiForUpdate({ answer, ask: process.stdin.isTTY ? (run) => askXsiWhen(run) : null, ...timing });
+  const onQuitting = () => {
+    dropXsiHold();
+    releaseXsiHold = xsi.holdUntilRestart();
+    return releaseXsiHold;
+  };
+  xsiStopped = await xsi.stopXsiForUpdate({ answer, ask: process.stdin.isTTY ? (run) => askXsiWhen(run) : null, onQuitting, ...timing });
+  if (!xsiStopped.stopped) dropXsiHold();
   return xsiStopped;
+}
+
+/**
+ * True, and said, when XSI was asked to stop and still runs: its next step would read the new
+ * skills in a run that began with the old ones, so the caller changes nothing. `again` is what to
+ * run once it has quit.
+ */
+function xsiStillRuns(stop, again) {
+  if (!stop || !stop.wasRunning || stop.stopped) return false;
+  xsiStopped = null;
+  console.log(`  ${COLORS.RED}${MARKS.FAIL}${COLORS.RESET} XSI is still running, so nothing was changed. Quit it from its icon, then run ${again} again.`);
+  console.log('');
+  return true;
 }
 
 /** Start XSI again, hidden, when stopping it found it running; once. */
 function restartXsiIfStopped() {
   const stop = xsiStopped;
   xsiStopped = null;
+  dropXsiHold();
   if (!stop || !stop.wasRunning || !stop.stopped) return;
   if (xsi.startXsiHidden()) console.log(`  ${COLORS.DIM}Started XSI again.${COLORS.RESET}`);
   else console.log(`  ${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} XSI could not be started again: start it yourself.`);
@@ -4109,7 +4171,10 @@ let xsiRemoval = null;
 
 /** "Stop the run?" during a removal: `ask` is the y/N question; `yes` (uninstall --yes) says yes. */
 function confirmStopFor({ ask = askYesNo, yes = false } = {}) {
-  return async (run) => yes || ask(`  ${COLORS.YELLOW}XSI is running a run on ${run.project} (step: ${run.step}). Stop it now so XSI can be removed? Its unfinished work is saved first.${COLORS.RESET} (y/N): `);
+  const question = (run) => run.window
+    ? `XSI is still working on something you asked for on ${run.project}. Stop it now so XSI can be removed? It may be cut off before it is done.`
+    : `XSI is running a run on ${run.project} (step: ${run.step}). Stop it now so XSI can be removed? Its unfinished work is saved first.`;
+  return async (run) => yes || ask(`  ${COLORS.YELLOW}${question(run)}${COLORS.RESET} (y/N): `);
 }
 
 /** Whether XSI is installed: on the record, or its program on disk. */
@@ -4567,6 +4632,7 @@ function appRunning({ platform = process.platform, run = require('child_process'
 async function askYesNo(prompt, { input = process.stdin, output = process.stdout } = {}) {
   if (!input.isTTY) return false;
   const rl = readline.createInterface({ input, output });
+  leaveOnCtrlC(rl, output);
   const answer = await new Promise((resolve) => rl.question(prompt, resolve));
   rl.close();
   return answer.trim().toLowerCase().startsWith('y');
@@ -4741,7 +4807,7 @@ async function update({ steps = UPDATE_STEPS, cleanShims = removeLegacyLoopShims
 
   // XSI stops before the skills change, so no run uses two versions; it starts again after.
   // A record without XSI asks nothing and prints nothing more.
-  if (pieces.includes('xsi')) await stopXsi({ answer: xsiAnswer, record });
+  if (pieces.includes('xsi') && xsiStillRuns(await stopXsi({ answer: xsiAnswer, record }), 'plan2code update')) return 1;
   recordVersionHold = { version: before };
   progressWriter = progress;
   try {
@@ -5045,4 +5111,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { installXsiPiece, offerXsi, mentionXsi, xsiCurrent, xsiCapability, xsiWebviewDirs, uninstallXsiPiece, uninstallXsiAlone, prepareXsiRemoval, stopXsiBeforeChanges, restartXsiIfStopped, parseXsiFlag, installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
+module.exports = { askYesNo, askXsiWhen, installXsiPiece, offerXsi, mentionXsi, xsiCurrent, xsiCapability, xsiWebviewDirs, uninstallXsiPiece, uninstallXsiAlone, prepareXsiRemoval, stopXsiBeforeChanges, restartXsiIfStopped, parseXsiFlag, installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };

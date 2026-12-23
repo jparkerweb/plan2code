@@ -113,7 +113,7 @@ export function suggestState(item) {
 
 // The cards with options to pick from, where asking what Plan2Code would pick
 // makes sense: the Notes panel shows Ask for suggestions on these (ask.js).
-export const SUGGEST_KINDS = Object.freeze(["choice", "multi", "confirm", "lessons"]);
+export const SUGGEST_KINDS = Object.freeze(["choice", "multi", "confirm", "lessons", "sort"]);
 
 // Whether suggestions were already asked for on `item`, by hand or by the
 // auto run: a request waiting, or one in its thread. A reply from the agent

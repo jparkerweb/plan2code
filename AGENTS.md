@@ -102,13 +102,14 @@ The `Failure log` section below is a recording of mistakes made by previous AI A
 
 When you make a mistake, get corrected, or discover something about this codebase that wasn't written down:
 
-1. Add one line to the `Failure log` below, in the imperative, describing the correct behavior.
-2. Keep it specific to this repo. General advice belongs nowhere.
-3. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
-4. Include the change in the same commit and mention it in your summary.
-5. A skill rule broken twice becomes a script check (a `scripts/` test or a skill-script check), not more prose.
-6. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
-7. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
+1. Add one line to the `Failure log` below, describing the correct behavior and why.
+2. A rule is a suggestion with its reason; word it hard ("Never", "Always") only where breaking it loses data or work, leaks a secret, or breaks the build or a shipped contract, and give the reason there too.
+3. Keep it specific to this repo. General advice belongs nowhere.
+4. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
+5. Include the change in the same commit and mention it in your summary.
+6. A skill rule broken twice becomes a script check (a `scripts/` test or a skill-script check), not more prose.
+7. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
+8. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
 
 ## Failure log
 

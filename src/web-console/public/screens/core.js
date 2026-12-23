@@ -32,6 +32,7 @@ import {
   handoffText,
   indentReply,
   lessonsReply,
+  sortReply,
   listUntouched,
   undoClearStaged,
   noteAction,
@@ -69,7 +70,7 @@ import {
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
   finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded, unsentCount,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
-  topics, workingMs, WORKING_GRACE_MS,
+  submittedInFlight, topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
   lessonsWorking,
   LESSONS_WORKING,
@@ -523,9 +524,14 @@ export function adopt(body) {
     }
   }
   // Anything the agent has now recorded is no longer "staged" or in flight.
+  // Nor are a sort card's picks once another tab sent them: the card can draw
+  // and stage again between the send's own event and the state that records it.
+  // Picks put back after a collected send stay through the agent's next turn.
   for (const id of Object.keys(page.local.staged)) {
     const item = byId(id);
-    if (!item || !isOpen(item)) delete page.local.staged[id];
+    const sub = item && submittedInFlight(item);
+    const sentElsewhere = sub?.sorted && (!sendCollected(item, sub) || page.local.seeded?.[id] === "sort");
+    if (!item || !isOpen(item) || sentElsewhere) delete page.local.staged[id];
   }
   // A question stops being in flight when the agent has dealt with it: either
   // it settled the question, or it has replied and left it open, which means it
@@ -539,7 +545,7 @@ export function adopt(body) {
       // A reordered and renamed list, say, would otherwise have to be redone.
       // One-click answers (a verdict, a yes) are not put back: re-clicking is
       // free, and a pre-staged "I want changes" is one Send from going twice.
-      const effort = ["list", "text", "multi", "checklist", "choice"].includes(item && item.kind);
+      const effort = ["list", "text", "multi", "checklist", "choice", "sort"].includes(item && item.kind);
       // A card collected and left open (a partial settle) is the same: theirs
       // again, with what they sent still on it.
       // Never on a finished (or paused) session: nothing more can be sent there.
@@ -2345,6 +2351,12 @@ export function markSent({ sentIds, sentNotes = {}, summaries, values }) {
   for (const id of sentIds) {
     // `lessons-` is the lessons card's picks: a later card must start with nothing chosen.
     for (const prefix of ["other-", "text-", "note-", "lessons-"]) delete page.local.drafts[prefix + id];
+    // A sort card's picks go only when they were sent: a note alone keeps them.
+    // Its opening mark goes too: picks put back later are the person's.
+    if (values[id]?.sorted) {
+      delete page.local.drafts["sort-" + id];
+      delete page.local.seeded?.[id];
+    }
     if (sentNotes[id]) {
       clearSentNote(id, sentNotes[id]);
     } else if (!page.local.images[id]) {
@@ -2541,6 +2553,8 @@ function tokenFor(item, v) {
   if (v.skipped) return v.text ? `skip; ${v.text}` : "skip";
   // The lessons card: a line per decision and the decisions file's JSON.
   if (item.kind === "lessons") return lessonsReply(item, v);
+  // The sort card: a line per row and every pick as JSON.
+  if (item.kind === "sort") return sortReply(item, v);
   const parts = [];
   if (v.k) parts.push(map[v.k] || v.k);
   if (Array.isArray(v.ks) && v.ks.length) parts.push(v.ks.map((k) => map[k] || k).join(", "));
@@ -2613,7 +2627,7 @@ function clearUnsent() {
   page.local.images = {};
   // Every typed box, the same set markSent clears: a draft left behind would
   // refill its box on the next render and look as if nothing was cleared.
-  const typed = ["thread-", "other-", "text-", "note-"];
+  const typed = ["thread-", "other-", "text-", "note-", "sort-"];
   for (const key of Object.keys(page.local.drafts)) {
     if (!typed.some((p) => key.startsWith(p))) continue;
     kept.drafts[key] = page.local.drafts[key];

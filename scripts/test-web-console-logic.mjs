@@ -733,6 +733,12 @@ test("undoClearStaged brings Clear's answers back over a list's fresh seed, and 
   assert.deepEqual(undoClearStaged({ q2: { type: "answer", kind: "text", text: "old" } }, {}, { q2: typed }, {}).staged, { q2: typed });
 });
 
+test("undoClearStaged brings a sort card's picks back over the stage it opened with", () => {
+  const mine = { type: "answer", kind: "sort", sorted: [{ id: "a", choice: "personal" }] };
+  const opened = { type: "answer", kind: "sort", sorted: [{ id: "a", choice: "leave" }] };
+  assert.deepEqual(undoClearStaged({ s: mine }, {}, { s: opened }, { s: "sort" }), { staged: { s: mine }, seeded: {} });
+});
+
 test("listUntouched compares ids, order and names, and answerLines says Kept as it is for an untouched list", () => {
   const rows = [{ id: "a", title: "Read the data" }, { id: "b", title: "Write the file" }];
   const item = { id: "l1", kind: "list", rows };
@@ -1811,6 +1817,87 @@ test("validate: a lessons item takes rows each with a type and its own choices, 
   assert.ok(two.some((p) => p.includes("2 lessons cards are open at once")), two.join(" | "));
   const answered = validate({ items: [item({ rows: [row()], status: "answered" }), item({ id: "lessons-2", rows: [row()] })] });
   assert.deepEqual(answered, [], "an answered card does not count");
+});
+
+test("validate: a sort card takes groups, spots and rows, and refuses a bad shape", () => {
+  const group = (extra = {}) => ({ id: "g1", title: "Repeats of a rule", bulk: "Select the suggested", ...extra });
+  const row = (extra = {}) => ({
+    id: "s1",
+    group: "g1",
+    text: "Run a page test alone first.",
+    agent: "AGENTS.md",
+    file: "AGENTS.md",
+    evidence: "A note from the last run.",
+    suggested: "leave",
+    choices: ["repo", "personal", "leave", "delete"],
+    ...extra,
+  });
+  const card = (extra = {}) => ({
+    id: "sort",
+    kind: "sort",
+    title: "Notes to sort",
+    status: "open",
+    groups: [group()],
+    spots: ["AGENTS.md", "Failure log", ".plan2code/lessons/general.md"],
+    rows: [row()],
+    ...extra,
+  });
+  const one = (extra) => validate({ items: [card(extra)] });
+  const refused = (extra, field) => {
+    const problems = one(extra);
+    assert.ok(problems.some((p) => p.includes(field)), `${field}: ${problems.join(" | ")}`);
+  };
+
+  // A valid card with all four note groups and a hard-line group.
+  const groups = [group({ id: "g1" }), group({ id: "g2", title: "Stale" }), group({ id: "g3", title: "Personal" }), group({ id: "g4", title: "Keep" }), group({ id: "hard", title: "Hard lines", bulk: "Keep hard" })];
+  const spot = { suggested: "repo", spot: "AGENTS.md", choices: ["repo", "leave", "delete"] };
+  const valid = [
+    row({ id: "s1", group: "g1", ...spot }),
+    row({ id: "s2", group: "g2", suggested: "delete", choices: ["delete", "leave"], noCloseFit: true }),
+    row({ id: "s3", group: "g3", suggested: "personal", choices: ["personal", "leave"], flag: { kind: "private", reason: "Names a person." } }),
+    row({ id: "s4", group: "g4", suggested: "keep", choices: ["keep", "soften", "leave-for-now"], more: "The rest of the note.", evidence: "" }),
+    row({ id: "s5", group: "hard", suggested: "keep", choices: ["keep", "reword"], proposal: "Keep it as written.", reason: "A hard line." }),
+    row({ id: "s6", group: "g1", suggested: "reword", choices: ["reword", "leave"], secret: { kind: "aws-access-key", part: "AKIA" } }),
+  ];
+  assert.deepEqual(one({ groups, rows: valid }), [], "a full card with all four groups and a hard-line group");
+  assert.deepEqual(one({ rows: [row({ id: "s1", group: "g1", suggested: "repo", spot: "Failure log", choices: ["repo", "leave"] })] }), [], "the Failure log spot");
+
+  refused({ groups: [] }, "groups: must be a non-empty array");
+  refused({ rows: [row({ group: "g9" })] }, 'row "s1" group: must name a listed group');
+  refused({ rows: [row({ suggested: "keep" })] }, 'row "s1" suggested: must be one of that row');
+  refused({ rows: [row({ suggested: "repo", spot: undefined })] }, 'row "s1" spot: is needed');
+  refused({ rows: [row({ suggested: "repo", spot: "Other.md" })] }, 'row "s1" spot: must be one of the card');
+  refused({ rows: [row({ id: "s1" }), row({ id: "s1" })] }, 'row "s1": is used twice');
+  refused({ rows: [row({ choices: ["repo", "shelve"] })] }, 'row "s1" choices');
+  refused({ rows: [row({ flag: { kind: "private" } })] }, 'row "s1" flag');
+  refused({ rows: [row({ flag: { kind: "private", reason: "x", extra: "y" } })] }, 'row "s1" flag');
+  refused({ rows: [row({ secret: { kind: "aws-access-key", part: "AKIA1234567890" }, choices: ["reword", "leave"], suggested: "leave" })] }, 'row "s1" secret part');
+  refused({ rows: [row({ secret: { kind: "aws-access-key", part: "AKIA" }, choices: ["repo", "leave"], suggested: "leave" })] }, 'row "s1" choices: a secret row cannot offer "repo"');
+
+  // The spot list: project-relative paths or the literal Failure log only.
+  refused({ spots: ["/etc/hosts"] }, "spots[0]");
+  refused({ spots: ["..\\outside.md"] }, "spots[0]");
+  refused({ spots: ["notes/../../x.md"] }, "spots[0]");
+  refused({ spots: ["C:/x.md"] }, "spots[0]");
+  refused({ spots: [""] }, "spots[0]");
+  refused({ spots: undefined }, "spots: must be an array");
+
+  refused({ rows: [] }, "rows: must be a non-empty array");
+
+  // A row quoting internal vocabulary passes: its text, more, proposal and evidence are the notes' own words.
+  const quoting = row({
+    id: "s7",
+    group: "g1",
+    text: "Grilling the Risk 3 wording was a Locked: note.",
+    more: "Blocked by: the durable store. Requirements 12.",
+    proposal: "Drop the frontier line, Integration 4.",
+    evidence: "AFK fog HITL " + "TASK_" + "COMPLETE",
+    suggested: "leave",
+    choices: ["leave", "delete"],
+  });
+  assert.deepEqual(one({ rows: [quoting] }), [], "a row quoting internal vocabulary passes the scan");
+  refused({ rows: [row({ file: "Risk 3" })] }, "rows[0].file");
+  assert.ok(one({ title: "Grilling notes", rows: [row()] }).some((p) => p.includes("internal vocabulary")), "the card title is still scanned");
 });
 
 test("previewWanted: the pick on an open card, until the session finishes or the person leaves it", () => {
@@ -3550,4 +3637,15 @@ test("cardModel layers a pattern over the background, takes only data: art and k
   assert.equal(model.bgImage, "none");
   assert.equal(model.headingFont, "monospace");
   assert.equal(model.textFont, "system-ui");
+});
+
+test("sort card: staged picks that no longer fit a re-posted card are dropped, the note kept", () => {
+  const item = { id: "s", kind: "sort", spots: ["AGENTS.md"], rows: [{ id: "a", choices: ["leave", "delete"] }] };
+  const staged = (sorted) => ({ s: { type: "answer", kind: "sort", sorted, text: "note" } });
+  assert.deepEqual(pruneStaged([item], staged([{ id: "a", choice: "leave" }])).dropped, []);
+  for (const sorted of [[{ id: "a", choice: "repo" }], [{ id: "b", choice: "leave" }], [{ id: "a", choice: "leave", spot: "x.md" }]]) {
+    const out = pruneStaged([item], staged(sorted));
+    assert.deepEqual(out.dropped, ["s"]);
+    assert.deepEqual(out.staged.s, { type: "answer", kind: "sort", text: "note" });
+  }
 });

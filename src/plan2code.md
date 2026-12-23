@@ -57,7 +57,7 @@ Ground truth for menu notes and Ask-tab answers. For anything beyond this table,
 | skill | reads | writes |
 | --- | --- | --- |
 | init | codebase, README, agent rule files | `AGENTS.md`, `.agents-docs/AGENTS-<section>.md`; points CLAUDE.md etc. at AGENTS.md |
-| init-update | `AGENTS.md`, codebase | `AGENTS.md`, `.agents-docs/` |
+| init-update | `AGENTS.md`, codebase, agent notes folders (this machine) | `AGENTS.md`, `.agents-docs/`, the moved notes; `~/.plan2code/memory-backups/`; notes deleted on a yes |
 | 0-pathfinder | the idea, loose notes | `pathfinder/map.md`, `pathfinder/questions/NN-<slug>.md`; cleared → `PLAN-DRAFT-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
 | 1-plan | idea, `PLAN-DRAFT`, or a `DIAGNOSIS-*.md` or `UPGRADE-*.md` brief | `PLAN-DRAFT-<date>.md`, `PLAN-CONVERSATION-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
 | 1b-revise-plan | `overview.md`, `phase-X.md`, a waiting `**Plan change:**` brief | the same, revised; the brief marked applied or dropped; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |

@@ -184,7 +184,141 @@ export function answerLines(item, v) {
     out.push(item && item.kind === "list" && listUntouched(item, v.rows) ? "Kept as it is" : `${v.rows.length} steps, in the order you set`);
   }
   if (item && item.kind === "lessons") out.push(...lessonLines(item, v));
+  if (item && item.kind === "sort") out.push(...sortLines(item, v));
   return out;
+}
+
+/* ------------------------------------------------------ the sort card */
+
+// A choice's words on the button. `repo` moves the note into the file picked
+// in the row's spot picker.
+export const SORT_CHOICE_WORDS = {
+  repo: "Move into the repo",
+  personal: "Personal",
+  leave: "Leave",
+  delete: "Delete",
+  soften: "Soften",
+  keep: "Keep hard",
+  "leave-for-now": "Leave for now",
+  reword: "Reword",
+};
+// Only these start selected when they are the suggestion: nothing that deletes
+// or rewrites words is picked until the person clicks it (FR-13).
+const SORT_STARTS_PICKED = new Set(["repo", "personal", "leave", "leave-for-now"]);
+// The choices that place words in a file the person names.
+export const SORT_PLACED = new Set(["repo", "reword"]);
+
+/** The choice a row starts on, or "". A secret row starts only on Leave; a flagged one on Personal. */
+export function sortStart(row) {
+  const choices = row.choices || [];
+  // Any other pick keeps only the cut text, and the note goes.
+  if (row.secret) return row.suggested === "leave" && choices.includes("leave") ? "leave" : "";
+  if (row.flag && choices.includes("personal")) return "personal";
+  return SORT_STARTS_PICKED.has(row.suggested) && choices.includes(row.suggested) ? row.suggested : "";
+}
+
+/** The whole note: its first lines and whatever the card holds past them. */
+export const sortFullText = (row) => [row.text, row.more].filter(Boolean).join("\n");
+
+/** What a row's editable box starts from: Soften the proposal, Keep hard the reason, Reword the words. */
+export function sortBoxStart(row, choice) {
+  if (choice === "soften") return row.proposal || "";
+  if (choice === "keep") return row.reason || "";
+  return sortFullText(row);
+}
+
+/** The row's pick: what the person chose, "" for none, else how it opened. */
+export function sortPick(row, draft) {
+  const picked = draft.picks[row.id];
+  // A choice a re-posted row no longer offers is no pick.
+  return picked === undefined || (picked && !(row.choices || []).includes(picked)) ? sortStart(row) : picked;
+}
+
+/** The spot a row is set to, the person's pick over the card's. */
+export const sortSpot = (row, draft) => (draft.spots[row.id] === undefined ? row.spot || "" : draft.spots[row.id]);
+
+/**
+ * One row's decision as the reply carries it, and what it still lacks ("" when
+ * nothing does). Null for a row with no choice.
+ */
+export function sortDecision(row, draft) {
+  const choice = sortPick(row, draft);
+  if (!choice) return null;
+  const d = { id: row.id, choice };
+  let missing = "";
+  if (SORT_PLACED.has(choice)) {
+    const spot = sortSpot(row, draft);
+    if (spot) d.spot = spot;
+    else missing = "a place for it";
+  }
+  if (choice === "reword" || choice === "soften" || choice === "keep") {
+    const typed = (draft.texts[row.id] || {})[choice];
+    const words = String(typed === undefined ? sortBoxStart(row, choice) : typed).trim();
+    if (!words) missing = missing || (choice === "keep" ? "the reason to keep it hard" : "the new wording");
+    else d[choice === "keep" ? "reason" : "text"] = words;
+  }
+  return { decision: d, missing };
+}
+
+/** A row's first words, short enough to name it on one line. */
+export function sortName(row) {
+  const first = String((row && (row.text || row.id)) || "").split("\n")[0];
+  return first.length > 60 ? first.slice(0, 57).trimEnd() + "..." : first;
+}
+
+/**
+ * The whole answer the draft stands for: `sorted` once every row has a choice
+ * and nothing is missing, else null with what is still to do.
+ */
+export function sortAnswer(item, draft) {
+  const sorted = [];
+  let open = 0;
+  let missing = "";
+  for (const row of item.rows || []) {
+    const got = sortDecision(row, draft);
+    if (!got) {
+      open++;
+      continue;
+    }
+    if (got.missing && !missing) missing = `“${sortName(row)}” needs ${got.missing}.`;
+    sorted.push(got.decision);
+  }
+  return { sorted: open || missing ? null : sorted, open, missing };
+}
+
+/** Whether staged picks still cover exactly the card's rows, choices and spots. */
+export function sortStillFits(item, sorted) {
+  const rows = new Map((item.rows || []).map((r) => [r.id, r]));
+  return (
+    sorted.length === rows.size &&
+    sorted.every((d) => (rows.get(d.id)?.choices || []).includes(d.choice) && (!d.spot || (item.spots || []).includes(d.spot)))
+  );
+}
+
+/** The sort card's answer as lines, one per row. */
+export function sortLines(item, v) {
+  if (!v || !Array.isArray(v.sorted)) return [];
+  const rows = new Map((Array.isArray(item && item.rows) ? item.rows : []).map((r) => [r.id, r]));
+  return v.sorted.map((d) => {
+    const word =
+      d.choice === "repo" ? `Move to ${d.spot}` :
+      d.choice === "reword" ? `Reword and move to ${d.spot}` :
+      d.choice === "personal" ? "Move to the personal file" :
+      SORT_CHOICE_WORDS[d.choice] || d.choice;
+    return `${word}: ${sortName(rows.get(d.id) || { id: d.id })}`;
+  });
+}
+
+/**
+ * What the agent reads for the sort card: a line per row, then every pick on
+ * one `Sorted:` line as JSON, then the person's note.
+ */
+export function sortReply(item, v) {
+  if (!v) return "";
+  const lines = sortLines(item, v);
+  if (Array.isArray(v.sorted)) lines.push(`Sorted: ${JSON.stringify(v.sorted)}`);
+  if (v.text) lines.push(v.text);
+  return lines.join("\n");
 }
 
 /* ------------------------------------------------------ the lessons card */
@@ -1468,7 +1602,7 @@ export function undoClearStaged(cleared, clearedSeeded, staged, seeded) {
   const outStaged = { ...(cleared || {}) };
   const outSeeded = { ...(seeded || {}) };
   for (const [id, v] of Object.entries(staged || {})) {
-    if (id in outStaged && outSeeded[id] === "list" && !(v && v.skipped)) {
+    if (id in outStaged && (outSeeded[id] === "list" || (seeded || {})[id] === "sort") && !(v && v.skipped)) {
       if (v && v.text) outStaged[id] = { ...outStaged[id], text: v.text };
       if (clearedSeeded && clearedSeeded[id] != null) outSeeded[id] = clearedSeeded[id];
       else delete outSeeded[id];
@@ -1514,7 +1648,18 @@ export function pruneStaged(items, staged) {
   const byId = new Map((items || []).filter((it) => it && it.id).map((it) => [it.id, it]));
   for (const [id, v] of Object.entries(out)) {
     const item = byId.get(id);
-    if (!item || !v || typeof v !== "object" || (item.kind !== "choice" && item.kind !== "multi")) continue;
+    if (!item || !v || typeof v !== "object") continue;
+    // A sort card re-posted under a half-sorted or staged answer: picks that no
+    // longer fit its rows go, the note stays. The card restages when drawn.
+    if (item.kind === "sort") {
+      if (!Array.isArray(v.sorted) || sortStillFits(item, v.sorted)) continue;
+      dropped.push(id);
+      const { sorted, ...rest } = v;
+      if (rest.text || rest.skipped) out[id] = rest;
+      else delete out[id];
+      continue;
+    }
+    if (item.kind !== "choice" && item.kind !== "multi") continue;
     // A multi's locked option is shown, never picked: a tick staged before a
     // re-post locked it goes like a key the card no longer offers.
     const keys = new Set(

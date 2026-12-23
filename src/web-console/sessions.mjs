@@ -370,7 +370,8 @@ export async function removeScratch(consoleDir, names) {
 // the handoffs (old ones go one by one, by age, on open: handoffs.mjs) and
 // the notepads, removed only one at a time through Cleanup (notepads.mjs), and
 // the desktop app (app/, which install.js fills, and app.json, its settings)
-// and the custom agents the person added (agents.json). The console folder
+// and the custom agents the person added (agents.json), and the memory step's
+// backups (memory-backups/, swept by age by that step). The console folder
 // also keeps loop-reports.lock, the desktop app's lock on loop-reports.json:
 // removing it while a loop holds it would let two saves overlap.
 const KEPT_CONSOLE_ENTRIES = new Set([...PROTECTED_CONSOLE_FILES, "sessions", "runtime", "loop-reports.lock"]);
@@ -381,7 +382,7 @@ export const CONSOLE_VERSION_DIR = /^\d+\.\d+\.\d+$/;
 // The mark the desktop app leaves while a loop runs (loop_mark.rs), which XSI
 // reads: a loop can run for hours, so it is kept however old. The app removes it.
 export const LOOP_MARK_FILE = /^loop-running-\d+-\d+\.(lock|txt)$/;
-export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews", "xsi"]);
+export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews", "xsi", "memory-backups"]);
 // A stray must sit untouched this long before Cleanup lists it. The same
 // folders hold files that live for milliseconds -- a held
 // `workspaces.json.lock`, a `<file>.<pid>.tmp` between its write and its

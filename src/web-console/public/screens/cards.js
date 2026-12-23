@@ -61,6 +61,7 @@ import { attachMentions } from "../mention-box.js";
 import { makeMdField } from "../md-field.js";
 import { TEMPLATE_WORKFLOWS, templatesFor, templateSwap } from "../starters.js";
 import { looks } from "../looks.js";
+import { buildSort } from "./cards/sort-card.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1843,6 +1844,7 @@ function lessonsSummary(item, draft) {
 const FLAG_WORDS = {
   email: "an email address",
   handle: "a handle (@name)",
+  phone: "a phone number",
   "person-name": "a person's name",
 };
 
@@ -2270,6 +2272,16 @@ const BUILDERS = {
   menu: buildMenu,
   list: buildList,
   lessons: buildLessons,
+  // The sort card draws itself; the note box and the quiet staging are ours.
+  sort: (card, item) => {
+    // lessonsNote keeps a typed note staged while the picks are incomplete.
+    buildSort(card, item, { stageQuiet, stagedChanged, withNote: lessonsNote });
+    // A card ready as it opens stages while still off the page, where
+    // renderStagedMarks() cannot reach it: mark it here.
+    card.classList.toggle("is-staged", Boolean(page.local.staged[item.id]));
+    fillKicker(card.querySelector(":scope > .card-kicker"), item);
+    commentField(card, item, "Anything to add?");
+  },
 };
 
 // The listeners that keep the cards honest, wired once at start-up: the fade at

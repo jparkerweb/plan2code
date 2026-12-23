@@ -18,13 +18,19 @@ All notable changes to Plan2Code will be documented in this file.
 - **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 - **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.
 - **Lessons for every agent**: while Learning is on, the line in `AGENTS.md` about your saved lessons now tells any AI agent, inside Plan2Code or not, which lesson files to read before it changes code. It sits under How to Use This File. **Init** adds it when it creates `AGENTS.md`, where before a project that turned Learning on first never got it, and **Init Update** offers to add it or bring older wording up to date.
+- **Git**: the Save step is now a form. Write the commit message or leave it empty to have one drafted, pick a new branch, the one you are on or another one, tick the files, add a new file to `.gitignore` from its row, and press **Commit** or **Commit and push**. After **Commit it now** or Changelog's yes, the suggested message and its files are already filled in, ready to change. A commit that fails leaves the form as it was.
+- **Init Update** now sorts the notes your AI agents keep about a project on your machine. One card shows each note with a suggested place and why, then moves it into `AGENTS.md`, `.agents-docs/` or a personal file that stays out of git, leaves it or deletes it. You approve the whole change once, and every notes file it changes is backed up first.
+- **Softer rules**: `AGENTS.md` now says to word a rule as a suggestion with its reason unless breaking it does real damage, and Init Update offers a softer wording for the hard ones you already have, on the same card.
 
 ### 🐛 Fixed
 
+- **Git**: after **Commit it now**, the page no longer opens on question cards that lock the board, so you can still make a branch, untick a file or ignore one. A question that does wait now says why the board is grayed.
 - **Web console**: a post that reuses an answered card's id with new things to answer, such as a second lessons card, is now refused with a message naming the card. Before, it merged into the answered card and the page was left with nothing to answer.
 - **Dashboard**: while the Learning banner is opening, tidying up or saving your lessons, the skill cards, the left rail, a handoff's and a spec's buttons, the Learning row and the Theme picker's Make a theme, Import, Export and Fix it all wait until it is done, and say why on hover. Before, pressing one reached Plan2Code mid-job and cut that job off.
 - **Implementation Loop**: when a loop stops or finishes after a phase's extra review rounds, its stop or finish card now stays on screen. Before, the window could stay on the last review round's page, showing Starting Review and no buttons, and pressing Ask a question pulled it back there even after it had moved to the card.
 - **Implementation Loop**: warnings that a phase's last extra review round fixed no longer count as left, so a phase whose rounds fixed everything they found goes on, and its report says those fixes had no second review. Before, it stopped with "3 Warning left after the re-check" for warnings already fixed. A finding an earlier round could not fix still stops the phase.
+- **Learning**: the secret check now catches API keys that hold dashes and underscores, and cuts them whole. Before, part of such a key could show, or the key could pass unnoticed.
+- **Init Update**: a line in `AGENTS.md` that starts with inline triple backticks no longer hides the sections after it.
 
 ## v3.4.4 (2026-12-15)
 

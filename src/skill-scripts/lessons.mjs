@@ -19,6 +19,9 @@ import { fileURLToPath } from "node:url";
 import { CliError, consoleModule, eol, EXIT, fail, isDir, isoDate, now, out, parseArgs, readText, rel, run, writeIfChanged } from "./common.mjs";
 import { matchGlob, toPosix, unsupported } from "./glob.mjs";
 import { readTestMap, renderTable, rowFromLine, spliceTable, tableFile, validRows } from "./test-map.mjs";
+import { blankCode, checkText, findSecret, FLAG_PATTERNS, masked, maskPart, SECRET_PATTERNS } from "./secrets.mjs";
+
+export { checkText, FLAG_PATTERNS, maskPart, SECRET_PATTERNS };
 
 const USAGE = `
 lessons.mjs: Learning's lessons, the team switch and the personal pause. JSON on stdout.
@@ -117,7 +120,7 @@ Every answer carries state (not-set-up, off, on, paused, unknown) and active.
   node lessons.mjs check --text <sentence> [--why <sentence>]
       Reads only: the check note and decide run. refused { pattern, part }
       (a named secret pattern, its text cut to four characters) or null, and
-      flags [{ pattern, part }] (email, handle, person-name). Always exit 0.
+      flags [{ pattern, part }] (email, phone, handle, person-name). Always exit 0.
 
   node lessons.mjs check-input [--tidy]
       Reads only (it writes the run's check file on this machine): the waiting
@@ -711,10 +714,6 @@ export function replaceBlock(area, id, block) {
 
 /* ------------------------------------------------------------- validation */
 
-// Text inside backtick code spans, blanked out (same length) so a sentence or
-// flag check ignores it.
-const blankCode = (s) => String(s).replace(/`[^`]*`/g, (m) => " ".repeat(m.length));
-
 function sentenceProblems(field, value) {
   const problems = [];
   const s = String(value);
@@ -790,94 +789,6 @@ export function validateLesson({ text, why, kind, about, search }, root) {
 
 /* -------------------------------------------------------------- the check */
 
-// Refused outright, wherever they appear (code spans too): nothing matching
-// one of these is ever written to the waiting store or to a lesson file.
-export const SECRET_PATTERNS = [
-  { name: "private-key-block", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
-  { name: "aws-access-key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
-  { name: "github-token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/ },
-  { name: "slack-token", re: /\bxox[a-z]-[A-Za-z0-9-]{8,}/ },
-  { name: "stripe-key", re: /\b[rs]k_live_[A-Za-z0-9]{10,}/ },
-  { name: "google-api-key", re: /\bAIza[0-9A-Za-z_-]{35}/ },
-  { name: "sk-key", re: /\bsk-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_]{20,}/ },
-  { name: "jwt", re: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/ },
-  { name: "url-credentials", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:[^\s/@]+@/i },
-  // The keyword may end a longer name (DB_PASSWORD=, dbPassword=, authToken=,
-  // AWS_SECRET_ACCESS_KEY=); the \b after it keeps tokenizer: and PASSWORD_FILE= out.
-  { name: "assigned-secret", re: /(?:password|passwd|secret(?:[ _-]?(?:access[ _-]?)?key)?|private[ _-]?key|access[ _-]?key|token|api[ _-]?key)\b["'`]?\s*[=:]\s*["'`]?([^\s"'`]{8,})/gi, value: true },
-];
-
-// A value after `password =` that only stands in for one: <...>, xxx, ***,
-// ..., an environment variable name, or a reference to one.
-function placeholder(value) {
-  const v = value.replace(/[.,;)]+$/, "");
-  if (/^<[^>]*>$/.test(v) || /^\{\{.*\}\}$/.test(v) || /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v)) return true;
-  // Only when the whole value is filler: a real value that merely holds xxx or ... is a value.
-  if (/^[x*._-]+$/i.test(v)) return true;
-  // A variable's name: all letters, or words joined by `_` (GITHUB_TOKEN,
-  // HOME). Uppercase letters mixed with digits (HUNTER2HUNTER2) are a value.
-  if (/^[A-Z]+$/.test(v) || /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(v)) return true;
-  if (/^(?:process\.env|os\.environ|env)[.[]/.test(v)) return true;
-  return false;
-}
-
-/** The matched text cut to its first four characters, so output never repeats a secret. */
-export const maskPart = (s) => (String(s).length > 4 ? String(s).slice(0, 4) + "…" : String(s));
-
-function findSecret(text) {
-  for (const p of SECRET_PATTERNS) {
-    if (p.value) {
-      for (const m of String(text).matchAll(p.re)) {
-        if (!placeholder(m[1])) return { pattern: p.name, match: m[0] };
-      }
-      continue;
-    }
-    const m = String(text).match(p.re);
-    if (m) return { pattern: p.name, match: m[0] };
-  }
-  return null;
-}
-
-// Raised for the person to look at, never refused. Never inside a code span.
-export const FLAG_PATTERNS = [
-  { name: "email", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g },
-  { name: "handle", re: /(?<![\w@.])@[A-Za-z0-9][A-Za-z0-9_-]*/g },
-  // A run of capitalized words; the first word of a sentence does not count
-  // ("Ask Jane Doe" flags "Jane Doe"), and what is left must be two or more.
-  { name: "person-name", re: /\b[A-Z][a-z]+(?: [A-Z][a-z]+)+\b/g, names: true },
-];
-
-// The person-name part of a run, without a sentence's first word; null when
-// fewer than two words are left.
-function namePart(prose, m) {
-  let words = m[0].split(" ");
-  const before = prose.slice(0, m.index);
-  if (!before.trim() || /[.!?:]\s*$/.test(before)) words = words.slice(1);
-  return words.length >= 2 ? words.join(" ") : null;
-}
-
-/** `{ refused: { pattern, part } | null, flags: [{ pattern, part }] }` for one piece of text. */
-export function checkText(text) {
-  const s = String(text ?? "");
-  const hit = findSecret(s);
-  const refused = hit ? { pattern: hit.pattern, part: maskPart(hit.match) } : null;
-  // Flags read the masked text, so a flag never shows what the refusal cut
-  // (an email flag on the password half of a credential URL).
-  const prose = blankCode(hit ? masked(s) : s);
-  const flags = [];
-  const emails = [];
-  for (const f of FLAG_PATTERNS) {
-    for (const m of prose.matchAll(f.re)) {
-      // An email's own @domain is not a second, handle flag.
-      if (f.name === "handle" && emails.some(([a, b]) => m.index >= a && m.index < b)) continue;
-      if (f.name === "email") emails.push([m.index, m.index + m[0].length]);
-      const part = f.names ? namePart(prose, m) : m[0];
-      if (part && !flags.some((x) => x.pattern === f.name && x.part === part)) flags.push({ pattern: f.name, part });
-    }
-  }
-  return { refused, flags };
-}
-
 /** The first secret in any of the values (names, paths, the skill), masked; null when there is none. */
 function secretIn(...values) {
   for (const v of values.flat()) {
@@ -899,13 +810,6 @@ function checkAll(...pieces) {
     for (const f of r.flags) if (!flags.some((x) => x.pattern === f.pattern && x.part === f.part)) flags.push(f);
   }
   return { refused, flags };
-}
-
-// The text with every secret match cut down, for an item listed as refused.
-function masked(text) {
-  let s = String(text ?? "");
-  for (let hit = findSecret(s), guard = 0; hit && guard < 20; hit = findSecret(s), guard++) s = s.split(hit.match).join(maskPart(hit.match));
-  return s;
 }
 
 /* ------------------------------------------------------------- the areas */
