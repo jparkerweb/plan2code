@@ -237,7 +237,7 @@ test("a picture attached to a note uploads, and the send carries it in the note'
 
 // What a person sees break: a thumbnail that does nothing on a click, or a
 // picview that opens on the wrong picture and steals the focus when it goes.
-test("a picture thumbnail opens the picview from the note tray and a sent Ask message, and Esc returns the focus", async (t) => {
+test("a picture thumbnail opens the picview from the note tray and a sent Ask message, and closing returns the focus", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await itemCard(s.page, "q1").waitFor();
   const aside = s.page.locator("#aside");
@@ -260,6 +260,7 @@ test("a picture thumbnail opens the picview from the note tray and a sent Ask me
   // A click on the picture keeps it up; so does a press that starts on Close and ends off it.
   const still = () => s.page.waitForFunction(() => document.getElementById("picview").getAnimations({ subtree: true }).every((a) => a.playState === "finished"));
   const isOpen = () => s.page.evaluate(() => document.getElementById("picview").open);
+  await s.page.waitForFunction(() => document.getElementById("picview-img").naturalWidth > 0);
   await still();
   const at = await s.page.locator("#picview-img").boundingBox();
   const mid = { x: at.x + at.width / 2, y: at.y + at.height - 1 };
