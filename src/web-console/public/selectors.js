@@ -5,7 +5,7 @@
 
 import { page, redraw, saveNow } from "./state.js";
 import { boardAwaiting } from "./git-board.js";
-import { bareListSeed, defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs } from "./answers.js";
+import { bareListSeed, defaultSpec, reviewOffer, dashboardOffer, submittedAwaiting, quietLimitMs, STALE_MS } from "./answers.js";
 import { isAgentless } from "./skills.js";
 import { activityLabel, workingLine } from "./labels.js";
 import { ASK_BUSY_MS, chatAnswering } from "./chat.js";
@@ -294,10 +294,65 @@ export const doingNow = () => workingLine(page.S && page.S.agent, page.S && page
 export function agentAdrift() {
   // An agent-less session has nobody to be adrift: silence means nothing there.
   if (isAgentless(page.S && page.S.workflow)) return false;
-  if (!page.agentLastSeen || page.gone || finish()) return false;
+  if (page.gone || finish()) return false;
+  // The app saw the process end: no silence to sit out first.
+  if (agentClosed()) return true;
+  if (!page.agentLastSeen) return false;
   const silent = Date.now() - Date.parse(page.agentLastSeen);
   const limit = page.pendingResult ? uncollectedLimit() : patience(ADRIFT_MS);
   return silent > (chatAnswering(page.chatFrame) ? Math.max(limit, ASK_BUSY_MS) : limit);
+}
+
+/**
+ * True once the desktop app said the agent's process ended, so nothing can
+ * wake it and only a New Session carries on. Never while a loop drives: its
+ * agents end between phases, and the app starts the next one.
+ */
+export const agentClosed = () =>
+  Boolean(page.agentProcess && page.agentProcess.state === "ended") && !loopDriving() && !isAgentless(page.S && page.S.workflow);
+
+/**
+ * True when the app says there is no agent at all, not even one that ended: a
+ * loop ended its own and told its page, whose buttons are the way on. Nothing
+ * is there to wake, and the bar has no New Session to press.
+ */
+export const agentAbsent = () => Boolean(page.agentProcess && page.agentProcess.state === "idle") && !loopDriving();
+
+/** Which agent the app has started last, as a number: what a press that starts one is held against. */
+export const agentGeneration = () => (page.agentProcess ? page.agentProcess.generation : 0);
+
+/** True when an agent started after `generation` has already ended, so the press that started it opened nothing. */
+export const agentDiedSince = (generation) => agentClosed() && agentGeneration() > generation;
+
+/** What a loop's end screen says when the agent a press started closed before its page came. */
+export const PRESS_DIED_LINE = "The agent closed before it opened a page. Its terminal says why. Press again to retry, or start a New Session.";
+
+/**
+ * How long a loop's end screen waits for the page a press should open before it
+ * says nothing came: an agent stopped at a sign-in or a trust question never
+ * opens one. Continue waits longer, since the loop itself gives each of two
+ * starts three minutes and then ends with a screen of its own.
+ */
+export const PRESS_PAGE_MS = 3 * 60 * 1000;
+export const PRESS_LOOP_MS = 7 * 60 * 1000;
+
+/** What a loop's end screen says when a press went through and no page came. */
+export const PRESS_QUIET_LINE =
+  "No page has opened yet. The agent's terminal may be waiting on a sign-in, a trust question or a permission approval. This page moves on by itself once that is settled, or press again to start over.";
+
+/** True when the app says the agent's process is there, however quiet it is. */
+export const agentAlive = () => Boolean(page.agentProcess && page.agentProcess.state === "running");
+
+// How long "Still working on it" stands before it gives way to the line that
+// says nobody is checking in. Counted from where that line starts, so a build
+// that asked for a long quiet stretch gets the same grace on top of it.
+const STILL_WORKING_MS = 8 * 60 * 1000;
+
+/** True when a working agent has been silent past any limit it asked for. */
+export function workingSilent() {
+  if (agentClosed()) return true;
+  if (!agentWorking() || !page.agentLastSeen || loopDriving()) return false;
+  return Date.now() - Date.parse(page.agentLastSeen) > patience(STALE_MS) + STILL_WORKING_MS;
 }
 
 // Answering an Ask message, and not yet quiet for long enough to doubt it.
@@ -326,13 +381,40 @@ export const stranded = () => !sessionEnded() && page.pendingResult && agentAdri
 // but a press sent to one means somebody is waiting on it: an agent still in
 // `wait` pings every five seconds, so a minute of silence says it is gone (its
 // turn ended while the person was away) and the press sits saved until it
-// is woken.
+// is woken. One it collected and then went silent on is stranded too.
 export function pressStranded() {
   if (sessionEnded()) return false;
   if (isAgentless(page.S && page.S.workflow)) return false;
-  if (!finish() || page.gone || !page.pendingResult || !page.agentLastSeen) return false;
+  if (!finish() || page.gone) return false;
   if (!page.local.afterBuild || page.local.afterBuild === "done") return false;
-  return Date.now() - Date.parse(page.agentLastSeen) > UNCOLLECTED_MS;
+  // Collected or not, a press is lost on an agent that has closed.
+  if (agentClosed()) return true;
+  if (!page.agentLastSeen) return false;
+  // Collected, the agent is out of `wait` carrying it out, so it gets the
+  // plain three minutes; never the quiet stretch the finished work asked for.
+  return Date.now() - Date.parse(page.agentLastSeen) > (page.pendingResult ? UNCOLLECTED_MS : ADRIFT_MS);
+}
+
+/**
+ * What a press the agent answers by acting (a launch, the way home, a stop, a
+ * finish's button, a delete) is held against: the last collection at the time
+ * it was made. Both stamps come from the machine the console runs on, never
+ * from this browser's clock.
+ */
+export const pressMark = () => (page.S && page.S.collected && page.S.collected.at) || null;
+
+/**
+ * True once the agent collected the press made at `mark` and then handed the
+ * turn back with the press not carried out: it asked something else, posted
+ * its menu again, or went back to `wait`. Collecting sets the agent to
+ * working, and carrying a press out never passes through waiting, so a slow
+ * hop, however long it takes, never reads as dropped.
+ */
+export function pressDropped(mark) {
+  const at = pressMark();
+  const agent = page.S && page.S.agent;
+  if (page.pendingResult || !at || at === (mark || null)) return false;
+  return Boolean(agent && agent.status === "waiting" && Date.parse(agent.since) > Date.parse(at));
 }
 
 // The spec whose files the spec file tabs show: the dashboard picker's

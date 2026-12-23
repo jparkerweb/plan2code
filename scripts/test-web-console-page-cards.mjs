@@ -302,7 +302,7 @@ test("a redraw keeps your place: the scroll and the focused field survive an age
   const card = itemCard(s.page, "q1");
   assert.equal(await scrollCard(card, 400), 400, "the question card scrolls");
   await unrelatedPost(s, "Audit export, take two");
-  assert.equal(await itemCard(s.page, "q1").evaluate((el) => el.scrollTop), 400);
+  assert.equal(await scrollTopOf(s.page, '[data-item="q1"]'), 400);
 
   // Typing in its answer box: the box keeps the focus and the caret, and the
   // card stays where it was. A Markdown field's own API is on its facade:
@@ -311,11 +311,11 @@ test("a redraw keeps your place: the scroll and the focused field survive an age
   await field.locator(".cm-content").click();
   await field.locator(".cm-content").pressSequentially("audit-ex");
   await field.evaluate((el) => el.field.setSelectionRange(3, 3));
-  const typingAt = await itemCard(s.page, "q1").evaluate((el) => el.scrollTop);
+  const typingAt = await scrollTopOf(s.page, '[data-item="q1"]');
   await unrelatedPost(s, "Audit export, take three");
   const after = itemCard(s.page, "q1").locator(".md-host").first();
   assert.deepEqual(await after.evaluate((el) => [el === document.activeElement, el.field.value, el.field.selectionStart]), [true, "audit-ex", 3]);
-  assert.equal(await itemCard(s.page, "q1").evaluate((el) => el.scrollTop), typingAt);
+  assert.equal(await scrollTopOf(s.page, '[data-item="q1"]'), typingAt);
 
   // On a doc: the column scrolls.
   await s.page.locator("#views").getByRole("button", { name: /What we've agreed/ }).click();
@@ -428,7 +428,7 @@ test("a redraw keeps the place of the dashboard, the waiting screen and the fini
   await scrollCard(itemCard(s.page, "q1"), 400);
   s.post({ items: [{ id: "q2", kind: "text", title: "Who uses it", body: longText(40) }] });
   await itemCard(s.page, "q2").waitFor();
-  assert.equal(await itemCard(s.page, "q2").evaluate((el) => el.scrollTop), 0, "the new question opened part-way down");
+  assert.equal(await scrollTopOf(s.page, '[data-item="q2"]'), 0, "the new question opened part-way down");
 });
 
 // The accent color as the browser resolves it, and a button's outline color,

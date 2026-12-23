@@ -203,6 +203,19 @@ export async function mountTerminal(container, { onInput, onResize, onFontSize, 
       fit.fit();
     },
     write: (data) => term.write(data),
+    // The rows the agent is drawing on now, whatever the person scrolled to
+    // and with the panel collapsed too.
+    screenText() {
+      const { active } = term.buffer;
+      const rows = [];
+      for (let y = 0; y < term.rows; y += 1) {
+        const line = active.getLine(active.baseY + y);
+        rows.push(line ? line.translateToString(true) : '');
+      }
+      return rows.join('\n');
+    },
+    // Whether the agent asked for pastes to be marked as pastes.
+    bracketedPaste: () => term.modes.bracketedPasteMode,
     focus: () => term.focus(),
     setFontSize,
     setCopyOnSelect(on) {

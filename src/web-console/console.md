@@ -24,14 +24,14 @@ Keep the heredoc quoted (`<<'EOF'`). PowerShell has no heredoc: write the patch 
 
 With nothing to post, `node "<CONSOLE>" wait --session <sid> --seconds 240` waits alone (same slice sizes).
 
-**Typed in the terminal:** whenever the person types there while a session from this conversation that you have not stopped exists (**continue web console** above all, which the page asks for when a send of theirs is saved and waiting), first run `node "<CONSOLE>" wait --session <sid> --seconds 5` and handle any send it returns before their words; an exit 10 there means nothing is saved: act on their words.
+**Typed in the terminal:** whenever the person types there while a session from this conversation that you have not stopped exists (**continue web console** above all, which the page asks for when a send of theirs is saved and waiting), first run `node "<CONSOLE>" wait --session <sid> --seconds 5` and handle any send it returns before their words; an exit 10 there means nothing is saved: act on their words. When they answer an open card, record it in your next post (`answer`, below), or the page keeps asking.
 
 **Every turn ends on a `wait` (or `post --wait`), never on text.** 
 
 | Exit | Meaning | Do |
 | --- | --- | --- |
 | 0 | A send arrived | Handle it (below), then one `post --wait` |
-| 10 | Nobody answered yet | Relay one line of your own, ending with the latest `terminalLine`, and wait again, same turn, without limit |
+| 10 | Nobody answered yet | Relay one line of your own, ending with the latest `terminalLine`, and wait again, same turn, without limit; a `warning` comes first: do what it says |
 | 20 | `{"gone":true,"fix":...}` | Run its `fix` (replace `<yours>` with your workflow), give the new link, keep waiting |
 | 30 | They canceled | Stop; ask what they want in the terminal |
 | 3 | Patch refused | stderr names the item, the field and the fix; correct it and post again |
@@ -76,7 +76,7 @@ Items show in the order sent, so send them in answering order.
 
 ## Settling and notes
 
-`"settle":true` marks every card in their latest send answered with what they sent; `"settle":["q2"]` names cards. A card the same post reopens is never settled. To record your own reading, send the item with `answer` (`{k}`, `{ks}`, `{text}`, `{yes}`, `{verdict,text}`, `{rows}`).
+`"settle":true` marks every card in their latest send answered with what they sent; `"settle":["q2"]` names cards. A card the same post reopens is never settled. To record your own reading, or what they said in the terminal, send the item with `answer`, which closes the card (`{k}`, `{ks}`, `{text}`, `{yes}`, `{verdict,text}`, `{rows}`).
 
 Every note in an item's `thread` gets a reply: `{"id":"p4","thread":[{"who":"agent","text":"..."}]}`. Send only new entries.
 

@@ -178,6 +178,10 @@ export async function cmdOpen() {
   // A fresh open the app turned into a resume of its window's session: a new
   // run, even of the same skill, so an ended record comes down with it.
   let adopted = false;
+  // Whether the caller asked to keep the page put, read before the app's own
+  // answer below: a launch's `resume` passes it, a reconnect after `wait`
+  // exits 20 does not, and that is what tells the two apart.
+  const keepPage = Boolean(args["no-open"]);
   if (inApp) {
     args["no-open"] = true;
     const named = args.resume || args.session;
@@ -267,13 +271,17 @@ export async function cmdOpen() {
         s.topics = (s.topics || []).filter((t) => liveTopics.has(t.id));
       }
       // A launch is a resume that names a workflow and keeps the page put
-      // (`--no-open`: Continue here, a dashboard pick, a pick-up). It starts a
+      // (`--no-open`: Continue here, a dashboard pick, a pick-up), names
+      // another workflow, or is a fresh open the app adopted. It starts a
       // new run, so a real ending from the last one comes down with it. A hop
       // to another skill already starts clean; this is the same skill again
       // (Pathfinder into Pathfinder), where the old finish card would freeze
       // every question the new run asks. A plain `open --resume` (no workflow)
-      // still keeps a real ending, so a re-shared link shows its card.
-      if (s.finish && args.workflow && args["no-open"]) {
+      // still keeps a real ending, so a re-shared link shows its card, and so
+      // does a reconnect: the agent that posted the finish bringing a dead
+      // server back under its own workflow (the fix `wait` prints at exit 20),
+      // with the finish's buttons still to press.
+      if (s.finish && args.workflow && (keepPage || adopted || switching)) {
         delete s.finish;
         delete s.stopWarning;
         s.agent = { status: "working", since: nowIso() };

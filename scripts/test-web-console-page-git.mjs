@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pageSuite, openSession, tempProject, textOf, itemCard, scrollCard , fillBox} from "./page-test-helpers.mjs";
+import { frameInFakeApp, pageSuite, openSession, tempProject, textOf, itemCard, scrollCard , fillBox} from "./page-test-helpers.mjs";
 import { until } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -161,6 +161,22 @@ const usable = async (page) => {
 const settles = (control, enabled) => until(async () => (await control.isEnabled()) === enabled, 8000);
 const settlesUsable = (page, want) => until(async () => (await usable(page)) === want, 8000);
 const titled = (page, text) => page.waitForFunction((x) => document.getElementById("title").textContent.includes(x), text);
+
+// A click there was saved and then read by nobody, while the board looked live.
+test("with the agent closed the board's controls are off and Done with git says why, until a fresh agent is there", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: READY, env: { PLAN2CODE_IN_APP: "1" } });
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "running", generation: 1 });
+  await stepButton(s.page, "Commit 2 files").waitFor();
+  assert.ok(await settlesUsable(s.page, true));
+  await tell({ plan2code: "agent-state", state: "ended", generation: 1, reason: "exited with code 0" });
+  assert.ok(await settlesUsable(s.page, false), "nothing would run the click");
+  const done = s.page.locator(".git-done");
+  assert.equal(await done.isDisabled(), true);
+  assert.match(await done.getAttribute("title"), /^The agent has closed/);
+  await tell({ plan2code: "agent-state", state: "running", generation: 2 });
+  assert.ok(await settlesUsable(s.page, true));
+});
 
 test("the next step's Commit sends the files ticked in the table as one __git action, with its reply sentence", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: READY });

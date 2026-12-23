@@ -118,6 +118,18 @@ function letterOptions(patchList) {
 const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
 
 /**
+ * An `answer` the agent sends is its record of what the person said (typed in
+ * the terminal, say), so it closes the card unless the patch says otherwise.
+ * Left open, the page went on asking for an answer it already showed. A null
+ * `answer` takes one away and closes nothing.
+ */
+function closeAnswered(patchList) {
+  return patchList.map((entry) =>
+    isPlainObject(entry) && entry.answer != null && !("status" in entry) ? { ...entry, status: "answered" } : entry,
+  );
+}
+
+/**
  * Merge item patches by id, and keep a reused id from inheriting the person's
  * old answer. `submitted` is the server's record of what they sent to the
  * PREVIOUS question. When a patch changes what an item asks and doesn't itself
@@ -330,12 +342,25 @@ function asksSomething(patchItems, before) {
   });
 }
 
+// The patch records an answer of the agent's own on an open card and leaves the
+// person nothing to answer: they said it in the terminal, so the turn is the agent's.
+function closesLastCard(patchItems, before, after) {
+  const closed = (patchItems || []).some((e) => {
+    if (!isPlainObject(e) || e.answer == null) return false;
+    const prev = (before || []).find((x) => x && x.id === e.id);
+    const now = (after || []).find((x) => x && x.id === e.id);
+    return Boolean(prev && now && isOpen(prev) && !isOpen(now));
+  });
+  return closed && !(after || []).some((i) => isPlainObject(i) && i.kind !== "notice" && isOpen(i));
+}
+
 /**
  * The agent block after a patch, with the rule kept here rather than in every
  * prompt: a patch that asks a question and says nothing of the status hands
- * the turn over (a question stops the work). `quietMinutes` stays put: the
- * page only counts it while working, and a build that asked a question goes
- * back to the same long tasks once it is answered.
+ * the turn over (a question stops the work), and one that records the last
+ * open card's answer takes it back, as collecting a send does. `quietMinutes`
+ * stays put: the page only counts it while working, and a build that asked a
+ * question goes back to the same long tasks once it is answered.
  */
 function settleAgent(next, patch, before) {
   const said = isPlainObject(patch.agent) ? patch.agent : null;
@@ -345,6 +370,10 @@ function settleAgent(next, patch, before) {
   const finishes = isPlainObject(patch.finish);
   if (!saidStatus && (finishes || asksSomething(patch.items, before.items))) {
     next.agent = { ...(next.agent || {}), status: "waiting" };
+  } else if (!saidStatus && next.finish == null && next.agent?.status === "waiting" && closesLastCard(patch.items, before.items, next.items)) {
+    // The activity line belonged to the work before the question, as in markWorking().
+    const { activity: _stale, ...agent } = next.agent;
+    next.agent = { ...agent, ...(said && "activity" in said ? { activity: next.agent.activity } : {}), status: "working" };
   }
   return next;
 }
@@ -623,7 +652,7 @@ export function applyPatch(state, patch) {
             const { stands: _stands, ...rest } = entry;
             return rest;
           });
-          next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(list), state.items), stands);
+          next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(closeAnswered(list)), state.items), stands);
           break;
         }
       case "topics":

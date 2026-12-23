@@ -11,12 +11,13 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, styleOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { cli, until, CONSOLE_CLI, HOME, JPEG, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { addImage, createTab, deleteTab, markTabSent, saveNote } from "../src/web-console/notepads.mjs";
 import { steadyColumns } from "../src/web-console/public/card-rows.js";
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 // A project that is set up (AGENTS.md) with one spec holding a Plan draft.
 // A PLAN-DRAFT whose Status line says only "Draft" (no "Resume at Phase N")
@@ -109,18 +110,12 @@ function fixedProject() {
   return project;
 }
 
-// Past Planny's wake-up and, on this console home's first run, the Welcome,
-// to the menu.
+// Past Planny's wake-up, to the menu.
 async function toTheMenu(s) {
   await skipWake(s.page);
   const main = s.page.locator("#main");
   const heading = main.getByRole("heading", { name: "What are we doing today?" });
   await heading.waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   return main;
 }
 
@@ -192,6 +187,13 @@ test("a fixed bug's Delete asks once with no name to type, while any other spec 
   assert.equal(await nameStep.isHidden(), true, "the name step never showed");
   const action = got.actions.find((a) => a.i === "__delete");
   assert.deepEqual({ type: action?.type, spec: action?.spec }, { type: "delete", spec: "specs/old-bug" });
+  // The agent left it and put its menu back with no rescan: the chip stops
+  // saying Deleting, and the specs can be deleted again.
+  const deleting = main.locator(".spec-chip-state", { hasText: "Deleting…" });
+  await deleting.waitFor();
+  s.post(MENU);
+  await deleting.waitFor({ state: "detached" });
+  assert.equal(await del.isEnabled(), true);
 });
 
 // The Folder value opens the folder through /open-spec-folder. The page tests
@@ -455,6 +457,7 @@ test("a spec not documented yet shows its Map and Plan draft as tabs, and a docu
 
 test("the first-ever wake-up offers no Skip button, and Escape still ends it", async (t) => {
   fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  t.after(seeFirstRunDialogs);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   await s.page.locator("#wake").waitFor();
   assert.equal(await s.page.getByRole("button", { name: "Skip the intro" }).isVisible(), false);
@@ -465,6 +468,7 @@ test("the first-ever wake-up offers no Skip button, and Escape still ends it", a
 
 test("Escape after the waking click ends the first wake-up and leaves the Welcome open", async (t) => {
   fs.rmSync(path.join(HOME, "looks.json"), { force: true });
+  t.after(seeFirstRunDialogs);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(DRAFT_PROJECT) });
   await s.page.locator("#wake").click();
   await skipWake(s.page);
@@ -591,6 +595,52 @@ test("a handoff's Delete asks once in its own dialog and sends a delete naming t
   await s.page.locator("#delete-go").click();
   const action = collect(s).actions.find((a) => a.i === "__delete");
   assert.deepEqual({ type: action?.type, handoff: action?.handoff, spec: action?.spec }, { type: "delete", handoff: made.id, spec: undefined });
+});
+
+// A dashboard with no agent behind it (the one after a loop, or an agent that
+// ended): a pick there was saved and then read by nobody.
+test("with the agent closed, Start, a handoff's pick-up and the deletes are off with New Session beside them", async (t) => {
+  const { s, main, chip } = await openHandoffMenu(t, { PLAN2CODE_IN_APP: "1" });
+  const app = await frameInFakeApp(s);
+  await chip.click();
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  assert.equal(await button("Pick it up here").isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".confirm-closed").waitFor();
+  assert.equal(await button("Pick it up here").isDisabled(), true);
+  assert.equal(await button("Delete").isDisabled(), true);
+  assert.equal(await button("Read it all").isDisabled(), false, "reading needs no agent");
+  await main.locator(".confirm-closed button").click();
+  assert.equal(await s.page.evaluate(() => window.__told.filter((m) => m.plan2code === "new-session").length), 1);
+
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await main.locator(".confirm-closed").waitFor({ state: "detached" });
+  assert.equal(await button("Pick it up here").isDisabled(), false, "a fresh agent takes picks again");
+});
+
+test("with the agent closed, Implement's Start is off until its Loop box is ticked, which the app can run by itself", async (t) => {
+  const project = tempProject({
+    "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
+    "specs/ready/overview.md": "# Overview\n\n## Phase Checklist\n\n- [ ] Phase 1: One\n",
+    "specs/ready/phase-1.md": "# Phase 1\n\n- [ ] **Task 1.1:** One\n",
+  });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project, env: { PLAN2CODE_IN_APP: "1" } });
+  const main = await toTheMenu(s);
+  const app = await frameInFakeApp(s);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".spec-chip-del").waitFor();
+  assert.equal(await main.locator(".spec-chip-del").isDisabled(), true, "no agent to delete a spec");
+  assert.equal(await s.page.locator("#btn-stop").getAttribute("aria-disabled"), "true", "a stop nobody collects would hold the loop back");
+  await lightOf(main, "/plan2code-3-implement").click();
+  const start = main.locator(".confirm-actions .btn.primary");
+  await start.waitFor();
+  assert.equal(await start.isDisabled(), true);
+  assert.equal(await main.locator(".confirm-closed").isVisible(), true);
+  await main.locator(".confirm-loop input").check();
+  assert.equal(await start.isDisabled(), false);
+  assert.equal(await main.locator(".confirm-closed").isVisible(), false);
+  await start.click();
+  await main.getByRole("heading", { name: "Set up the loop" }).waitFor();
 });
 
 // A newer release on record, so a console that boots now has an update to
@@ -945,7 +995,7 @@ function savedLooksFile(t, looks) {
   const file = path.join(HOME, "looks.json");
   fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ looks }));
-  t.after(() => fs.rmSync(file, { force: true }));
+  t.after(seeFirstRunDialogs);
 }
 
 test("before the first launch the dashboard holds the role line and draws Learning at the bottom", async (t) => {
@@ -1233,6 +1283,35 @@ test("local skills show last on the dashboard and the rail as text, and Start se
     { workflow: "local-skill", local: ".claude/skills/demo", skill: "demo", input: "the README", spec: undefined }
   );
   assert.match(got.resume, /--workflow local-skill$/, `the resume opens the local-skill workflow: ${got.resume}`);
+});
+
+// A local skill's Start is the same send as a built-in's, so it follows the
+// agent the same way: dropped, the menu comes back; closed, the button is off.
+test("a local skill's Start comes back when the agent drops it and is off once the agent closes, with the typed input kept", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project: tempProject(LOCAL_PROJECT), env: { PLAN2CODE_IN_APP: "1" } });
+  const main = await toTheMenu(s);
+  const app = await frameInFakeApp(s);
+  const pick = () => main.locator(".dash-card").filter({ has: s.page.locator("code", { hasText: /^\.claude\/skills\/demo$/ }) }).click();
+  const box = main.getByRole("textbox", { name: "Starting input (optional)" });
+  const start = main.getByRole("button", { name: "Start demo" });
+  await pick();
+  await box.fill("the README");
+  await start.click();
+  await main.getByRole("heading", { name: /^Waking up / }).waitFor();
+  collect(s);
+  s.post(MENU);
+  await s.page.locator("#banner").getByText("demo did not start. Pick it again when you are ready.").waitFor();
+
+  await pick();
+  assert.equal(await box.inputValue(), "the README");
+  assert.equal(await start.isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await main.locator(".confirm-closed").waitFor();
+  assert.equal(await start.isDisabled(), true, "no agent to run it");
+  assert.equal(await box.inputValue(), "the README");
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await main.locator(".confirm-closed").waitFor({ state: "detached" });
+  assert.equal(await start.isDisabled(), false, "a fresh agent takes picks again");
 });
 
 test("a project with no local skills shows no Local skills group on the dashboard or the rail", async (t) => {

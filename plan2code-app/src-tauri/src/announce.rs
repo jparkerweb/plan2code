@@ -255,6 +255,14 @@ impl AnnounceServer {
         }
     }
 
+    /// Make the next agent's `open` join `notice`'s session, unless a page
+    /// announced since is remembered already.
+    pub fn remember(&self, notice: PageNotice) {
+        if let Ok(mut slot) = self.current.lock() {
+            slot.get_or_insert(notice);
+        }
+    }
+
     /// What goes on the agent's process so its `console.mjs open` shows pages
     /// here. Every value belongs to this window. `embed_origin` is the origin of
     /// the app page, so a console the agent starts allows being framed by it.

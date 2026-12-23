@@ -1331,11 +1331,16 @@
           question to reach you or an answer to reach it.
         </p>
         <p id="about-live" class="about-live"></p>
-        <p>
-          <strong>If it stops.</strong> Press Send anyway. Answers are written to
-          disk the moment they leave this page and are held until something
-          collects them, so starting Plan2Code again picks them up where you
-          left off. <span data-app="Nothing is lost by closing the window either.">Nothing is lost by closing this tab either.</span>
+        <p id="help-about-stops">
+          <strong>If it goes quiet.</strong> Press Send anyway. Answers are written
+          to disk the moment they leave this page and are held for the agent that
+          opened it, which picks them up once it is woken with <strong>continue
+          web console</strong>. A new session opens a page of its own and does not
+          read them, so copy anything you want to keep before you start one.
+          <span class="for-browser">Closing this tab loses nothing: the link
+          brings the page back.</span>
+          <span class="for-app">Once the agent has closed, nothing can read what
+          you send, so Send is off until you press New Session.</span>
         </p>
       </section>
 
@@ -1400,7 +1405,7 @@
               running? If yes, look at the terminal, which may be waiting for
               your permission, finished or errored. Either way, and in every
               other case, answering anyway is safe, because what you send is
-              held until Plan2Code collects it.
+              held for the agent that opened this page.
             </desc>
             <defs>
               <marker id="hd-stuck-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
@@ -1431,10 +1436,10 @@
             <path class="hd-line" d="M546 50 H554 V231 H474" marker-end="url(#hd-stuck-arrow)" />
             <rect class="hd-accent" x="90" y="210" width="380" height="44" rx="8" />
             <text class="hd-label hd-accent" x="280" y="229" text-anchor="middle">Answering anyway is safe:</text>
-            <text class="hd-label" x="280" y="246" text-anchor="middle">what you send is held until it is collected</text>
+            <text class="hd-label" x="280" y="246" text-anchor="middle">what you send is held for that agent</text>
             <path class="hd-flow" d="M202 50 H256 M546 50 H554 V231 H474" />
           </svg>
-          <figcaption>Whatever you find, nothing you have typed is lost.</figcaption>
+          <figcaption>What you send waits for the agent that opened this page. A new session does not read it.</figcaption>
         </figure>
         <h4>Not running, or not connected?</h4>
         <ul>
@@ -1475,10 +1480,13 @@
           may still need you.
         </p>
         <h4>Answering anyway</h4>
-        <p>
-          You can keep answering and press Send while Plan2Code is not running.
-          What you send is written to disk and held until something collects it,
-          so starting Plan2Code again picks it up where you left off.
+        <p id="help-stuck-answering">
+          You can keep answering and press Send while Plan2Code is quiet. What
+          you send is written to disk and held for the agent that opened this
+          page, which picks it up once it is woken with <strong>continue web
+          console</strong>. A new session does not read it: copy anything you want
+          to keep before you start one. <span class="for-app">Once the agent has
+          closed, Send is off until you press New Session.</span>
         </p>
         <h4 id="help-stuck-reconnect-title">Getting a new link</h4>
         <p>The program behind this page shuts itself down:</p>

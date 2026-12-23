@@ -34,6 +34,13 @@ function noSavedLooks(t) {
 const root = (s, attr) => s.page.evaluate((a) => document.documentElement.getAttribute(a), attr);
 // The highlight the page paints with: an inline override while it is not the default.
 const accentVar = (s) => s.page.evaluate(() => document.documentElement.style.getPropertyValue("--accent"));
+// Waits until the looks saved on the server pass `check`. Polled from here:
+// waitForFunction() takes an async check's promise as true at once, so it would
+// wait for nothing.
+async function looksSaved(s, check) {
+  const read = () => s.page.evaluate(async () => (await (await fetch("/looks")).json()).looks || {});
+  assert.ok(await until(async () => check(await read()), 30000), `the server never held looks that pass ${check}`);
+}
 const swatch = (s, id) => s.page.locator(`#looks-swatches [data-accent="${id}"]`);
 
 // The page as the server first sends it, before any script has run: the saved
@@ -56,10 +63,7 @@ test("the violet highlight and dark theme chosen in preferences stick across a r
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "true");
   assert.equal(await accentVar(s), "#a785e2", "the dark violet is painted");
   // Saved on the server (looks.json), not only in this tab.
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.accent === "violet" && saved.theme === "dark";
-  });
+  await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
   await s.page.click("#looks-done");
 
   // What the server sends first, and what the page settles on, both keep the choice.
@@ -78,10 +82,7 @@ test("the violet highlight and dark theme chosen in preferences stick across a r
   assert.equal(await accentVar(s), "", "the chosen highlight is still painted");
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "false");
   assert.equal(await s.page.locator('input[name="looks-theme"][value="system"]').isChecked(), true);
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.theme === "system" && saved.accent !== "violet";
-  });
+  await looksSaved(s, (saved) => saved.theme === "system" && saved.accent !== "violet");
   assert.deepEqual(await firstPaintAttrs(s), { theme: null, accent: null }, "the first paint still carries the old looks");
 });
 
@@ -133,7 +134,7 @@ test("the text size buttons step the console's type up and down between the mega
   assert.equal(await root(s, "data-text-size"), "110");
   assert.equal(await s.page.locator("#btn-text-size").getAttribute("aria-label"), "Text size 110%, back to 100%", "a screen reader hears the size");
   assert.equal(await bodySize(s), "16.5px");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).textSize === 110);
+  await looksSaved(s, (saved) => saved.textSize === 110);
 
   // The first paint carries it, and so does a reload.
   const html = await (await s.context.request.get(s.url)).text();
@@ -157,7 +158,7 @@ test("the text size buttons step the console's type up and down between the mega
   for (let i = 0; i < 6; i++) if ((await s.page.locator("#btn-text-smaller").getAttribute("aria-disabled")) !== "true") await s.page.click("#btn-text-smaller");
   assert.equal(await sizeLabel(s), "80%");
   assert.equal(await bodySize(s), "12px");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).textSize === 80);
+  await looksSaved(s, (saved) => saved.textSize === 80);
 
   // Back to default in Preferences returns it too.
   await s.page.click("#btn-looks");
@@ -1023,10 +1024,7 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
   await s.page.locator("#looks-sound:checked").waitFor();
   assert.equal(await s.page.locator("#looks-activities").isChecked(), false, "the sounds reset puts Activities back off");
   assert.equal(await root(s, "data-theme"), "dark", "the sounds reset left the dark theme");
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.sound === true && saved.hideActivities === true && saved.theme === "dark";
-  });
+  await looksSaved(s, (saved) => saved.sound === true && saved.hideActivities === true && saved.theme === "dark");
 });
 
 test("a mode change shows Saved level with the Mode legend, outside the fieldset's grid", async (t) => {
@@ -1055,7 +1053,7 @@ test("the random-theme box saves with its own Saved mark, and Reset this tab unt
   const body = (await saved).postDataJSON();
   assert.equal((body.set || body.looks).randomTheme, true, "ticking saves the switch");
   await s.page.locator("#looks-random-each-row > .prefs-saved").filter({ hasText: "Saved" }).waitFor();
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+  await looksSaved(s, (saved) => saved.randomTheme === true);
 
   // Reset this tab: the box goes off, and its "Reset. Undo" sits on the panel's
   // first fieldset, Mode, never on the box's row.
@@ -1064,13 +1062,65 @@ test("the random-theme box saves with its own Saved mark, and Reset this tab unt
   const reset = s.page.locator('fieldset[data-section="mode"] > .prefs-saved.is-reset');
   await reset.waitFor();
   assert.equal(await s.page.locator("#looks-random-each-row .prefs-saved.is-reset").count(), 0, "the reset mark is not on the box's row");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === false);
+  await looksSaved(s, (saved) => saved.randomTheme === false);
   await reset.getByRole("button", { name: "Undo" }).click();
   await s.page.waitForFunction(() => document.getElementById("looks-random-each").checked);
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+  await looksSaved(s, (saved) => saved.randomTheme === true);
 });
 
-test("a save the server refuses shows its error in the Saved mark's place, until a save lands", async (t) => {
+test("two quick changes are both saved when the first one's save is slow to arrive", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // The first save ever carries every setting, so landing last it would put the
+  // second change back. Hold it, and let the second go ahead if it was sent.
+  const posts = [];
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts.push(route);
+    if (posts.length > 1) return route.continue();
+  });
+  await s.page.click("#btn-looks");
+  await swatch(s, "violet").click();
+  assert.ok(await until(() => posts.length === 1), "the highlight's save is on its way");
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  if (await until(() => posts.length > 1, 500)) await (await posts[1].request().response()).finished();
+  await posts[0].continue();
+  await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
+});
+
+test("changes whose saves were refused, two in a row, are all sent with the next one that lands", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  // One save lands first, so each one after it sends only what changed.
+  await s.page.locator('input[name="looks-theme"][value="light"]').check();
+  await looksSaved(s, (saved) => saved.theme === "light");
+  // Hold the next save until the one after it is made, then refuse them both.
+  const held = [];
+  let refuse = true;
+  let refused = 0;
+  const full = (route) => {
+    refused += 1;
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Disk is full." }) });
+  };
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST" || !refuse) return route.continue();
+    if (held.length) return full(route);
+    held.push(route);
+  });
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  assert.ok(await until(() => held.length === 1), "the mode's save is on its way");
+  await swatch(s, "violet").click();
+  await full(held[0]);
+  assert.ok(await until(() => refused === 2), "both saves were refused");
+  await s.page.locator("#looks-swatches").locator("xpath=ancestor::fieldset[1]").locator(".prefs-saved", { hasText: "Disk is full." }).waitFor();
+  refuse = false;
+  await s.page.click("#looks-done");
+  await s.page.click("#btn-text-larger");
+  await looksSaved(s, (saved) => saved.textSize === 110 && saved.theme === "dark" && saved.accent === "violet");
+});
+
+test("a save the server refuses shows its error in the Saved mark's place, until a save lands, and so does a refused reset", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   let refuse = true;
@@ -1088,6 +1138,12 @@ test("a save the server refuses shows its error in the Saved mark's place, until
   await s.page.locator('input[name="looks-theme"][value="light"]').check();
   await mark.filter({ hasText: "Saved" }).waitFor();
   assert.equal(await mark.evaluate((m) => m.classList.contains("error")), false, "the error clears once a save lands");
+
+  // Reset this tab saves too, so a refusal shows there in place of its Undo.
+  refuse = true;
+  await s.page.click("#looks-reset");
+  await mark.filter({ hasText: "Disk is full." }).waitFor();
+  assert.equal(await mark.evaluate((m) => m.classList.contains("error") && !m.classList.contains("is-reset")), true, "as an error, not as a reset");
 });
 
 test("a Preferences tab is named by its label alone, with the hint as its description", async (t) => {
@@ -1191,7 +1247,7 @@ test("the sound picker: a pick plays once and persists across a reload, and Play
   await pickSelect(s, "question").selectOption("sound-07");
   await s.page.waitForFunction(() => window.__played.length === 1);
   assert.match((await played(s))[0], /\/sounds\/sound-07\.mp3$/, "the pick played");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileQuestion === "sound-07");
+  await looksSaved(s, (saved) => saved.soundFileQuestion === "sound-07");
 
   await s.page.locator('[data-sound="question"]').uncheck();
   await s.page.locator('[data-sound-play="question"]').click();
@@ -1211,7 +1267,7 @@ test("the sound picker: Play sounds off disables the selects and play buttons, a
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openSoundsTab(s);
   await pickSelect(s, "newTab").selectOption("sound-15");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileNewTab === "sound-15");
+  await looksSaved(s, (saved) => saved.soundFileNewTab === "sound-15");
 
   await s.page.locator("#looks-sound").uncheck();
   for (const event of PICK_EVENTS) {
@@ -1229,7 +1285,7 @@ test("the sound picker: Play sounds off disables the selects and play buttons, a
   for (const event of PICK_EVENTS) {
     assert.equal(await pickSelect(s, event).inputValue(), PICK_DEFAULTS[event], `${event} is back on its default`);
   }
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileNewTab !== "sound-15");
+  await looksSaved(s, (saved) => saved.soundFileNewTab !== "sound-15");
 });
 
 test("the sound picker: a preview is dropped behind a ranked cue that is still playing, and plays once it has stopped", async (t) => {
@@ -1339,8 +1395,36 @@ test("Reset this tab shows Reset with an Undo that puts the tab back, and the di
   await s.page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "true", "the highlight is back too");
   assert.equal(await mark.count(), 0, "the Undo note is gone once used");
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.theme === "dark" && saved.accent === "violet";
+  await looksSaved(s, (saved) => saved.theme === "dark" && saved.accent === "violet");
+});
+
+test("a save that lands after Reset this tab leaves its Undo up, and the next change's Saved takes its place", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // Hold the first save back, as a busy server does, until the reset is on screen.
+  let held = null;
+  await s.page.route("**/looks", (route) => {
+    if (held || route.request().method() !== "POST") return route.continue();
+    held = route;
   });
+  await s.page.click("#btn-looks");
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  assert.ok(await until(() => held), "the mode's save is on its way");
+  await s.page.click("#looks-reset");
+  const mark = s.page.locator('fieldset[data-section="mode"] > .prefs-saved');
+  await mark.filter({ hasText: "Reset. Undo" }).waitFor();
+  await held.continue();
+  await (await held.request().response()).finished();
+  // Two frames: the page has read the answer and drawn whatever it was going to.
+  await s.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await textOf(mark), "Reset. Undo", "the late save does not write over the Undo");
+  await mark.getByRole("button", { name: "Undo" }).click();
+  await s.page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
+
+  // A change made while the Undo is still offered shows as a plain Saved.
+  await s.page.click("#looks-reset");
+  await mark.filter({ hasText: "Reset. Undo" }).waitFor();
+  await s.page.locator('input[name="looks-theme"][value="light"]').check();
+  await mark.filter({ hasText: /^Saved$/ }).waitFor();
+  assert.equal(await mark.evaluate((m) => m.classList.contains("is-reset")), false, "and drops the reset's look");
 });

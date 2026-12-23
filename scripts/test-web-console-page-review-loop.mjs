@@ -9,12 +9,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { MODELS_DIR } from "./web-console-test-helpers.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 const PROJECT = {
   "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
@@ -40,11 +41,6 @@ async function openReview(t, { spec = null } = {}) {
   const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT) });
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   const answer = await frameInFakeApp(s);
   await s.page.evaluate(async (pick) => {
     const m = await import(new URL("screens/review-loop-setup.js", document.baseURI).href);
@@ -262,6 +258,50 @@ test("Continue shows only when allowed, says Run one more round at the cap, and 
   await s.answer({ plan2code: "review-loop-continue-result", ok: false, error: "A loop is already running." });
   await s.page.getByText("A loop is already running.").waitFor();
   assert.equal(await s.page.locator("#review-end-continue").isDisabled(), false, "an error gives the button back");
+});
+
+test("the top bar's Back to the dashboard opens with the sign-off, and Stop is gone", async (t) => {
+  const s = await openEnd(t, END);
+  const home = s.page.locator("#btn-home");
+  assert.equal(await s.page.locator("#btn-stop").isVisible(), false);
+  await home.click({ force: true }); // locked, and still answers a press
+  assert.match(await textOf(s.page.locator(".lock-pop")), /^Sign off first/);
+  assert.equal((await told(s, "loop-dashboard")).length, 0);
+
+  s.post({ loopEnd: { ...END, signedOff: true } });
+  await s.page.locator("#review-end-dashboard").waitFor();
+  await home.click();
+  assert.equal((await told(s, "loop-dashboard")).length, 1);
+  assert.equal(await s.page.locator("#review-end-dashboard").isDisabled(), true, "one press holds both");
+});
+
+// The run is kept through Continue, so its next ending can read the same as the last.
+test("a Continue whose run ends before a page opens gives the buttons back, even on the same ending", async (t) => {
+  const end = { ...END, reason: "failed", line: "Failed in round 1: the agent never opened its page.", canContinue: true };
+  const s = await openEnd(t, end);
+  await s.answer({ plan2code: "agent-state", state: "idle", generation: 4 });
+  const go = s.page.locator("#review-end-continue");
+  await go.click();
+  await s.answer({ plan2code: "review-loop-continue-result", ok: true, error: null });
+  await s.answer({ plan2code: "agent-state", state: "running", generation: 5 });
+  s.post({ loopEnd: end });
+  assert.equal(await go.isDisabled(), true);
+  await s.answer({ plan2code: "agent-state", state: "ended", generation: 6, reason: "Failed in round 1: the agent never opened its page" });
+  await s.page.locator(".review-end-error").waitFor();
+  assert.equal(await go.isDisabled(), false);
+});
+
+test("a Review Loop that ends before it opens a page says why on the setup screen, and Start works again", async (t) => {
+  const s = await openReview(t);
+  await s.answer({ plan2code: "review-loop-facts", facts: FACTS });
+  await s.answer({ plan2code: "agent-state", state: "running", generation: 2 });
+  await s.answer({ plan2code: "review-loop-start-result", ok: true, started: true, error: null });
+  await s.page.getByText("The Review Loop is starting...").waitFor();
+  await s.answer({ plan2code: "agent-state", state: "ended", generation: 3, reason: "Stopped by you before a round finished" });
+  const line = s.page.locator(".loop-start .loop-error");
+  await line.waitFor();
+  assert.match(await textOf(line), /^The Review Loop ended before it opened a page\. Stopped by you before a round finished\. /);
+  assert.equal(await s.page.locator("#review-loop-start").isDisabled(), false);
 });
 
 test("after Stop now the partial diff, its stats, Keep and Discard show and Continue is hidden", async (t) => {

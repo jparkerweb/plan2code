@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, WAKE_NO_AGENT_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -146,6 +146,8 @@ const EFFORT_OPTIONS = {
 
 // What the Rust agent host last said: idle, running or ended.
 let agent = { state: 'idle', kind: null, generation: 0 };
+// The generation New Session is replacing: its end is not the fresh agent's.
+let waitReplacing = null;
 const agentActive = () => agent.state === 'running';
 
 const terminal = await mountTerminal(document.getElementById('term'), {
@@ -218,6 +220,8 @@ function applyAgentState(next, { skipReset } = {}) {
   const active = agentActive();
 
   const ended = agent.state === 'ended';
+  // The fresh agent ended too: no dashboard is coming for the restart to wait on.
+  if (ended && agent.generation !== waitReplacing) restarting = false;
   if (active) {
     // Only ever auto-*hides* the card (the agent just started); it must
     // never auto-*show* it on 'ended' or 'idle' — that is Change agent's
@@ -270,6 +274,21 @@ function applyAgentState(next, { skipReset } = {}) {
     setAgentStatus(agent.briefNote || '');
   }
   updateBadge();
+  tellAgentState();
+}
+
+// The console page cannot see the agent's process, only its silence, so the
+// app tells it: on its hello (`force`) and on every change. While a loop runs
+// an agent that ended is the app's own to replace, never the end of the road.
+// `reason` is why it ended: after a loop no page was told of, that is the stop.
+let toldAgent = '';
+
+function tellAgentState(force = false) {
+  const state = loopRunning && agent.state === 'ended' ? 'running' : agent.state;
+  const told = `${state}|${agent.generation}`;
+  if (!force && toldAgent === told) return;
+  toldAgent = told;
+  if (frame.contentWindow) frame.contentWindow.postMessage({ plan2code: 'agent-state', state, generation: agent.generation, reason: (state === 'ended' && agent.reason) || null }, '*');
 }
 
 // The short line after the agent's menu: an ended agent's reason or a
@@ -507,14 +526,12 @@ async function confirmRestart(onYes) {
     });
     if (!yes) return;
   }
-  if (!running) {
-    onYes(leave);
-    return;
-  }
+  // An agent that had already ended leaves its old page up, still saying so:
+  // it goes the same way, and the same timed wait says when none comes.
   restarting = true;
   currentUrl = null;
   frameReady = false;
-  showState('The agent is restarting on a fresh context window. Please wait for the dashboard to load.');
+  beginWait('The agent is restarting on a fresh context window. Please wait for the dashboard to load.', { replacing: agent.generation });
   onYes(leave);
 }
 
@@ -817,7 +834,7 @@ async function startAgent(event) {
   const effort = !(info && info.custom) && (EFFORT_OPTIONS[kind] || []).length > 0 ? launchEffortEl.value || null : null;
   const mode = launchBypassEl.checked ? 'bypass' : 'checked';
   setAgentStatus('');
-  beginWait('Waiting for the agent to open the dashboard...');
+  beginWait('Waiting for the agent to open the dashboard...', { replacing: agent.generation });
   const { cols, rows } = terminal.size();
   try {
     await invoke('agent_start', { kind, model, effort, mode, cols, rows });
@@ -1068,6 +1085,7 @@ window.addEventListener('message', (event) => {
     const on = !appState || appState.taskbarSignal !== false;
     event.source.postMessage({ plan2code: 'taskbar-state', on }, '*');
     tellTerminalState(true);
+    tellAgentState(true);
   } else if (kind === 'attention') {
     const signal = attentionSignal(event.data);
     if (signal) invoke('set_attention', { signal }).catch(() => {});
@@ -1192,7 +1210,8 @@ window.addEventListener('message', (event) => {
     const source = event.source;
     const command = { 'loop-resume': 'loop_resume', 'loop-ask': 'loop_ask', 'loop-fix': 'loop_fix', 'loop-finalize': 'loop_finalize' }[kind];
     invoke(command)
-      .then(() => source.postMessage({ plan2code: `${kind}-result`, ok: true, error: null }, '*'))
+      // Continue building can be canceled in its confirm: nothing started then.
+      .then((started) => source.postMessage({ plan2code: `${kind}-result`, ok: true, started: started !== false, error: null }, '*'))
       .catch((error) => source.postMessage({ plan2code: `${kind}-result`, ok: false, error: String(error) }, '*'));
   } else if (kind === 'loop-dashboard') {
     // The loop end screen's way home: a fresh dashboard session in the frame.
@@ -1252,24 +1271,40 @@ function setGameFull(on) {
   }
 }
 
-// Its "Not running... type continue web console" line, pressed: the keystrokes
-// continueKeys names, each on its own a moment after the last, so an agent
-// that treats one burst of input as a paste still reads the Enter as a submit.
-const ENTER_AFTER_MS = 120;
+// Its "Not running... type continue web console" line, pressed: meter.js
+// wakeAgent() types the phrase and presses Enter only once the terminal shows
+// it, so a permission or trust prompt is never accepted by this button. When
+// the Enter was held back, the terminal opens on what the agent is asking.
+let waking = false;
 
-function typeContinue() {
-  if (!agentActive()) return;
-  continueKeys(agent.kind)
-    .reduce(
-      (typed, data, i) =>
-        typed
-          .then(() => (i ? new Promise((resolve) => setTimeout(resolve, ENTER_AFTER_MS)) : null))
-          .then(() => invoke('agent_input', { data })),
-      Promise.resolve()
-    )
-    .catch((error) => {
-      setAgentError(error, 'type continue');
+async function typeContinue() {
+  if (waking) return;
+  if (!agentActive()) {
+    setAgentStatus(WAKE_NO_AGENT_TEXT, { error: true });
+    return;
+  }
+  waking = true;
+  const { generation, kind } = agent;
+  try {
+    const outcome = await wakeAgent({
+      kind,
+      screen: terminal.screenText,
+      bracketed: terminal.bracketedPaste,
+      type: (data) => invoke('agent_input', { data }),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      current: () => agentActive() && agent.generation === generation,
     });
+    if (outcome === 'held') {
+      setAgentStatus(WAKE_HELD_TEXT, { error: true });
+      showTerminal();
+    } else if (outcome === 'sent' && agentStatusEl.textContent === WAKE_HELD_TEXT) {
+      setAgentStatus('');
+    }
+  } catch (error) {
+    setAgentError(error, 'type continue');
+  } finally {
+    waking = false;
+  }
 }
 
 // The theme and highlight color, as the console page last sent them (the
@@ -1545,8 +1580,9 @@ let waitStartedAt = 0;
 let waitTimer = null;
 let waitKey = '';
 
-function beginWait(text) {
+function beginWait(text, { replacing = null } = {}) {
   waitStartedAt = Date.now();
+  waitReplacing = replacing;
   waitKey = '';
   showState(text, undefined, undefined, undefined, { waiting: true });
   clearInterval(waitTimer);
@@ -1564,7 +1600,7 @@ function tickWait() {
     endWait();
     return;
   }
-  const view = waitingView({ waitedMs: Date.now() - waitStartedAt, agentState: agent.state });
+  const view = waitingView({ waitedMs: Date.now() - waitStartedAt, agentState: agent.state, stale: agent.generation === waitReplacing });
   const key = view.still ? `${view.text}|${view.changeAgent}` : '';
   if (!view.still || key === waitKey) return;
   waitKey = key;
@@ -1815,6 +1851,10 @@ function showAnnounced(notice) {
     pageFailures = 0;
     showState('Opening the page...');
     loadFrame(notice.url);
+  } else if (frameReady) {
+    // Change agent: the new agent joined the session already on screen, whose
+    // page said its hello long ago, so nothing else takes the waiting box down.
+    hideState();
   }
 }
 

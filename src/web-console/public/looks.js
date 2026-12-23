@@ -294,6 +294,10 @@ export async function reloadLooks() {
   return true;
 }
 
+// The save on its way, or null. Saves go one at a time, in the order they were
+// made: side by side, an earlier one can land last and put a newer change back.
+let saving = null;
+
 // The mirror on the server. A failed POST costs nothing the next session would
 // notice on this port; the localStorage copy still covers the reload case. It
 // resolves with whether the write landed, for Preferences' Saved mark.
@@ -305,28 +309,38 @@ function pushLooks(always = []) {
     // server would otherwise replace with the restored theme's default.
     const set = {};
     for (const [k, v] of Object.entries(looks)) if (!syncedLooks || syncedLooks[k] !== v || always.includes(k)) set[k] = v;
-    const before = syncedLooks;
-    const partial = Boolean(before);
+    const partial = Boolean(syncedLooks);
     if (partial && !Object.keys(set).length) return Promise.resolve({ ok: true });
     syncedLooks = { ...looks };
     const body = partial ? { set } : { looks };
-    // A write that did not land must be sent again with the next change.
-    const undo = () => (syncedLooks = before);
+    // A write that did not land must be sent again with the next change. Only
+    // its own keys: a save made after it may have landed, or failed too.
+    const unsend = () => {
+      if (!partial) syncedLooks = null;
+      else if (syncedLooks) for (const k of Object.keys(set)) if (syncedLooks[k] === set[k]) delete syncedLooks[k];
+    };
     const failed = (error) => {
-      undo();
+      unsend();
       return { ok: false, error: error || "Could not save." };
     };
-    return fetch("looks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    })
-      .then(async (res) => {
-        const reply = await res.json().catch(() => ({}));
-        if (res.ok) return { ok: true, theme: reply.theme, themeCss: reply.themeCss };
-        return failed(reply.error);
+    const post = () =>
+      fetch("looks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
       })
-      .catch(() => failed());
+        .then(async (res) => {
+          const reply = await res.json().catch(() => ({}));
+          if (res.ok) return { ok: true, theme: reply.theme, themeCss: reply.themeCss };
+          return failed(reply.error);
+        })
+        .catch(() => failed());
+    const sent = saving ? saving.then(post) : post();
+    saving = sent;
+    sent.then(() => {
+      if (saving === sent) saving = null;
+    });
+    return sent;
   } catch {
     return Promise.resolve({ ok: false, error: "Could not save." });
   }

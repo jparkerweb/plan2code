@@ -1,7 +1,7 @@
 // Plan2Code Web Console - documents: tabs, blocks, print and download, and the brief button; defines only.
 
 import {
-  docs, agentWorking, workingMs, patience, WORKING_GRACE_MS, finish, SPEC_FILES, loadAgentsDoc, openPrototypeDoc, closePrototypeDoc,
+  docs, agentClosed, agentWorking, workingMs, patience, WORKING_GRACE_MS, finish, SPEC_FILES, loadAgentsDoc, openPrototypeDoc, closePrototypeDoc,
 } from "../selectors.js";
 import { copyButton, el, icon, md } from "../render.js";
 import { localTime, openAndTell, overviewLabel } from "../overviews.js";
@@ -74,7 +74,7 @@ export async function sendBrief() {
   const state = sendState();
   // The same guard the Send button uses. A brief is a turn like any other, and
   // two turns in flight is the one thing this protocol will not do.
-  if (page.gone || page.pendingResult || (agentWorking() && workingMs() <= patience(WORKING_GRACE_MS))) {
+  if (page.gone || agentClosed() || page.pendingResult || (agentWorking() && workingMs() <= patience(WORKING_GRACE_MS))) {
     why.textContent = state.why || "Wait for Plan2Code to finish, then ask again.";
     return;
   }
@@ -118,7 +118,7 @@ export function renderBriefButton() {
   btn.hidden = !offer;
   // A finished (or paused) session has nobody to write it: the request would
   // wait on disk for a session that may never come.
-  if (offer) btn.disabled = page.gone || page.pendingResult || Boolean(finish());
+  if (offer) btn.disabled = page.gone || agentClosed() || page.pendingResult || Boolean(finish());
 }
 
 // The page's one empty block (.empty): an icon from the sheet and one line.

@@ -38,6 +38,11 @@ pub struct ConsoleSession {
 pub const OLD_CONSOLE: &str =
     "The installed Plan2Code console is too old to show inside the app. Press Update skills, then try again.";
 
+const DASHBOARD: &str = "dashboard";
+
+/// The agent-less page the app opens for Set up an agent.
+pub const SETUP: &str = "setup";
+
 /// What `reopen` answers for a session that ended (a Done press, or the agent's
 /// stop after a real finish): nothing is started, and callers keep the page.
 pub const SESSION_ENDED: &str =
@@ -110,6 +115,30 @@ pub struct ConsoleSupervisor {
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+/// The variables on a console this app starts itself: the frame origin it must
+/// allow, and `PLAN2CODE_APP_SERVER`, which the server `open` spawns inherits
+/// and reads once. It says the server serves the app's window, as one an agent
+/// in the app opened does; without it the page words everything for a browser,
+/// drops the app's own buttons and turns the Loop boxes off.
+///
+/// The agent's own variables (`AnnounceServer::agent_env`) never go along, even
+/// when this app was itself started from an app's terminal and inherited them:
+/// `PLAN2CODE_IN_APP` would make `open` join or announce to that window, while
+/// the caller reads the page's address from `open`'s output.
+pub fn console_env(command: &mut Command, embed_origin: &str) {
+    command
+        .env("PLAN2CODE_EMBED_ORIGIN", embed_origin)
+        .env("PLAN2CODE_APP_SERVER", "1");
+    for name in [
+        "PLAN2CODE_IN_APP",
+        "PLAN2CODE_APP_ANNOUNCE",
+        "PLAN2CODE_APP_TOKEN",
+        "PLAN2CODE_CONSOLE_SID",
+    ] {
+        command.env_remove(name);
+    }
 }
 
 /// A `node console.mjs ...` call with no console window on Windows: the app is
@@ -202,7 +231,9 @@ pub fn find_console_dir() -> Result<PathBuf, String> {
     ))
 }
 
-/// Parse the one JSON object `console.mjs open` prints on stdout.
+/// Parse the one JSON object `console.mjs open` prints on stdout. For a server
+/// that was already running it has no `pid` and no `port`: the port is in the
+/// address, and the pid reads 0, as for an adopted console.
 fn parse_open_output(stdout: &[u8]) -> Result<ConsoleSession, String> {
     let text = String::from_utf8_lossy(stdout);
     let line = text
@@ -213,11 +244,13 @@ fn parse_open_output(stdout: &[u8]) -> Result<ConsoleSession, String> {
     let value: serde_json::Value = serde_json::from_str(line.trim()).map_err(err)?;
     let get = |key: &str| value.get(key).and_then(|v| v.as_str().map(String::from));
     let num = |key: &str| value.get(key).and_then(|v| v.as_u64());
+    let url = get("url").ok_or("console open: no url in output")?;
+    let (_, port, _) = split_url(&url)?;
     Ok(ConsoleSession {
         sid: get("sid").ok_or("console open: no sid in output")?,
-        url: get("url").ok_or("console open: no url in output")?,
-        pid: num("pid").ok_or("console open: no pid in output")? as u32,
-        port: num("port").ok_or("console open: no port in output")? as u16,
+        url,
+        pid: num("pid").unwrap_or(0) as u32,
+        port,
         embed: num("embed").is_some_and(|n| n >= 1),
     })
 }
@@ -246,7 +279,7 @@ impl ConsoleSupervisor {
     /// the project folder with `PLAN2CODE_EMBED_ORIGIN` set, and keep the
     /// session it prints.
     pub fn start(project_dir: PathBuf, embed_origin: String) -> Result<ConsoleSupervisor, String> {
-        Self::start_with_workflow(project_dir, embed_origin, "dashboard")
+        Self::start_with_workflow(project_dir, embed_origin, DASHBOARD)
     }
 
     /// `start` for another workflow: today only `setup`, the agent-less page
@@ -270,8 +303,6 @@ impl ConsoleSupervisor {
         })
     }
 
-    /// `open` for the dashboard, or, with `resume`, the same session again on
-    /// a new server (so the page and its place in a skill survive a dead server).
     /// A console the agent's `open` started and announced: this supervisor
     /// now owns its health and its stop, though it did not start it.
     pub fn adopt(
@@ -293,12 +324,14 @@ impl ConsoleSupervisor {
             console_dir,
             project_dir,
             embed_origin,
-            workflow: "dashboard".to_string(),
+            workflow: DASHBOARD.to_string(),
             session,
             stopped: false,
         })
     }
 
+    /// `open` for a fresh page, or, with `resume`, the same session again on
+    /// a new server (so the page and its place in a skill survive a dead server).
     fn open_session(
         console_dir: &Path,
         project_dir: &Path,
@@ -312,18 +345,8 @@ impl ConsoleSupervisor {
             Some(sid) => command.args(["--resume", sid, "--no-open"]),
             None => command.args(["--workflow", workflow, "--no-open"]),
         };
-        // PLAN2CODE_APP_SERVER, on every open here (the first dashboard, the
-        // setup page, a reconnect): the server `open` spawns inherits it and
-        // says it serves the app's window (Restart buttons, the Loop boxes), as
-        // a server an agent in the app opened does. `open` itself ignores it, so this
-        // never announces a page or adopts the window's session; the agent's
-        // PLAN2CODE_IN_APP would do both.
-        let output = command
-            .current_dir(project_dir)
-            .env("PLAN2CODE_EMBED_ORIGIN", embed_origin)
-            .env("PLAN2CODE_APP_SERVER", "1")
-            .output()
-            .map_err(err)?;
+        console_env(&mut command, embed_origin);
+        let output = command.current_dir(project_dir).output().map_err(err)?;
         if !output.status.success() {
             return Err(format!(
                 "console open failed: {}",
@@ -352,6 +375,9 @@ impl ConsoleSupervisor {
     /// a supervisor the person stopped is no longer stopped.
     pub fn follow(&mut self, url: &str, sid: &str) {
         self.stopped = false;
+        // Only an agent's page is announced, so what started as the setup page
+        // is not one any more.
+        self.workflow = DASHBOARD.to_string();
         if self.session.url == url && self.session.sid == sid {
             return;
         }
@@ -479,7 +505,8 @@ struct Announced {
 /// The console sessions this app's agents announced on macOS and Linux, by
 /// sid, in the order they came: stopped when the agent that opened them ends,
 /// when the window moves on from one an ended agent left, or at the quit.
-/// Consoles the app started itself are never recorded; the bar's stop, which
+/// Consoles the app started itself are not recorded, but for the dashboard it
+/// opens after a loop, which no agent stands behind; the bar's stop, which
 /// keeps the session to start it again, leaves one recorded. Also holds the
 /// threads still stopping consoles, so a quit can wait for them.
 #[derive(Default)]
@@ -508,9 +535,10 @@ impl AnnouncedConsoles {
         }
     }
 
-    /// Remember `sid` as left by an agent that has ended; one a new agent
-    /// announced in the meantime stays that agent's.
-    fn leave(&self, sid: &str) {
+    /// Remember `sid` as left by an agent that has ended, or opened by the app
+    /// with none behind it; one a new agent announced in the meantime stays
+    /// that agent's.
+    pub fn leave(&self, sid: &str) {
         let mut consoles = self.lock();
         if !consoles.iter().any(|known| known.sid == sid) {
             consoles.push(Announced {
@@ -1112,13 +1140,43 @@ mod tests {
         assert!(
             ConsoleSupervisor::adopt(PathBuf::from("."), String::new(), "https://x/", "s").is_err()
         );
+        sup.workflow = SETUP.to_string();
         sup.follow("http://127.0.0.1:6000/s/u/", "sid-10");
+        assert_eq!(
+            sup.workflow, DASHBOARD,
+            "an agent's page is not the setup page"
+        );
         assert_eq!(
             (sup.session().port, sup.session().sid.as_str()),
             (6000, "sid-10")
         );
         // Never started a server here: nothing for Drop to stop.
         sup.stopped = true;
+    }
+
+    #[test]
+    fn a_console_the_app_starts_serves_its_window_and_never_claims_one() {
+        let mut command = Command::new("node");
+        console_env(&mut command, "tauri://localhost");
+        let env: Vec<(String, Option<String>)> = command
+            .get_envs()
+            .map(|(k, v)| {
+                let text = |s: &std::ffi::OsStr| s.to_string_lossy().into_owned();
+                (text(k), v.map(text))
+            })
+            .collect();
+        for (name, value) in [
+            ("PLAN2CODE_EMBED_ORIGIN", Some("tauri://localhost")),
+            ("PLAN2CODE_APP_SERVER", Some("1")),
+            // Taken off, not only left out: the app may have inherited them.
+            ("PLAN2CODE_IN_APP", None),
+            ("PLAN2CODE_APP_ANNOUNCE", None),
+            ("PLAN2CODE_APP_TOKEN", None),
+            ("PLAN2CODE_CONSOLE_SID", None),
+        ] {
+            let want = (name.to_string(), value.map(String::from));
+            assert!(env.contains(&want), "{want:?} in {env:?}");
+        }
     }
 
     fn opened(sid: &str) -> ConsoleSession {
@@ -1199,6 +1257,13 @@ mod tests {
         assert!(
             !parse_open_output(old).unwrap().embed,
             "a console that does not say it embeds is too old"
+        );
+        let running = br#"{"ok":true,"sid":"s1","url":"http://127.0.0.1:7/s/t/","embed":1}"#;
+        let session = parse_open_output(running).unwrap();
+        assert_eq!(
+            (session.port, session.pid),
+            (7, 0),
+            "a server that was already running prints neither"
         );
         assert!(parse_open_output(b"not json\n").is_err());
         assert!(parse_open_output(br#"{"ok":true,"sid":"s1"}"#).is_err());

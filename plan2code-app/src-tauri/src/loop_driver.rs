@@ -259,6 +259,12 @@ pub struct ReviewPart {
     pub left: Left,
     pub unfixed: Vec<Finding>,
     pub fixed: Vec<Finding>,
+    /// Extra review rounds ran to their cap and the last one fixed everything
+    /// it counted in `left`, so what stops the phase is a fix no fresh reviewer
+    /// has seen. The app's own word (`phase_rounds::judged_after`), never read
+    /// from a report.
+    #[serde(skip)]
+    pub fix_unchecked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -377,8 +383,9 @@ pub struct RunningRecord {
     pub current: usize,
     pub step: Step,
     pub sid: Option<String>,
-    /// The latest phase session seen, kept across phases so a stop that comes
-    /// before the next session opens can still be told to the page.
+    /// The page the window shows: the latest one it took (`note_page`), kept
+    /// across phases. How the loop ended is told to this one, since after extra
+    /// rounds the phase's own page (`sid`) is off the screen.
     pub last_sid: Option<String>,
     pub started_at: Instant,
     /// The same moment as epoch milliseconds, for the strip's elapsed clock.
@@ -999,7 +1006,12 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
             left.push(format!("{warning} Warning"));
         }
         if !left.is_empty() {
-            return refuse(format!("{} left after the re-check", left.join(" / ")));
+            let left = left.join(" / ");
+            return refuse(if review.fix_unchecked {
+                format!("the last review round found and fixed {left}, and no round was left to check the fix")
+            } else {
+                format!("{left} left after the re-check")
+            });
         }
         warnings.extend(suggestion_warning(&review));
     }
@@ -1034,24 +1046,64 @@ pub fn open_question(state: &Value) -> bool {
     first_open_question(state).is_some()
 }
 
+/// The items `open_question` counts.
+fn open_questions(state: &Value) -> impl Iterator<Item = &Value> {
+    state["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            matches!(item["status"].as_str(), Some("open" | "reopened"))
+                && item["required"].as_bool() != Some(false)
+                && item["kind"].as_str() != Some("notice")
+                && item.get("handledBy").is_none_or(Value::is_null)
+        })
+}
+
+/// Whether an open question is still the person's to answer, which holds the
+/// loop for as long as they take. One they have answered is not: until the
+/// agent settles it the item stays open, so by `open_question` alone an agent
+/// that never came back for the answer would hold the loop for good.
+///
+/// A send nobody has collected (`phase` is `submitted`) means the agent is out
+/// of its wait, where it would have picked the send up at once. A collected
+/// answer is with the agent while it works. A card left open on purpose, with
+/// the agent waiting again or a reply of its own under the answer, is the
+/// person's again. The page reads the same rule (`submittedInFlight()` in
+/// `public/selectors.js`).
+pub fn waits_on_person(state: &Value) -> bool {
+    if state["phase"].as_str() == Some("submitted") {
+        return false;
+    }
+    let working = state["agent"]["status"].as_str() == Some("working");
+    open_questions(state).any(|item| !(working && answer_in_hand(item)))
+}
+
+/// Whether `item` carries a sent answer the agent has neither recorded nor
+/// replied to.
+fn answer_in_hand(item: &Value) -> bool {
+    let sent = &item["submitted"];
+    if !sent.is_object() || item["answer"].is_object() {
+        return false;
+    }
+    // Both stamps are the console's own ISO times, which sort as text.
+    let at = sent["at"].as_str().unwrap_or_default();
+    !item["thread"].as_array().into_iter().flatten().any(|note| {
+        note["who"].as_str() == Some("agent") && note["at"].as_str().is_none_or(|t| t >= at)
+    })
+}
+
 /// The first question `open_question` would count, as its title (the
 /// question's body when it has no title), or `None`.
 pub fn first_open_question(state: &Value) -> Option<String> {
-    state["items"].as_array()?.iter().find_map(|item| {
-        let open = matches!(item["status"].as_str(), Some("open" | "reopened"))
-            && item["required"].as_bool() != Some(false)
-            && item["kind"].as_str() != Some("notice")
-            && item.get("handledBy").is_none_or(Value::is_null);
-        if !open {
-            return None;
-        }
+    open_questions(state).next().map(|item| {
         let title = item["title"].as_str().map(str::trim).unwrap_or_default();
         let text = if title.is_empty() {
             item["body"].as_str().map(str::trim).unwrap_or_default()
         } else {
             title
         };
-        Some(one_line(text))
+        one_line(text)
     })
 }
 
@@ -1859,6 +1911,10 @@ pub fn begin_with_limits(
 /// (`page_is_this_phase`). One without the lock is kept as a candidate the
 /// watch adopts once the lock shows; one with a report is ignored.
 pub fn note_page(slot: &LoopSlot, workflow: &str, sid: &str, state: &Value) {
+    // The window already shows it, whatever it turns out to be.
+    if let Some(rec) = lock(slot).as_mut() {
+        rec.last_sid = Some(sid.to_string());
+    }
     // An extra review round's session, while a phase waits for one.
     if workflow == "review" {
         note_round_page(slot, sid, state);
@@ -1904,7 +1960,6 @@ fn note_round_page(slot: &LoopSlot, sid: &str, state: &Value) {
 /// Follow `sid` as the phase's session from here.
 fn adopt_page(rec: &mut RunningRecord, sid: &str) {
     rec.sid = Some(sid.to_string());
-    rec.last_sid = Some(sid.to_string());
     rec.last_activity = SystemTime::now();
     rec.page_candidate = None;
 }
@@ -2231,13 +2286,13 @@ fn tick(ctx: &Ctx) -> bool {
             return false;
         }
     }
-    let asked = snap.setup.on_question != OnQuestion::Guess && open_question(state);
-    if asked && snap.setup.on_question == OnQuestion::Stop {
+    if snap.setup.on_question == OnQuestion::Stop && open_question(state) {
         let cause = StopCause::Question;
         let line = stop_line(&cause, snap.phase_n, "", false);
         stop_loop(ctx, cause, line, &["resume", "fix"]);
         return false;
     }
+    let asked = snap.setup.on_question == OnQuestion::Pause && waits_on_person(state);
     observe(ctx, state["headline"]["stage"].as_str(), asked);
 
     let quiet = state["agent"]["quietMinutes"]
@@ -3213,10 +3268,17 @@ fn report_section(outcome: &Outcome, entry: Option<&Value>) -> String {
     };
     md.push_str(&format!("- Tests: {tests}\n"));
     if let Some(review) = &outcome.review {
-        md.push_str(&format!(
-            "- Left after the review: {} Critical, {} Warning, {} Suggestion\n",
-            review.left.critical, review.left.warning, review.left.suggestion
-        ));
+        let Left {
+            critical,
+            warning,
+            suggestion,
+        } = review.left;
+        // A round never fixes a Suggestion: the Warnings line below has those.
+        md.push_str(&if review.fix_unchecked {
+            format!("- Found and fixed in the last review round, not checked since: {critical} Critical, {warning} Warning\n")
+        } else {
+            format!("- Left after the review: {critical} Critical, {warning} Warning, {suggestion} Suggestion\n")
+        });
     }
     if let Some(note) = outcome.review.as_ref().and_then(suggestion_warning) {
         md.push_str(&format!("- Warnings: {note}\n"));
@@ -3368,25 +3430,20 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
     md
 }
 
-/// Tell the page how the loop ended. A session the console no longer holds is
+/// Tell the page on screen how the loop ended. A session the console no longer holds is
 /// opened again once; a post the console refuses is repeated with the line
 /// alone, so the page always hears the end.
 fn post_end(ctx: &Ctx, rec: &RunningRecord, patch: &Value) {
     // A post writes the session's files, so it works with no server running,
     // and on Windows the agent's server has just ended with the agent. The
     // window brings the server back when it hears the loop ended.
-    let Some(sid) = rec.sid.clone().or_else(|| rec.last_sid.clone()) else {
+    let Some(sid) = rec.last_sid.clone() else {
         return;
     };
     if loop_tools::console_post(&ctx.console_dir, &sid, patch).ok {
         return;
     }
-    let workflow = if rec.setup.review {
-        "implement-review"
-    } else {
-        "implement"
-    };
-    if loop_tools::console_resume(&ctx.console_dir, &sid, workflow).ok
+    if loop_tools::console_resume(&ctx.console_dir, &sid).ok
         && loop_tools::console_post(&ctx.console_dir, &sid, patch).ok
     {
         return;
@@ -3435,6 +3492,11 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
     // The strip goes at once, so a new Start in the gap while this stop is
     // written is not hidden by this loop's late event.
     (ctx.hooks.emit)(LoopStateEvent::ended());
+    // A run that ended before any agent opened a page has none to tell: the bar
+    // says why, beside New Session. At once, since a notification below can be slow.
+    if rec.last_sid.is_none() {
+        ctx.agent.offer_restart(&one_line(&line));
+    }
     let mut rec = rec;
     let at = rec.current;
     // A phase already built and recorded (Stop after this phase) adds only the
@@ -4742,7 +4804,11 @@ second line"
         note_page(&slot, "implement", "s2", &locked);
         let guard = lock(&slot);
         assert_eq!(guard.as_ref().unwrap().sid.as_deref(), Some("s1"));
-        assert_eq!(guard.as_ref().unwrap().last_sid.as_deref(), Some("s1"));
+        assert_eq!(
+            guard.as_ref().unwrap().last_sid.as_deref(),
+            Some("s2"),
+            "the page on screen, though the phase's report is read from the first"
+        );
     }
 
     #[test]
@@ -5060,6 +5126,86 @@ second line"
         off.retry_once = false;
         assert!(!should_retry(&StopCause::Crash, &off, 0));
         assert!(!should_retry(&StopCause::Silence, &off, 0));
+    }
+
+    #[test]
+    fn a_question_waits_on_the_person_until_their_answer_is_with_the_agent() {
+        let sent = json!({ "at": "2026-12-12T10:00:00.000Z", "text": "that one" });
+        let state = |phase: &str, status: &str, items: Value| json!({ "phase": phase, "agent": { "status": status }, "items": items });
+        let asked = json!({ "id": "q1", "kind": "text", "status": "open" });
+        let with = |extra: Value| {
+            let mut item = asked.clone();
+            for (k, v) in extra.as_object().unwrap() {
+                item[k] = v.clone();
+            }
+            item
+        };
+        let answered = with(json!({ "submitted": sent }));
+        // Not answered: theirs, whatever the agent says it is doing.
+        assert!(waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([asked])
+        )));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([asked])
+        )));
+        // Sent and not collected, then collected and being worked on.
+        assert!(!waits_on_person(&state(
+            "submitted",
+            "waiting",
+            json!([answered])
+        )));
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([answered])
+        )));
+        // Left open on purpose, the agent back in its wait.
+        assert!(waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([answered])
+        )));
+        // Asked again under the answer, or a second question beside it.
+        let note = |at: &str| json!([{ "who": "agent", "text": "Which of the two?", "at": at }]);
+        let replied =
+            with(json!({ "submitted": sent, "thread": note("2026-12-12T10:00:05.000Z") }));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([replied])
+        )));
+        let before = with(json!({ "submitted": sent, "thread": note("2026-12-12T09:59:00.000Z") }));
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([before])
+        )));
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([answered, asked])
+        )));
+        // An answer already recorded, on a card opened again: a fresh ask.
+        let again = with(
+            json!({ "status": "reopened", "submitted": sent, "answer": { "text": "that one" } }),
+        );
+        assert!(waits_on_person(&state(
+            "collecting",
+            "working",
+            json!([again])
+        )));
+        // Nothing the loop would count as a question, and a state from before `phase`.
+        assert!(!waits_on_person(&state(
+            "collecting",
+            "waiting",
+            json!([with(json!({ "required": false }))])
+        )));
+        assert!(!waits_on_person(&json!({})));
+        assert!(waits_on_person(&json!({ "items": [asked] })));
     }
 
     #[test]
@@ -5947,6 +6093,44 @@ second line"
         assert_eq!(
             entry.line,
             "Phase 2 stopped: the agent never opened the console"
+        );
+    }
+
+    /// The dashboard (or the last end screen) is still up then, and no page is
+    /// told: without an ended agent the window has no New Session to press.
+    #[test]
+    fn a_loop_that_ends_before_any_page_opens_offers_its_agent_again_and_says_why() {
+        if !harness_ready("no page") {
+            return;
+        }
+        let ended_after = |last_sid: Option<&str>| {
+            let name = if last_sid.is_some() { "told" } else { "untold" };
+            let repo = throwaway_repo(&format!("no-page-{name}"));
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            start_with(&ctx.agent, &ctx.launch, "go".into()).unwrap();
+            {
+                let mut guard = lock(&ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                rec.sid = None;
+                rec.last_sid = last_sid.map(String::from);
+                rec.stop_now = true;
+            }
+            assert!(!tick(&ctx), "the loop is over");
+            assert_eq!(last_entry_saved(&home, &repo).result, EntryResult::Stopped);
+            let seen = ctx.agent.snapshot().state;
+            end_the_test(&ctx);
+            seen
+        };
+        assert_eq!(
+            ended_after(None),
+            AgentState::Ended {
+                reason: "Stopped during Phase 2. This phase's changes stay uncommitted".into()
+            }
+        );
+        assert_eq!(
+            ended_after(Some("s1")),
+            AgentState::Idle,
+            "a page that was told has its own buttons"
         );
     }
 
@@ -7015,6 +7199,48 @@ second line"
             "{}",
             entry.line
         );
+    }
+
+    #[test]
+    fn a_question_holds_the_loop_until_it_is_answered_and_then_silence_counts() {
+        if !harness_ready("answered question") {
+            return;
+        }
+        let repo = throwaway_repo("answered-question");
+        let (ctx, home) = running_loop(&repo, Limits::default());
+        {
+            let mut guard = lock(&ctx.slot);
+            let rec = guard.as_mut().unwrap();
+            rec.setup.retry_once = false;
+            rec.setup.on_question = OnQuestion::Pause;
+        }
+        let long_quiet = || {
+            lock(&ctx.slot).as_mut().unwrap().last_activity =
+                SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        };
+        let waiting = || lock(&ctx.slot).as_ref().unwrap().waiting;
+        let question = json!({ "id": "q1", "kind": "text", "status": "open", "title": "Which" });
+        write_session(
+            &home,
+            json!({ "phase": "collecting", "items": [question], "agent": { "status": "waiting" } }),
+        );
+        long_quiet();
+        assert!(tick(&ctx), "the person may take all night");
+        assert!(waiting());
+        // Answered, and nobody there to collect it.
+        let mut answered = question.clone();
+        answered["submitted"] = json!({ "at": "2026-12-12T10:00:00.000Z", "text": "that one" });
+        write_session(
+            &home,
+            json!({ "phase": "submitted", "items": [answered], "agent": { "status": "waiting" } }),
+        );
+        assert!(tick(&ctx), "the clock starts at the answer, not before it");
+        assert!(!waiting(), "the banner stops asking for an answer it has");
+        long_quiet();
+        assert!(!tick(&ctx), "silence ends the loop");
+        assert!(!is_running(&ctx.slot));
+        let entry = last_entry_saved(&home, &repo);
+        assert!(entry.line.contains("went silent for"), "{}", entry.line);
     }
 
     #[test]
@@ -8224,7 +8450,7 @@ second line"
         assert_eq!((entry.rounds[0].warning, entry.rounds[1].warning), (1, 0));
         let md = loop_report::body_markdown(&lock(&ctx.slot).as_ref().unwrap().report);
         assert!(
-            md.contains("Extra review rounds: 2 (left after: 0 Critical, 0 Warning)"),
+            md.contains("Extra review rounds: 2 (the last one found: 0 Critical, 0 Warning)"),
             "{md}"
         );
         end_the_test(&ctx);
@@ -8272,6 +8498,158 @@ second line"
             "nothing was committed"
         );
         end_the_test(&ctx);
+    }
+
+    /// A stand-in console that keeps each post's session and patch, one line
+    /// each in `posts.ndjson` beside it: where the loop told a page something.
+    fn recording_console(home: &Path) -> PathBuf {
+        let dir = home.join("console");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("console.mjs"),
+            "import fs from \"node:fs\";\n\
+             const sid = process.argv[process.argv.indexOf(\"--session\") + 1];\n\
+             const patch = JSON.parse(fs.readFileSync(0, \"utf8\"));\n\
+             fs.appendFileSync(new URL(\"posts.ndjson\", import.meta.url), JSON.stringify({ sid, patch }) + \"\\n\");\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_stop_after_the_rounds_is_told_to_the_round_page_on_screen() {
+        if !harness_ready("extra rounds end page") {
+            return;
+        }
+        let (mut ctx, _repo, home) = built_phase("extra-rounds-end-page");
+        ctx.console_dir = recording_console(&home);
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+            ],
+        );
+        assert!(!tick(&ctx));
+        player.join().unwrap();
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        let ends: Vec<Value> = posts
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|post| post["patch"]["loopEnd"].is_object())
+            .collect();
+        assert_eq!(ends.len(), 1, "{posts}");
+        assert_eq!(ends[0]["patch"]["loopEnd"]["kind"], "stopped");
+        // The window moved to each round's page as it opened. The phase's own
+        // page (`s1`) is off the screen, so an end posted there is never seen.
+        assert_eq!(ends[0]["sid"], "r1fixer");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_last_round_that_fixed_all_it_found_says_so_in_the_stop_line() {
+        if !harness_ready("extra rounds all fixed") {
+            return;
+        }
+        let (mut ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        ctx.console_dir = recording_console(&home);
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let mut fixer = round_json(1, "fixer", 0, 1);
+        fixer["review"]["fixed"] = json!([{ "title": "Close the handle", "file": "work.txt" }]);
+        fixer["review"]["suggestion"] = json!(2);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", fixer),
+            ],
+        );
+        assert!(
+            !tick(&ctx),
+            "a fix no fresh reviewer has seen still stops the phase"
+        );
+        player.join().unwrap();
+        assert_eq!(
+            last_entry_saved(&home, &repo).line,
+            "Phase 2 stopped: the last review round found and fixed 1 Warning, and no round was left to check the fix"
+        );
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        assert!(
+            posts.contains("Found and fixed in the last review round, not checked since: 0 Critical, 1 Warning\\n"),
+            "the evidence under the line says the same: {posts}"
+        );
+        assert!(
+            posts.contains("Warnings: 2 Suggestions left unfixed"),
+            "a round never fixes those: {posts}"
+        );
+        assert!(!posts.contains("Left after the review"), "{posts}");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_clean_last_round_is_never_reported_as_a_fix_nobody_checked() {
+        if !harness_ready("extra rounds clean then stopped") {
+            return;
+        }
+        let (mut ctx, _repo, home) = built_phase("extra-rounds-clean-then-stopped");
+        ctx.console_dir = recording_console(&home);
+        lock(&ctx.slot).as_mut().unwrap().setup.quick_check = "exit 1".into();
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let mut clean = round_json(2, "reviewer", 0, 0);
+        clean["review"]["suggestion"] = json!(2);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+                (2, "reviewer", clean),
+            ],
+        );
+        assert!(!tick(&ctx), "the quick check stops the phase");
+        player.join().unwrap();
+        let posts = std::fs::read_to_string(ctx.console_dir.join("posts.ndjson")).unwrap();
+        assert!(
+            posts.contains("Left after the review: 0 Critical, 0 Warning, 2 Suggestion"),
+            "{posts}"
+        );
+        assert!(!posts.contains("not checked since"), "{posts}");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn the_last_page_the_window_took_is_the_one_told_how_the_loop_ended() {
+        let mut rec = record("specs/x", vec![]);
+        rec.sid = Some("phase".into());
+        rec.last_sid = Some("phase".into());
+        rec.round_wait = Some(RoundWait {
+            round: 1,
+            role: Role::Both,
+            sid: None,
+            candidate: None,
+        });
+        let slot: LoopSlot = Arc::new(Mutex::new(Some(rec)));
+        let last = || lock(&slot).as_ref().unwrap().last_sid.clone();
+        // On screen from the moment it opens, locked or not.
+        note_page(&slot, "review", "round", &json!({ "workflow": "review" }));
+        assert_eq!(last().as_deref(), Some("round"));
+        assert_eq!(
+            lock(&slot).as_ref().unwrap().sid.as_deref(),
+            Some("phase"),
+            "the phase's report is still read from its own session"
+        );
+        // The next phase's page, before its lock shows.
+        {
+            let mut guard = lock(&slot);
+            let rec = guard.as_mut().unwrap();
+            rec.sid = None;
+            rec.round_wait = None;
+        }
+        let plain = json!({ "workflow": "implement-review" });
+        note_page(&slot, "implement-review", "next", &plain);
+        assert_eq!(last().as_deref(), Some("next"));
     }
 
     #[test]
