@@ -240,7 +240,7 @@ moves it to `specs--completed/`. The layout and progress marks are on the
 Add `specs/` to your project's `.gitignore`: it's your working
 drawing, not a deliverable. Share a folder deliberately with `git add -f` when you want to.
 
-`.plan2code/` is what Plan2Code saves with the repository: the project's lessons and the Learning switch. It's shared with your team, so commit it and don't add it to `.gitignore`.
+`.plan2code/` is what Plan2Code saves with the repository: the project's lessons and the Learning switch. It's shared with your team, so commit it and don't add it to `.gitignore`. While Learning is on, a line in `AGENTS.md` tells every AI agent to read those lessons before changing code, so they help outside Plan2Code too; Init and Init Update keep that line in place.
 
 Step 2 marks which phases don't share files. Open a second agent on one of those, and the `[/]` marks
 keep the two out of each other's way.

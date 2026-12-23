@@ -16,6 +16,8 @@ Plan2Code is started from the project the person works in (`cd` into it, then ru
 
 This file is an index — each section below contains a brief summary and a link to a detail file in `.agents-docs/`. Read only the sections relevant to your current task. Full details (commands, tables, file lists) are in the linked files. The sections "Project Overview", "How to Use This File", "Mascot", and "Keeping this file current" / "Failure log" are fully inline here and are never split into `.agents-docs/`.
 
+**Lessons:** before changing code here, read `.plan2code/lessons/general.md`, then each other file in that folder whose `Paths:` line (line 2) covers a file you will change. Skip any that do not exist. Follow them as project rules; where one disagrees with this file, this file wins, and where one no longer matches the code, trust the code and say so. Plan2Code skills load these themselves.
+
 ## Architecture
 
 High-level directory structure, key files, workflow prompt inventory, and file naming conventions.
@@ -91,8 +93,6 @@ The web console draws him as inline SVG in `src/web-console/public/index.html`, 
    ╱│ ◡ │
     ╰┬─┬╯
 ```
-
-Lessons: approved lessons about this codebase live in `.plan2code/lessons/`, one file per area plus `general.md`. Each file lists the paths it covers; read the matching file before changing that code.
 
 ## Keeping this file current
 

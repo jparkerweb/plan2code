@@ -17,6 +17,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **XSI (experimental)**: an optional second program. Each run takes one idea that serves your goals from plan to a reviewed change on the project's `XSI` branch, which you approve or reject. It never pushes by itself and never writes to main. The installer asks about it, with No as the default. See `docs/xsi.md`.
 - **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 - **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.
+- **Lessons for every agent**: while Learning is on, the line in `AGENTS.md` about your saved lessons now tells any AI agent, inside Plan2Code or not, which lesson files to read before it changes code. It sits under How to Use This File. **Init** adds it when it creates `AGENTS.md`, where before a project that turned Learning on first never got it, and **Init Update** offers to add it or bring older wording up to date.
 
 ### 🐛 Fixed
 

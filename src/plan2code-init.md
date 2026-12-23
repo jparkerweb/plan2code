@@ -25,6 +25,7 @@ The FIRST thing you do, before anything else in this file — before exploring t
 - `node "<S>/agents-md.mjs" inspect`: does AGENTS.md exist, its line count against 500, `structure` (`progressive` or `single-file`), sections, `.agents-docs/` files, broken links, orphans. Run it first. Any `notices` it returns (such as `specs--completed/` being gitignored, so finished specs are not backed up): tell the user once, in your closing summary.
 - `node "<S>/agents-md.mjs" filename "<Section Name>"`: a section's detail file name, its `Details:` link line and its two header lines.
 - `node "<S>/agent-files.mjs" detect` / `apply <id> ... [--dry-run]`: AI Agent File Sync (below).
+- `node "<S>/lessons.mjs" agents`: the Lessons Pointer (below).
 
 ## Content
 
@@ -111,6 +112,12 @@ When you make a mistake, get corrected, or discover something about this codebas
 ### Existing AGENTS.md Without `.agents-docs/`
 
 If `inspect` reports `structure: "single-file"`, offer to restructure: "Your AGENTS.md uses a single-file format. Want to restructure it for progressive discovery? This splits detailed sections into `.agents-docs/` files and converts AGENTS.md to a lightweight index." Only restructure if the user confirms — never auto-restructure.
+
+---
+
+## Lessons Pointer
+
+After every write or restructure of `AGENTS.md`, run `lessons.mjs agents`. When the project has Learning on, it adds the line that sends every agent, not only a Plan2Code skill, to the saved lessons in `.plan2code/lessons/`; otherwise it adds nothing. Never write, reword or move that line yourself, and never copy lessons into `AGENTS.md`. `written` names `AGENTS.md`: say in your closing summary that it now points at the project's lessons. Empty: say nothing. A failed call: say "The lessons pointer could not be checked." once and carry on.
 
 ---
 

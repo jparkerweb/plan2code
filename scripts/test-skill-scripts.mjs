@@ -875,13 +875,16 @@ test("Learning: fifteen skills read lessons, seven note them, and each ships the
     for (const f of ["lessons.mjs", "glob.mjs", "test-map.mjs"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
     assert.ok(fs.existsSync(path.join(SKILLS, s, "references", "lessons.md")), `${s}/references/lessons.md`);
   };
-  for (const s of skillNames()) if (skillMd(s).includes("lessons.mjs")) ships(s);
+  const inits = ["plan2code-init", "plan2code-init-update"];
+  for (const s of skillNames()) if (!inits.includes(s) && skillMd(s).includes("lessons.mjs")) ships(s);
   for (const s of [...reading, "plan2code"]) ships(s);
   for (const s of reading) assert.ok(skillMd(s).includes("references/lessons.md"),`${s} reads the lessons reference`);
   const withEnd = skillNames().filter((s) => skillMd(s).includes("lessons.md` → End")).sort();
   assert.deepEqual(withEnd, [...noting].sort(), "exactly the seven noting skills run End");
-  for (const s of ["plan2code-init", "plan2code-init-update"]) {
-    assert.ok(!skillMd(s).includes("lessons.mjs") && !skillMd(s).includes("references/lessons.md"), `${s} is unchanged`);
+  // Init and Init Update only keep the pointer line in AGENTS.md: the script, no lessons run.
+  for (const s of inits) {
+    for (const f of ["lessons.mjs", "glob.mjs", "test-map.mjs"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
+    assert.ok(skillMd(s).includes("lessons.mjs\" agents") && !skillMd(s).includes("references/lessons.md"), `${s} runs lessons.mjs agents only`);
     assert.ok(!fs.existsSync(path.join(SKILLS, s, "references", "lessons.md")), `${s} ships no lessons reference`);
   }
 });

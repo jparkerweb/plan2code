@@ -39,6 +39,13 @@ Every answer carries state (not-set-up, off, on, paused, unknown) and active.
       offerLogMove (it turned the project on and the failure log has unmarked
       lines) and firstOn (no commit records the settings file as on yet).
 
+  node lessons.mjs agents [--dry-run] [--root <dir>]
+      Match AGENTS.md to the team switch, for Init and Init Update: On or
+      Paused for you adds or refreshes the pointer line and the upkeep
+      sentence, Off removes them, any other state changes nothing. changed
+      says whether AGENTS.md needed it (on a dry run: needs it), written what
+      was written. No AGENTS.md: skipped "no-agents".
+
   node lessons.mjs pause on|off [--root <dir>]
       The personal pause, on this machine only. Refused unless the project is on.
 
@@ -971,13 +978,19 @@ export function matchArea(root, about, waitingAreas = [], areas = null) {
 /* -------------------------------------------------------------- AGENTS.md */
 
 // The wording that follows the team switch (FR-37), word for word.
+// It speaks to any agent, not only one running a Plan2Code skill.
 export const POINTER_LINE =
-  "Lessons: approved lessons about this codebase live in `.plan2code/lessons/`, one file per area plus `general.md`. Each file lists the paths it covers; read the matching file before changing that code.";
+  "**Lessons:** before changing code here, read `.plan2code/lessons/general.md`, then each other file in that folder whose `Paths:` line (line 2) covers a file you will change. Skip any that do not exist. Follow them as project rules; where one disagrees with this file, this file wins, and where one no longer matches the code, trust the code and say so. Plan2Code skills load these themselves.";
+// Earlier wordings of the pointer line: on replaces them, off removes them.
+export const OLD_POINTER_LINES = [
+  "Lessons: approved lessons about this codebase live in `.plan2code/lessons/`, one file per area plus `general.md`. Each file lists the paths it covers; read the matching file before changing that code.",
+];
 export const UPKEEP_SENTENCE =
   "During a Plan2Code skill run, mistakes are offered as lessons at the end of the run, not written here. Outside a skill run, add one line to the failure log as before.";
 // The mark on a failure log line a person chose to leave there (FR-36).
 export const KEPT_MARK = "(kept in the log)";
 
+const HOW_TO_USE_HEADING = /^## +how to use this file\s*$/i;
 export const KEEPING_HEADING = /^## +keeping this file current\s*$/i;
 export const FAILURE_LOG_HEADING = /^## +failure log\s*$/i;
 const FENCE_LINE = /^\s*(```|~~~)/;
@@ -1078,26 +1091,31 @@ function removeParagraph(segs, text) {
 
 /**
  * Add (on) or remove (off) the pointer line and the upkeep sentence in the
- * project's AGENTS.md (FR-37). On: the pointer as its own paragraph directly
- * above `## Keeping this file current` (else above `## Failure log`, else at
- * the end), the upkeep sentence as the first paragraph under `## Keeping this
+ * project's AGENTS.md (FR-37). On: the pointer as its own paragraph at the end
+ * of `## How to Use This File` (else directly above `## Keeping this file
+ * current`, else above `## Failure log`, else at the end of the file), an
+ * earlier wording of it taken out, the upkeep sentence as the first paragraph under `## Keeping this
  * file current` (skipped, `skipped: "no-keeping-section"`, when that heading
  * is missing); a text already there is left alone. Off: exactly those two
  * texts and the blank line each brought. Every other line stays
- * byte-identical. No AGENTS.md: nothing changes, and `next` points at Init.
+ * byte-identical. `changed` says whether the file differs from what it should
+ * hold, on a dry run too. No AGENTS.md: nothing changes, and `next` points at
+ * Init.
  */
 export function syncAgentsWording(root, on, { dryRun = false } = {}) {
   const file = path.join(root, "AGENTS.md");
   const text = readText(file);
-  if (text === null) return { written: [], skipped: "no-agents", next: "plan2code-init" };
+  if (text === null) return { written: [], changed: false, skipped: "no-agents", next: "plan2code-init" };
   const nl = eol(text);
   const segs = segmentsOf(text);
   let skipped = null;
+  for (const old of OLD_POINTER_LINES) removeParagraph(segs, old);
   if (on) {
     if (lineIndex(segs, POINTER_LINE) === -1) {
       const lines = bodiesOf(segs);
+      const howTo = findSection(lines, HOW_TO_USE_HEADING);
       const anchor = findSection(lines, KEEPING_HEADING) || findSection(lines, FAILURE_LOG_HEADING);
-      insertParagraph(segs, anchor ? anchor.heading : segs.length, POINTER_LINE, nl);
+      insertParagraph(segs, howTo ? howTo.end : anchor ? anchor.heading : segs.length, POINTER_LINE, nl);
     }
     if (lineIndex(segs, UPKEEP_SENTENCE) === -1) {
       const keeping = findSection(bodiesOf(segs), KEEPING_HEADING);
@@ -1110,7 +1128,8 @@ export function syncAgentsWording(root, on, { dryRun = false } = {}) {
   }
   const next = joinSegments(segs);
   const written = !dryRun && writeIfChanged(file, next) ? ["AGENTS.md"] : [];
-  return skipped ? { written, skipped } : { written };
+  const changed = next !== text;
+  return skipped ? { written, changed, skipped } : { written, changed };
 }
 
 /* ------------------------------------------------------- the failure log */
@@ -1363,6 +1382,18 @@ async function cmdSwitch(L, root, args) {
   const { written, ...rest } = applySwitch(L, root, value, !!args["dry-run"]);
   const s = stateOf(L, root);
   out({ ok: true, state: s.state, active: s.active, written, dryRun: !!args["dry-run"], ...rest });
+}
+
+/**
+ * Match AGENTS.md to the team switch without touching the switch, for Init and
+ * Init Update. A personal pause counts as on: AGENTS.md is the team's file.
+ */
+async function cmdAgents(L, root, args) {
+  const dryRun = !!args["dry-run"];
+  const s = L.learningState(root, now(), { prune: false });
+  const on = s.state === "on" || s.state === "paused";
+  const sync = on || s.state === "off" ? syncAgentsWording(root, on, { dryRun }) : { written: [], changed: false };
+  out({ ok: true, state: s.state, active: s.active, ...sync, dryRun });
 }
 
 async function cmdLogLines(L, root, args) {
@@ -3250,6 +3281,7 @@ async function cmdFollow(L, root, args) {
 const COMMANDS = {
   state: cmdState,
   switch: cmdSwitch,
+  agents: cmdAgents,
   pause: cmdPause,
   read: cmdRead,
   check: cmdCheck,

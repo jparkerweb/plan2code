@@ -27,6 +27,7 @@ The FIRST thing you do, before anything else in this file — before the Awarene
 - `node "<S>/agent-files.mjs" detect` / `apply <id> ...`: Step 7.
 - `node "<S>/commit-msg.mjs" --subject "<subject>"`: the Session End commit.
 - `node "<S>/test-map.mjs" read` / `write --rows <file>` and `node "<S>/test-commands.mjs" discover`: the `## Test map` (Testing, Step 4); the rows file goes in the session folder or the OS temp folder, never the project.
+- `node "<S>/lessons.mjs" agents [--dry-run]`: the line in AGENTS.md that points every agent at the project's saved lessons (Lessons Pointer, Step 1).
 
 ---
 
@@ -103,6 +104,14 @@ If it exists but lacks any of rules 5 to 7, offer to add them (keep the repo's o
 If user confirms, add/update the section before proceeding. If user declines, continue.
 
 **Tidy the log** on every run, per rules 6 and 7: find entries that share a topic or cause, and, over 17 entries, the lowest-value ones. Propose merges (each merged line, and the lines it replaces) and removals (each with its reason) as one preview; apply only on yes. Nothing to merge and at or under 17: say so in one line.
+
+### Lessons Pointer
+
+Run `lessons.mjs agents --dry-run`. `changed` false: say nothing. True, ask:
+- `state` `on` or `paused`: "This project has saved lessons turned on, but AGENTS.md does not point agents at them (or says it in older words). Want me to fix that?"
+- `state` `off`: "Learning is off for this project, but AGENTS.md still points agents at its lessons. Want me to remove that?"
+
+On yes, run `lessons.mjs agents`. On no, leave it for this run and skip the check in Step 6. The script owns that wording: never prune, reword or move it yourself, and never copy lessons into `AGENTS.md`. A failed call: say "The lessons pointer could not be checked." once and carry on.
 
 Proceed to Step 2.
 
@@ -221,6 +230,8 @@ Preview format:
 ---
 
 ## Step 6: Summary & Next
+
+Unless the person said no to it in Step 1, run `lessons.mjs agents` first, so an edit or a restructure cannot lose the lessons pointer; list it under Changed only when `written` is not empty.
 
 After applying:
 > "Done! Changed:"
