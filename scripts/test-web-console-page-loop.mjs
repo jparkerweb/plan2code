@@ -595,7 +595,7 @@ test("an ordinary build keeps its Send, its count and its words", async (t) => {
   await s.page.locator("#progress-text").getByText("9 of 11 done").waitFor();
   assert.equal(await s.page.locator("#btn-send").isVisible(), true);
   assert.equal((await s.page.locator(".footer").getAttribute("class")).includes("is-loop-idle"), false);
-  assert.match(await textOf(s.page.locator("#main")), /If Plan2Code needs you, the question appears here on its own/);
+  assert.match(await textOf(s.page.locator("#main")), /Questions appear here as answers are needed\./);
 });
 
 test("a phase that has reported says the loop is checking it, not that it is starting", async (t) => {

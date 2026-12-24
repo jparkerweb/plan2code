@@ -24,6 +24,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Softer rules**: `AGENTS.md` now says to word a rule as a suggestion with its reason unless breaking it does real damage, and Init Update offers a softer wording for the hard ones you already have, on the same card.
 - **Web console**: a picture opened large now closes when you click beside it, and its **Close** button stands out in your highlight color, so it is easier to find.
 - **Implementation Loop**: a new option, **Push and wait for checks** (off by default), lets the loop finish a phase that has to be pushed and checked. For a task with a `Loop:` line the app pushes your feature branch after the phase's commit, starts a workflow when the line names one, and goes on once the checks are green. When they fail, or it cannot tell, it stops and says why. It never pushes main and never forces a push. On GitHub it needs `gh`, installed and signed in. **Document** writes the line for you when a task asks to push and get checks green.
+- **Visual overview**: a picture is now a page that explains the work, with its own tabs, diagrams, short explanations and an optional glossary, all checked against the work's own files. Implement, Implement + Review and Finalize can draw one too: the build picture, which shows what the spec has done so far and what is left.
 
 ### 🐛 Fixed
 
@@ -38,6 +39,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Desktop app**: on a Windows computer with a long PATH, programs your agent starts are found again. The app added every saved folder a second time, and past about 8,000 characters Windows finds no program at all.
 - **Web console**: **Suggest for me** and the Learning row's **More** menu keep the keyboard focus when the page updates, so the arrow keys and Enter go on working.
 - **Web console**: the note shown while nothing needs your answer is friendlier, and it goes away while your agent is not running, where before it still said the next question was on its way.
+- **Web console**: while your agent is working, the page now says "Questions appear here as answers are needed.", a shorter and clearer line than before.
 
 ## v3.4.4 (2026-12-15)
 

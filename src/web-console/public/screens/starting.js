@@ -260,7 +260,7 @@ export function renderWaiting(main) {
   pane.appendChild(el("p", null, doing));
   const ask = loopDriving()
     ? "The loop is running this phase by itself, so you don't need to do anything. If it needs you, the question appears here."
-    : "If Plan2Code needs you, the question appears here on its own.";
+    : "Questions appear here as answers are needed.";
   if (!docs().length) {
     pane.appendChild(el("p", null, ask));
     return;
