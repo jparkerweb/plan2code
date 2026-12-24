@@ -710,7 +710,7 @@ export async function prototypeHtmlPath(root, specDir, name) {
 // same checks as prototypes: a bare name of one of the shapes below, a real
 // path directly in the folder, a regular file, and the folder itself really
 // inside the root (or inside OVERVIEWS_DIR).
-export const OVERVIEW_NAME_RE = /^(map|plan|diagnosis|xray-[a-z0-9][a-z0-9-]{0,40})\.html$/;
+export const OVERVIEW_NAME_RE = /^(map|plan|build|diagnosis|xray-[a-z0-9][a-z0-9-]{0,40})\.html$/;
 // A file on this machine is only ever a plan or an X-ray answer.
 const MACHINE_OVERVIEW_RE = /^(plan|xray-[a-z0-9][a-z0-9-]{0,40})\.html$/;
 const overviewPicture = (name) => (name.startsWith("xray-") ? "xray" : name.slice(0, -".html".length));

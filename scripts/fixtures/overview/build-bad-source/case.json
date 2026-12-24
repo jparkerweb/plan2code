@@ -1,0 +1,6 @@
+{
+  "picture": "build",
+  "args": ["draw", "--picture", "build", "--data", "{fixture}/data.json", "--spec", "specs/lunch-vote", "--source", "specs/lunch-vote/phase-1.md"],
+  "spec": "specs/lunch-vote",
+  "expect": { "exit": 2, "error": "bad-source" }
+}

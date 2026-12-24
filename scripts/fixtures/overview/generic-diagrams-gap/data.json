@@ -1,0 +1,182 @@
+{
+  "picture": "plan",
+  "banner": {
+    "kind": "summary",
+    "text": "The export runs as a pipeline in three steps."
+  },
+  "cards": [
+    {
+      "id": "first",
+      "src": "step-1",
+      "state": "info",
+      "title": "The first step",
+      "badge": "Exporter"
+    },
+    {
+      "id": "done",
+      "src": "sc-1",
+      "state": "info",
+      "title": "Exports keep every row"
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "pipeline",
+      "tab": "how",
+      "shape": "flow",
+      "title": "How a row moves",
+      "nodes": [
+        {
+          "id": "read",
+          "src": "FR-1",
+          "label": "Reader",
+          "detail": "Reads every row from the store"
+        },
+        {
+          "id": "convert",
+          "src": "FR-2",
+          "label": "Converter",
+          "detail": "Turns a row into CSV"
+        },
+        {
+          "id": "write",
+          "src": "FR-3",
+          "label": "Writer"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "read",
+          "to": "convert",
+          "label": "rows"
+        },
+        {
+          "from": "convert",
+          "to": "write"
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "tab": "how",
+      "shape": "layers",
+      "title": "Where each part runs",
+      "desc": "The screen calls the server, which reads the storage.",
+      "nodes": [
+        {
+          "id": "ui",
+          "src": "step-1",
+          "label": "Export button",
+          "layer": "Screen"
+        },
+        {
+          "id": "api",
+          "src": "step-2",
+          "label": "Export route",
+          "layer": "Server"
+        },
+        {
+          "id": "db",
+          "src": "step-3",
+          "label": "Rows table",
+          "layer": "Storage"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "ui",
+          "to": "api"
+        },
+        {
+          "from": "api",
+          "to": "db"
+        }
+      ]
+    },
+    {
+      "id": "steps",
+      "tab": "phases",
+      "shape": "timeline",
+      "title": "The build in order",
+      "nodes": [
+        {
+          "id": "p1",
+          "src": "phase-1",
+          "label": "Reader",
+          "detail": "Phase 1"
+        },
+        {
+          "id": "p2",
+          "src": "phase-2",
+          "label": "Converter",
+          "detail": "Phase 2"
+        },
+        {
+          "id": "p3",
+          "src": "phase-3",
+          "label": "Writer",
+          "detail": "Phase 3"
+        }
+      ]
+    }
+  ],
+  "explain": [
+    {
+      "tab": "overview",
+      "src": "FR-1",
+      "text": "Pressing Export takes a snapshot of the table and writes it out as one file."
+    },
+    {
+      "tab": "overview",
+      "src": "sc-1",
+      "text": "Nothing is dropped on the way: the file holds every row the table held."
+    },
+    {
+      "tab": "how",
+      "src": "FR-2",
+      "text": "Each row passes through the converter once, in table order."
+    }
+  ],
+  "title": "Diagrams with two gaps",
+  "glossary": [
+    {
+      "term": "Converter",
+      "means": "The step that turns a row into a CSV line.",
+      "src": "FR-2"
+    },
+    {
+      "term": "Ledger",
+      "means": "A word the page never uses.",
+      "src": "FR-1"
+    }
+  ],
+  "freehand": [
+    {
+      "svg": "<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect data-ov=\"step\" data-ov-src=\"step-1\" x=\"4\" y=\"4\" width=\"40\" height=\"30\" rx=\"4\"/></svg>",
+      "title": "The first step, drawn",
+      "desc": "One box standing for step one.",
+      "tags": [
+        {
+          "kind": "step",
+          "src": "step-1"
+        }
+      ]
+    },
+    {
+      "svg": "<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect data-ov=\"step\" data-ov-src=\"sc-1\" x=\"4\" y=\"4\" width=\"40\" height=\"30\" rx=\"4\"/></svg>",
+      "title": "The promise, drawn",
+      "desc": "Lists step one, which only the first drawing holds.",
+      "tags": [
+        {
+          "kind": "step",
+          "src": "sc-1"
+        },
+        {
+          "kind": "step",
+          "src": "step-1"
+        }
+      ],
+      "tab": "how"
+    }
+  ]
+}

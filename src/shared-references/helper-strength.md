@@ -27,6 +27,7 @@ Never write a model or vendor name in a brief, a report or a file, and never inv
 | Lesson check (`lesson-check.md`) | standard | medium |
 | Visual overview: map, X-ray or Diagnose picture | standard | medium |
 | Visual overview: plan or revised plan picture | standard | high |
+| Visual overview: build picture | standard | medium |
 | Review analysis, focused scope | standard | high |
 | Review analysis, branch or full scope, or touching security, auth or data | strongest | high |
 

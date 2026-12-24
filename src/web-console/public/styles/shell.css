@@ -189,9 +189,9 @@
 .overview-pop.from-left { left: 0; right: auto; }
 .overview-label { font-size: var(--fs-sm); color: var(--ink-2); }
 .overview-pop textarea { width: 100%; resize: vertical; font: inherit; font-size: var(--fs-sm); }
-.overview-drawing, .overview-existing { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.overview-drawing, .overview-existing, .overview-later { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .overview-drawing { padding-left: calc(8px * var(--density)); border-left: 3px solid var(--stage); }
-.overview-drawing[hidden], .overview-existing[hidden] { display: none; }
+.overview-drawing[hidden], .overview-existing[hidden], .overview-later[hidden] { display: none; }
 .overview-existing { display: flex; align-items: center; justify-content: space-between; gap: calc(8px * var(--density)); }
 .overview-actions { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
 .meter-tip { margin: 0 0 calc(6px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }

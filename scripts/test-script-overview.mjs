@@ -38,13 +38,14 @@ const scratch = (name) => {
 
 const SCRIPTS = path.join(SKILLS, "plan2code-1-plan", "scripts");
 const load = (file) => import(pathToFileURL(path.join(SCRIPTS, file)).href);
-const { scanTags, checkPage } = await load("overview-check.mjs");
+const { scanTags, checkPage, unknownSources } = await load("overview-check.mjs");
 const { layoutFlow } = await load("overview-layout.mjs");
 const { sanitizeSvg, renderPage, renderBlock, defaultBlocks, flowBlock, timelineBlock, treeBlock, STATES, TOKENS } = await load("overview-page.mjs");
 const { projectKey } = await load("ui-prototype-drafts.mjs");
 const { PICTURES: MAP_PICTURES } = await load("overview-map.mjs");
 const { PICTURES: PLAN_PICTURES, readDraft, readSpec } = await load("overview-plan.mjs");
 const { checkData } = await load("overview-data.mjs");
+const buildModule = await load("overview-build.mjs");
 const { readAnswer, readSpots, PICTURES: XRAY_PICTURES } = await load("overview-xray.mjs");
 const { readDiagnosis, PICTURES: DIAGNOSE_PICTURES } = await load("overview-diagnose.mjs");
 
@@ -62,6 +63,29 @@ const cases = fs
 
 test("the fixture folder holds the five Phase 1 cases", () => {
   for (const name of ["generic-ok", "generic-gap", "bad-data", "no-spec-map", "machine-plan"]) assert.ok(cases.includes(name), name);
+});
+
+test("the fixture folder holds the build picture cases", () => {
+  for (const name of ["build-ok", "build-gap", "build-no-spec", "build-bad-source"]) assert.ok(cases.includes(name), name);
+});
+
+test("the build picture knows the spec's phases and its draft's ids, and counts tasks from the phase files", () => {
+  const { PICTURES: BUILD_PICTURES } = buildModule;
+  const build = BUILD_PICTURES.build;
+  const model = { phases: [{ n: 1 }, { n: 2 }], draft: { frs: [{ id: "FR-1" }], nfrs: [{ id: "NFR-1" }], risks: [{ n: 1 }], criteria: ["a"] } };
+  for (const src of ["phase-1", "phase-2", "FR-1", "NFR-1", "risk-1", "sc-1"]) assert.equal(build.knows(src, model), true, src);
+  for (const src of ["phase-3", "FR-2", "risk-2", "sc-2", "step-1", "q:01"]) assert.equal(build.knows(src, model), false, src);
+  assert.equal(build.knows("FR-1", { phases: [], draft: null }), false);
+  assert.equal(build.ring({}, { totals: { done: 0, total: 0 } }), null);
+  assert.deepEqual(build.ring({}, { totals: { done: 4, total: 8 } }), { done: 4, of: 8, label: "Tasks done" });
+});
+
+test("checkData refuses the fields a build picture does not take", () => {
+  const data = { picture: "build", title: "x", banner: { kind: "summary", text: "x" }, rail: ["a"], links: [] };
+  const problems = checkData(data, "build").map((p) => p.path);
+  assert.ok(problems.includes("rail"), problems.join());
+  const bad = checkData({ picture: "build", title: "x", cards: [{ id: "c", src: "FR-1", state: "open", title: "t" }] }, "build");
+  assert.ok(bad.some((p) => p.path === "cards[0].src"), JSON.stringify(bad));
 });
 
 /** Copy a fixture into a temp project; returns { fixture, root, overviewsDir }. */
@@ -582,6 +606,21 @@ test("checkPage: two cards citing one source need two tags", () => {
   assert.deepEqual(checkPage([...one, ...one], data), []);
 });
 
+test("checkPage: a fact drawn inside a freehand slot but missing from its tags is a gap", () => {
+  const data = { picture: "plan", title: "t", freehand: { svg: "<svg></svg>", title: "x", desc: "y", tags: [{ kind: "card", src: "FR-1" }] } };
+  const listed = { kind: "card", src: "FR-1", free: 1 };
+  assert.deepEqual(checkPage([listed], data), []);
+  const extra = { kind: "node", src: "FR-2", free: 1 };
+  assert.deepEqual(checkPage([listed, extra, extra], data), ["The freehand drawing draws node FR-2 but does not list it"]);
+});
+
+test("checkData: a layers arrow from a node to itself is refused", () => {
+  const layers = (arrows) => ({ picture: "plan", title: "t", diagrams: [{ id: "d", shape: "layers", title: "Layers", tab: "how", nodes: [{ id: "a", label: "A", layer: "Top" }, { id: "b", label: "B", layer: "Top" }], arrows }] });
+  const self = (data) => checkData(data, "plan").filter((p) => p.path === "diagrams[0].arrows[0].to");
+  assert.deepEqual(self(layers([{ from: "a", to: "b" }])), []);
+  assert.match(self(layers([{ from: "a", to: "a" }]))[0].message, /names the same node as from/);
+});
+
 /* ------------------------------------------------------------ map picture */
 
 const mapModel = () => ({
@@ -1031,4 +1070,129 @@ test("Diagnose counts: an unproven picture needs its banner, no faulty step and 
   p.cards.push({ id: "fix-2", src: "fix:1", state: "info", title: "Another fix", badge: "Small" });
   assert.deepEqual(gapsOf(entry, p, proven).sort(), ["The page has 2 fix cards, not one", "src/export/build.mjs, named in the evidence, is on no step"]);
   assert.deepEqual(gapsOf(entry, p, null), ["The diagnosis could not be read"]);
+});
+
+/* ------------------------------------------------- sources for the new fields */
+
+const fixtureData = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name, "data.json"), "utf8"));
+const withNode = (data, src, tab) => ({ ...structuredClone(data), diagrams: [{ id: "d", tab, shape: "flow", title: "D", nodes: [{ id: "n", src, label: "N" }] }] });
+
+test("plan knows(): a conversation takes any plan id; a draft only what it holds, steps always; a spec's phases too", () => {
+  const entry = PLAN_PICTURES.plan;
+  assert.equal(entry.knows("FR-9", { mode: "conversation" }), true);
+  assert.equal(entry.knows("file:src/x.mjs", { mode: "conversation" }), false);
+  const draft = readDraft(fs.readFileSync(path.join(FIXTURES, "plan-draft-ok", "spec", "PLAN-DRAFT-20261206.md"), "utf8"));
+  const model = { mode: "draft", draft };
+  const frs = draft.frs.map((r) => r.id);
+  assert.ok(frs.length > 0);
+  for (const id of frs) assert.equal(entry.knows(id, model), true, id);
+  assert.equal(entry.knows("FR-99", model), false);
+  assert.equal(entry.knows("NFR-99", model), false);
+  assert.equal(entry.knows("step-40", model), true);
+  assert.equal(entry.knows("risk-1", model), draft.risks.length >= 1);
+  assert.equal(entry.knows("risk-99", model), false);
+  assert.equal(entry.knows("sc-99", model), false);
+  assert.equal(entry.knows("oq-99", model), false);
+  assert.equal(entry.knows("phase-99", model), false);
+  const revised = { mode: "revised", draft: null, phases: [{ n: 2 }] };
+  assert.equal(entry.knows("phase-2", revised), true);
+  assert.equal(entry.knows("phase-3", revised), false);
+  assert.equal(entry.knows("FR-1", revised), false);
+});
+
+test("map, X-ray and Diagnose knows(): only what each picture's files hold; an unreadable source checks nothing", () => {
+  const map = MAP_PICTURES.map;
+  const model = { map: {}, questions: [{ nn: "00" }, { nn: "01" }] };
+  assert.equal(map.knows("q:01", model), true);
+  assert.equal(map.knows("q:09", model), false);
+  assert.equal(map.knows("q:09", { map: null, questions: [] }), true);
+
+  const answer = readAnswer(fs.readFileSync(path.join(FIXTURES, "xray-explain-ok", "overviews", "PROJECT_KEY", "xray-exporter.answer.md"), "utf8"));
+  const explain = XRAY_PICTURES["xray-explain"];
+  assert.equal(explain.knows("file:src/export/csv.mjs", answer), true);
+  assert.equal(explain.knows("file:./src/export/csv.mjs", answer), true);
+  assert.equal(explain.knows("file:src/export/other.mjs", answer), false);
+  assert.equal(explain.knows("step-3", answer), true);
+  assert.equal(explain.knows("step-4", answer), false);
+  assert.equal(explain.knows("file:anything.mjs", null), true);
+
+  const spots = { spots: readSpots(fs.readFileSync(path.join(FIXTURES, "xray-spots-ok", "overviews", "PROJECT_KEY", "xray-rough-spots.answer.md"), "utf8")) };
+  const spotsEntry = XRAY_PICTURES["xray-spots"];
+  assert.equal(spotsEntry.knows("spot-3", spots), true);
+  assert.equal(spotsEntry.knows("spot-4", spots), false);
+  assert.equal(spotsEntry.knows(`file:${spots.spots[0].files[0]}`, spots), true);
+  assert.equal(spotsEntry.knows("file:src/nowhere.mjs", spots), false);
+
+  const diag = DIAGNOSE_PICTURES.diagnose;
+  const unproven = readDiagnosis(fs.readFileSync(path.join(FIXTURES, "diagnose-unproven-ok", "spec", "DIAGNOSIS-20261206.md"), "utf8"));
+  assert.equal(diag.knows("guess-1", unproven), true);
+  assert.equal(diag.knows("guess-9", unproven), false);
+  assert.equal(diag.knows("fix:1", unproven), true);
+  assert.equal(diag.knows("step-2", unproven), true);
+  assert.equal(diag.knows("fix:1", { ...unproven, fix: { text: "", size: null } }), false);
+  assert.equal(diag.knows("guess-9", null), true);
+});
+
+test("unknownSources: one gap per unknown source in a node, paragraph or term; no knows() skips the walk", () => {
+  const entry = PLAN_PICTURES.plan;
+  const model = { mode: "draft", draft: readDraft(fs.readFileSync(path.join(FIXTURES, "plan-draft-ok", "spec", "PLAN-DRAFT-20261206.md"), "utf8")) };
+  const data = {
+    diagrams: [{ id: "d", nodes: [{ id: "a", src: "FR-1" }, { id: "b", src: "FR-9" }] }],
+    explain: [{ src: "NFR-9", text: "x" }],
+    glossary: [{ term: "Vote", means: "m", src: "risk-99" }],
+  };
+  assert.deepEqual(unknownSources(data, entry, model), [
+    "Diagram d node b cites FR-9, which the plan does not have",
+    "Explanation 1 cites NFR-9, which the plan does not have",
+    "The glossary term Vote cites risk-99, which the plan does not have",
+  ]);
+  assert.deepEqual(unknownSources(data, { counts() {} }, model), []);
+});
+
+test("new-field sources: each picture refuses a source of the wrong kind with exit 4's problem, and accepts its own", () => {
+  const cases = [
+    ["plan", "generic-ok", "file:src/a.mjs", "FR-1", "how"],
+    ["map", "map-ok", "FR-1", "q:00", "decided"],
+    ["xray-explain", "xray-explain-ok", "spot-1", "file:src/export/csv.mjs", "how"],
+    ["xray-spots", "xray-spots-ok", "step-1", "spot-1", "spots"],
+    ["diagnose", "diagnose-proven-ok", "FR-1", "step-1", "cause"],
+  ];
+  for (const [picture, fixture, wrong, right, tab] of cases) {
+    const data = fixtureData(fixture);
+    const bad = withNode(data, wrong, tab);
+    assert.deepEqual(checkData(bad, picture).filter((p) => p.path === "diagrams[0].nodes[0].src").length, 1, `${picture} refuses ${wrong}`);
+    assert.deepEqual(checkData(withNode(data, right, tab), picture), [], `${picture} takes ${right}`);
+    const para = { ...structuredClone(data), explain: [{ tab, src: wrong, text: "t" }], glossary: [{ term: "T", means: "m", src: wrong }] };
+    assert.deepEqual(checkData(para, picture).map((p) => p.path).sort(), ["explain[0].src", "glossary[0].src"], `${picture} refuses ${wrong} in text`);
+  }
+});
+
+test("X-ray pictures take diagrams, explain, glossary and freehand but still refuse gauges, progress, rail and sections", () => {
+  const data = withNode(fixtureData("xray-explain-ok"), "file:src/export/csv.mjs", "how");
+  assert.deepEqual(checkData(data, "xray-explain"), []);
+  for (const field of ["gauges", "progress", "rail", "sections"]) {
+    const bad = { ...structuredClone(data), [field]: field === "progress" ? { phase: 1, of: 2, name: "x" } : [] };
+    assert.ok(checkData(bad, "xray-explain").some((p) => p.path === field), field);
+  }
+});
+
+test("map picture takes freehand (one slot on the open tab) and its counts ignore the tags inside it", () => {
+  const data = fixtureData("map-freehand-ok");
+  assert.deepEqual(checkData(data, "map"), []);
+  assert.equal(data.freehand.tab, "open");
+});
+
+test("plan ring shows the Confidence gauge, and a gauge that differs from the draft is one gap, not two", () => {
+  const entry = PLAN_PICTURES.plan;
+  const ok = fixtureData("plan-draft-ok");
+  const model = { mode: "draft", draft: readDraft(fs.readFileSync(path.join(FIXTURES, "plan-draft-ok", "spec", "PLAN-DRAFT-20261206.md"), "utf8")) };
+  assert.deepEqual(gapsOf(entry, ok, model), []);
+  const gauge = ok.gauges.find((g) => g.label === "Confidence");
+  assert.deepEqual(entry.ring(ok, model), { done: gauge.score, of: 100, label: "Confidence" });
+  const off = structuredClone(ok);
+  off.gauges.find((g) => g.label === "Confidence").score = gauge.score - 5;
+  const gaps = gapsOf(entry, off, model);
+  assert.equal(gaps.length, 1, JSON.stringify(gaps));
+  assert.match(gaps[0], /Confidence gauge shows/);
+  assert.equal(entry.ring(off, model).done, gauge.score - 5);
 });

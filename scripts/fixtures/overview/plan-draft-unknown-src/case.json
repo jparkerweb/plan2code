@@ -1,0 +1,28 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/lunch-vote",
+    "--source",
+    "specs/lunch-vote/PLAN-DRAFT-20261206.md"
+  ],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 1,
+    "tags": {
+      "gap-banner": 1,
+      "diagram": 1,
+      "node": 2
+    },
+    "contains": [
+      "Diagram how node b cites FR-99, which the plan does not have"
+    ]
+  }
+}

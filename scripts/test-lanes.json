@@ -20,6 +20,7 @@
     "test-install-update.mjs",
     "test-install-xsi.mjs",
     "test-line-endings.mjs",
+    "test-overview-diagram.mjs",
     "test-publish-install-refs.mjs",
     "test-script-agent-memory.mjs",
     "test-script-changelog.mjs",

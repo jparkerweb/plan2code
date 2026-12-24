@@ -8,8 +8,9 @@
 
 import fs from "node:fs";
 import { EXIT, fail } from "./common.mjs";
-import { esc, cardHtml, flowBlock } from "./overview-page.mjs";
+import { esc, cardHtml, flowBlock, GLOSSARY_TAB } from "./overview-page.mjs";
 import { fileFor } from "./overview-place.mjs";
+import { sourceRules } from "./overview-check.mjs";
 import { sectionsOf, sectionLines, listItems, asPath, pathsIn, depthsOf } from "./overview-xray.mjs";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -169,6 +170,7 @@ const FIELDS = {
         } else if (l.kind !== undefined && l.kind !== "calls") add(`${at}.kind`, "must be calls between two steps");
       });
     },
+    ...sourceRules((src) => DIAG_SRC_RE.test(src), "must be step-N, guess-N or fix:1 in a Diagnose picture"),
     gauges: notAllowed,
     progress: notAllowed,
     rail: notAllowed,
@@ -227,12 +229,12 @@ function fixHtml(data) {
 /** FR-18's page order: the banner, the code path, then the fix card. */
 function blocks(data) {
   const out = [];
-  if (data.banner) out.push("banner");
+  if (data.banner) out.push({ tab: "symptom", block: "banner" });
   const flow = pathFlow(data);
-  if (flow) out.push({ kind: "flow", html: flow });
+  if (flow) out.push({ tab: "cause", block: { kind: "flow", html: flow } });
   const fix = fixHtml(data);
-  if (fix) out.push({ kind: "fix", html: fix });
-  if (data.warnings && data.warnings.length) out.push("warnings");
+  if (fix) out.push({ tab: "fix", block: { kind: "fix", html: fix } });
+  if (data.warnings && data.warnings.length) out.push({ tab: "cause", block: "warnings" });
   return out;
 }
 
@@ -287,8 +289,28 @@ function counts(tags, data, model) {
   return gaps.map(cut);
 }
 
+/**
+ * The code path is the drawer's trace (a diagnosis lists no numbered steps), so
+ * any step-N stands; a guess-N must be a ranked guess, fix:1 needs a suggested fix.
+ */
+function knows(src, model) {
+  if (!model) return true;
+  const g = GUESS_RE.exec(src);
+  if (g) return model.guesses.some((x) => x.rank === Number(g[1]));
+  if (src === FIX_SRC) return !!model.fix.text;
+  return STEP_RE.test(src);
+}
+
 const DIAGNOSE = {
   fields: FIELDS,
+  knows,
+  sourceName: "the diagnosis",
+  tabs: [
+    { id: "symptom", label: "Symptom" },
+    { id: "cause", label: "Cause" },
+    { id: "fix", label: "Fix" },
+    GLOSSARY_TAB,
+  ],
   read,
   blocks: (data) => blocks(data),
   counts,

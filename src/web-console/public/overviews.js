@@ -29,6 +29,7 @@ const xrayArea = (name) => name.replace(/^xray-/, "").replace(/\.html$/, "").rep
 export function overviewLabel(name) {
   if (name === "map.html") return "Map picture";
   if (name === "plan.html") return "Plan picture";
+  if (name === "build.html") return "Build picture";
   if (name === "diagnosis.html") return "Diagnosis";
   if (/^xray-/.test(name)) return "X-ray: " + xrayArea(name);
   return name;
@@ -38,6 +39,7 @@ export function overviewLabel(name) {
 function pictureName(name) {
   if (name === "map.html") return "the map picture";
   if (name === "plan.html") return "the plan picture";
+  if (name === "build.html") return "the build picture";
   if (name === "diagnosis.html") return "the diagnosis picture";
   if (/^xray-/.test(name)) return `the X-ray picture (${xrayArea(name)})`;
   return name;

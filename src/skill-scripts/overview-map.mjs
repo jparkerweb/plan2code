@@ -7,9 +7,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EXIT, fail } from "./common.mjs";
-import { esc, flowBlock } from "./overview-page.mjs";
+import { esc, flowBlock, GLOSSARY_TAB } from "./overview-page.mjs";
 import { layoutFlow, CARD_W } from "./overview-layout.mjs";
 import { fileFor } from "./overview-place.mjs";
+import { sourceRules } from "./overview-check.mjs";
 import { isInside } from "./ui-prototype-drafts.mjs";
 import { DIMENSIONS, parseMap, loadQuestions } from "./map-read.mjs";
 
@@ -86,7 +87,7 @@ const FIELDS = {
     },
     progress: notAllowed,
     sections: notAllowed,
-    freehand: notAllowed,
+    ...sourceRules((src) => MAP_SRC_RE.test(src), "must be a question id such as q:08"),
   },
 };
 
@@ -179,10 +180,20 @@ function mapFlow(data) {
 
 /** The page order of FR-12: destination, counts, gauges beside warnings, the flow beside the rail. */
 function blocks(data) {
-  const out = ["banner", { kind: "counts", html: countsHtml(data) }, { row: ["gauges", "warnings"] }];
+  const out = [
+    { tab: "overview", block: "banner" },
+    { tab: "overview", block: { kind: "counts", html: countsHtml(data) } },
+    { tab: "overview", block: { row: ["gauges", "warnings"] } },
+  ];
   const flow = mapFlow(data);
-  out.push({ row: [flow ? { kind: "flow", html: flow } : null, "rail"].filter(Boolean) });
+  out.push({ tab: "decided", block: { row: [flow ? { kind: "flow", html: flow } : null, "rail"].filter(Boolean) } });
   return out;
+}
+
+/** Decisions made of all the questions on the map. */
+function ring(data) {
+  const cards = data.cards || [];
+  return cards.length ? { done: cards.filter((c) => c.state === "decided").length, of: cards.length, label: "Decisions made" } : null;
 }
 
 /* ------------------------------------------------------------- counts */
@@ -272,8 +283,23 @@ function counts(tags, data, model) {
   return gaps.map((g) => (g.length > 200 ? `${g.slice(0, 197)}...` : g));
 }
 
+/** A `q:NN` that is one of the map's questions; a map that could not be read has nothing to check against. */
+function knows(src, model) {
+  if (!model || !model.map) return true;
+  return model.questions.some((q) => `q:${q.nn}` === src);
+}
+
 const MAP = {
   fields: FIELDS,
+  knows,
+  sourceName: "the map",
+  tabs: [
+    { id: "overview", label: "Overview" },
+    { id: "decided", label: "Decided" },
+    { id: "open", label: "Still open" },
+    GLOSSARY_TAB,
+  ],
+  ring,
   read,
   blocks,
   counts,

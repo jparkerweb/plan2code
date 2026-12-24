@@ -11,7 +11,7 @@ import path from "node:path";
 import { EXIT, fail, out, parseArgs, run, now, rel } from "./common.mjs";
 import { checkData, PICTURES, PICTURE_NAMES } from "./overview-data.mjs";
 import { renderPage } from "./overview-page.mjs";
-import { scanTags, checkPage } from "./overview-check.mjs";
+import { scanTags, checkPage, unknownSources } from "./overview-check.mjs";
 import { placeFor, specFolder, overviewsDirOf, machineDir, writeAtomic, AREA_RE } from "./overview-place.mjs";
 
 const USAGE = `
@@ -22,8 +22,9 @@ overview.mjs: draw and move Visual overview pages. JSON on stdout.
       Check the data file, draw the page, count it against the data and the
       sources, and write it: into specs/<name>/overviews/ when that folder
       exists, otherwise (plan, xray-explain, xray-spots only) into
-      ~/.plan2code/overviews/<project key>/. <p> is map, plan, xray-explain,
-      xray-spots or diagnose. --source names a file the picture is drawn
+      ~/.plan2code/overviews/<project key>/. <p> is map, plan, build,
+      xray-explain, xray-spots or diagnose. A build picture needs --spec and
+      takes exactly one --source, that spec's own overview.md. --source names a file the picture is drawn
       from (repeat it; paths are relative to --root, the current folder by
       default); none means drawn from the conversation. --area names the
       code area of an X-ray picture (xray-<area>.html). Prints
@@ -37,7 +38,7 @@ overview.mjs: draw and move Visual overview pages. JSON on stdout.
       newer of the two is kept. Prints { ok, moved, kept }.
 
 Exit: 0 ok, 1 crash, 2 bad arguments, 3 not found (a data or source file,
-a spec folder; needs-spec for a map or diagnosis picture with no spec
+a spec folder; needs-spec for a map, build or diagnosis picture with no spec
 folder), 4 invalid data (problems lists each one), 5 refused (a --spec
 outside specs/, a map --source other than that spec's pathfinder/map.md).
 `;
@@ -110,9 +111,9 @@ function cmdDraw(args) {
   const drawn = now();
   const stampFacts = { drawn, sources: sources.map(({ path: p, mtime }) => ({ path: p, mtime })), fromConversation: sources.length === 0 };
 
-  let html = renderPage({ data, blocks, stamp: stampFacts, gaps: [] });
-  const gaps = [...checkPage(scanTags(html), data), ...entry.counts(scanTags(html), data, model)];
-  if (gaps.length) html = renderPage({ data, blocks, stamp: stampFacts, gaps });
+  let html = renderPage({ data, blocks, stamp: stampFacts, gaps: [], entry, model });
+  const gaps = [...checkPage(scanTags(html), data), ...entry.counts(scanTags(html), data, model), ...unknownSources(data, entry, model)];
+  if (gaps.length) html = renderPage({ data, blocks, stamp: stampFacts, gaps, entry, model });
 
   writeAtomic(place.path, html);
   out({ ok: true, file: place.file, path: place.path, where: place.where, drawn: drawn.toISOString(), check: { passed: gaps.length === 0, gaps } });

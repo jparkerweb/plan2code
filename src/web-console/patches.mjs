@@ -1979,7 +1979,7 @@ export function suggestProblems(suggest, workflow) {
  * `null` deletes it, through applyPatch()'s default case.
  */
 export const OVERVIEW_STATES = ["drawing", "done", "failed"];
-export const OVERVIEW_PICTURES = ["map", "plan", "xray-explain", "xray-spots", "diagnose"];
+export const OVERVIEW_PICTURES = ["map", "plan", "build", "xray-explain", "xray-spots", "diagnose"];
 const OVERVIEW_KEYS = {
   drawing: ["state", "picture"],
   done: ["state", "picture", "file", "where", "drawn", "gaps"],
@@ -2000,12 +2000,12 @@ export function overviewProblems(v) {
     bad("state", 'must be "drawing", "done" or "failed"');
     return p;
   }
-  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "xray-explain", "xray-spots" or "diagnose"');
+  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "build", "xray-explain", "xray-spots" or "diagnose"');
   for (const k of Object.keys(v)) {
     if (!OVERVIEW_KEYS[v.state].includes(k)) bad(k, `is not a field of a ${v.state} overview; leave it out`);
   }
   if (v.state === "done") {
-    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, diagnosis.html or xray-<name>.html");
+    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, build.html, diagnosis.html or xray-<name>.html");
     if (v.where !== "spec" && v.where !== "machine") bad("where", `must be "spec" (the spec's overviews/ folder) or "machine" (this project's folder on this machine)`);
     if (typeof v.drawn !== "string" || !ISO_TIME_RE.test(v.drawn) || !Number.isFinite(Date.parse(v.drawn))) bad("drawn", "must be an ISO time, the moment the picture was saved");
     if (!Number.isInteger(v.gaps) || v.gaps < 0) bad("gaps", "must be an integer of 0 or more, the check's count");

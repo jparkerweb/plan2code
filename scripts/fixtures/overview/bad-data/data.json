@@ -1,22 +1,290 @@
 {
   "picture": "map",
   "title": "Bad data",
-  "banner": { "kind": "destination", "text": "Where the demo is headed." },
+  "banner": {
+    "kind": "destination",
+    "text": "Where the demo is headed."
+  },
   "gauges": [
-    { "label": "Requirements", "score": 20, "of": 25, "bar": 18 },
-    { "label": "Feasibility", "score": 20, "of": 25, "bar": 18 },
-    { "label": "Integration", "score": 20, "of": 25, "bar": 18 },
-    { "label": "Risk", "score": 20, "of": 25, "bar": 18 }
+    {
+      "label": "Requirements",
+      "score": 20,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Feasibility",
+      "score": 20,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Integration",
+      "score": 20,
+      "of": 25,
+      "bar": 18
+    },
+    {
+      "label": "Risk",
+      "score": 20,
+      "of": 25,
+      "bar": 18
+    }
   ],
   "rail": [],
   "cards": [
-    { "id": "a", "src": "q:01", "state": "decided", "title": "A" },
-    { "id": "a", "src": "q:02", "state": "open", "title": "A again" },
-    { "id": "c", "src": "q:03", "state": "open", "title": "C", "shade": "red" }
+    {
+      "id": "a",
+      "src": "q:01",
+      "state": "decided",
+      "title": "A"
+    },
+    {
+      "id": "a",
+      "src": "q:02",
+      "state": "open",
+      "title": "A again"
+    },
+    {
+      "id": "c",
+      "src": "q:03",
+      "state": "open",
+      "title": "C",
+      "shade": "red"
+    }
   ],
   "links": [
-    { "from": "a", "to": "c" },
-    { "from": "a", "to": "zzz" },
-    { "from": "c", "to": "a" }
+    {
+      "from": "a",
+      "to": "c"
+    },
+    {
+      "from": "a",
+      "to": "zzz"
+    },
+    {
+      "from": "c",
+      "to": "a"
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "where",
+      "tab": "nowhere",
+      "shape": "flow",
+      "title": "Unknown tab",
+      "nodes": [
+        {
+          "id": "x",
+          "src": "q:01",
+          "label": "X"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "x",
+          "to": "missing"
+        }
+      ]
+    },
+    {
+      "id": "big",
+      "tab": "overview",
+      "shape": "flow",
+      "title": "Too many nodes",
+      "nodes": [
+        {
+          "id": "n1",
+          "src": "q:01",
+          "label": "Node 1"
+        },
+        {
+          "id": "n2",
+          "src": "q:01",
+          "label": "Node 2"
+        },
+        {
+          "id": "n3",
+          "src": "q:01",
+          "label": "Node 3"
+        },
+        {
+          "id": "n4",
+          "src": "q:01",
+          "label": "Node 4"
+        },
+        {
+          "id": "n5",
+          "src": "q:01",
+          "label": "Node 5"
+        },
+        {
+          "id": "n6",
+          "src": "q:01",
+          "label": "Node 6"
+        },
+        {
+          "id": "n7",
+          "src": "q:01",
+          "label": "Node 7"
+        },
+        {
+          "id": "n8",
+          "src": "q:01",
+          "label": "Node 8"
+        },
+        {
+          "id": "n9",
+          "src": "q:01",
+          "label": "Node 9"
+        },
+        {
+          "id": "n10",
+          "src": "q:01",
+          "label": "Node 10"
+        },
+        {
+          "id": "n11",
+          "src": "q:01",
+          "label": "Node 11"
+        },
+        {
+          "id": "n12",
+          "src": "q:01",
+          "label": "Node 12"
+        },
+        {
+          "id": "n13",
+          "src": "q:01",
+          "label": "Node 13"
+        },
+        {
+          "id": "n14",
+          "src": "q:01",
+          "label": "Node 14"
+        },
+        {
+          "id": "n15",
+          "src": "q:01",
+          "label": "Node 15"
+        },
+        {
+          "id": "n16",
+          "src": "q:01",
+          "label": "Node 16"
+        },
+        {
+          "id": "n17",
+          "src": "q:01",
+          "label": "Node 17"
+        },
+        {
+          "id": "n18",
+          "src": "q:01",
+          "label": "Node 18"
+        },
+        {
+          "id": "n19",
+          "src": "q:01",
+          "label": "Node 19"
+        },
+        {
+          "id": "n20",
+          "src": "q:01",
+          "label": "Node 20"
+        },
+        {
+          "id": "n21",
+          "src": "q:01",
+          "label": "Node 21"
+        },
+        {
+          "id": "n22",
+          "src": "q:01",
+          "label": "Node 22"
+        },
+        {
+          "id": "n23",
+          "src": "q:01",
+          "label": "Node 23"
+        },
+        {
+          "id": "n24",
+          "src": "q:01",
+          "label": "Node 24"
+        },
+        {
+          "id": "n25",
+          "src": "q:01",
+          "label": "Node 25"
+        },
+        {
+          "id": "n26",
+          "src": "q:01",
+          "label": "Node 26"
+        },
+        {
+          "id": "n27",
+          "src": "q:01",
+          "label": "Node 27"
+        },
+        {
+          "id": "n28",
+          "src": "q:01",
+          "label": "Node 28"
+        },
+        {
+          "id": "n29",
+          "src": "q:01",
+          "label": "Node 29"
+        },
+        {
+          "id": "n30",
+          "src": "q:01",
+          "label": "Node 30"
+        },
+        {
+          "id": "n31",
+          "src": "q:01",
+          "label": "Node 31"
+        }
+      ]
+    },
+    {
+      "id": "line",
+      "tab": "decided",
+      "shape": "timeline",
+      "title": "A timeline with arrows",
+      "nodes": [
+        {
+          "id": "a",
+          "src": "q:01",
+          "label": "A"
+        },
+        {
+          "id": "b",
+          "src": "q:02",
+          "label": "B"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "a",
+          "to": "b"
+        }
+      ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Question",
+      "means": "One thing to settle.",
+      "src": "q:01"
+    },
+    {
+      "term": "question",
+      "means": "The same word again.",
+      "src": "q:02"
+    }
   ]
 }

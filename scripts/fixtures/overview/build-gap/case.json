@@ -1,0 +1,16 @@
+{
+  "picture": "build",
+  "args": ["draw", "--picture", "build", "--data", "{fixture}/data.json", "--spec", "specs/lunch-vote", "--source", "specs/lunch-vote/overview.md"],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 3,
+    "tags": { "card": 3, "phase-bar": 3, "gap-banner": 1 },
+    "contains": [
+      "Phase 1 is shown as still to do but all 2 tasks are done",
+      "Phase 2 is shown as done but has 2 of 4 tasks left",
+      "Card phase-9 names a phase the spec does not have"
+    ]
+  }
+}

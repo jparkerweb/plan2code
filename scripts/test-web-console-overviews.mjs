@@ -43,6 +43,7 @@ function project() {
   fs.writeFileSync(path.join(root, SPEC, "overview.md"), "# V\n");
   fs.writeFileSync(path.join(dir, "map.html"), "<p>map</p>\n");
   fs.writeFileSync(path.join(dir, "plan.html"), "<p>plan</p>\n");
+  fs.writeFileSync(path.join(dir, "build.html"), "<p>build</p>\n");
   fs.writeFileSync(path.join(dir, "notes.html"), "<p>not an overview name</p>\n");
   fs.mkdirSync(path.join(dir, "diagnosis.html"), { recursive: true });
   fs.writeFileSync(path.join(root, SPEC, "map.html"), "<p>one folder up</p>\n");
@@ -144,6 +145,7 @@ test("listOverviews and overviewPath keep to the two folders and the overview na
     assert.deepEqual(
       files.map(({ name, where, picture }) => ({ name, where, picture })),
       [
+        { name: "build.html", where: "spec", picture: "build" },
         { name: "map.html", where: "spec", picture: "map" },
         { name: "plan.html", where: "spec", picture: "plan" },
         { name: "plan.html", where: "machine", picture: "plan" },
@@ -153,6 +155,8 @@ test("listOverviews and overviewPath keep to the two folders and the overview na
     );
     for (const f of files) assert.ok(Number.isFinite(Date.parse(f.saved)) && f.saved.endsWith("Z"), `saved is an ISO time: ${f.saved}`);
     assert.equal(await overviewPath(root, SPEC, "spec", "map.html"), fs.realpathSync.native(path.join(dir, "map.html")));
+    assert.equal(await overviewPath(root, SPEC, "spec", "build.html"), fs.realpathSync.native(path.join(dir, "build.html")));
+    assert.equal(await overviewPath(root, SPEC, "machine", "build.html"), null, "a build picture is never a machine file");
     assert.equal(await overviewPath(root, SPEC, "machine", "xray-auth.html"), fs.realpathSync.native(path.join(machine, "xray-auth.html")));
     for (const [where, name] of [["spec", "../map.html"], ["spec", "notes.html"], ["spec", "diagnosis.html"], ["machine", "map.html"], ["elsewhere", "map.html"], ["spec", path.join(dir, "map.html")]]) {
       assert.equal(await overviewPath(root, SPEC, where, name), null, `${where}/${name}`);
@@ -185,7 +189,7 @@ test("GET /overviews lists the session spec's files and this project's machine f
     const { files } = await res.json();
     assert.deepEqual(
       files.map((f) => `${f.where}/${f.name}`),
-      ["spec/map.html", "spec/plan.html", "machine/plan.html", "machine/xray-auth.html"],
+      ["spec/build.html", "spec/map.html", "spec/plan.html", "machine/plan.html", "machine/xray-auth.html"],
       `notes.html, a folder named diagnosis.html${linked ? ", a link pointing outside" : ""} and map.html one folder up are not listed`
     );
     for (const f of files) assert.ok(Number.isFinite(Date.parse(f.saved)));
@@ -310,6 +314,8 @@ test("an overview claim holds while its open runs, and a failure write keeps wha
 
 test("overviewProblems takes the three forms and names each bad field with an example", () => {
   assert.deepEqual(overviewProblems({ state: "drawing", picture: "plan" }), []);
+  assert.deepEqual(overviewProblems({ state: "drawing", picture: "build" }), []);
+  assert.deepEqual(overviewProblems({ state: "done", picture: "build", file: "build.html", where: "spec", drawn: "2026-12-07T10:00:00.000Z", gaps: 0 }), []);
   assert.deepEqual(overviewProblems({ state: "done", picture: "xray-explain", file: "xray-auth.html", where: "machine", drawn: "2026-12-07T10:00:00.000Z", gaps: 2 }), []);
   assert.deepEqual(overviewProblems({ state: "failed", picture: "diagnose", reason: "The cause is not written yet." }), []);
   const cases = [

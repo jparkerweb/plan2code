@@ -1,0 +1,42 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/demo"
+  ],
+  "spec": "specs/demo",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "tags": {
+      "diagram": 3,
+      "node": 9,
+      "arrow": 4,
+      "para": 3,
+      "term": 3,
+      "freehand": 2,
+      "step": 2,
+      "card": 2,
+      "gap-banner": 0
+    },
+    "contains": [
+      "ov-diagram-flow",
+      "ov-diagram-layers",
+      "ov-diagram-timeline",
+      "<label for=\"ov-tab-glossary\">Glossary</label>",
+      "<dt>Snapshot</dt>",
+      "data-ov-src=\"freehand:2\"",
+      "Check:</b> passed"
+    ],
+    "absent": [
+      "<script",
+      "<link"
+    ]
+  }
+}

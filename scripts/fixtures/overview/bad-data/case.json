@@ -17,7 +17,12 @@
       "cards[2].shade",
       "cards[1].id",
       "links[1].to",
-      "links"
+      "links",
+      "diagrams[0].tab",
+      "diagrams[0].arrows[0].to",
+      "diagrams[1].nodes",
+      "diagrams[2].arrows",
+      "glossary[1].term"
     ]
   }
 }

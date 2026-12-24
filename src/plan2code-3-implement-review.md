@@ -18,6 +18,7 @@ This file controls the two referenced workflows. Follow each referenced workflow
 
 - Follow `./AGENTS.md` if it exists.
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`); `<S>` is this skill's own `scripts/`.
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md` (picture `build`); it arrives on the person's turn, never mid-task.
 - Keep the phase `[/]` until the final reviewed implementation is approved.
 - Never treat implementation completion, review completion, or a fix selection as phase approval.
 - Never ask for implementation sign-off before review.

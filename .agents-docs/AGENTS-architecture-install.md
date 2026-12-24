@@ -183,7 +183,7 @@ Examples:
 
 Some workflows use companion reference files for depth that does not need to load on every invocation. The orchestrator (main workflow file) loads them via `Read` directives during execution.
 
-**Pattern:** `src/<source-filename-without-extension>-references/` (e.g., `plan2code-review-references/`). A file several skills read lives in `src/shared-references/` instead and ships to each through `additionalReferences` (e.g., `building-habits.md` into Quick task, Implement and Implement + Review, and `lessons.md` into every skill that ships `lessons.mjs`).
+**Pattern:** `src/<source-filename-without-extension>-references/` (e.g., `plan2code-review-references/`). A file several skills read lives in `src/shared-references/` instead and ships to each through `additionalReferences` (e.g., `building-habits.md` into Quick task, Implement and Implement + Review, and `lessons.md` into every skill that ships `lessons.mjs`). `visual-overview.md` is the drawer's contract for the Visual overview page: it ships through `additionalReferences` to the eight skills that offer the button (Pathfinder, Plan, Revise plan, Implement, Implement + Review, Finalize, X-ray and Diagnose), which also ship the `overview*.mjs` and `map-read.mjs` scripts.
 
 **How the installer handles them:** the directory is copied verbatim to `skills/<skill-name>/references/`, so `Read references/<file>.md` resolves consistently for every agent. There is one output format, with no flat-file sibling directory or path rewrite.
 
