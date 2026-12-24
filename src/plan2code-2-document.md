@@ -177,6 +177,7 @@ Use kebab-case for feature name (e.g., `user-authentication`).
 - "Dedicated phase only": Create final Phase N: Testing
 - "None" or empty: Omit testing tasks
 - `| Approach | Test first |` in 2.4: in every phase, order each task's test before its code and put a plain sub-bullet `  - Test: <where the test drives the behavior>` directly under the task line (no checkbox, so the loop's task count is unchanged), for example ``  - Test: through `POST /votes` ``
+- **Push and check tasks:** when a task's words ask to push and get the host's checks green, put a plain sub-bullet directly under the task line, `  - Loop: push and check`, adding `, start <workflow file>` when the task names a workflow to start by hand and `, jobs: <name>[, <name>]` when only some jobs must be green (no checkbox, so the loop's task count is unchanged; the desktop app's Implementation Loop does such a task itself when Push and wait for checks is on). Both examples: `  - Loop: push and check` and `  - Loop: push and check, start app.yml, jobs: app`
 
 **Small Projects (1-2 phases):** Combine sections, still create separate overview.md and phase-1.md. Note: "Small project - phases combined"
 
@@ -194,7 +195,7 @@ Sections, in this order: Summary (from Executive Summary), Phase Checklist, Para
 
 Header: Phase name, Status on its own line as `**Status:** <value>` (Not Started | In Progress | Complete; `specs.mjs mark` updates it), Estimated Tasks count.
 
-Sections: Overview (2-3 sentences), Prerequisites (plain bullet list, no checkboxes), Tasks (grouped by category, `- [ ] **Task X.N:** [Description]` with File path and details, plus a `  - Test:` sub-bullet under each task when the approach is Test first), Phase Testing (if enabled: the Targeted, Quick checks and Full suite lines above), Acceptance Criteria (plain bullet list, no checkboxes), Notes, Phase Completion Summary (filled after implementation: date, implementer, what was done, files changed, issues).
+Sections: Overview (2-3 sentences), Prerequisites (plain bullet list, no checkboxes), Tasks (grouped by category, `- [ ] **Task X.N:** [Description]` with File path and details, plus a `  - Test:` sub-bullet under each task when the approach is Test first, and a `  - Loop:` sub-bullet under a task that must push and get the host's checks green), Phase Testing (if enabled: the Targeted, Quick checks and Full suite lines above), Acceptance Criteria (plain bullet list, no checkboxes), Notes, Phase Completion Summary (filled after implementation: date, implementer, what was done, files changed, issues).
 
 ## Session End
 

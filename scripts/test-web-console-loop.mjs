@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { applyPatch, blankState, validate, switchWorkflow, ROUND_ROLES } from "../src/web-console/patches.mjs";
+import { applyPatch, blankState, validate, switchWorkflow, loopOutcomeProblems, ROUND_ROLES } from "../src/web-console/patches.mjs";
 import { ROOT, CONSOLE_CLI, ENV, HOME, MODELS_DIR, cli, readState, sessionUrl, payload } from "./web-console-test-helpers.mjs";
 
 const APP_VARS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN", "PLAN2CODE_CONSOLE_SID"];
@@ -1403,4 +1403,138 @@ test("a round session's scope file is stored as an absolute path", () => {
   } finally {
     cli(["stop", "--session", res.json.sid, "--force"], { cwd, expectFail: true });
   }
+});
+
+/* ------------------------------------- pins: the loop with Push and checks off */
+
+// Pinned before the `Loop:` line work: with the box off, these read as they did.
+test("pin: under today's loopExpect a tasks object of blocked and assumed is accepted, and an unknown key in it is not judged", () => {
+  const today = { review: true, fix: ["warning"], guess: true };
+  assert.deepEqual(loopOutcomeProblems(goodOutcome(), today), []);
+  const extra = goodOutcome();
+  extra.tasks.someOtherKey = ["2.4"];
+  assert.deepEqual(loopOutcomeProblems(extra, today), [], "only blocked and assumed are judged");
+  for (const key of ["blocked", "assumed"]) {
+    const bad = goodOutcome();
+    bad.tasks[key] = "2.4";
+    assert.deepEqual(loopOutcomeProblems(bad, today), [`loopOutcome.tasks.${key} must be an array of task ids like "2.4"`]);
+  }
+});
+
+test("pin: readLoopSetup on a project with no saved entry returns LOOP_DEFAULTS unchanged", () => {
+  const got = inStore((m, { project }) => ({ setup: m.readLoopSetup(project), defaults: m.LOOP_DEFAULTS }), { project: path.join(HOME, "store-project-pin") });
+  assert.deepEqual(got.setup, { ...got.defaults, remembered: false });
+  assert.equal(got.setup.pushChecks, false, "Push and wait for checks is off until the person ticks it");
+});
+
+/* ------------------------------------------------------- tasks left for the app */
+
+const pushStamp = (extra = {}) => ({ review: true, fix: ["warning"], guess: true, pushChecks: true, loopTasks: ["7.3"], ...extra });
+const forLoopOutcome = (ids) => {
+  const o = goodOutcome();
+  o.tasks.forLoop = ids;
+  return o;
+};
+
+test("loopExpect: pushChecks and loopTasks are optional, and each bad one is refused naming it", () => {
+  for (const stamp of [pushStamp(), pushStamp({ loopTasks: [] }), expectSmart({ pushChecks: false }), expectSmart({ pushChecks: true })]) {
+    assert.deepEqual(tryPatch(loopState(), { loopExpect: stamp }).problems, [], JSON.stringify(stamp));
+  }
+  const cases = [
+    [pushStamp({ pushChecks: "yes" }), /loopExpect\.pushChecks must be true or false/],
+    [pushStamp({ loopTasks: "7.3" }), /loopExpect\.loopTasks must be an array of task ids/],
+    [pushStamp({ loopTasks: ["7"] }), /loopExpect\.loopTasks must be an array of task ids/],
+    [expectSmart({ loopTasks: ["7.3"] }), /loopExpect\.loopTasks is only accepted with pushChecks true/],
+    [pushStamp({ pushChecks: false }), /loopExpect\.loopTasks is only accepted with pushChecks true/],
+  ];
+  for (const [stamp, message] of cases) assert.match(tryPatch(loopState(), { loopExpect: stamp }).problems.join("\n"), message, JSON.stringify(stamp));
+});
+
+test("loopOutcome: tasks.forLoop is accepted under the pushChecks stamp for ids that carry a Loop: line", () => {
+  const state = withExpect(pushStamp());
+  assert.deepEqual(tryPatch(state, { loopOutcome: forLoopOutcome(["7.3"]) }).problems, []);
+  assert.deepEqual(tryPatch(state, { loopOutcome: forLoopOutcome([]) }).problems, []);
+  assert.match(tryPatch(state, { loopOutcome: forLoopOutcome("7.3") }).problems.join("\n"), /loopOutcome\.tasks\.forLoop must be an array of task ids/);
+});
+
+test("loopOutcome: tasks.forLoop is refused without the stamp and for an id that is not in loopTasks", () => {
+  const refusal = /loopOutcome\.tasks\.forLoop needs Push and wait for checks on and a `Loop:` line/;
+  for (const state of [loopState(), withExpect(expectSmart()), withExpect(pushStamp({ loopTasks: undefined }))]) {
+    assert.match(tryPatch(state, { loopOutcome: forLoopOutcome(["7.3"]) }).problems.join("\n"), refusal);
+  }
+  assert.match(tryPatch(withExpect(pushStamp()), { loopOutcome: forLoopOutcome(["7.3", "7.4"]) }).problems.join("\n"), refusal);
+  const failed = forLoopOutcome(["7.3"]);
+  Object.assign(failed, { result: "failed", reason: "tests" });
+  assert.match(tryPatch(loopState(), { loopOutcome: failed }).problems.join("\n"), refusal, "a failed report is held to it too");
+});
+
+/* ------------------------------------------- Push and wait for checks */
+
+test("loop-setup: Push and wait for checks reads its defaults on an older entry and round-trips", () => {
+  fs.rmSync(LOOP_SETUP_PATH, { force: true });
+  const got = inStore(
+    async (m, { project, workspace }) => {
+      const fs = await import("node:fs");
+      const { foldKey } = await import(workspace);
+      const { pushChecks, checksMinutes, ...legacy } = { ...m.LOOP_DEFAULTS, fix: ["warning"], saved: "2026-01-01T00:00:00.000Z" };
+      fs.writeFileSync(m.LOOP_SETUP_FILE, JSON.stringify({ schema: 1, projects: { [foldKey(project)]: legacy } }));
+      const old = m.readLoopSetup(project);
+      m.saveLoopSetup(project, { ...m.LOOP_DEFAULTS, fix: ["warning"], pushChecks: true, checksMinutes: 240 });
+      const saved = m.readLoopSetup(project);
+      const low = m.saveLoopSetup(project, { ...m.LOOP_DEFAULTS, fix: ["warning"], checksMinutes: 5 }).checksMinutes;
+      return { old, saved, low };
+    },
+    { project: projectA, workspace: WORKSPACE_URL }
+  );
+  assert.deepEqual([got.old.pushChecks, got.old.checksMinutes], [false, 60]);
+  assert.deepEqual([got.saved.pushChecks, got.saved.checksMinutes], [true, 240]);
+  assert.equal(got.low, 5);
+});
+
+test("loop-setup: a bad Push and wait for checks value is refused and named", () => {
+  fs.rmSync(LOOP_SETUP_PATH, { force: true });
+  const cases = [
+    [{ pushChecks: "yes" }, /"pushChecks" must be true or false/],
+    ...[4, 241, 1.5, "60", null].map((checksMinutes) => [{ checksMinutes }, /"checksMinutes" must be a whole number from 5 to 240/]),
+    [{ pushChecks: true, commit: false }, /Push and wait for checks needs Commit each phase/],
+  ];
+  const messages = inStore(
+    (m, { project, list }) =>
+      list.map((change) => {
+        try {
+          m.saveLoopSetup(project, { ...m.LOOP_DEFAULTS, fix: [...m.LOOP_DEFAULTS.fix], ...change });
+          return "saved";
+        } catch (e) {
+          return e.message;
+        }
+      }),
+    { project: projectA, list: cases.map(([change]) => change) }
+  );
+  cases.forEach(([change, expected], i) => assert.match(messages[i], expected, JSON.stringify(change)));
+  assert.equal(fs.existsSync(LOOP_SETUP_PATH), false);
+});
+
+const checkedPhase = (extra) => goodEnd({ phases: [{ n: 1, name: "Setup", commit: "abc1234", unfixed: 0, retries: 0, ...extra }] });
+const RUN_URL = "https://github.com/me/demo/actions/runs/1";
+
+test("loopEnd: a phase may carry its checks and a local-only commit", () => {
+  for (const result of ["green", "red", "canceled", "stopped"]) {
+    assert.deepEqual(tryPatch(loopState(), { loopEnd: checkedPhase({ checks: { result, url: RUN_URL }, localCommit: "def5678" }) }).problems, [], result);
+  }
+});
+
+test("loopEnd: bad checks and a bad local commit are refused, each named", () => {
+  const cases = [
+    [{ checks: "green" }, /phases\[0\]\.checks must be an object \{ result, url \}/],
+    [{ checks: { result: "green", url: RUN_URL, extra: 1 } }, /phases\[0\]\.checks must be an object/],
+    [{ checks: { result: "passed", url: RUN_URL } }, /phases\[0\]\.checks\.result must be one of green, red, canceled, stopped/],
+    [{ checks: { result: "green" } }, /phases\[0\]\.checks\.url must be an https:\/\/ address/],
+    [{ checks: { result: "green", url: "http://example.com/1" } }, /checks\.url must be an https/],
+    [{ checks: { result: "green", url: "javascript:alert(1)" } }, /checks\.url must be an https/],
+    [{ checks: { result: "green", url: "https://example.com/a b" } }, /checks\.url must be an https/],
+    [{ checks: { result: "green", url: `https://e.com/${"x".repeat(500)}` } }, /checks\.url must be an https/],
+    [{ localCommit: "zzz" }, /phases\[0\]\.localCommit must be a short hex hash/],
+    [{ localCommit: null }, /phases\[0\]\.localCommit must be a short hex hash/],
+  ];
+  for (const [extra, expected] of cases) assert.match(tryPatch(loopState(), { loopEnd: checkedPhase(extra) }).problems.join("\n"), expected, JSON.stringify(extra));
 });

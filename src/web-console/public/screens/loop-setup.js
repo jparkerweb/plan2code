@@ -95,6 +95,8 @@ export async function openLoopSetup(spec) {
     notifyParam: setup.notifyParam || DEFAULT_NOTIFY_PARAM,
     notifyPhases: setup.notifyPhases === true,
     phaseStrength: setup.phaseStrength === true,
+    pushChecks: setup.commit !== false && setup.pushChecks === true,
+    checksMinutes: Number.isInteger(setup.checksMinutes) ? setup.checksMinutes : 60,
     // Every spec's picks, as saved; only this spec's key is changed here.
     strengths: setup.strengths && typeof setup.strengths === "object" && !Array.isArray(setup.strengths) ? structuredClone(setup.strengths) : {},
   };
@@ -180,6 +182,12 @@ function close() {
   redraw();
 }
 
+/** Why the branch cannot be pushed, or "": only with Commit each phase and Push and wait for checks both on. */
+function pushBlock(form, facts) {
+  if (!form.commit || !form.pushChecks || !["main", "master", ""].includes(facts.branch)) return "";
+  return `Push and wait for checks never pushes ${facts.branch || "a detached HEAD"}: switch to a feature branch, or untick it.`;
+}
+
 /**
  * Why Start is grayed, or "" when it can go (FR-5), in the spec's order.
  * Exported for the page's unit tests.
@@ -189,6 +197,8 @@ export function startBlock(form, facts, appFacts) {
   if (form.commit && facts.pending !== null && facts.pending > 0) {
     return `Commit each phase needs a clean tree: ${facts.pending} uncommitted ${facts.pending === 1 ? "change" : "changes"}.`;
   }
+  const push = pushBlock(form, facts);
+  if (push) return push;
   if (!appFacts) return "Asking the app...";
   if (appFacts.permissionMode === "checked") return "The loop needs permission checks off. Start a New Session with checks off first.";
   if (appFacts.promptSupport === false) return "This agent cannot be started with a first prompt.";
@@ -559,7 +569,7 @@ function drawBody(pane, s) {
   const lines = el("div", "loop-lines");
   for (const text of [
     "The app builds each remaining phase in a fresh agent session, one after another, while you are away.",
-    "After each phase it checks the work, marks it done and, if you chose, commits it to this branch. It never pushes.",
+    "After each phase it checks the work, marks it done and, if you chose, commits it to this branch. " + (f.pushChecks ? "It pushes only for tasks with a Loop: line." : "It never pushes."),
     "You can watch, play an Activity or stop it at any time from the banner at the top of the window.",
   ]) {
     lines.appendChild(el("p", "loop-line", text));
@@ -648,7 +658,14 @@ function drawBody(pane, s) {
   form.appendChild(retry);
 
   const commit = field("Commit");
-  commit.appendChild(toggle("loop-commit", "Commit each phase to the current branch", f.commit, (v) => ((f.commit = v), redo())));
+  commit.appendChild(
+    toggle("loop-commit", "Commit each phase to the current branch", f.commit, (v) => {
+      f.commit = v;
+      if (!v) f.pushChecks = false;
+      redo();
+    })
+  );
+  pushParts(commit, f, redo);
   form.appendChild(commit);
 
   pane.appendChild(form);
@@ -661,7 +678,7 @@ function drawBody(pane, s) {
     const why = el("p", "loop-why", block);
     why.setAttribute("role", "status");
     foot.appendChild(why);
-    if (f.commit && s.facts.pending > 0) foot.appendChild(gitButton());
+    if ((f.commit && s.facts.pending > 0) || block === pushBlock(f, s.facts)) foot.appendChild(gitButton());
   }
   if (s.problems.length) {
     const bad = el("ul", "loop-problems");
@@ -679,6 +696,35 @@ function drawBody(pane, s) {
   start.addEventListener("click", () => startLoop(s));
   foot.appendChild(start);
   pane.appendChild(foot);
+}
+
+/** "Push and wait for checks" under Commit each phase, grayed without it, with the wait only while ticked. */
+function pushParts(box, f, redo) {
+  const sw = toggle("loop-push-checks", "Push and wait for checks", f.commit && f.pushChecks, (v) => ((f.pushChecks = v), redo()));
+  if (!f.commit) {
+    sw.classList.add("is-gray");
+    sw.querySelector("input").disabled = true;
+  }
+  box.appendChild(sw);
+  const hint = f.commit
+    ? "For tasks with a Loop: line: push this branch, start the workflow the task names, wait for the checks, note the run in the phase's Notes and tick the task. Never main, never a force push."
+    : "Needs Commit each phase: there is no phase commit to push.";
+  box.appendChild(el("p", "loop-hint", hint));
+  if (!f.commit || !f.pushChecks) return;
+  const wait = el("label", "loop-number");
+  wait.appendChild(el("span", null, "Wait for checks up to"));
+  const input = el("input", "is-compact loop-text loop-narrow");
+  input.type = "number";
+  input.id = "loop-checks-minutes";
+  input.min = "5";
+  input.max = "240";
+  input.step = "1";
+  input.value = String(f.checksMinutes);
+  input.addEventListener("input", () => {
+    f.checksMinutes = Number(input.value);
+  });
+  wait.append(input, el("span", null, "minutes"));
+  box.appendChild(wait);
 }
 
 function gitButton() {
@@ -718,6 +764,8 @@ function roundsField(f) {
 /** The form as the console saves it (exported for the page tests). */
 export function setupBody(f, s) {
   const body = { ...f, quickCheck: f.quickCheck.trim(), notifyUrl: f.notifyUrl.trim(), notifyParam: f.notifyParam.trim() || DEFAULT_NOTIFY_PARAM };
+  // The wait field is hidden with the box off: a bad number left in it must not refuse the save.
+  if (!f.pushChecks && !(Number.isInteger(f.checksMinutes) && f.checksMinutes >= 5 && f.checksMinutes <= 240)) body.checksMinutes = 60;
   // Only this spec's key changes: its rows that are not Match my session. With the
   // toggle off, or an agent with nothing mapped, the saved picks stay as they are
   // but the loop is told nothing about strengths (NFR-3).

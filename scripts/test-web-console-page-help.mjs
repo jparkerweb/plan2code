@@ -911,3 +911,20 @@ test("with a filter typed the topic list stays reachable by keyboard, and a clos
   assert.equal(await s.page.locator("#help-tabs [role=tab]:not([hidden])").count(), HELP_TABS.length, "every topic is back");
   assert.equal(await focusedId(s), "help-tab-" + HELP_TABS[0].id, "focus lands on the topic Help opened on");
 });
+
+test("the loop topic explains pushing and checks with both Loop examples, and the Review Loop still never pushes", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openHelp(s);
+  // textContent, so the check reads a panel whether or not its tab is showing.
+  const text = async (id) => (await s.page.locator(`#help-panels [data-tab="${id}"]`).textContent()).replace(/\s+/g, " ");
+  const loop = await text("loop");
+  assert.match(loop, /Pushing and checks/);
+  assert.match(loop, /It pushes only with Push and wait for checks on\./);
+  assert.match(loop, /for 5 minutes/);
+  // Each bullet's own code: the first example is also the start of the second.
+  const codes = await s.page.locator('#help-panels [data-tab="loop"] code').allTextContents();
+  for (const line of ["- Loop: push and check", "- Loop: push and check, start app.yml, jobs: app"]) assert.ok(codes.includes(line), line);
+  assert.match(loop, /indented by two spaces/);
+  assert.match(await text("review-loop"), /It never pushes\./);
+});

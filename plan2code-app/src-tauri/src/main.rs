@@ -74,6 +74,9 @@ struct AppState {
     // kept after the running record is gone so Resume, Fix together with an agent and
     // Finalize still work. Memory only.
     last_loop: Mutex<Option<LastLoop>>,
+    // The branch the last loop started to push with Push and wait for checks
+    // on: a Resume that would push another one shows the Start confirm.
+    confirmed_push: Mutex<Option<String>>,
     // The version this app was running before an "Update and restart" brought it up: read
     // from app.json once at launch (and cleared there), for the page to say "Updated to vX".
     updated_from: Option<String>,
@@ -729,7 +732,7 @@ fn spawn_restart(plan: &RestartPlan) -> Result<(), String> {
 fn ask_in_window(
     app: &tauri::AppHandle,
     build: impl FnOnce(String) -> ui_confirm::ConfirmRequest,
-) -> Option<bool> {
+) -> Option<ui_confirm::Answer> {
     let state = app.state::<AppState>();
     if !state.confirm_ready.load(Ordering::SeqCst) || app.get_webview_window("main").is_none() {
         return None;
@@ -740,17 +743,19 @@ fn ask_in_window(
         state.confirms.forget(&id);
         return None;
     }
-    let yes = ui_confirm::wait_for(&rx, ui_confirm::ANSWER_TIMEOUT);
+    let answer = ui_confirm::wait_for(&rx, ui_confirm::ANSWER_TIMEOUT);
     state.confirms.forget(&id);
     // Whatever the page still shows for this request goes away with it.
     let _ = app.emit("confirm-cancel", &id);
-    Some(yes)
+    Some(answer)
 }
 
 // The modal's answer, by the id the request carried. A stale or invented id changes nothing.
 #[tauri::command]
-fn confirm_answer(state: State<'_, AppState>, id: String, yes: bool) {
-    state.confirms.answer(&id, yes);
+fn confirm_answer(state: State<'_, AppState>, id: String, answer: String) {
+    state
+        .confirms
+        .answer(&id, ui_confirm::Answer::from_word(&answer));
 }
 
 // The page is listening for `confirm-request` from now on.
@@ -840,8 +845,8 @@ fn confirm_quit(app: &tauri::AppHandle) {
                     &prompt.stay,
                 )
             });
-            if let Some(quit) = asked {
-                if quit {
+            if let Some(answer) = asked {
+                if answer == ui_confirm::Answer::Yes {
                     quit_app(&app);
                 }
                 return;
@@ -1800,6 +1805,18 @@ async fn xsi_busy_off_thread(project: &Path) -> Option<String> {
         .flatten()
 }
 
+// The Start check, off the async thread: it runs the host's tool.
+async fn start_check(
+    record: loop_driver::RunningRecord,
+) -> Result<(loop_driver::RunningRecord, Option<loop_driver::Preflight>), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pre = loop_driver::preflight(&record);
+        (record, pre)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 // Starts a loop on `spec`: checks, the app's own confirm, then the first phase.
 // Async so the confirm's blocking dialog never waits on the main thread. The
 // setup comes from `loop-setup.json`, never from the page's message. With
@@ -1852,12 +1869,24 @@ async fn start_loop(
     )?;
     let check = record.setup.quick_check.clone();
     let notify = loop_driver::confirmed_notify(&record.setup);
+    // With Push and wait for checks on, the host's tool is tried first.
+    let (mut record, mut pre) = start_check(record).await?;
     // A Resume that rebuilds a phase or takes uncommitted files into its commit
-    // is asked again: the confirm is where the person is told.
+    // is asked again: the confirm is where the person is told. So is one that
+    // would push for the first time, or whose Start check fails.
     let unchanged = skip_confirm_if_same
         && record.rebuilt.is_empty()
         && record.resumed_files.is_none()
         && !loop_driver::commits_to_trunk(&record)
+        && !loop_driver::push_needs_confirm(
+            &record,
+            pre.as_ref(),
+            state
+                .confirmed_push
+                .lock()
+                .map_err(|e| e.to_string())?
+                .as_deref(),
+        )
         && state
             .last_loop
             .lock()
@@ -1872,50 +1901,81 @@ async fn start_loop(
     if !unchanged {
         // XSI running on this project adds one line; otherwise the confirm is as it was.
         let busy = xsi_busy_off_thread(&project).await;
-        // The shell's modal: the quick check in a code block, the trunk warning as a callout.
-        let mut lines = loop_driver::confirm_lines(&record);
-        if let Some(step) = &busy {
-            lines.push(ui_confirm::ConfirmLine::text(xsi_busy::notice_line(step)));
-        }
-        let asker = app.clone();
-        let asked = tauri::async_runtime::spawn_blocking(move || {
-            ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
-                id,
-                title: "Start the Implementation Loop?".to_string(),
-                lines,
-                primary: "Start".to_string(),
-                cancel: "Cancel".to_string(),
-                danger: false,
-                safe_first: true,
+        let notice = busy.as_ref().map(|step| xsi_busy::notice_line(step));
+        loop {
+            let asker = app.clone();
+            let (asked_record, asked_pre, asked_notice) =
+                (record.clone(), pre.clone(), notice.clone());
+            // Off the async thread: the lines run git, and the modal blocks.
+            let (answer, text) = tauri::async_runtime::spawn_blocking(move || {
+                // The shell's modal: the quick check in a code block, the trunk warning as a callout.
+                let mut lines = loop_driver::confirm_lines_with(&asked_record, asked_pre.as_ref());
+                if let Some(notice) = &asked_notice {
+                    lines.push(ui_confirm::ConfirmLine::text(notice.clone()));
+                }
+                let (primary, secondary) = loop_driver::start_buttons(asked_pre.as_ref());
+                let answer = ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
+                    id,
+                    title: "Start the Implementation Loop?".to_string(),
+                    lines,
+                    primary: primary.to_string(),
+                    secondary: secondary.map(str::to_string),
+                    cancel: "Cancel".to_string(),
+                    danger: false,
+                    safe_first: true,
+                });
+                // The page cannot show it: the OS box, with the same words as one paragraph.
+                let text = answer.is_none().then(|| {
+                    let mut text =
+                        loop_driver::confirm_text_with(&asked_record, asked_pre.as_ref());
+                    if let Some(notice) = &asked_notice {
+                        text.push(' ');
+                        text.push_str(notice);
+                    }
+                    text
+                });
+                (answer, text)
             })
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        let go = match asked {
-            Some(go) => go,
-            // The page cannot show it: the OS box, with the same words as one paragraph.
-            None => app
-                .dialog()
-                .message(match &busy {
-                    Some(step) => format!(
-                        "{} {}",
-                        loop_driver::confirm_text(&record),
-                        xsi_busy::notice_line(step)
-                    ),
-                    None => loop_driver::confirm_text(&record),
-                })
-                .title("Implementation Loop")
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Start".to_string(),
-                    "Cancel".to_string(),
-                ))
-                .blocking_show(),
-        };
-        if !go {
-            return Ok(false);
+            .await
+            .map_err(|e| e.to_string())?;
+            let answer = match answer {
+                Some(answer) => answer,
+                None => {
+                    // Two buttons only: a failed check offers no Check again here.
+                    let (primary, _) = loop_driver::start_buttons(pre.as_ref());
+                    let go = app
+                        .dialog()
+                        .message(text.unwrap_or_default())
+                        .title("Implementation Loop")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            primary.to_string(),
+                            "Cancel".to_string(),
+                        ))
+                        .blocking_show();
+                    if go {
+                        ui_confirm::Answer::Yes
+                    } else {
+                        ui_confirm::Answer::No
+                    }
+                }
+            };
+            match answer {
+                ui_confirm::Answer::No => return Ok(false),
+                ui_confirm::Answer::Secondary => {
+                    (record, pre) = start_check(record).await?;
+                }
+                ui_confirm::Answer::Yes => {
+                    if pre.as_ref().is_some_and(|p| !p.ok) {
+                        loop_driver::start_without_checks(&mut record);
+                    }
+                    break;
+                }
+            }
         }
     }
+    *state.confirmed_push.lock().map_err(|e| e.to_string())? =
+        record.branch.clone().filter(|_| record.setup.push_checks);
     loop_driver::reopen_rebuilt(&record)?;
     loop_driver::begin(
         &state.loop_run,
@@ -2096,6 +2156,7 @@ async fn review_loop_start(
                 title: "Start the Review Loop?".to_string(),
                 lines,
                 primary: "Start".to_string(),
+                secondary: None,
                 cancel: "Cancel".to_string(),
                 danger: false,
                 safe_first: true,
@@ -2104,7 +2165,7 @@ async fn review_loop_start(
         .await
         .map_err(|e| e.to_string())?;
         let go = match asked {
-            Some(go) => go,
+            Some(answer) => answer == ui_confirm::Answer::Yes,
             None => app
                 .dialog()
                 .message(line)
@@ -2287,9 +2348,9 @@ fn last_loop(state: &AppState) -> Result<LastLoop, String> {
 // spec's marks afresh; the Start dialog is skipped only while the quick check
 // is the one the person last confirmed.
 #[tauri::command]
-async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let last = last_loop(&state)?;
-    start_loop(&app, &state, last.spec, true).await.map(|_| ())
+    start_loop(&app, &state, last.spec, true).await
 }
 
 // Fix together with an agent: an ordinary Implement session on the stopped phase, with no

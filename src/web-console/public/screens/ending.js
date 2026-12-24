@@ -256,6 +256,18 @@ function loopEndKey(end) {
   return `${end.kind}|${end.line}|${end.reason || ""}`;
 }
 
+/** A phase's checks as a link to the run; blank for a phase without them. The page's own link handler opens it from the app. */
+function checksCell(checks) {
+  const cell = el("td");
+  if (!checks) return cell;
+  const a = el("a", null, checks.result);
+  a.href = checks.url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  cell.appendChild(a);
+  return cell;
+}
+
 /**
  * How the Implementation Loop ended, drawn from the app's `loopEnd`: a stop
  * (why, what was committed, what is left uncommitted, what can be done next) or
@@ -305,6 +317,8 @@ export function renderLoopEnd(end) {
     const table = el("table", "loop-end-phases");
     const head = el("tr");
     const cols = finished ? ["Phase", "Commit", "Fixed", "Not fixed", "Left open", "Assumed", "Other decisions", "Retries"] : ["Phase", "Commit"];
+    const checked = phases.some((ph) => ph.checks);
+    if (checked) cols.push("Checks");
     for (const c of cols) head.appendChild(el("th", null, c));
     table.appendChild(head);
     for (const ph of phases) {
@@ -319,9 +333,13 @@ export function renderLoopEnd(end) {
           row.appendChild(el("td", null, String(count ?? 0)));
         }
       }
+      if (checked) row.appendChild(checksCell(ph.checks));
       table.appendChild(row);
     }
     record.push(table);
+    // The last one only: a later phase's push takes an earlier spec commit with it.
+    const local = phases.map((ph) => ph.localCommit).filter(Boolean).pop();
+    if (local) record.push(el("p", "loop-line loop-local-commit", `The spec commit ${shortHash(local)} is on this computer only: it goes up with your next push.`));
   }
   if (files.length) {
     record.push(el("h3", null, "Uncommitted in this phase"));
@@ -359,7 +377,7 @@ export function renderLoopEnd(end) {
   // Ask) for the page to move on; only an error frees the buttons again.
   const busyKey = LOOP_BUTTONS.map(([k, message]) => {
     const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.started !== false && page.loopAction.kind === "loop-" + k + "-result";
     return waiting || started ? k : null;
   }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {

@@ -28,6 +28,7 @@ Which checks cover which files, read by PR Prep and Test (`test-map.mjs read` ch
 | App smoke scripts | `plan2code-app/scripts/smoke-*.mjs` | `node scripts/node-test.mjs scripts/test-app-smoke-agent.mjs scripts/test-app-smoke-frame.mjs` | no |
 | XSI installer | `src/installer/xsi.js`, `scripts/test-install-xsi.mjs` | `node --test scripts/test-install-xsi.mjs` | no |
 | XSI window | `plan2code-app/xsi/ui/**`, `plan2code-app/xsi/scripts/theme.mjs`, `plan2code-app/xsi/scripts/vendor.mjs`, `src/web-console/public/diff-parse.js`, `src/web-console/public/diff-view.js`, `scripts/test-xsi-window-*.mjs` | `node scripts/node-test.mjs scripts/test-xsi-window-setup.mjs scripts/test-xsi-window-runs.mjs` | no |
+| Loop push and wait | `plan2code-app/src-tauri/src/hosts.rs`, `plan2code-app/src-tauri/src/loop_line.rs`, `plan2code-app/src-tauri/src/loop_checks.rs`, `plan2code-app/fake-host/**`, `src/launcher/hosts.json` | `cd plan2code-app && cargo test -p plan2code-app --lib -- hosts loop_checks loop_line push_and_wait start_check` | no |
 | XSI | `plan2code-app/xsi/**` | `cd plan2code-app && cargo test -p plan2code-xsi` | no |
 | Desktop app | `plan2code-app/**` | `cd plan2code-app && cargo test` | no |
 | Metrics | `plan2code-metrics/**` | `cd plan2code-metrics && npm test` | no |

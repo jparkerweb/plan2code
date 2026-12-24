@@ -1709,6 +1709,7 @@ const relativePath = (f) =>
   typeof f === "string" && f.length > 0 && !/[\r\n]/.test(f) && !path.isAbsolute(f) && !/^[A-Za-z]:/.test(f) && !f.replaceAll("\\", "/").split("/").includes("..");
 const isNonNegInt = (n) => Number.isInteger(n) && n >= 0;
 const isPosInt = (n) => Number.isInteger(n) && n > 0;
+const CHECK_RESULTS = ["green", "red", "canceled", "stopped"];
 // One line of 1..max characters.
 const oneLine = (s, max) => typeof s === "string" && s.length >= 1 && s.length <= max && !/[\r\n]/.test(s);
 
@@ -1724,6 +1725,15 @@ export function loopExpectProblems(e) {
     p.push(`loopExpect.fix must be "smart" or an array of ${LOOP_LEVELS.join(", ")}`);
   }
   if (typeof e.guess !== "boolean") p.push("loopExpect.guess must be true or false");
+  // Stamped only when Push and wait for checks is on; `loopTasks` are the ids
+  // of the phase's tasks that carry a `Loop:` line.
+  if (e.pushChecks !== undefined && typeof e.pushChecks !== "boolean") p.push("loopExpect.pushChecks must be true or false when present");
+  if (e.loopTasks !== undefined) {
+    if (!Array.isArray(e.loopTasks) || !e.loopTasks.every((t) => typeof t === "string" && TASK_ID.test(t))) {
+      p.push('loopExpect.loopTasks must be an array of task ids like "2.4"');
+    }
+    if (e.pushChecks !== true) p.push("loopExpect.loopTasks is only accepted with pushChecks true");
+  }
   return p;
 }
 
@@ -1820,6 +1830,15 @@ export function loopOutcomeProblems(o, expect) {
       const list = o.tasks[key];
       if (!Array.isArray(list) || !list.every((t) => typeof t === "string" && TASK_ID.test(t))) {
         bad(`tasks.${key}`, 'must be an array of task ids like "2.4"');
+      }
+    }
+    // The tasks left open for the app to do after the commit.
+    const forLoop = o.tasks.forLoop;
+    if (forLoop !== undefined) {
+      if (!Array.isArray(forLoop) || !forLoop.every((t) => typeof t === "string" && TASK_ID.test(t))) {
+        bad("tasks.forLoop", 'must be an array of task ids like "2.4"');
+      } else if (expect?.pushChecks !== true || !forLoop.every((t) => Array.isArray(expect.loopTasks) && expect.loopTasks.includes(t))) {
+        bad("tasks.forLoop", "needs Push and wait for checks on and a `Loop:` line under each task listed");
       }
     }
   }
@@ -2208,6 +2227,15 @@ export function loopEndProblems(e, state) {
       for (const key of ["fixed", "skipped", "left", "assumed", "decisions"]) {
         if (ph[key] !== undefined && !isNonNegInt(ph[key])) bad(`phases[${i}].${key}`, "must be a non-negative integer when present");
       }
+      if (ph.checks !== undefined) {
+        const c = ph.checks;
+        if (!isPlainObject(c) || Object.keys(c).some((k) => k !== "result" && k !== "url")) bad(`phases[${i}].checks`, "must be an object { result, url }");
+        else {
+          if (!CHECK_RESULTS.includes(c.result)) bad(`phases[${i}].checks.result`, `must be one of ${CHECK_RESULTS.join(", ")}`);
+          if (!(oneLine(c.url, 500) && /^https:\/\/[^\s/]\S*$/.test(c.url))) bad(`phases[${i}].checks.url`, "must be an https:// address of at most 500 characters");
+        }
+      }
+      if (ph.localCommit !== undefined && !(typeof ph.localCommit === "string" && /^[0-9a-f]{4,40}$/i.test(ph.localCommit))) bad(`phases[${i}].localCommit`, "must be a short hex hash");
     });
   }
   if (!Array.isArray(e.uncommitted) || !e.uncommitted.every(relativePath)) {

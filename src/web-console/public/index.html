@@ -2613,7 +2613,7 @@
           <li>
             It runs on its own, one <strong>fresh agent session per phase</strong>,
             and, when you leave commits on, <strong>commits each phase locally</strong> to the
-            branch you are on. It never pushes.
+            branch you are on. It pushes only with <strong>Push and wait for checks</strong> on.
           </li>
           <li>
             Review fixes are chosen with <strong>Smart pick</strong> by a fresh agent
@@ -2713,6 +2713,39 @@
           <code>specs/&lt;feature&gt;/LOOP-SUMMARY-&lt;date&gt;.md</code>. After a
           stop, the stop screen shows the report so far.
         </p>
+        <h4>Pushing and checks</h4>
+        <p>
+          Tick <strong>Push and wait for checks</strong> in the setup (it is off, and needs
+          <strong>Commit each phase</strong>). A task with a <code>Loop:</code> line is then
+          done by the app after the phase's commit: it pushes this branch, starts the
+          workflow the task names, waits for the checks, notes the run in the phase's Notes
+          and ticks the task. It never pushes main and never forces a push. On GitHub it
+          uses <code>gh</code>.
+        </p>
+        <ul>
+          <li>
+            <strong>Wait for checks up to</strong> limits each wait (60 minutes). It looks
+            for a started run, or a pull request's first checks, for 5 minutes.
+          </li>
+          <li>
+            A <strong>red</strong> or <strong>canceled</strong> run stops the loop and
+            recommends <strong>Fix together with an agent</strong>.
+          </li>
+          <li>
+            A <strong>timeout</strong> or a <strong>tool problem</strong> (also a missing
+            run, two matching runs or no checks) stops it and recommends
+            <strong>Continue building</strong>.
+          </li>
+          <li>
+            After a stop that came after the push, <strong>Continue building</strong> goes back
+            to the wait. Before the push, it starts the phase's agent again.
+          </li>
+        </ul>
+        <p>Put the line directly under the task line in the phase file, indented by two spaces:</p>
+        <ul>
+          <li><code>- Loop: push and check</code>: push, then wait on the pull request's checks.</li>
+          <li><code>- Loop: push and check, start app.yml, jobs: app</code>: push, start <code>app.yml</code> by hand, and only the <code>app</code> job must be green.</li>
+        </ul>
       </section>
 
       <section class="help-panel" data-tab="review-loop">

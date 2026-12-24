@@ -7,9 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
 import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
-import { MODELS_DIR } from "./web-console-test-helpers.mjs";
+import { ENV, MODELS_DIR, until } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -435,6 +436,18 @@ test("after Continue building replaces the Ask agent, the same stop again offers
     page.loopAction = null;
     return { asked, again, told: window.__told.map((x) => x.plan2code) };
   }, HARD_STOP);
+  const canceled = await s.page.evaluate(async (end) => {
+    const m = await import(new URL("screens/ending.js", document.baseURI).href);
+    const { page } = await import(new URL("state.js", document.baseURI).href);
+    const buttons = () => [...m.renderLoopEnd(end).querySelectorAll(".loop-end-choice button")];
+    const at = buttons().findIndex((b) => b.textContent === "Continue building");
+    buttons()[at].click();
+    page.loopAction = { kind: "loop-resume-result", ok: true, started: false, error: null };
+    const b = buttons()[at];
+    page.loopAction = null;
+    return { disabled: b.disabled, label: b.textContent };
+  }, { ...HARD_STOP, line: "Phase 3 stopped before a canceled Start check" });
+  assert.deepEqual(canceled, { disabled: false, label: "Continue building" }, "a canceled Start check frees the button");
   assert.equal(seen.asked, "Open the Ask tab");
   assert.equal(seen.again, "Ask a question", "no Ask agent is left to open");
   assert.deepEqual(seen.told, ["loop-ask", "loop-resume"]);
@@ -1015,4 +1028,150 @@ test("Review rounds per phase shows under Review, is off with Review off, and go
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   const reread = await s.page.evaluate(async () => (await fetch("/loop-setup")).json());
   assert.equal(reread.reviewRounds, 4, "remembered with the rest of the setup");
+});
+
+// Pinned before the `Loop:` line work: with no saved setup the screens read as
+// they did.
+test("pin: a setup with nothing saved commits, leaves Push and wait for checks off, and the end screens keep their columns", async (t) => {
+  const s = await openSetup(t);
+  const pane = s.page.locator(".loop-setup");
+  const commit = pane.locator(".loop-field", { has: s.page.locator(".loop-label", { hasText: /^Commit$/ }) });
+  const toggles = commit.locator('input[type="checkbox"]');
+  assert.deepEqual(await toggles.evaluateAll((els) => els.map((el) => el.id)), ["loop-commit", "loop-push-checks"]);
+  assert.deepEqual(await commit.locator("label").allTextContents(), ["Commit each phase to the current branch", "Push and wait for checks"]);
+  assert.equal(await s.page.locator("#loop-push-checks").isChecked(), false);
+  assert.equal(await s.page.locator("#loop-checks-minutes").count(), 0, "no wait field while the box is off");
+
+  const heads = await s.page.evaluate(async () => {
+    const m = await import(new URL("screens/ending.js", document.baseURI).href);
+    const head = (kind, can) => {
+      const card = m.renderLoopEnd({ kind, line: "Phase 2", phases: [{ n: 2, name: "API", commit: "abc1234" }], uncommitted: [], can });
+      return [...card.querySelectorAll("th")].map((c) => c.textContent);
+    };
+    return { stopped: head("stopped", ["resume", "dashboard"]), finished: head("finished", ["finalize", "dashboard"]) };
+  });
+  assert.deepEqual(heads.stopped, ["Phase", "Commit"]);
+  assert.deepEqual(heads.finished, ["Phase", "Commit", "Fixed", "Not fixed", "Left open", "Assumed", "Other decisions", "Retries"]);
+});
+
+/* ------------------------------------------- Push and wait for checks */
+
+const PUSH_HINT = "For tasks with a Loop: line: push this branch, start the workflow the task names, wait for the checks, note the run in the phase's Notes and tick the task. Never main, never a force push.";
+const commitField = (s) => s.page.locator(".loop-field", { has: s.page.locator(".loop-label", { hasText: /^Commit$/ }) });
+const setFacts = (s, facts) =>
+  s.page.evaluate(async (facts) => {
+    const { page } = await import(new URL("state.js", document.baseURI).href);
+    Object.assign(page.loopSetup.facts, facts);
+  }, facts);
+
+test("Push and wait for checks sits under Commit each phase, shows its wait only while ticked and grays without commits", async (t) => {
+  const s = await openSetup(t);
+  const field = commitField(s);
+  const box = s.page.locator("#loop-push-checks");
+  const wait = s.page.locator("#loop-checks-minutes");
+  const intro = s.page.locator(".loop-line").nth(1);
+  assert.deepEqual(await field.locator('input[type="checkbox"]').evaluateAll((all) => all.map((i) => [i.id, i.checked])), [["loop-commit", true], ["loop-push-checks", false]]);
+  assert.equal(await textOf(field.locator(".loop-hint")), PUSH_HINT);
+  assert.equal(await wait.count(), 0);
+  assert.equal(await textOf(intro), "After each phase it checks the work, marks it done and, if you chose, commits it to this branch. It never pushes.");
+
+  await box.check();
+  assert.equal(await wait.inputValue(), "60");
+  assert.deepEqual([await wait.getAttribute("min"), await wait.getAttribute("max")], ["5", "240"]);
+  assert.match(await textOf(field.locator("label.loop-number")), /Wait for checks up to\s*minutes/);
+  assert.equal(await textOf(intro), "After each phase it checks the work, marks it done and, if you chose, commits it to this branch. It pushes only for tasks with a Loop: line.");
+
+  await s.page.locator("#loop-commit").uncheck();
+  assert.equal(await box.isDisabled(), true);
+  assert.equal(await box.isChecked(), false);
+  assert.match(await field.locator("label", { hasText: "Push and wait" }).getAttribute("class"), /is-gray/);
+  assert.equal(await textOf(field.locator(".loop-hint")), "Needs Commit each phase: there is no phase commit to push.");
+  assert.equal(await wait.count(), 0);
+
+  await s.page.locator("#loop-commit").check();
+  assert.equal(await box.isChecked(), false, "turning commits off unticked it for good");
+});
+
+test("Start grays on main, master or a detached HEAD with the box ticked, beside the Git board button", async (t) => {
+  const s = await openSetup(t);
+  const why = s.page.locator(".loop-start .loop-why");
+  const git = s.page.locator(".loop-start").getByRole("button", { name: "Open the Git board" });
+  for (const [branch, name] of [["main", "main"], ["master", "master"], ["", "a detached HEAD"]]) {
+    await setFacts(s, { branch, pending: 0 });
+    const box = s.page.locator("#loop-push-checks");
+    await box.uncheck();
+    await box.check();
+    assert.equal(await textOf(why), `Push and wait for checks never pushes ${name}: switch to a feature branch, or untick it.`);
+    assert.equal(await s.page.locator("#loop-start").isDisabled(), true);
+    assert.equal(await git.isVisible(), true);
+    await box.uncheck();
+    assert.doesNotMatch(await textOf(s.page.locator(".loop-start")), /never pushes/);
+  }
+  await setFacts(s, { branch: "feature/x" });
+  await s.page.locator("#loop-push-checks").check();
+  assert.doesNotMatch(await textOf(s.page.locator(".loop-start")), /never pushes/);
+  assert.equal(await git.count(), 0);
+});
+
+test("Start saves the box and the wait, and the stored entry reads them back", async (t) => {
+  const s = await openSetup(t);
+  const answer = await frameInFakeApp(s);
+  await answer({ plan2code: "loop-facts", facts: { permissionMode: "skip", promptSupport: true } });
+  await setFacts(s, { branch: "feature/x", pending: 0 });
+  await s.page.locator("#loop-push-checks").check();
+  await s.page.locator("#loop-checks-minutes").fill("90");
+  await s.page.locator("#loop-start").click();
+  await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "loop-start"));
+  const code = `const m = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, "src", "web-console", "loop-setup.mjs")).href)}); console.log(JSON.stringify(m.readLoopSetup(${JSON.stringify(s.project)})));`;
+  const res = spawnSync(process.execPath, ["--input-type=module", "-e", code], { env: ENV, encoding: "utf8", cwd: ROOT });
+  assert.equal(res.status, 0, res.stderr);
+  const stored = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.deepEqual([stored.remembered, stored.pushChecks, stored.checksMinutes], [true, true, 90]);
+});
+
+const RUN_URL = "https://github.com/me/demo/actions/runs/7";
+const CHECKED_END = {
+  line: "Phase 2",
+  phases: [
+    { n: 1, name: "API", commit: "abc1234", unfixed: 0, retries: 0 },
+    { n: 2, name: "App", commit: "bcd2345", unfixed: 0, retries: 0, checks: { result: "green", url: RUN_URL }, localCommit: "def5678" },
+    { n: 3, name: "Docs", commit: null, unfixed: 0, retries: 0, checks: { result: "red", url: RUN_URL + "8" } },
+  ],
+  uncommitted: [],
+};
+
+test("both end screens link each phase's checks, leave a phase without them blank and name the local commit", async (t) => {
+  const s = await openSetup(t);
+  await frameInFakeApp(s);
+  const opened = [];
+  await s.page.route(/\/open-link/, async (route) => {
+    opened.push(route.request().postDataJSON().url);
+    await route.fulfill({ json: { ok: true } });
+  });
+  for (const [kind, can] of [["stopped", ["resume", "dashboard"]], ["finished", ["finalize", "dashboard"]]]) {
+    const seen = await s.page.evaluate(async (end) => {
+      const m = await import(new URL("screens/ending.js", document.baseURI).href);
+      const card = m.renderLoopEnd(end);
+      document.querySelectorAll("#checks-probe").forEach((n) => n.remove());
+      card.id = "checks-probe";
+      document.body.prepend(card);
+      return {
+        head: [...card.querySelectorAll("th")].map((c) => c.textContent),
+        cells: [...card.querySelectorAll("tr")].slice(1).map((r) => r.lastElementChild.textContent),
+        links: [...card.querySelectorAll("td a")].map((a) => [a.textContent, a.href]),
+        local: card.querySelector(".loop-local-commit")?.textContent ?? null,
+        inDetails: Boolean(card.querySelector("details .loop-local-commit")),
+      };
+    }, { ...CHECKED_END, kind, can });
+    assert.equal(seen.head.at(-1), "Checks", kind);
+    assert.deepEqual(seen.cells, ["", "green", "red"], kind);
+    assert.deepEqual(seen.links, [["green", RUN_URL], ["red", RUN_URL + "8"]], kind);
+    assert.equal(seen.local, "The spec commit def5678 is on this computer only: it goes up with your next push.");
+    assert.equal(seen.inDetails, kind === "stopped");
+  }
+  const sent = s.page.waitForRequest(/\/open-link/);
+  await s.page.locator("#checks-probe td a").first().click();
+  await sent;
+  await until(() => opened.length > 0);
+  assert.deepEqual(opened, [RUN_URL]);
 });

@@ -23,6 +23,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Init Update** now sorts the notes your AI agents keep about a project on your machine. One card shows each note with a suggested place and why, then moves it into `AGENTS.md`, `.agents-docs/` or a personal file that stays out of git, leaves it or deletes it. You approve the whole change once, and every notes file it changes is backed up first.
 - **Softer rules**: `AGENTS.md` now says to word a rule as a suggestion with its reason unless breaking it does real damage, and Init Update offers a softer wording for the hard ones you already have, on the same card.
 - **Web console**: a picture opened large now closes when you click beside it, and its **Close** button stands out in your highlight color, so it is easier to find.
+- **Implementation Loop**: a new option, **Push and wait for checks** (off by default), lets the loop finish a phase that has to be pushed and checked. For a task with a `Loop:` line the app pushes your feature branch after the phase's commit, starts a workflow when the line names one, and goes on once the checks are green. When they fail, or it cannot tell, it stops and says why. It never pushes main and never forces a push. On GitHub it needs `gh`, installed and signed in. **Document** writes the line for you when a task asks to push and get checks green.
 
 ### 🐛 Fixed
 

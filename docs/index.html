@@ -600,7 +600,7 @@ html:not(.js) .pause { display: none; }
         <p class="lede">The Implementation Loop builds every remaining phase of a spec, one after another, while you do something else. It lives in the desktop app.</p>
         <ul class="facts">
           <li><strong>A fresh agent for every phase</strong>A long spec never grows into one tired conversation.</li>
-          <li><strong>The app decides when a phase counts</strong>It reads the spec's marks, runs your quick check, then makes one local commit. It never pushes.</li>
+          <li><strong>The app decides when a phase counts</strong>It reads the spec's marks, runs your quick check, then makes one local commit. It pushes only when you turn on Push and wait for checks.</li>
           <li><strong>A model per phase</strong>Thrifty for the boilerplate, Best for the hard part. A phase that crashes gets one retry, one step up.</li>
           <li><strong>It reaches you where you are</strong>Discord, Slack, Teams, Google Chat or any webhook, when it waits on you or finishes.</li>
         </ul>

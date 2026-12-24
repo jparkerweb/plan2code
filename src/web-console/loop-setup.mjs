@@ -44,6 +44,8 @@ export const LOOP_DEFAULTS = Object.freeze({
   notifyPhases: false,
   phaseStrength: false,
   strengths: Object.freeze({}),
+  pushChecks: false,
+  checksMinutes: 60,
 });
 
 /** An http or https address in printable ASCII, with a host and no user name or password (the app's `valid_url`). */
@@ -90,6 +92,13 @@ export function loopSetupProblems(entry) {
     problems.push('"notifyParam" must be 1 to 64 letters, digits, or - _ . ~');
   }
   if (typeof entry.phaseStrength !== "boolean") problems.push('"phaseStrength" must be true or false');
+  // These two may be left out, and then take their defaults, as an entry saved before them reads.
+  const { pushChecks = LOOP_DEFAULTS.pushChecks, checksMinutes = LOOP_DEFAULTS.checksMinutes } = entry;
+  if (typeof pushChecks !== "boolean") problems.push('"pushChecks" must be true or false');
+  if (!Number.isInteger(checksMinutes) || checksMinutes < 5 || checksMinutes > 240) {
+    problems.push('"checksMinutes" must be a whole number from 5 to 240');
+  }
+  if (pushChecks === true && entry.commit === false) problems.push("Push and wait for checks needs Commit each phase");
   problems.push(...strengthsProblems(entry.strengths));
   return problems;
 }
@@ -196,7 +205,7 @@ export function saveLoopSetup(project, entry, phasesFor) {
     () => {
       const store = readStore();
       // Only the known fields are kept, in the defaults' order.
-      const known = Object.fromEntries(Object.keys(LOOP_DEFAULTS).map((key) => [key, entry[key]]));
+      const known = Object.fromEntries(Object.keys(LOOP_DEFAULTS).map((key) => [key, entry[key] === undefined ? LOOP_DEFAULTS[key] : entry[key]]));
       known.strengths = pruneStrengths(project, known.strengths, phasesFor);
       store.projects[foldKey(project)] = { ...known, saved: new Date().toISOString() };
       writeJsonAtomic(LOOP_SETUP_FILE, { schema: 1, projects: store.projects });

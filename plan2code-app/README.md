@@ -35,6 +35,7 @@ There is no dot while busy or once a finished step has nothing left to press; a 
 | `src-tauri/` | The Rust app |
 | `ui/` | The app page (plain HTML, CSS and JavaScript, no framework) |
 | `fake-agent/` | A stand-in agent program the tests run in a real pseudo-terminal |
+| `fake-host/` | A stand-in for a code host's command line tool (`gh`), so the loop's push and wait is tested with no network |
 | `scripts/` | `vendor.mjs` (copies the xterm files and the console's `tokens.css` into `ui/vendor/`), and CI's macOS frame check: `smoke-agent.mjs`, a stand-in agent that opens a real console, and `smoke-frame.mjs`, which waits for the console's `/health` to count the app's frame |
 | `package.json` | The app's own npm packages (xterm, the Tauri CLI). Separate from the repo root so the root and the console stay dependency-free |
 

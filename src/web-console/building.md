@@ -25,7 +25,7 @@ Post after every task, in the same breath as writing its checkbox to disk, with 
 
 Do not call `wait` while building. After each progress post, run `node "<CONSOLE>" chat --session <sid>` before the next task: exit 0 means answer everything waiting, under `console-chat.md`, in one post, then continue (a `Workspace:` change takes effect from the next task); 10 nothing waiting; 20 server gone, `open --resume <sid> --workflow <yours>`, give the link, carry on. An approved chat edit is made here, between tasks.
 
-A blocker (`[!]`), a `SPEC NOTE` and a verified or assumed prerequisite are not questions: put them in the phase doc and the report. A `Subagents:` block: hand independent tasks to helpers as `console-subagents.md` says; keep the progress posts, checkbox writes, chat checks and sign-off with you.
+A blocker (`[!]`), a `SPEC NOTE` and a verified or assumed prerequisite are not questions: put them in the phase doc and the report. In loop mode, a task with a `  - Loop:` line under it is one the app does after the commit: when `loopExpect.pushChecks` is true, leave it `[ ]`, do every other task, list its id in `tasks.forLoop` and report `passed`; when `pushChecks` is absent, mark it `[!]` and report it as blocked. A `Subagents:` block: hand independent tasks to helpers as `console-subagents.md` says; keep the progress posts, checkbox writes, chat checks and sign-off with you.
 
 ## When the workflow asks something
 

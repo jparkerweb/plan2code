@@ -1531,7 +1531,7 @@ test("the confirm modal is an alertdialog in the shell, outside the frame, with 
   assert.match(modal, /document\.createElement\('pre'\)/, "and a code block");
   assert.match(INDEX_HTML, /#confirm-body \.confirm-callout \{[^}]*--stage/, "the callout is amber");
   assert.match(APP_JS, /listen\('confirm-request'/, "Rust's own confirms (loop start, the quit check) arrive as requests");
-  assert.match(APP_JS, /invoke\('confirm_answer', \{ id: req\.id, yes \}\)/);
+  assert.match(APP_JS, /invoke\('confirm_answer', \{ id: req\.id, answer: yes === 'secondary' \? 'secondary' : yes \? 'yes' : 'no' \}\)/);
 });
 
 test("shortcutAction: Ctrl or Cmd with the table's keys, never with Alt, and the other platform's modifier is no chord", () => {
@@ -1736,4 +1736,27 @@ test("both updates ask XSI first through xsi_run_going, pass xsi only with a run
     assert.match(body, /xsi: Option<String>,/, command);
     assert.match(body, /xsi\.as_deref\(\)\.and_then\(versions::XsiAnswer::from_word\)/, `${command} keeps only after or now`);
   }
+});
+
+test("the Rust side's confirm request passes its third button through and answers yes, no or secondary", async () => {
+  const from = APP_JS.indexOf(".listen('confirm-request',");
+  const body = APP_JS.slice(APP_JS.indexOf("{", from) + 1, APP_JS.indexOf("// Rust asks through the OS box"));
+  const handler = new (async () => {}).constructor("event", "confirmModal", "invoke", body.slice(0, body.lastIndexOf("})")));
+  const ask = async (payload, pressed) => {
+    const shown = [];
+    const sent = [];
+    await handler(
+      { payload },
+      async (options) => (shown.push(options), pressed),
+      async (command, args) => void sent.push([command, args]),
+    );
+    return { shown: shown[0], sent };
+  };
+  const request = { id: "c1", title: "Start?", primary: "Start without it", secondary: "Check again" };
+  for (const [pressed, answer] of [[true, "yes"], [false, "no"], ["secondary", "secondary"]]) {
+    const { shown, sent } = await ask(request, pressed);
+    assert.equal(shown.secondary, "Check again");
+    assert.deepEqual(sent, [["confirm_answer", { id: "c1", answer }]]);
+  }
+  assert.equal((await ask({ id: "c2", title: "Quit?" }, false)).shown.secondary, null, "no third button unless asked");
 });

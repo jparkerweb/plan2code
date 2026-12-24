@@ -291,6 +291,22 @@ test("specs status: a plain `  - Test:` sub-bullet under a task is not counted o
   assert.deepEqual(b.checks, a.checks);
 });
 
+test("specs check and status: a `  - Loop: push and check, start app.yml, jobs: app` sub-bullet is not a task and is not flagged", () => {
+  // The shape Document writes for a task that must push and get the host's checks green.
+  const loopLine = "  - Loop: push and check, start app.yml, jobs: app";
+  const root = cleanSpec(specFixture());
+  write(root, "specs/clean/phase-1.md", read(root, "specs/clean/phase-1.md").replace("**Task 1.2:** Do 1.2\n", `**Task 1.2:** Do 1.2\n${loopLine}\n`));
+  assert.match(read(root, "specs/clean/phase-1.md"), /\n  - Loop: push and check, start app\.yml, jobs: app\n/);
+  const check = runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]);
+  assert.equal(check.code, 0, check.stdout);
+  assert.equal(check.json.errors, 0);
+  assert.deepEqual(check.json.problems, []);
+  const status = runScript("plan2code-3-implement", "specs.mjs", ["status", "clean", "--root", root]).json;
+  const one = status.phases.find((p) => p.number === 1);
+  assert.equal(one.tasks.total, 2, "the Loop sub-bullet adds no task: Task 1.1 and Task 1.2 are the only two");
+  assert.ok(!status.checks.some((c) => /Loop/.test(c.message)), JSON.stringify(status.checks));
+});
+
 test("specs status: the implement selection table", () => {
   const root = specFixture();
   const ov = (m1, m2, m3, m4) => OVERVIEW.replace("- [x] **[Phase 1", `- [${m1}] **[Phase 1`).replace("- [/] [Phase 2", `- [${m2}] [Phase 2`).replace("- [ ] **Phase 3", `- [${m3}] **Phase 3`).replace("- [ ] [Phase 4", `- [${m4}] [Phase 4`);

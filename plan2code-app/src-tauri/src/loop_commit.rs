@@ -138,6 +138,27 @@ pub fn mark(
     })
 }
 
+/// `mark` for a phase that is not done yet (its `Loop:` tasks are the app's to
+/// do after the commit): nothing is written, so `undo` has nothing to take back.
+pub fn unmarked(prepared: &Prepared, project: &Path, spec: &str) -> Result<Marked, MarkFailure> {
+    let read = |file: &Path| {
+        read(file).map_err(|message| MarkFailure {
+            message,
+            put_back_failed: false,
+        })
+    };
+    let overview = project.join(spec).join("overview.md");
+    let saved = read(&prepared.phase_file)?;
+    let overview_saved = read(&overview)?;
+    Ok(Marked {
+        written: saved.clone(),
+        saved,
+        overview,
+        overview_written: overview_saved.clone(),
+        overview_saved,
+    })
+}
+
 /// Take the mark back: both files get their saved text again, but only while
 /// both still hold what the loop wrote, so an edit the person made in between
 /// is never overwritten. Nothing is written unless both can be restored, so the
@@ -423,6 +444,13 @@ pub fn commit(
         });
     }
     Ok(loop_tools::git_head_short(project))
+}
+
+/// Whether a commit now would hold nothing: the phase's work was committed
+/// before, and this try changed neither its files nor the spec's.
+pub fn nothing_to_commit(project: &Path, prepared: &Prepared, marked: &Marked) -> bool {
+    loop_tools::git_add_paths(project, &[&prepared.phase_file, &marked.overview]).ok
+        && loop_tools::git_staged(project).is_ok_and(|staged| staged.is_empty())
 }
 
 /// Take what a failed commit left staged out of the index, so a commit the

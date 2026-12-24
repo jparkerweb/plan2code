@@ -676,6 +676,7 @@
 .loop-end { display: grid; gap: calc(14px * var(--density)); }
 .loop-end-phases { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .loop-end-phases th, .loop-end-phases td { text-align: left; padding: calc(5px * var(--density)) calc(10px * var(--density)) calc(5px * var(--density)) 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.loop-end-phases a { color: var(--accent); }
 .loop-end-phases code { font-family: var(--mono); font-size: var(--fs-xs); }
 .loop-end-files { margin: 0; padding-left: calc(18px * var(--density)); font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); }
 .loop-end-heading, .loop-end .loop-line { overflow-wrap: anywhere; }

@@ -165,8 +165,8 @@ press **Start the loop**, and the app confirms it once in its own window before 
 
 **How it runs.** Each phase gets a fresh agent session, so a long spec never grows one tired
 conversation. The app, not the agent, decides when a phase counts: it reads the spec's marks, runs the
-quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on and never
-pushes. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
+quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on, and it
+pushes only with **Push and wait for checks** on. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
 not), so your own edits never end up inside a phase's commit.
 
 **The setup.** The fields and their defaults:
@@ -189,6 +189,9 @@ not), so your own edits never end up inside a phase's commit.
   address with the message in its query string or a JSON body. With an address set, **Also tell me when each
   phase is complete** (off) adds a message after every phase that passes.
 - **Commit each phase** (on): one local commit per phase, with the subject and `AI Assisted`.
+- **Push and wait for checks** (off): the app pushes your branch and waits for the host's checks on each phase
+  that has a `Loop:` task (see **Pushing and checks** below). It needs **Commit each phase**. While it is
+  ticked, **Wait for checks up to** (60 minutes) limits each wait.
 
 The last setup is remembered per project in `~/.plan2code/console/loop-setup.json`, so the next loop
 starts from it. The quick check is typed text the page never runs: the app reads it from that file
@@ -275,6 +278,34 @@ the full report** opens it, saved as `specs/<feature>/LOOP-SUMMARY-<date>.md` (`
 the same day). After a stop, **Read why, and the report so far** shows it on the stop screen. While a build
 is unfinished it lives in `~/.plan2code/console/loop-reports.json`, not the project, because Continue building needs a
 clean tree. The in-app **Help** has a matching topic, **Implementation Loop**, linked as **How the loop works** on the loop setup screen.
+
+**Pushing and checks.** With **Push and wait for checks** on, a task with a `Loop:` line is left open by the
+phase's agent, and the app does it itself after the phase's commit. The agent never runs git. The app pushes
+the feature branch (never main, never a force push), starts the workflow the line names, if it names one, and
+waits for the checks. When they are green it writes one line with the run's address into the phase's Notes,
+ticks the task, marks the phase done and makes a second commit holding only the phase file and `overview.md`.
+That spec commit is not pushed by itself: it goes up with the next phase's push or your own, and it is
+skipped when `specs/` is gitignored. On GitHub the app uses `gh`, installed and signed in by you.
+
+It looks for a started run, or a pull request's first checks, for 5 minutes, and waits for the checks up to
+the wait limit. The loop stops when:
+
+- a run is red or canceled: **Fix together with an agent** is recommended;
+- the wait times out, the tool has a problem, the started run is not found, two runs match, or there are no
+  checks: **Continue building** is recommended.
+
+The stop screen also says why when a push is refused, or when a task needs a pull request or a remote branch
+that is not there. After a stop that came after the push, **Continue building** goes back to the wait.
+Before the push, it starts the phase's agent again.
+
+Before the loop starts, the app checks that the tool is signed in. When it is not, the confirm offers
+**Check again** and **Start without it**, which turns the pushes off for that run only.
+
+The line goes directly under the task line in the phase file, indented by two spaces, with no checkbox:
+
+- `- Loop: push and check`: push, then wait on the pull request's checks.
+- `- Loop: push and check, start app.yml, jobs: app`: push, start `app.yml` by hand, and only the `app` job
+  must be green.
 
 ## Review Loop
 

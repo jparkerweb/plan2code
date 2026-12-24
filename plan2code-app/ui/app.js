@@ -1192,7 +1192,8 @@ window.addEventListener('message', (event) => {
     const source = event.source;
     const command = { 'loop-resume': 'loop_resume', 'loop-ask': 'loop_ask', 'loop-fix': 'loop_fix', 'loop-finalize': 'loop_finalize' }[kind];
     invoke(command)
-      .then(() => source.postMessage({ plan2code: `${kind}-result`, ok: true, error: null }, '*'))
+      // Only loop_resume answers: false when the person canceled its Start check.
+      .then((started) => source.postMessage({ plan2code: `${kind}-result`, ok: true, started: started !== false, error: null }, '*'))
       .catch((error) => source.postMessage({ plan2code: `${kind}-result`, ok: false, error: String(error) }, '*'));
   } else if (kind === 'loop-dashboard') {
     // The loop end screen's way home: a fresh dashboard session in the frame.
@@ -2548,11 +2549,12 @@ window.__TAURI__.event
     title: req.title,
     lines,
     primary: typeof req.primary === 'string' ? req.primary : 'OK',
+    secondary: req.secondary || null,
     cancel: typeof req.cancel === 'string' ? req.cancel : 'Cancel',
     danger: req.danger === true,
     safeFirst: req.safeFirst !== false,
   });
-  invoke('confirm_answer', { id: req.id, yes }).catch(() => {});
+  invoke('confirm_answer', { id: req.id, answer: yes === 'secondary' ? 'secondary' : yes ? 'yes' : 'no' }).catch(() => {});
   })
   // Rust asks through the OS box until the page says it is listening.
   .then(() => invoke('confirm_ready').catch(() => {}), () => {});
