@@ -1,6 +1,12 @@
 # Web console page
 Paths: src/web-console/public/**
 
+### A .btn.x:hover rule in shell.css loses to .btn:hover:not(:disabled) in pieces.css, which loads later, so write it with :not(:disabled) or use a .btn variant such as primary.
+- Kind: correction
+- About: src/web-console/public/styles
+- Why: A colored Close button turned pale under the pointer and its label vanished; the tests passed until a hover check was added.
+- Noted: 2026-12-23, quick-task
+
 ### A choice option drawn as a tile makes its label the tile's whole box: with display: contents the gaps and padding between its parts do not pick it.
 - Kind: correction
 - About: src/web-console/public/draft-tiles.js
@@ -31,6 +37,12 @@ Paths: src/web-console/public/**
 - Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
 - Noted: 2026-11-15, quick-task
 
+### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
+- Kind: convention
+- About: src/web-console/public/help.js
+- Why: openHelpOn() stays on the default topic for an id Help lacks, so the Review Loop link shipped opening Implementation Loop.
+- Noted: 2026-11-28, quick-task
+
 ### A new page control that changes the saved theme calls dropPreview() from draft-tiles.js before it changes looks, or a picked theme draft goes back up over the new theme.
 - Kind: convention
 - About: src/web-console/public/draft-tiles.js
@@ -59,16 +71,22 @@ Paths: src/web-console/public/**
 - About: src/web-console/public/md-field.js
 - Noted: 2026-11-17, quick-task
 
-### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
+### In adopt() (screens/core.js), a sent list, text, multi, checklist, choice or sort card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
-- Noted: 2026-12-15, quick-task, checked 2026-12-15
+- Noted: 2026-12-15, quick-task, checked 2026-12-23
 
 ### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
 - Kind: convention
 - About: src/web-console/public/screens/cards.js
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
+
+### On the git board an idle gitMode() does not mean the agent answered: an agent silent past the limit also reads idle, so check agentWorking() before deciding that a sent click failed.
+- Kind: correction
+- About: src/web-console/public/screens/git-host.js
+- Why: A commit held by a slow hook was counted as failed on a redraw, so the Save form kept its old message after the commit landed.
+- Noted: 2026-12-23, review
 
 ### Reset this tab puts its Undo mark on the Appearance panel's first fieldset, so a new row placed above Mode must be a div, with its Saved mark aimed at that div.
 - Kind: how-it-works

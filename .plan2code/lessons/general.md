@@ -6,17 +6,11 @@
 - Why: A running loop's mark files would have been offered by Cleanup after an hour, and removing a held mark lets XSI start beside the loop.
 - Noted: 2026-12-19, implement-review
 
-### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
-- Kind: convention
-- About: src/web-console/public/help.js
-- Why: openHelpOn() stays on the default topic for an id Help lacks, so the Review Loop link shipped opening Implementation Loop.
-- Noted: 2026-11-28, quick-task
-
-### A new scripts/test-*.mjs file must be named in the test script of the root package.json as well as in scripts/test-lanes.json, or test-skill-scripts.mjs fails.
+### A new scripts/test-*.mjs file goes in one list of scripts/test-lanes.json and in package.json's test script (a game test in test:games), or check-test-lanes.mjs or test-skill-scripts.mjs fails.
 - Kind: correction
 - About: package.json
 - Why: Two new test files were listed in test-lanes.json only and the full npm test failed on it.
-- Noted: 2026-11-28, implement-review
+- Noted: 2026-11-28, implement-review, checked 2026-12-23
 
 ### A new src/web-console/ file needs a row in the AGENTS-architecture console files tables (the shape test checks); a new public/ page module also joins static.mjs's file list or the page never draws.
 - Kind: convention
@@ -29,6 +23,12 @@
 - About: src/web-console/patches.mjs, src/web-console/pointers.mjs
 - Why: A patch key validate() does not know is refused with exit 3, and a send pointersForSend() does not map leaves the agent without console-launches.md.
 - Noted: 2026-11-17, quick-task, checked 2026-11-28
+
+### A validate() rule that allows a state key on one workflow only needs cmd-open.mjs's in-place switch to delete that key, or every post after leaving is refused.
+- Kind: correction
+- About: src/web-console/cmd-open.mjs, src/web-console/patches.mjs
+- Why: A git commit suggestion left in state.board would have blocked all posts after switching from Git to Changelog.
+- Noted: 2026-12-23, implement-review
 
 ### Fixtures cannot hold a specs/ folder (.gitignore drops it): name it in case.json's spec field and seed its files from a spec/ folder beside project/, as scripts/fixtures/overview/ does.
 - Kind: how-it-works
@@ -53,11 +53,10 @@
 - Why: Plan2Code runs on many different AI agent harnesses, so anything built around one of them breaks or misleads on the rest.
 - Noted: 2026-12-17, pathfinder
 
-### On the web console, a completed init or init-update run posts a finish with no command; the Session End 'Returning context' line is the terminal's resume hint, never finish.command.
-- Kind: correction
-- About: src/plan2code-init-update.md
-- Why: A run put the returning-context line in finish.command and the finish screen offered to re-run the skill as the next step.
-- Noted: 2026-12-09, quick-task
+### On Windows a path on a drive that is not plugged in reads as ENOENT, so agent-memory.mjs calls a path gone only through isGone(), which also checks that the drive root exists.
+- Kind: how-it-works
+- About: src/plan2code-init-update-scripts/agent-memory.mjs
+- Noted: 2026-12-23, review
 
 ### The US English test reads only files git tracks (git ls-files), so check a new, unadded file for spelling by hand.
 - Kind: how-it-works
@@ -70,6 +69,16 @@
 - About: src/launcher/plan2code.js, scripts/test-launcher.mjs
 - Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
 - Noted: 2026-11-15, implement-review
+
+### To give the git board back after a two-card question, settle the answered card and _delete the unanswered one: settle refuses a card nothing was sent for, and one left open keeps the board locked.
+- Kind: how-it-works
+- About: src/web-console/notes/git.md, src/web-console/patches.mjs
+- Noted: 2026-12-23, implement-review
+
+### To run part of a test file, put --test-name-pattern before the file name: node-test.mjs and npm run test:page ignore it after the file and run everything.
+- Kind: command
+- About: scripts/node-test.mjs, scripts/run-page-tests.mjs
+- Noted: 2026-12-23, implement-review
 
 ### To trace a console session after the fact, read events.ndjson in its ~/.plan2code/console/sessions/<sid>/ folder: each open, post, submit and consume with its time, so a resume no agent ran shows.
 - Kind: how-it-works

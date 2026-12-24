@@ -46,11 +46,22 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - About: src/web-console/public/screens/cards.js
 - Noted: 2026-12-06, quick-task
 
+### In a page test, reach "Take this back and answer again" by collecting the send, posting agent working, then fast-forwarding the page clock (open the session with clock: true).
+- Kind: how-it-works
+- About: scripts/page-test-helpers.mjs
+- Noted: 2026-12-23, implement-review
+
 ### In a page test, stub a console route with a regex such as /\/overviews\?/, never a glob like **/overviews*: the glob also catches the page module overviews.js and the page stops loading.
 - Kind: correction
 - About: scripts/page-test-helpers.mjs
 - Why: A **/overviews* stub answered overviews.js with JSON, so the page failed to load after a reload and three tests timed out.
 - Noted: 2026-12-07, implement-review
+
+### In a page test, wait for a dialog's animations to finish (getAnimations) before measuring boxes inside it, or a click at the measured point can land off the target.
+- Kind: correction
+- About: scripts/test-web-console-page-ask.mjs
+- Why: A click aimed at the picture preview's image right after it opened landed off it, closing the preview and failing the test.
+- Noted: 2026-12-23, quick-task
 
 ### Playwright counts aria-disabled as disabled: a page test pressing an aria-disabled button (Stop, Back, Dashboard) uses click({ force: true }) and reads .disabled via evaluate().
 - Kind: command

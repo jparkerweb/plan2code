@@ -7,6 +7,12 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - Why: Adding skills-cli.js and canonical-skills.js failed five release redirect tests until npxCopy() copied them too.
 - Noted: 2026-12-03, implement-review
 
+### A script in src/<skill>-scripts/ ships by itself: never list it in that skill's scripts in SOURCE_PROMPTS (install.js), which names only shared scripts from src/skill-scripts/.
+- Kind: convention
+- About: install.js, src/plan2code-init-update-scripts/agent-memory.mjs
+- Why: The build looks for every listed name in src/skill-scripts/ and fails when the skill's own script is not there.
+- Noted: 2026-12-23, implement-review
+
 ### An install-ref fixture test checks each fixture's own root for cleanup, never a count of p2c-install-refs-* in the temp dir: other test files build fixtures in parallel.
 - Kind: correction
 - About: scripts/test-install-refs.mjs, scripts/install-ref-fixtures.mjs
@@ -29,11 +35,11 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - About: scripts/bench-install-update.mjs
 - Noted: 2026-12-03, implement-review
 
-### release-app.yml has no rehearsal: any run needs an exact vX.Y.Z tag matching version.json, moves the public release branch and writes install-vX.Y.Z for good, even for a GitHub pre-release.
+### release-app.yml rehearses only through a manual run with dry_run on; any other run, a GitHub pre-release included, ships the vX.Y.Z tag, the release branch and install-vX.Y.Z for good.
 - Kind: how-it-works
 - About: .github/workflows/release-app.yml, scripts/publish-install-refs.mjs
-- Why: The XSI spec and the release checklist both plan hand checks from a pre-release, which would have shipped 3.5.0 to everyone.
-- Noted: 2026-12-19, implement-review
+- Why: A pre-release for hand checks would have shipped 3.5.0 to everyone; the trial run gives the same files as artifacts.
+- Noted: 2026-12-19, implement-review, checked 2026-12-20
 
 ### skills@1.5.x skips every agent link when skills add gets the canonical store as its source, so agentLinkSource() gives that pin the built skills/ folder.
 - Kind: how-it-works
