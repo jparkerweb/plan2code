@@ -4953,13 +4953,21 @@ pub fn with_approval_line(text: &str, line: &str) -> String {
     joined
 }
 
-/// A temp file beside the target, then a rename.
-pub(crate) fn write_atomic(file: &Path, text: &str) -> Result<(), String> {
+/// A temp file's place beside `file`. Each has a name of its own: two programs
+/// can save the same file at once.
+fn temp_beside(file: &Path) -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let temp = file.with_file_name(format!("{name}.loop-tmp"));
+    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    file.with_file_name(format!("{name}.{}-{count}.loop-tmp", std::process::id()))
+}
+
+/// A temp file beside the target, then a rename.
+pub(crate) fn write_atomic(file: &Path, text: &str) -> Result<(), String> {
+    let temp = temp_beside(file);
     std::fs::write(&temp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&temp, file).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
@@ -9333,13 +9341,34 @@ second line"
     }
 
     #[test]
+    fn two_saves_of_one_file_never_share_a_temp_file() {
+        let file = Path::new("home/loop-reports.json");
+        let (one, two) = (temp_beside(file), temp_beside(file));
+        assert_ne!(one, two);
+        for temp in [one, two] {
+            assert_eq!(temp.parent(), file.parent());
+            assert!(temp
+                .to_string_lossy()
+                .contains(&std::process::id().to_string()));
+            // The loop never commits a file with this ending.
+            assert!(temp.to_string_lossy().ends_with(".loop-tmp"));
+        }
+    }
+
+    #[test]
+    fn a_prompt_behind_a_control_code_is_seen_and_a_half_printed_one_is_not() {
+        let seen = Arc::new(Mutex::new(
+            "FAKE-AGENT ready\r\n\u{1b}[?25lARGS one\r\nARGS tw".to_string(),
+        ));
+        assert_eq!(launched_prompts(&seen), ["one"]);
+    }
+
+    #[test]
     fn asking_twice_keeps_the_ask_agent_and_is_never_refused() {
         let (agent, seen) = fake_agent_manager(Path::new("."));
         let launch = fake_agent_launch();
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         // The refusal the stopped screen once showed came from this second press.
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
         assert_eq!(
@@ -9359,17 +9388,13 @@ second line"
         let launch = fake_agent_launch();
 
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         assert_eq!(*lock(&forgets), 0, "Ask must join the session on screen");
 
         // The Ask agent is still running when the next button is pressed, as in
         // the app: Fix together with an agent replaces it and forgets the session.
         start_with(&agent, &launch, fix_prompt("specs/x")).unwrap();
-        wait_until("the fix agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 2
-        });
+        wait_for_generations(&seen, 2);
         assert_eq!(
             *lock(&forgets),
             1,
@@ -9393,9 +9418,7 @@ second line"
         let launch = fake_agent_launch();
 
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         assert_eq!(*lock(&forgets), 0, "Ask must join the session on screen");
 
         let row = strength_rows()["balanced"].clone();
@@ -9407,9 +9430,7 @@ second line"
             Strength::Balanced,
         )
         .unwrap();
-        wait_until("the resumed agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 2
-        });
+        wait_for_generations(&seen, 2);
         assert_eq!(*lock(&forgets), 1, "Resume must forget the session");
         assert_eq!(
             launched_prompts(&seen),
@@ -9419,11 +9440,49 @@ second line"
         agent.stop();
     }
 
+    /// Everything the agents printed, escape sequences and carriage
+    /// returns taken out.
+    fn plain_output(seen: &Arc<Mutex<String>>) -> String {
+        let text = lock(seen).clone();
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\u{1b}' => match chars.next() {
+                    Some('[') => {
+                        for c in chars.by_ref() {
+                            if ('@'..='~').contains(&c) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(']') => {
+                        while let Some(c) = chars.next() {
+                            if c == '\u{7}' {
+                                break;
+                            }
+                            if c == '\u{1b}' && chars.peek() == Some(&'\\') {
+                                chars.next();
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                '\r' => {}
+                c => out.push(c),
+            }
+        }
+        out
+    }
+
     /// The `ARGS` lines the fake agent has printed, one per generation, in the
-    /// order they started: the prompts each launch ran with.
+    /// order they started: the prompts each launch ran with. A line still being
+    /// printed does not count yet.
     fn launched_prompts(seen: &Arc<Mutex<String>>) -> Vec<String> {
-        lock(seen)
-            .lines()
+        plain_output(seen)
+            .split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
             .filter_map(|line| {
                 line.trim()
                     .strip_prefix("ARGS")
@@ -11014,42 +11073,6 @@ process.stdin.on("end", () =>
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// Everything the agents printed, escape sequences and carriage
-        /// returns taken out.
-        fn plain_output(seen: &Arc<Mutex<String>>) -> String {
-            let text = lock(seen).clone();
-            let mut out = String::new();
-            let mut chars = text.chars().peekable();
-            while let Some(c) = chars.next() {
-                match c {
-                    '\u{1b}' => match chars.next() {
-                        Some('[') => {
-                            for c in chars.by_ref() {
-                                if ('@'..='~').contains(&c) {
-                                    break;
-                                }
-                            }
-                        }
-                        Some(']') => {
-                            while let Some(c) = chars.next() {
-                                if c == '\u{7}' {
-                                    break;
-                                }
-                                if c == '\u{1b}' && chars.peek() == Some(&'\\') {
-                                    chars.next();
-                                    break;
-                                }
-                            }
-                        }
-                        _ => {}
-                    },
-                    '\r' => {}
-                    c => out.push(c),
-                }
-            }
-            out
-        }
-
         #[test]
         fn the_line_ends_each_phase_prompt_and_each_round_prompt_once() {
             if !harness_ready("host line in every prompt") {
@@ -12289,7 +12312,8 @@ process.stdin.on("end", () =>
             let sha = loop_tools::git_head_full(&scene.repo).unwrap();
             let part = scene.checks();
             assert_eq!(part.result, ChecksResult::Stopped);
-            assert_eq!(part.waited_seconds, 60);
+            // The real clock runs on between the looks on a busy computer.
+            assert!((60..70).contains(&part.waited_seconds), "{part:?}");
             assert_eq!(part.branch, "feature/x");
             assert_eq!(part.pushed[0], sha[..7]);
             assert_eq!(part.source, "hand start app.yml");

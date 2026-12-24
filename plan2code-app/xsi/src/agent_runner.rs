@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{
     DateTime, Datelike, Duration as Days, Local, NaiveDate, NaiveTime, TimeZone, Weekday,
@@ -24,6 +24,7 @@ use plan2code_app_lib::models::StrengthRow;
 
 use crate::agent_entry::{unattended_for, Limit, Unattended};
 use crate::door::{Door, RunKeys, Signal};
+use crate::project_copy::link_out;
 use crate::safe_env;
 use crate::screen::{match_form, Reply, Screen};
 use crate::usage;
@@ -37,6 +38,10 @@ const POLL: Duration = Duration::from_millis(200);
 /// The terminal size agents are started at.
 const COLS: u16 = 140;
 const ROWS: u16 = 45;
+
+/// The longest prompt passed on the command line. Windows allows 32,767
+/// characters for the whole line, and 8,191 when the agent is a `.cmd` file.
+pub const PROMPT_LIMIT: usize = 6000;
 
 /// The line put before a read-only step's prompt when the agent has no
 /// read-only way to start.
@@ -81,6 +86,43 @@ pub enum Outcome {
     },
     /// Someone pressed Stop.
     Stopped,
+}
+
+/// A gap between two looks longer than this was the computer sleeping, not
+/// time passing: looks are a fraction of a second apart.
+const SLEEP_GAP: Duration = Duration::from_secs(30);
+
+/// Time counted only while the computer is awake. `Instant` keeps going
+/// through sleep on Windows, so a limit read from it alone runs out overnight.
+pub struct AwakeTime {
+    last: Instant,
+    counted: Duration,
+}
+
+impl AwakeTime {
+    pub fn start() -> AwakeTime {
+        AwakeTime {
+            last: Instant::now(),
+            counted: Duration::ZERO,
+        }
+    }
+
+    /// Look now: the time counted so far. Looks must come often.
+    pub fn look(&mut self) -> Duration {
+        self.look_at(Instant::now());
+        self.counted
+    }
+
+    /// Whether the time since the last look was a sleep, which adds nothing.
+    fn look_at(&mut self, now: Instant) -> bool {
+        let gap = now.saturating_duration_since(self.last);
+        self.last = now;
+        let slept = gap > SLEEP_GAP;
+        if !slept {
+            self.counted += gap;
+        }
+        slept
+    }
 }
 
 /// The quiet times; tests make them short.
@@ -329,7 +371,22 @@ pub fn files_tree(folder: &Path) -> Result<String, String> {
     }
     let result = (|| {
         clear_hidden_bits(folder, &index)?;
-        git_in(folder, Some(&index), &["add", "-A", "--", "."])?;
+        // A repository with no commit yet would make git refuse the whole add.
+        let options = crate::git::Options::default().with_index(&index);
+        let unborn: Vec<String> = crate::project_copy::nested_repos(folder, &options)?
+            .into_iter()
+            .filter(|name| {
+                git_in(
+                    &folder.join(name),
+                    None,
+                    &["rev-parse", "-q", "--verify", "HEAD"],
+                )
+                .is_err()
+            })
+            .collect();
+        let add = crate::project_copy::add_all_but(&unborn);
+        let add: Vec<&str> = add.iter().map(String::as_str).collect();
+        git_in(folder, Some(&index), &add)?;
         if folder.join("specs").is_dir() {
             git_in(folder, Some(&index), &["add", "-A", "-f", "--", "specs"])?;
         }
@@ -422,28 +479,26 @@ impl ReadOnlyGuard {
                 ],
             )?;
             let mut parts = diff.split('\0').filter(|p| !p.is_empty());
+            let mut old = Vec::new();
             while let (Some(status), Some(path)) = (parts.next(), parts.next()) {
                 let target = folder.join(path);
-                if status.starts_with('A') {
+                // Behind a junction the file is somebody else's: the link goes,
+                // the file stays.
+                if let Some(link) = link_out(folder, path) {
+                    std::fs::remove_dir(folder.join(&link)).map_err(|e| format!("{link}: {e}"))?;
+                }
+                if !status.starts_with('A') {
+                    clear_the_way(folder, path).map_err(|e| format!("{path}: {e}"))?;
+                    old.extend_from_slice(path.as_bytes());
+                    old.push(0);
+                } else if std::fs::symlink_metadata(&target).is_ok() {
+                    // Not there: it went with its link, or with one before it.
                     std::fs::remove_file(&target).map_err(|e| format!("{path}: {e}"))?;
-                } else {
-                    // With the folder's own filters and line endings, as the
-                    // file was on disk, not as git stores it.
-                    let blob = crate::git::git(
-                        folder,
-                        &[
-                            "cat-file",
-                            "--filters",
-                            &format!("{}:{path}", self.files_tree),
-                        ],
-                    )
-                    .map_err(|_| format!("{path} could not be read back"))?;
-                    if let Some(dir) = target.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    std::fs::write(&target, blob.stdout).map_err(|e| format!("{path}: {e}"))?;
                 }
                 put_back.push(path.to_string());
+            }
+            if !old.is_empty() {
+                self.write_old(old)?;
             }
         }
         let branch = git_in(folder, None, &["symbolic-ref", "-q", "HEAD"]).ok();
@@ -481,6 +536,57 @@ impl ReadOnlyGuard {
         }
         Ok(put_back)
     }
+
+    /// Write the recorded files named in `paths` (each ends in a NUL) where
+    /// nothing stands now, by git: with the folder's own filters and line
+    /// endings, a link as a link and a program as a program. Through an index
+    /// of its own, so the folder's is never touched.
+    fn write_old(&self, paths: Vec<u8>) -> Result<(), String> {
+        let index = std::env::temp_dir().join(format!(
+            "xsi-back-{}-{}.index",
+            std::process::id(),
+            crate::door::random_key()
+        ));
+        let result =
+            git_in(&self.folder, Some(&index), &["read-tree", &self.files_tree]).and_then(|_| {
+                let options = crate::git::Options::default()
+                    .with_index(&index)
+                    .with_stdin(paths);
+                crate::git::git_with(
+                    &self.folder,
+                    &["checkout-index", "-f", "-z", "--stdin"],
+                    &options,
+                )
+                .map(|_| ())
+                .map_err(|e| format!("the old files could not be written: {e}"))
+            });
+        let _ = std::fs::remove_file(&index);
+        result
+    }
+}
+
+/// Make room for the file `relative` in `folder`: what stands at its place
+/// goes, and every link on the way to it that leads out of `folder`, so writing
+/// it never reaches a file outside. No link is followed.
+fn clear_the_way(folder: &Path, relative: &str) -> std::io::Result<()> {
+    let parts: Vec<&str> = relative.split('/').filter(|p| !p.is_empty()).collect();
+    let mut at = folder.to_path_buf();
+    for (n, part) in parts.iter().enumerate() {
+        at.push(part);
+        let Ok(meta) = std::fs::symlink_metadata(&at) else {
+            return Ok(());
+        };
+        let last = n + 1 == parts.len();
+        if meta.is_dir() {
+            if last {
+                std::fs::remove_dir_all(&at)?;
+            }
+        } else if last || !meta.is_symlink() || crate::guard::link_leaves(folder, &at) {
+            // On Windows a link to a folder needs `remove_dir`.
+            std::fs::remove_file(&at).or_else(|_| std::fs::remove_dir(&at))?;
+        }
+    }
+    Ok(())
 }
 
 /* ------------------------------------------------------------- usage limits */
@@ -591,8 +697,18 @@ pub fn reset_time(text: &str, now: DateTime<Local>) -> Option<DateTime<Local>> {
     }
     let today = now.date_naive();
     if let Some(month) = month_at {
-        let date = NaiveDate::from_ymd_opt(year.unwrap_or(now.year()), month, *numbers.first()?)?;
-        return local(date, time.unwrap_or(NaiveTime::MIN));
+        let day = *numbers.first()?;
+        let time = time.unwrap_or(NaiveTime::MIN);
+        let date = NaiveDate::from_ymd_opt(year.unwrap_or(now.year()), month, day)?;
+        // With no year, a date well past is next year's.
+        let date = if year.is_none() && today > date + Days::days(2) {
+            NaiveDate::from_ymd_opt(now.year() + 1, month, day)?
+        } else {
+            date
+        };
+        // One just past (another time zone) says nothing: taken as given, the
+        // run would start again at once and meet the same limit.
+        return local(date, time).filter(|at| *at > now);
     }
     let time = time?;
     if let Some(day) = day {
@@ -653,6 +769,7 @@ pub struct RunningJob {
     ctx: RunContext,
     limit: Option<Limit>,
     guard: Option<ReadOnlyGuard>,
+    _task_file: Option<TaskFile>,
     stop: Arc<AtomicBool>,
     reminded: AtomicBool,
     put_back: Mutex<Result<Vec<String>, String>>,
@@ -709,10 +826,13 @@ impl RunningJob {
 
 /* ---------------------------------------------- an agent left over */
 
-/// `agent.json` in a run's folder: the process group of the agent going, so
-/// a copy of XSI started after a crash can end what is left of it. On
-/// Windows the agents die with XSI, and nothing is written.
-const PROCESS_FILE: &str = "agent.json";
+/// `agent-<process group>.json` in a run's folder, one for each agent going (a
+/// helper works beside the step's own), so a copy of XSI started after a crash
+/// can end what is left of them. On Windows the agents die with XSI, and
+/// nothing is written.
+fn process_file(run_dir: &Path, pid: u32) -> PathBuf {
+    run_dir.join(format!("agent-{pid}.json"))
+}
 
 /// When a process started, as `ps` says it: with the id, it tells a left-over
 /// agent from a process that got the same id later.
@@ -735,7 +855,7 @@ pub fn note_process(run_dir: &Path, pid: Option<u32>) {
         let started = started_at(pid).unwrap_or_default();
         let _ = std::fs::create_dir_all(run_dir);
         let _ = std::fs::write(
-            run_dir.join(PROCESS_FILE),
+            process_file(run_dir, pid),
             serde_json::json!({ "pid": pid, "started": started }).to_string(),
         );
     }
@@ -743,18 +863,35 @@ pub fn note_process(run_dir: &Path, pid: Option<u32>) {
     let _ = (run_dir, pid);
 }
 
-/// The agent ended: nothing is left over.
-pub fn forget_process(run_dir: &Path) {
-    let _ = std::fs::remove_file(run_dir.join(PROCESS_FILE));
+/// The agent of that process group ended: nothing of it is left over.
+pub fn forget_process(run_dir: &Path, pid: Option<u32>) {
+    if let Some(pid) = pid {
+        let _ = std::fs::remove_file(process_file(run_dir, pid));
+    }
 }
 
-/// End what is left of the agent `run_dir` notes, when it is still the same
-/// process group: hang up, then kill what remains. Returns what was done, in
-/// words, when anything was.
-pub fn end_left_over(run_dir: &Path) -> Option<String> {
-    let file = run_dir.join(PROCESS_FILE);
-    let text = std::fs::read_to_string(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
+/// End what is left of every agent `run_dir` notes. What was done, in words.
+pub fn end_left_over(run_dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(run_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.strip_prefix("agent-")
+                .and_then(|rest| rest.strip_suffix(".json"))
+                .is_some_and(|pid| pid.parse::<u32>().is_ok())
+        })
+        .filter_map(|entry| end_noted(&entry.path()))
+        .collect()
+}
+
+/// End what is left of the agent noted in `file`, when it is still the same
+/// process group: hang up, then kill what remains.
+fn end_noted(file: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let _ = std::fs::remove_file(file);
     #[cfg(unix)]
     {
         let value: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -794,6 +931,48 @@ pub fn start(job: &AgentJob, ctx: &RunContext) -> Result<RunningJob, String> {
     start_with(job, ctx, &part, &rows)
 }
 
+/// A long task's file in the folder a read-only agent works in, gone again
+/// with the job.
+struct TaskFile(PathBuf);
+
+impl Drop for TaskFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        // The folders too, when nothing else is in them.
+        for dir in self.0.ancestors().skip(1).take(2) {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+
+/// The job's prompt, or for one too long for the command line, a prompt that
+/// names a file holding it: in the run's folder, or for a read-only agent,
+/// which may be refused every file outside the folder it works in, there.
+fn short_prompt(job: &AgentJob) -> Result<(String, Option<TaskFile>), String> {
+    if job.prompt.encode_utf16().count() <= PROMPT_LIMIT {
+        return Ok((job.prompt.clone(), None));
+    }
+    let (dir, name) = if job.read_only {
+        (
+            job.folder.join(crate::run::XSI_SPEC_DIR),
+            format!("task-{}.md", job.step),
+        )
+    } else {
+        (job.run_dir.join("prompts"), format!("{}.md", job.step))
+    };
+    let file = dir.join(name);
+    // One left by a crash, or a link put in its place, is not written through.
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&file, &job.prompt))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    let prompt = format!(
+        "Your task is too long to give here, so it is in the file \"{}\". Read that whole file before anything else, in parts if one read does not show all of it, and do exactly what it says.",
+        crate::run::shown(&file)
+    );
+    Ok((prompt, job.read_only.then(|| TaskFile(file))))
+}
+
 /// `start` with the `unattended` part and the strength rows given.
 pub fn start_with(
     job: &AgentJob,
@@ -813,6 +992,8 @@ pub fn start_with(
         effort.as_deref(),
         &usage_args,
     );
+    // Before the guard looks, so the file is not taken for the agent's.
+    let (task, task_file) = short_prompt(job)?;
     // The guard watches every read-only step, with or without read-only
     // arguments; only an agent without them is also told to only read.
     let guard = if job.read_only {
@@ -821,9 +1002,9 @@ pub fn start_with(
         None
     };
     let prompt = if job.read_only && !read_only_args {
-        format!("{READ_ONLY_NOTE}\n\n{}", job.prompt)
+        format!("{READ_ONLY_NOTE}\n\n{task}")
     } else {
-        job.prompt.clone()
+        task
     };
 
     let manager_slot: Arc<Mutex<Option<Weak<AgentManager>>>> = Arc::new(Mutex::new(None));
@@ -884,10 +1065,41 @@ pub fn start_with(
         ctx: ctx.clone(),
         limit: part.limit.clone(),
         guard,
+        _task_file: task_file,
         stop: Arc::new(AtomicBool::new(false)),
         reminded: AtomicBool::new(false),
         put_back: Mutex::new(Ok(Vec::new())),
         said: Mutex::new(None),
+    })
+}
+
+/// The small job that asks whether an agent at its usage limit answers again,
+/// in `dir`, on the lightest strength `rows` maps. The agent works in a git folder of its own, since the guard of a
+/// read-only step needs one.
+pub fn probe_job(
+    agent: Agent,
+    rows: &BTreeMap<String, StrengthRow>,
+    dir: &Path,
+    tool: &Path,
+) -> Result<AgentJob, String> {
+    let strength = crate::agent_test::lightest(rows)
+        .ok_or_else(|| format!("{} has no models.", agent.label()))?;
+    let folder = dir.join("folder");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    crate::git::git(&folder, &["init", "-q"]).map_err(|e| e.to_string())?;
+    Ok(AgentJob {
+        agent,
+        strength,
+        effort: None,
+        prompt: format!(
+            "XSI is checking whether you answer. Change nothing; only run: {}",
+            done_command(tool)
+        ),
+        folder,
+        read_only: true,
+        extra_env: Vec::new(),
+        run_dir: dir.to_path_buf(),
+        step: "probe".into(),
     })
 }
 
@@ -905,7 +1117,7 @@ impl RunningJob {
             limit,
             &self.screen.plain_tail(),
             &self.screen.spaced_tail(),
-            Local::now(),
+            self.screen.shown_at(),
         )
         .map(|(message, until)| Outcome::AtLimit { message, until })
     }
@@ -942,7 +1154,12 @@ impl RunningJob {
 /// before silence counts and at every exit, so it is never taken for either.
 pub fn wait_for(job: &RunningJob, timing: &Timing) -> Outcome {
     let mut reminded = false;
+    let mut awake = AwakeTime::start();
     loop {
+        // The agent slept with the computer: its silence starts over.
+        if awake.look_at(Instant::now()) {
+            job.screen.woke();
+        }
         if job.stop.load(Ordering::SeqCst) {
             return job.end(Outcome::Stopped);
         }
@@ -992,6 +1209,30 @@ mod tests {
     use super::*;
     use crate::agent_entry::Trust;
     use plan2code_app_lib::agents::AgentEntry;
+
+    #[test]
+    fn a_limits_end_is_read_as_of_when_the_screen_last_changed() {
+        // Read at 3:47, or after a night asleep, it would be tomorrow's.
+        let shown = at("2026-12-17 15:42");
+        assert_eq!(reset_time("3:45pm", shown), Some(at("2026-12-17 15:45")));
+        let screen = screen_with("resets 3:45pm");
+        let shown = screen.shown_at();
+        std::thread::sleep(Duration::from_millis(60));
+        screen.woke();
+        assert!(screen.quiet_for() < Duration::from_millis(60));
+        assert_eq!(screen.shown_at(), shown, "waking up is no output");
+    }
+
+    #[test]
+    fn time_asleep_is_not_counted_and_is_told_apart() {
+        let mut awake = AwakeTime::start();
+        let start = awake.last;
+        assert!(!awake.look_at(start + Duration::from_secs(1)));
+        // Eight hours asleep, then awake again.
+        assert!(awake.look_at(start + Duration::from_secs(8 * 3600)));
+        assert!(!awake.look_at(start + Duration::from_secs(8 * 3600 + 2)));
+        assert_eq!(awake.counted, Duration::from_secs(3));
+    }
 
     fn entry(id: &str, args: &[&str]) -> AgentEntry {
         AgentEntry {
@@ -1195,6 +1436,12 @@ mod tests {
             reset_time("3:45pm (Europe/Berlin)", now),
             Some(at("2026-12-17 15:45"))
         );
+        assert_eq!(reset_time("Jan 1", now), Some(at("2027-01-01 00:00")));
+        assert_eq!(reset_time("Dec 17", now), None);
+        assert_eq!(
+            reset_time("on January 1 at 00:00 UTC.", now),
+            Some(at("2027-01-01 00:00"))
+        );
         assert_eq!(reset_time("next month", now), None);
         assert_eq!(reset_time("later", now), None);
         assert_eq!(reset_time("soon-ish", now), None);
@@ -1205,6 +1452,37 @@ mod tests {
         let screen = Screen::new(None, None, Arc::new(|_: &[u8]| {}));
         screen.feed(text.as_bytes());
         screen
+    }
+
+    #[test]
+    fn claude_codes_documented_limit_messages_are_known() {
+        let list: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/launcher/agents.json")).unwrap();
+        let claude = list["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude")
+            .unwrap();
+        let limit = &claude["unattended"]["limit"];
+        let limit = Limit {
+            messages: serde_json::from_value(limit["messages"].clone()).unwrap(),
+            reset_pattern: serde_json::from_value(limit["resetPattern"].clone()).unwrap(),
+        };
+        let now = at("2026-12-17 14:00");
+        for (said, until) in [
+            ("You've hit your individual spend limit \u{b7} ask your admin for a higher limit", None),
+            ("You've hit your individual usage limit \u{b7} ask your admin", None),
+            ("You've hit your team's shared budget \u{b7} ask your admin to raise it", None),
+            ("You've hit your channel's monthly spend limit \u{b7} an org owner can raise it", None),
+            ("You've hit your monthly spend limit \u{b7} raise it \u{b7} your session limit resets 3:45pm", Some("2026-12-17 15:45")),
+            ("spend limit reached \u{b7} resets Jan 1", Some("2027-01-01 00:00")),
+            ("This request exceeds your group's budget. Ask your organization's admins to raise it, or try again after it resets on January 1 at 00:00 UTC.", Some("2027-01-01 00:00")),
+        ] {
+            let screen = screen_with(&format!("{said}\r\n"));
+            let seen = limit_seen(&limit, &screen.plain_tail(), &screen.spaced_tail(), now);
+            assert_eq!(seen.unwrap_or_else(|| panic!("{said}")).1, until.map(at), "{said}");
+        }
     }
 
     #[test]
@@ -1402,6 +1680,60 @@ pub(crate) mod fake_agent_tests {
     }
 
     #[test]
+    fn a_prompt_too_long_for_the_command_line_goes_through_a_file() {
+        let s = setup("long prompt");
+        let mut long = job(fake_agent(), &s.dir.join("copy"), &s.dir.join("run"), false);
+        long.prompt = "An idea that ended. ".repeat(2500);
+        let running = start_with(&long, &s.ctx, &Unattended::default(), &rows()).unwrap();
+        wait_text(&running, "Your task is too long to give here");
+        say(&running, "SIGNAL done read");
+        assert_eq!(wait_for(&running, &short()), Outcome::Done);
+        let file = s.dir.join("run/prompts").join(format!("{}.md", long.step));
+        assert_eq!(std::fs::read_to_string(file).unwrap(), long.prompt);
+        // A usual one stays on the command line.
+        long.prompt = "x".repeat(PROMPT_LIMIT);
+        assert_eq!(short_prompt(&long).unwrap().0, long.prompt);
+    }
+
+    #[test]
+    fn the_check_of_a_usage_limit_starts_the_agent_and_hears_it() {
+        let s = setup("probe");
+        // An agent with no model for Thrifty is asked too.
+        let mut rows = rows();
+        let row = rows.remove("thrifty").unwrap();
+        rows.insert("balanced".into(), row);
+        let dir = s.dir.join("probes/one");
+        let job = probe_job(fake_agent(), &rows, &dir, &s.ctx.tool).unwrap();
+        let running = start_with(&job, &s.ctx, &Unattended::default(), &rows).unwrap();
+        wait_text(&running, "FAKE-AGENT ready");
+        say(&running, "SIGNAL done here");
+        assert_eq!(wait_for(&running, &short()), Outcome::Done);
+    }
+
+    #[test]
+    fn a_read_only_agent_finds_its_long_task_in_the_folder_it_works_in() {
+        let s = setup("long read-only");
+        let copy = s.dir.join("copy");
+        assert!(git(&copy, &["init", "-q"]).status.success());
+        std::fs::write(copy.join("a.txt"), "a").unwrap();
+        assert!(git(&copy, &["add", "-A"]).status.success());
+        assert!(git(&copy, &["commit", "-q", "-m", "a"]).status.success());
+        let mut long = job(fake_agent(), &copy, &s.dir.join("run"), true);
+        long.prompt = "A choice nobody marked. ".repeat(2500);
+        let running = start_with(&long, &s.ctx, &Unattended::default(), &rows()).unwrap();
+        wait_text(&running, "Your task is too long to give here");
+        let file = copy
+            .join(crate::run::XSI_SPEC_DIR)
+            .join(format!("task-{}.md", long.step));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), long.prompt);
+        say(&running, "SIGNAL done looked");
+        assert_eq!(wait_for(&running, &short()), Outcome::Done);
+        assert!(running.put_back().unwrap().is_empty(), "XSI's own file");
+        drop(running);
+        assert!(!copy.join("specs").exists(), "nothing is left of it");
+    }
+
+    #[test]
     fn done_ends_the_agent() {
         let s = setup("done");
         let job = begin(&s, &Unattended::default());
@@ -1577,6 +1909,7 @@ pub(crate) mod fake_agent_tests {
     }
 
     fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+        crate::git::made_up_settings();
         Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -1706,6 +2039,111 @@ pub(crate) mod fake_agent_tests {
             .restore()
             .unwrap()
             .is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file link, when this computer lets a program make one.
+    fn link_file(points: &Path, at: &Path) -> bool {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(points, at).is_ok();
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(points, at).is_ok();
+    }
+
+    #[test]
+    fn the_guard_never_writes_through_a_link() {
+        let dir = temp_dir("guard-link");
+        let copy = dir.join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        let outside = dir.join("notes.md");
+        std::fs::write(&outside, "mine").unwrap();
+        assert!(git(&copy, &["init", "-q"]).status.success());
+        std::fs::write(copy.join("README.md"), "one").unwrap();
+        assert!(git(&copy, &["add", "-A"]).status.success());
+        assert!(git(&copy, &["commit", "-q", "-m", "one"]).status.success());
+
+        let guard = read_only_guard(&copy).unwrap();
+        std::fs::remove_file(copy.join("README.md")).unwrap();
+        if !link_file(&outside, &copy.join("README.md")) {
+            eprintln!("skipped: this computer makes no file links");
+            return;
+        }
+        assert_eq!(guard.restore().unwrap(), ["README.md"]);
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "mine");
+        let back = std::fs::symlink_metadata(copy.join("README.md")).unwrap();
+        assert!(back.is_file(), "a file again, not a link");
+        assert_eq!(
+            std::fs::read_to_string(copy.join("README.md")).unwrap(),
+            "one"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_guard_puts_a_link_back_as_a_link_and_a_program_as_a_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("guard-kinds");
+        let copy = dir.join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        assert!(git(&copy, &["init", "-q"]).status.success());
+        std::fs::write(copy.join("run.sh"), "one").unwrap();
+        std::fs::set_permissions(copy.join("run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("run.sh", copy.join("link")).unwrap();
+        assert!(git(&copy, &["add", "-A"]).status.success());
+        assert!(git(&copy, &["commit", "-q", "-m", "one"]).status.success());
+
+        let guard = read_only_guard(&copy).unwrap();
+        for name in ["run.sh", "link"] {
+            std::fs::remove_file(copy.join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink("elsewhere", copy.join("link")).unwrap();
+        let mut back = guard.restore().unwrap();
+        back.sort();
+        assert_eq!(back, ["link", "run.sh"]);
+        assert_eq!(
+            std::fs::read_link(copy.join("link")).unwrap(),
+            Path::new("run.sh")
+        );
+        let mode = std::fs::metadata(copy.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o100, 0o100, "still a program");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_ends_leaves_the_note_of_the_agent_beside_it() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        let dir = temp_dir("left-over");
+        let mut agents: Vec<_> = (0..2)
+            .map(|_| {
+                Command::new("sleep")
+                    .arg("60")
+                    .process_group(0)
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for agent in &agents {
+            note_process(&dir, Some(agent.id()));
+        }
+        // The helper, the second one, ends as it should.
+        let mut helper = agents.pop().unwrap();
+        helper.kill().unwrap();
+        helper.wait().unwrap();
+        forget_process(&dir, Some(helper.id()));
+        // XSI starts again after a crash: only the first is left to end.
+        let mut left = agents.pop().unwrap();
+        let id = left.id();
+        let waiter = thread::spawn(move || left.wait().unwrap());
+        let ended = end_left_over(&dir);
+        assert_eq!(ended.len(), 1, "{ended:?}");
+        assert!(ended[0].contains(&id.to_string()), "{ended:?}");
+        assert!(waiter.join().unwrap().signal().is_some());
+        assert!(end_left_over(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

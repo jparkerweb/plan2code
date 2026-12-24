@@ -15,6 +15,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -242,8 +243,14 @@ test("install: the question says what XSI does with No as the default, and a no 
 test("install: Enter (the default) is a no", { skip: !ASSET }, async () => {
   fresh();
   writeRecord({ version: VERSION, scope: "global", pieces: ["skills"] });
-  // askYesNo's own rule: only an answer starting with y is a yes.
-  const r = await offer(false);
+  // The real question, with Enter as the only key pressed.
+  const answerWith = async (keys) => {
+    const input = Object.assign(new PassThrough(), { isTTY: true });
+    input.end(keys);
+    return installer.askYesNo("Install XSI? (y/N): ", { input, output: new PassThrough() });
+  };
+  const r = await offer(null, { ask: () => answerWith("\n") });
+  assert.equal(await answerWith("y\n"), true, "and a y is a yes");
   assert.deepEqual(readRecord().skipped, ["xsi"]);
   assert.equal(r.outcome.xsi, undefined);
 });
@@ -415,6 +422,30 @@ test("stop for an update during a run: now cuts the run off at once", async () =
   assert.ok(!door.names().includes("finish-then-quit"));
 });
 
+test("something pressed in XSI's window is told apart from a run in every question", async () => {
+  fresh();
+  const run = { project: "shop", step: "something you asked for in its window", started: "x", window: true };
+  const questionFor = async (about) => {
+    const input = Object.assign(new PassThrough(), { isTTY: true });
+    const output = new PassThrough();
+    input.end("\n");
+    assert.equal(await installer.askXsiWhen(about, { input, output }), "after");
+    return plain(output.read().toString());
+  };
+  const window = await questionFor(run);
+  assert.match(window, /XSI is still working on something you asked for on shop/);
+  assert.match(window, /you have to ask for it again/);
+  assert.doesNotMatch(window, /carries on later/);
+  assert.match(await questionFor({ project: "shop", step: "plan" }), /carries on later from its last finished step/);
+  const door = await standInDoor({ run });
+  assert.equal(xsi.runOf(await xsi.askXsi("status")).window, true);
+  const refused = await captured(() => xsi.quitXsiForRemoval({ pollMs: 50 }));
+  assert.match(refused.result.failed[0], /still working on something you asked for on shop/);
+  const { out } = await captured(() => xsi.stopXsiForUpdate({ answer: "after", pollMs: 50, onWaiting: () => () => {} }));
+  door.close();
+  assert.match(out, /Waiting for XSI to finish what you asked for on shop in its window\./);
+});
+
 test("stop for an update during a run: after the run asks XSI to finish and quit at once, so no new turn starts, then waits and says the step once", async () => {
   fresh();
   // The stand-in door goes away a little after finish-then-quit, as XSI does once its run ends.
@@ -571,6 +602,132 @@ test("update: XSI stops before the skills change, its file is swapped, and it is
     xsi.startXsiHidden = realStart;
     door.close();
     server.close();
+  }
+});
+
+test("update: Ctrl+C after XSI quit starts it again before the installer ends", { skip: !ASSET }, async () => {
+  fresh();
+  writeRecord({ version: "3.4.4", scope: "global", pieces: ["skills", "xsi"], xsiVersion: "3.4.4" });
+  const door = await standInDoor();
+  const realStart = xsi.startXsiHidden;
+  const realExit = process.exit;
+  const before = process.listenerCount("SIGINT");
+  const starts = [];
+  const exits = [];
+  xsi.startXsiHidden = () => (starts.push(fs.existsSync(path.join(XSI_HOME, "door.json")) ? "still running" : "gone"), true);
+  process.exit = (code) => void exits.push(code);
+  try {
+    let ended = 0;
+    const { result, out } = await captured(async () => {
+      const stopping = installer.stopXsiBeforeChanges({ answer: "now", pollMs: 50 });
+      for (let i = 0; i < 100 && process.listenerCount("SIGINT") === before; i++) await new Promise((r) => setTimeout(r, 5));
+      assert.equal(process.listenerCount("SIGINT"), before + 1, "held from the quit on");
+      process.emit("SIGINT");
+      process.emit("SIGINT");
+      const stopped = await stopping;
+      ended = exits.length;
+      return stopped;
+    });
+    assert.match(out, /Stopping\. XSI is started again first/, "said at the press");
+    assert.equal(result.stopped, false, "nothing may be changed after a Ctrl+C");
+    assert.equal(ended, 1, "the installer had ended when the stop came back");
+    assert.deepEqual(starts, ["gone"], "once, and only after it was gone");
+    assert.deepEqual(exits, [130]);
+    assert.match(out, /Stopped before everything was installed; XSI was started again/);
+    assert.equal(process.listenerCount("SIGINT"), before);
+    // The ordinary way: the restart takes the handlers away.
+    installer.restartXsiIfStopped();
+    assert.equal(process.listenerCount("SIGINT"), before);
+  } finally {
+    process.exit = realExit;
+    xsi.startXsiHidden = realStart;
+    door.close();
+  }
+});
+
+test("update: Ctrl+C later in the update, once XSI has quit, starts it again too", { skip: !ASSET }, async () => {
+  fresh();
+  writeRecord({ version: "3.4.4", scope: "global", pieces: ["skills", "xsi"], xsiVersion: "3.4.4" });
+  const door = await standInDoor();
+  const realStart = xsi.startXsiHidden;
+  const realExit = process.exit;
+  const starts = [];
+  const exits = [];
+  xsi.startXsiHidden = () => (starts.push(1), true);
+  process.exit = (code) => void exits.push(code);
+  try {
+    const { result } = await captured(async () => {
+      const stopped = await installer.stopXsiBeforeChanges({ answer: "now", pollMs: 50 });
+      process.emit("SIGINT");
+      for (let i = 0; i < 100 && !exits.length; i++) await new Promise((r) => setTimeout(r, 20));
+      return stopped;
+    });
+    assert.equal(result.stopped, true);
+    assert.deepEqual([starts, exits], [[1], [130]]);
+  } finally {
+    installer.restartXsiIfStopped();
+    process.exit = realExit;
+    xsi.startXsiHidden = realStart;
+    door.close();
+  }
+});
+
+test("a yes or no question passes Ctrl+C on to whatever holds it, and leaves without one", async () => {
+  const realExit = process.exit;
+  const exits = [];
+  process.exit = (code) => void exits.push(code);
+  const press = async () => {
+    const input = new PassThrough();
+    input.isTTY = true;
+    input.setRawMode = () => input;
+    const output = new PassThrough();
+    output.isTTY = true;
+    void installer.askYesNo("Install XSI? (y/N): ", { input, output });
+    input.write("\x03");
+    await new Promise((r) => setTimeout(r, 50));
+  };
+  let held = 0;
+  const holder = () => (held += 1);
+  try {
+    process.on("SIGINT", holder);
+    await press();
+    assert.deepEqual([held, exits], [1, []], "its holder ends the installer");
+    process.removeListener("SIGINT", holder);
+    if (process.listenerCount("SIGINT") === 0) {
+      await press();
+      assert.deepEqual(exits, [130]);
+    }
+  } finally {
+    process.removeListener("SIGINT", holder);
+    process.exit = realExit;
+  }
+});
+
+test("update: XSI that does not stop means nothing is changed at all", { skip: !ASSET }, async () => {
+  fresh();
+  writeRecord({ version: "3.4.4", scope: "global", pieces: ["launcher", "skills", "xsi"], xsiVersion: "3.4.4" });
+  fs.mkdirSync(path.dirname(BIN), { recursive: true });
+  fs.writeFileSync(BIN, "old xsi");
+  const before = readRecord();
+  const door = await standInDoor({ quits: false });
+  const listening = process.listenerCount("SIGINT");
+  const realStart = xsi.startXsiHidden;
+  const starts = [];
+  xsi.startXsiHidden = () => (starts.push(1), true);
+  try {
+    const { steps, ran } = fakeSteps();
+    const stopXsi = (options) => installer.stopXsiBeforeChanges({ ...options, answer: "now", pollMs: 50, quitLimitMs: 300 });
+    const r = await runUpdate(steps, { stopXsi });
+    assert.equal(r.code, 1);
+    assert.match(r.out, /XSI is still running, so nothing was changed\. Quit it from its icon, then run plan2code update again\./);
+    assert.deepEqual(ran, [], "no piece was touched, the skills least of all");
+    assert.deepEqual(readRecord(), before);
+    installer.restartXsiIfStopped();
+    assert.deepEqual(starts, [], "it never stopped, so it is not started");
+    assert.equal(process.listenerCount("SIGINT"), listening, "no handler is left");
+  } finally {
+    xsi.startXsiHidden = realStart;
+    door.close();
   }
 });
 
@@ -955,4 +1112,12 @@ test("uninstall: the XSI probe finds a program the record lost", () => {
   fs.writeFileSync(BIN, "xsi");
   assert.equal(installer.UNINSTALL_PROBES.xsi(), true);
   fresh();
+});
+
+test("XSI is started in the home folder, not in the one the installer runs in", () => {
+  const folders = [];
+  const run = (_bin, _args, options) => (folders.push(options.cwd), null);
+  assert.equal(xsi.startXsiHidden({ bin: process.execPath, run }), true);
+  assert.equal(xsi.startXsiWindow({ bin: process.execPath, run }), true);
+  assert.deepEqual(folders, [os.homedir(), os.homedir()]);
 });

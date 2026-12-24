@@ -236,6 +236,32 @@ fn time_in_line_stays_uncounted_when_a_ready_run_is_held_again() {
 }
 
 #[test]
+fn the_24_hours_go_on_when_a_run_waits_again() {
+    let mut rig = Rig::new("waits-again", &["a"]);
+    rig.press("a", false);
+    rig.next();
+    let until = |to: DateTime<Local>| Some(to.with_timezone(&Utc));
+    let start = rig.clock.now();
+    let first = start + Duration::hours(2);
+    rig.book.wait_to_carry_on("a", until(first), false).unwrap();
+    rig.run_to(first);
+    assert_eq!(rig.next(), ["a"], "it carries on");
+    // Its own work does not count, and neither does a restart lose the total.
+    rig.run_to(first + Duration::hours(5));
+    rig.restart();
+    let second = rig.clock.now() + Duration::hours(3);
+    let carry = rig.book.state().carrying[0].clone();
+    assert_eq!(carry.waited(rig.clock.now().into()), Duration::hours(2));
+    rig.next();
+    rig.book
+        .wait_to_carry_on("a", until(second), false)
+        .unwrap();
+    rig.run_to(second);
+    let carry = rig.book.state().carrying[0].clone();
+    assert_eq!(carry.waited(second.into()), Duration::hours(5));
+}
+
+#[test]
 fn a_short_pause_in_the_looks_is_no_sleep() {
     let rig = Rig::new("short", &["a"]);
     rig.sleep_to(local(18, 9, 2));

@@ -1089,6 +1089,8 @@ mod tests {
                     for n in 0..50 {
                         report.entries.push(entry(n, EntryResult::Passed));
                         save(&home, project, &report).unwrap();
+                        // Its turn for the other: no loop saves without a pause.
+                        thread::sleep(LOCK_STEP * 2);
                     }
                 })
             })

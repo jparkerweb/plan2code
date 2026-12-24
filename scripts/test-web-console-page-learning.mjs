@@ -173,7 +173,15 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
   await more.click();
   await menu.waitFor();
   assert.equal(await more.getAttribute("aria-expanded"), "true");
-  const [m, b] = [await menu.boundingBox(), await more.boundingBox()];
+  // Both places in one go inside the page: a redraw between two reads leaves an element with no box.
+  const { m, b } = await row.evaluate((r) => {
+    const box = (sel) => {
+      const { y, height } = r.querySelector(sel).getBoundingClientRect();
+      return { y, height };
+    };
+    return { m: box("[role=menu]"), b: box(".learn-more-btn") };
+  });
+  assert.ok(m.height > 0, "the menu is open");
   assert.ok(m.y + m.height <= b.y + 1, `the menu opens above its button: ${JSON.stringify({ m, b })}`);
   assert.deepEqual(await menu.getByRole("menuitem").allInnerTexts(), [
     "Switch off for this project",
@@ -187,6 +195,14 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
   assert.equal(await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 10000), true, "the first item takes focus");
   await s.page.keyboard.press("ArrowDown");
   assert.equal(await until(async () => (await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement)), 10000), true, "the arrow moves focus down");
+  // A redraw replaces the items: the one with the focus keeps it, so the arrows go on from there.
+  const kept = await s.page.evaluate(async () => {
+    const { redraw } = await import(new URL("state.js", document.baseURI).href);
+    const before = document.activeElement;
+    redraw();
+    return { replaced: !before.isConnected, text: document.activeElement.textContent };
+  });
+  assert.deepEqual(kept, { replaced: true, text: "Tidy up lessons" }, "a redraw keeps the focus on the same item");
   await s.page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   await more.click();

@@ -350,7 +350,20 @@ test("only ticked suggestions are added, closing saves nothing, a failure shows 
   await page.locator("#tick-goals-1").waitFor();
   assert.equal(await page.isChecked("#tick-goals-0"), true, "asking for more keeps the ticks");
   assert.equal(await page.locator("#tick-goals-2").count(), 0, "and repeats nothing ticked");
-  await page.click("#add-ticked-goals");
+  // Pressed twice while the save is slow: added once.
+  await page.evaluate(() => {
+    const { core } = window.__TAURI__;
+    const real = core.invoke;
+    core.invoke = async (command, args) => {
+      if (command === "update_project") await new Promise((go) => setTimeout(go, 150));
+      return real(command, args);
+    };
+    const press = () => document.querySelector("#add-ticked-goals")?.click();
+    press();
+    press();
+  });
+  await page.waitForFunction(() => window.world.projects.kiln.goals.length > 0);
+  await page.waitForTimeout(400);
   await page.locator("#goal-0").waitFor();
   assert.deepEqual((await settings(page)).goals, ["Say which step comes next"]);
 
@@ -404,6 +417,63 @@ test("typing is kept while the program says something changed", { skip }, async 
   await settled(page);
   assert.equal(await page.inputValue("#note"), "Small changes");
   assert.equal((await settings(page)).note, "Small changes");
+  await page.close();
+});
+
+test("Backspace in a time deletes no time", { skip }, async () => {
+  const { page, errors } = await open({ asked: true });
+  await addProject(page);
+  await page.click("#step-4");
+  await page.check("#kind-times");
+  await page.click("#add-time");
+  await settled(page);
+  const times = async () => (await settings(page)).schedule.times;
+  assert.deepEqual(await times(), ["02:00:00", "12:00:00"]);
+  await page.click("#time-0", { position: { x: 12, y: 12 } });
+  await page.keyboard.press("Backspace");
+  await settled(page);
+  assert.equal(await page.inputValue("#time-0"), "");
+  assert.deepEqual(await times(), ["02:00:00", "12:00:00"]);
+  // Left empty, the box shows the time that still counts.
+  await page.locator("#time-1").focus();
+  assert.equal(await page.inputValue("#time-0"), "02:00");
+  await page.fill("#time-0", "03:30");
+  await settled(page);
+  assert.deepEqual(await times(), ["03:30:00", "12:00:00"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("two quick changes to one list are both kept while the first is still being saved", { skip }, async () => {
+  const { page, errors } = await open({ asked: true });
+  await addProject(page);
+  await page.click("#step-4");
+  await page.check("#kind-times");
+  await settled(page);
+  // The program answers no save until it is let go.
+  await page.evaluate(() => {
+    const { core } = window.__TAURI__;
+    const real = core.invoke;
+    window.held = [];
+    core.invoke = async (command, args) => {
+      if (command === "update_project" && window.held) await new Promise((go) => window.held.push(go));
+      return real(command, args);
+    };
+  });
+  await page.check("#day-Sat");
+  await page.check("#day-Sun");
+  await page.click("#add-time");
+  await page.click("#add-time");
+  assert.equal(await page.locator("input[type=time]").count(), 3, "drawn before the answer");
+  await page.evaluate(() => {
+    const { held } = window;
+    window.held = null;
+    for (const go of held) go();
+  });
+  await page.waitForFunction(() => window.world.projects.kiln.schedule.times.length === 3);
+  const { schedule } = await settings(page);
+  assert.deepEqual(schedule.days.slice(-2), ["Sat", "Sun"]);
+  assert.deepEqual(errors, []);
   await page.close();
 });
 
@@ -462,3 +532,15 @@ for (const mode of ["light", "dark"]) {
     await page.close();
   });
 }
+
+test("a project's On or Off stays on one line beside a long name", { skip }, async () => {
+  const { page } = await open();
+  await addProject(page, "C:/code/semantic-chunking-xsi-trial");
+  const lines = await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(".project .mut"));
+    return new Set([...range.getClientRects()].map((r) => r.top)).size;
+  });
+  assert.equal(lines, 1);
+  await page.close();
+});

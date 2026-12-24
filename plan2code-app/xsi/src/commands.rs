@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
@@ -84,6 +84,8 @@ pub struct ProjectView {
     pub goals_hint: Option<&'static str>,
     /// The person's ideas the last run found to serve no goal.
     pub passed_over: Vec<String>,
+    /// The runs that wait to be judged, named before the project is removed.
+    pub waiting: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -120,12 +122,6 @@ pub struct Added {
 pub struct Tried {
     pub ok: bool,
     pub words: String,
-}
-
-/// One change to `project.json` at a time, so two saves never lose a field.
-fn saving() -> MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn load_project(home: &Path, name: &str) -> Result<ProjectSettings, String> {
@@ -193,6 +189,7 @@ fn view(window: &Window, name: &str, project: ProjectSettings) -> ProjectView {
             .and_then(|s| first_run(s, Local::now())),
         goals_hint: idea::refresh_goals_hint(&endings),
         passed_over: passed_over(&window.home, name, &project),
+        waiting: crate::views::waiting_names(&window.home, name),
         settings: project,
     }
 }
@@ -232,6 +229,10 @@ pub fn state_view(window: &Window) -> StateView {
                 .into(),
         );
     }
+    // A run's file that does not read holds back everything on its project.
+    for name in projects.keys() {
+        problems.extend(crate::rebuild::load_runs(&window.home, name).err());
+    }
     let app = load_app(&window.home).unwrap_or_else(|why| {
         problems.push(why);
         AppSettings::default()
@@ -259,7 +260,7 @@ pub fn update_view(window: &Window) -> Value {
     )
 }
 
-/// Update was pressed. With a run going and no answer yet, `{"ask": true}`:
+/// Update was pressed. With a run (or an approval or repair) going and no answer yet, `{"ask": true}`:
 /// the window asks after the run or now. Else the helper starts, and
 /// `ended` is told if it ends while XSI still runs.
 pub fn start_update(
@@ -274,9 +275,12 @@ pub fn start_update(
     let going = window
         .scheduler
         .as_ref()
-        .is_some_and(|s| s.any_going() || !s.shared.line.state().running.is_empty());
+        .is_some_and(|s| s.any_work() || !s.shared.line.state().running.is_empty());
     match update::when_for(answer, going) {
-        None => Ok(json!({ "ask": true })),
+        None => {
+            let run = window.scheduler.as_ref().is_some_and(|s| s.any_going());
+            Ok(json!({ "ask": true, "run": run }))
+        }
         Some(when) => {
             update::start_updater(&window.home, when, ended)?;
             Ok(json!({ "started": true, "when": when.word() }))
@@ -313,6 +317,17 @@ fn default_branch(folder: &Path) -> String {
         .unwrap_or_else(|| "main".to_string())
 }
 
+/// The folder git keeps the repository of `folder` in, one for all its
+/// worktrees; `None` when git cannot say, as for a folder that is gone.
+fn repository_of(folder: &Path) -> Option<PathBuf> {
+    git::text(
+        folder,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()
+    .map(PathBuf::from)
+}
+
 /// Check the folder and, when nothing is wrong, add it as a project that is
 /// off, with the suggested commands filled in and not yet confirmed.
 pub fn add(home: &Path, folder: &Path) -> Result<Added, String> {
@@ -322,7 +337,7 @@ pub fn add(home: &Path, folder: &Path) -> Result<Added, String> {
             problems: vec!["Type the folder's full path, or pick the folder.".into()],
         });
     }
-    let _held = saving();
+    let _held = settings::saving();
     let (projects, _) = settings::load_projects(home);
     if let Some((name, _)) = projects
         .iter()
@@ -335,7 +350,20 @@ pub fn add(home: &Path, folder: &Path) -> Result<Added, String> {
     }
     let copies = load_app(home)?.copies_folder(home);
     let main_branch = default_branch(folder);
-    let problems = project_check::check_project(folder, &main_branch, &copies);
+    let mut problems = project_check::check_project(folder, &main_branch, &copies);
+    // One repository has one XSI branch, so only one of its folders fits.
+    if let Some(repository) = repository_of(folder) {
+        for (name, other) in &projects {
+            if repository_of(&other.folder)
+                .is_some_and(|theirs| project_check::same_folder(&theirs, &repository))
+            {
+                problems.push(format!(
+                    "This folder belongs to the same repository as {name} ({}), which XSI has already. XSI works with one folder of a repository.",
+                    other.folder.display()
+                ));
+            }
+        }
+    }
     if !problems.is_empty() {
         return Ok(Added {
             name: None,
@@ -438,7 +466,7 @@ pub fn update(
     name: &str,
     patch: &Map<String, Value>,
 ) -> Result<ProjectView, String> {
-    let _held = saving();
+    let _held = settings::saving();
     let mut project = changed(&load_project(&window.home, name)?, patch)?;
     if project.on && can_turn_on(&project, facts(&window.home, &project).0).is_err() {
         project.on = false;
@@ -448,7 +476,7 @@ pub fn update(
 }
 
 pub fn switch(window: &Window, name: &str, on: bool) -> Result<ProjectView, String> {
-    let _held = saving();
+    let _held = settings::saving();
     let mut project = load_project(&window.home, name)?;
     if on {
         if let Err(missing) = can_turn_on(&project, facts(&window.home, &project).0) {
@@ -567,9 +595,15 @@ pub fn test(window: &Window, name: &str, again: bool) -> Result<ProjectView, Str
         let entry = Entry::open(window, "test")?;
         agent_test::ensure_tested(&agent, &file, version, again, || {
             agent_test::short_test(&agent, &ready.path, &entry.dir, &entry.ctx)
-        });
+        })?;
     }
     project_view(window, name)
+}
+
+/// Where the short-lived checkout for suggestions goes: under a folder with a
+/// dot, so one left by a crash never counts as a copy with work in it.
+pub fn suggest_folder(copies: &Path, name: &str, key: &str) -> PathBuf {
+    copies.join(".suggest").join(format!("{name}-{key}"))
 }
 
 /// Ask a read-only agent for goals or ideas. Nothing is saved here. It reads
@@ -578,10 +612,10 @@ pub fn test(window: &Window, name: &str, again: bool) -> Result<ProjectView, Str
 pub fn suggestions(window: &Window, name: &str, what: Suggest) -> Result<Vec<Suggestion>, String> {
     let project = load_project(&window.home, name)?;
     let agent = picked(&project)?;
+    let _working = window.scheduler.as_ref().map(|s| s.working(name));
     let entry = Entry::open(window, "suggest")?;
-    let path = load_app(&window.home)?
-        .copies_folder(&window.home)
-        .join(format!("{name}-{}", entry.ctx.run));
+    let copies = load_app(&window.home)?.copies_folder(&window.home);
+    let path = suggest_folder(&copies, name, &entry.ctx.run);
     let commit = format!("refs/heads/{}", project.main_branch);
     let scratch = Scratch::new(&project.folder, &path, &commit)?;
     let steps = RunnerSteps::new(agent, entry.ctx.clone(), entry.dir.clone());
@@ -660,7 +694,7 @@ pub fn set_private(
     name: &str,
     files: &[String],
 ) -> Result<(ProjectView, Vec<String>), String> {
-    let _held = saving();
+    let _held = settings::saving();
     let mut project = load_project(&window.home, name)?;
     let refused = project_copy::pick_private_files(&mut project, files)
         .into_iter()
@@ -682,6 +716,7 @@ pub fn read_theme(home: &Path, console_home: &Path) -> Result<Value, String> {
     node.arg(&script)
         .arg(console.trim())
         .arg(console_home.join("looks.json"))
+        .env("PATH", plan2code_app_lib::node_check::resolved_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

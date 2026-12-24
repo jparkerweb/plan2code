@@ -459,6 +459,8 @@ impl Run {
     fn new(tag: &str) -> Run {
         let home = folder(&format!("{tag} home"));
         let copy = Repo::new(&format!("{tag} copy"));
+        // The branch XSI makes the copy on.
+        copy.git(&["checkout", "-q", "-b", "XSI"]);
         let person = Repo::new(&format!("{tag} person"));
         let door = Door::start().unwrap();
         let desk = Arc::new(Desk::default());
@@ -751,6 +753,27 @@ fn a_pick_that_serves_no_goal_or_touches_off_limits_fails_the_check() {
 }
 
 #[test]
+fn a_pick_from_the_persons_list_keeps_its_words() {
+    let r = Run::new("pick reworded");
+    r.agent.on(
+        "idea",
+        Arc::new(|job, world| {
+            let (n, _) = world.challenge(&job.folder, "Which idea?", "kept");
+            write_idea(&job.folder, Some((GOAL, &["src/share.js"])), Some(n));
+            let file = job.folder.join(idea::IDEA_JSON);
+            let text = std::fs::read_to_string(&file).unwrap();
+            // Said another way, it could not be taken off the list.
+            std::fs::write(&file, text.replace(PICK, "Share notes with a link")).unwrap();
+            done()
+        }),
+    );
+    let (_, reached) = r.drive();
+    let (kind, reason) = ended(&reached);
+    assert_eq!(kind, EndKind::BrokePartway);
+    assert!(reason.contains("word for word"), "{reason}");
+}
+
+#[test]
 fn done_with_a_missing_or_broken_file_is_not_done() {
     // A broken idea file.
     let r = Run::new("broken idea");
@@ -1019,6 +1042,7 @@ fn a_mark_check_that_fails_twice_is_noted_and_the_run_goes_on() {
     let (record, reached) = r.drive();
     assert!(matches!(reached, Reached::Documented { .. }), "{reached:?}");
     assert!(record.marks_checked);
+    assert!(record.marks_check_failed, "the judging page says so");
     assert!(record.added_marks.is_empty());
     assert!(
         record
@@ -1212,6 +1236,36 @@ fn two_new_spec_folders_fail_the_step() {
 }
 
 #[test]
+fn a_branch_approve_made_meanwhile_is_no_surprise() {
+    use plan2code_xsi_lib::rebuild::{load_runs, save_run};
+    let r = Run::new("outside approve");
+    let earlier = RunRecord::start(&r.home, "p", &r.settings, chrono::Utc::now()).unwrap();
+    let person = r.person.dir.clone();
+    let home = r.home.clone();
+    r.agent.on(
+        "plan",
+        Arc::new(move |job, _| {
+            write_plan(&job.folder);
+            // Approve makes its branch, and an agent one that looks like it.
+            git(&person, &["branch", "xsi-1-sort"]);
+            git(&person, &["branch", "xsi-2-other"]);
+            let mut runs = load_runs(&home, "p").unwrap();
+            let run = runs.get_mut(&earlier.number).unwrap();
+            run.stack.approved_branches.push("xsi-1-sort".into());
+            save_run(&home, "p", earlier.number, run).unwrap();
+            done()
+        }),
+    );
+    let (record, _) = r.drive();
+    let listed = record.outside.join("\n");
+    assert!(
+        listed.contains("the branch xsi-2-other was made"),
+        "{listed}"
+    );
+    assert!(!listed.contains("xsi-1-sort"), "{listed}");
+}
+
+#[test]
 fn a_change_in_the_persons_folder_is_listed_and_left_alone() {
     let r = Run::new("outside");
     let person = r.person.dir.clone();
@@ -1247,6 +1301,40 @@ fn a_change_in_the_persons_folder_is_listed_and_left_alone() {
         std::fs::read_to_string(r.person.dir.join("README.md")).unwrap(),
         "changed by someone\n"
     );
+}
+
+#[test]
+fn an_idea_that_was_rejected_cannot_be_picked() {
+    const ENDED: &str = "Export notes to CSV";
+    let r = Run::new("ended pick");
+    let mut leftovers = idea::Leftovers::default();
+    leftovers.end_idea(idea::EndedIdea {
+        idea: ENDED.into(),
+        why: idea::EndedWhy::RejectedWrongIdea,
+        reason: String::new(),
+        run: 1,
+        goals: vec![GOAL.into()],
+        project_commit: String::new(),
+    });
+    idea::save_leftovers(&r.home, "p", &leftovers).unwrap();
+    r.agent.on(
+        "idea",
+        Arc::new(|job, world| {
+            let (n, _) = world.challenge(&job.folder, "Which idea?", "kept");
+            write_idea(&job.folder, Some((GOAL, &["src/share.js"])), Some(n));
+            let file = job.folder.join(idea::IDEA_JSON);
+            let mut said: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            said["pick"] = json!(ENDED);
+            std::fs::write(&file, said.to_string()).unwrap();
+            done()
+        }),
+    );
+    let (_, reached) = r.drive();
+    let (kind, reason) = ended(&reached);
+    assert_eq!(kind, EndKind::BrokePartway);
+    assert!(reason.contains("must not be picked"), "{reason}");
+    assert!(reason.contains("wrong idea in run 1"), "{reason}");
 }
 
 #[test]
@@ -1399,6 +1487,8 @@ fn the_runner_answers_through_a_helpers_own_door_entry() {
         keys,
         tool: install_tool(&home).unwrap(),
     };
+    let (own, tool) = (ctx.keys.clone(), ctx.tool.clone());
+    let helpers: Arc<Mutex<Vec<String>>> = Arc::default();
     let mut steps = RunnerSteps::new(fake_agent(), ctx, home.join("run"));
     steps.part = Some(Unattended::default());
     steps.rows = Some(rows());
@@ -1408,8 +1498,17 @@ fn the_runner_answers_through_a_helpers_own_door_entry() {
         poll: Duration::from_millis(50),
     };
     let live = repo.dir.clone();
+    let keys = Arc::clone(&helpers);
     steps.after_start = Some(Arc::new(move |running: &RunningJob, job: &StepJob| {
         wait_text(running, "FAKE-AGENT ready");
+        running.input(b"ENV XSI_KEY\r");
+        wait_text(running, "ENV XSI_KEY=");
+        let key = || {
+            let seen = running.screen().spaced_tail();
+            let rest = seen.split("ENV XSI_KEY=").nth(1)?.to_string();
+            rest.split_whitespace().next().map(str::to_string)
+        };
+        keys.lock().unwrap().push(key().expect("the helper's key"));
         if job.name.starts_with("challenge") {
             // The step that asked goes on writing in the copy meanwhile.
             assert_ne!(job.folder, live, "the challenger ran in the copy itself");
@@ -1464,7 +1563,28 @@ fn the_runner_answers_through_a_helpers_own_door_entry() {
     assert_eq!(found[0].text, "Make sharing easy");
     assert!(!home.join("projects").exists());
     // The helpers' door entries were closed again; the run's own still works.
+    let helpers = helpers.lock().unwrap().clone();
+    assert!(helpers.len() >= 2, "{helpers:?}");
+    for key in &helpers {
+        assert_ne!(key, &own.agent, "a helper had the run's own key");
+        let (code, words) = node(
+            &tool,
+            &["done", "late"],
+            &repo.dir,
+            &[("XSI_DOOR", door.url().as_str()), ("XSI_KEY", key)],
+        );
+        assert_ne!(code, 0, "a closed key was taken: {words}");
+        assert!(!words.starts_with("Use:"), "{words}");
+    }
     assert!(door.take_signal("run-9").is_none());
+    let (code, words) = node(
+        &tool,
+        &["done", "mine"],
+        &repo.dir,
+        &[("XSI_DOOR", door.url().as_str()), ("XSI_KEY", &own.agent)],
+    );
+    assert_eq!(code, 0, "{words}");
+    assert!(door.take_signal("run-9").is_some());
 }
 
 #[test]

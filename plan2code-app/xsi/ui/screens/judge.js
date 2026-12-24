@@ -56,6 +56,12 @@ function checkThis(choices) {
   );
 }
 
+// A long list would push the rest of the page out of sight.
+function outside(changes) {
+  const all = h('ul', {}, changes.map((words) => h('li', {}, words)));
+  return changes.length > 20 ? h('details', { id: 'outside' }, h('summary', {}, `Show all ${changes.length} changes`), all) : all;
+}
+
 async function readDiff(app, name, run, file, key) {
   const mine = memory(app, name, run);
   if (mine.diffs[key]) return;
@@ -73,6 +79,7 @@ async function readDiff(app, name, run, file, key) {
 
 function files(app, name, data) {
   const { run } = data;
+  if (data.filesError) return h('p', { className: 'msg bad', id: 'files-error' }, data.filesError);
   return h(
     'details',
     { id: `files-${run}`, className: 'card files' },
@@ -92,7 +99,10 @@ function files(app, name, data) {
 
 /* ------------------------------------------------------------- approving */
 
-const runsOf = (data, mine) => [data.run, ...mine.ticked].sort((a, b) => a - b);
+// Approved since it was ticked, a run has to be ticked again to be included.
+const tickOf = (other) => (other.approved ? `again-${other.run}` : other.run);
+// Only runs that still wait: one judged since it was ticked has no box to untick.
+const runsOf = (data, mine) => [data.run, ...data.otherRuns.filter((other) => mine.ticked.has(tickOf(other))).map((other) => other.run)].sort((a, b) => a - b);
 
 /** The plan at once, then the agent's suggestion, which takes a while. */
 async function prepare(app, name, data) {
@@ -173,18 +183,18 @@ function approved(app, name, mine) {
 function approveForm(app, name, data, mine) {
   const { plan, suggestion, outcome } = mine;
   const ready = plan && !plan.needs.length && !mine.asking && !mine.busy;
-  const tick = (run, on) => {
-    if (on) mine.ticked.add(run);
-    else mine.ticked.delete(run);
+  const tick = (other, on) => {
+    if (on) mine.ticked.add(tickOf(other));
+    else mine.ticked.delete(tickOf(other));
     void prepare(app, name, data);
   };
   return [
-    data.otherRuns.map((other) =>
+    data.otherRuns.filter((other) => !other.approved || mine.ticked.has(tickOf(other)) || plan?.needs.some((n) => n.needs.includes(other.run))).map((other) =>
       h(
         'label',
         {},
-        h('input', { type: 'checkbox', id: `also-${other.run}`, checked: mine.ticked.has(other.run), disabled: !!mine.busy, onchange: (e) => tick(other.run, e.target.checked) }),
-        h('span', {}, `Also approve run ${other.run}: ${other.idea ?? ''}`),
+        h('input', { type: 'checkbox', id: `also-${other.run}`, checked: mine.ticked.has(tickOf(other)), disabled: !!mine.busy, onchange: (e) => tick(other, e.target.checked) }),
+        h('span', {}, other.approved ? `Include run ${other.run} again (approved already, not in main yet): ${other.idea ?? ''}` : `Also approve run ${other.run}: ${other.idea ?? ''}`),
       ),
     ),
     mine.planError && h('p', { className: 'msg bad' }, mine.planError),
@@ -219,18 +229,23 @@ function openPanel(app, name, data) {
 
 /* ------------------------------------------------------------- rejecting */
 
-async function reject(app, name, run) {
+async function reject(app, name, run, approved) {
   const newer = await app.call(() => app.api.newerRuns(name, run));
   if (!newer) return;
   const answer = async (reason) => {
     app.close();
-    await app.call(() => app.api.rejectRun(name, run, reason));
+    await app.call(async () => {
+      await app.api.rejectRun(name, run, reason);
+      // Put back, it is judged anew: what its approval said no longer holds.
+      Object.assign(memory(app, name, run), { done: null, outcome: null, said: null, plan: null, suggestion: null, askedFor: null });
+    });
     await app.reload();
   };
   const names = newer.length === 1 ? `Run ${newer[0]} is newer and touches the same files.` : `Runs ${newer.join(', ')} are newer and touch the same files.`;
   app.ask(() => [
     h('h2', { id: 'dialog-title' }, `Reject run ${run} of ${name}`),
     newer.length > 0 && h('p', { className: 'why', id: 'newer' }, names),
+    approved && h('p', { id: 'approved-branch' }, 'It is approved already. The branch it was approved onto stays as it is.'),
     REASONS.map(([reason, label]) => h('button', { type: 'button', id: `reject-${reason}`, className: 'btn', onclick: () => answer(reason) }, label)),
     h('button', { type: 'button', id: 'reject-cancel', className: 'btn quiet', autofocus: true, onclick: () => app.close() }, 'Cancel'),
   ]);
@@ -244,17 +259,19 @@ function bar(app, name, data) {
     openPanel(app, name, data);
     if (!mine.done && !mine.busy) void prepare(app, name, data);
   };
+  const rejecting = data.canReject && h('button', { type: 'button', id: 'reject', className: 'btn', onclick: () => reject(app, name, data.run, !data.waiting) }, 'Reject');
   return h(
     'div',
     { className: 'bar', role: 'group', 'aria-label': 'Your judgment' },
     data.waiting
       ? [
           h('button', { type: 'button', id: 'approve', className: 'btn pri', onclick: open }, 'Approve'),
-          h('button', { type: 'button', id: 'reject', className: 'btn', onclick: () => reject(app, name, data.run) }, 'Reject'),
+          rejecting,
         ]
       : [
           h('p', { role: 'status', id: 'status' }, data.status),
           mine.done && h('button', { type: 'button', id: 'show-approved', className: 'btn', onclick: () => openPanel(app, name, data) }, 'Show what was approved'),
+          rejecting,
         ],
   );
 }
@@ -282,7 +299,7 @@ function body(app, name, data) {
         { className: 'card stack tight', id: 'notes' },
         h('h2', {}, 'Notes'),
         data.notes.map((words) => h('p', {}, words)),
-        data.outside.length > 0 && [h('p', {}, h('strong', {}, 'Something changed in your own folder. Was that you?')), h('ul', {}, data.outside.map((words) => h('li', {}, words)))],
+        data.outside.length > 0 && [h('p', {}, h('strong', {}, 'Something changed in your own folder. Was that you?')), outside(data.outside)],
       ),
     list('Approve will still add', data.stillToAdd),
     files(app, name, data),

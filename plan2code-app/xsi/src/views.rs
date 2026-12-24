@@ -15,7 +15,7 @@ use crate::git;
 use crate::line::{self, LineState, Reason, Skipped};
 use crate::outside::GOT_OUT_FIRST;
 use crate::project_copy::CopyOf;
-use crate::rebuild::{load_runs, Place, RunFile};
+use crate::rebuild::{commits_gone, load_runs, Place, RunFile};
 use crate::run::answers::{Group, JoinedRow, Verdict};
 use crate::run::ending::{EndKind, StopAnswer};
 use crate::run::idea;
@@ -137,6 +137,23 @@ fn idea_of(record: Option<&RunRecord>) -> String {
 /// Every run waiting for the person, by number.
 fn waiting_runs(home: &Path, name: &str) -> Vec<u32> {
     approve::waiting_runs(home, name).unwrap_or_default()
+}
+
+/// Each waiting run with its idea, in words.
+pub fn waiting_names(home: &Path, name: &str) -> Vec<String> {
+    waiting_runs(home, name)
+        .into_iter()
+        .map(|n| {
+            let idea = RunRecord::load(home, name, n)
+                .ok()
+                .flatten()
+                .and_then(|r| r.idea);
+            match idea {
+                Some(idea) => format!("Run {n}: {idea}"),
+                None => format!("Run {n}"),
+            }
+        })
+        .collect()
 }
 
 fn waiting_counts(
@@ -354,7 +371,7 @@ pub fn overview(window: &Window) -> Result<Value, String> {
             app: &app,
             projects: &projects,
         },
-        &BTreeMap::new(),
+        &crate::usage::last_known(&window.home, Utc::now()),
         &waiting,
         &loops,
         &held,
@@ -426,8 +443,16 @@ pub fn overview(window: &Window) -> Result<Value, String> {
             .as_ref()
             .filter(|_| project.on && paused.is_none())
             .and_then(|s| first_run(s, now));
+        // Approved and not in main yet: still to be rejected from its page.
+        let approved: Vec<u32> = load_runs(home, name)
+            .unwrap_or_default()
+            .iter()
+            .filter(|(_, r)| r.stack.place == Place::OnStack && r.stack.approved)
+            .map(|(n, _)| *n)
+            .collect();
         rows.push(json!({
             "name": name,
+            "approved": approved,
             "on": project.on,
             "state": word,
             "step": running.map(|r| step_label(&r.step)),
@@ -711,7 +736,7 @@ pub fn judge(window: &Window, name: &str, number: u32) -> Result<Value, String> 
         .collect();
     let mut notes = Vec::new();
     notes.extend(record.main_note.clone());
-    if !record.marks_checked {
+    if !record.marks_checked || record.marks_check_failed {
         notes.push("The list of choices was not checked for missed marks.".to_string());
     }
     if let Some(summary) = record.summary.as_ref().filter(|s| s.breaks) {
@@ -740,12 +765,15 @@ pub fn judge(window: &Window, name: &str, number: u32) -> Result<Value, String> 
         .map(|f| format!("{}: dropped {} ({})", f.file, f.dropped, f.why))
         .collect();
     let log = run_log::load(home, name)?;
-    let others: Vec<Value> = waiting_runs(home, name)
+    // An approved run stays listed until it is in main: a later run may need
+    // it on the new branch too.
+    let others: Vec<Value> = load_runs(home, name)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|n| *n != number)
-        .map(|n| {
+        .filter(|(n, r)| *n != number && r.stack.place == Place::OnStack)
+        .map(|(n, r)| {
             let other = RunRecord::load(home, name, n).ok().flatten();
-            json!({ "run": n, "idea": idea_of(other.as_ref()) })
+            json!({ "run": n, "idea": idea_of(other.as_ref()), "approved": r.stack.approved })
         })
         .collect();
     Ok(json!({
@@ -756,6 +784,8 @@ pub fn judge(window: &Window, name: &str, number: u32) -> Result<Value, String> 
         "summary": record.summary.as_ref().map(|s| s.summary.clone()).filter(|s| !s.trim().is_empty()),
         "ending": record.ending.as_ref().map(|e| format!("{}: {}", e.kind.words(), e.reason)),
         "waiting": waiting,
+        // Also once it is approved, until it is in main.
+        "canReject": run.stack.place == Place::OnStack,
         "status": status,
         "changedSinceBuilt": run.stack.changed_since_built,
         "dropped": dropped,
@@ -779,6 +809,16 @@ fn range(window: &Window, name: &str, number: u32) -> Result<(PathBuf, String, S
         .ok_or_else(|| format!("There is no run {number}."))?;
     if run.stack.base.is_empty() || run.stack.head.is_empty() {
         return Err("This run left no finished change to show.".into());
+    }
+    if commits_gone(&project.folder, &run.stack)? {
+        let reject = if run.stack.place == Place::OnStack {
+            " You can still reject the run."
+        } else {
+            ""
+        };
+        return Err(format!(
+            "This run's commits are no longer in the repository (was it cloned again?), so its changes cannot be shown.{reject}"
+        ));
     }
     Ok((project.folder, run.stack.base, run.stack.head))
 }

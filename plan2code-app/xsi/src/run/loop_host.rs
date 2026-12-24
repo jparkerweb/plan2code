@@ -23,12 +23,14 @@ use chrono::{DateTime, Local, Utc};
 use plan2code_app_lib::agent_manager::{AgentEvent, AgentManager, AgentState};
 use plan2code_app_lib::agents::{Agent, PermissionMode};
 use plan2code_app_lib::announce::{AnnounceServer, PageNotice};
+use plan2code_app_lib::loop_commit;
 use plan2code_app_lib::loop_driver::{
     self, AfterLast, EndKind as LoopEndKind, Finding, FixLevel, FixMode, Hooks, HostOptions,
     Launch, Limits, LoopEnded, LoopSetup, LoopSlot, LoopStateEvent, OnQuestion,
-    Outcome as PhaseOutcome,
+    Outcome as PhaseOutcome, Step as LoopStep,
 };
 use plan2code_app_lib::loop_report::{self, EntryResult, LoopReport};
+use plan2code_app_lib::loop_tools;
 use plan2code_app_lib::models::StrengthRow;
 use plan2code_app_lib::session_reader;
 use serde_json::Value;
@@ -37,10 +39,12 @@ use super::prompts::strength_of;
 use super::record::{BuiltPhase, RunRecord, UsageRecord, WarningRow};
 use super::steps::save_spec_copy;
 use super::{shown, Step};
-use crate::agent_entry::{unattended_for, Unattended};
+use crate::agent_entry::{unattended_for, Limit, Unattended};
 use crate::agent_runner::{self, custom_for, limit_seen, model_for, AgentJob, RunContext};
 use crate::checks::{CheckResult, NOT_BUILT};
 use crate::git;
+use crate::project_check::BRANCH;
+use crate::project_copy::back_on_branch;
 use crate::safe_env;
 use crate::screen::{Reply, Screen};
 use crate::usage::{self, Usage};
@@ -61,6 +65,8 @@ const COLS: u16 = 140;
 const ROWS: u16 = 45;
 /// How long the end of the loop may take to be heard once it stopped running.
 const END_WAIT: Duration = Duration::from_secs(10);
+/// How long the screen keeps still before a limit message on it counts.
+const LIMIT_QUIET: Duration = Duration::from_secs(10);
 
 /* ---------------------------------------------------------------- setup */
 
@@ -122,6 +128,108 @@ pub fn with_retry(line: &str, reason: &str) -> String {
     }
     let cut: String = reason.chars().take(room).collect();
     format!("{line} The last try of this phase did not finish: {cut}...")
+}
+
+/// Where the mark of a checkbox list item starts, as `specs.mjs` reads one
+/// (`- [x]`, `* [x]`, `1. [x]`), with the mark and what follows its bracket.
+fn checkbox(line: &str) -> Option<(usize, char, &str)> {
+    let start = line.trim_start();
+    let item = match start.strip_prefix(['-', '*']) {
+        Some(rest) => rest,
+        None => {
+            let rest = start.trim_start_matches(|c: char| c.is_ascii_digit());
+            if rest.len() == start.len() {
+                return None;
+            }
+            rest.strip_prefix('.')?
+        }
+    };
+    let inner = item.strip_prefix(" [")?;
+    let mark = inner.chars().next()?;
+    let rest = inner[mark.len_utf8()..].strip_prefix(']')?;
+    Some((line.len() - inner.len(), mark, rest))
+}
+
+/// The fence a line opens: its character and length. A line that also closes
+/// it (```` ```npm test``` ````) opens none.
+fn fence(line: &str) -> Option<(char, usize)> {
+    let start = line.trim();
+    let c = start.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let rest = start.trim_start_matches(c);
+    let length = start.len() - rest.len();
+    (length >= 3 && !rest.contains(c)).then_some((c, length))
+}
+
+/// Whether `line` closes the fence `(c, length)`.
+fn closes(line: &str, (c, length): (char, usize)) -> bool {
+    let line = line.trim();
+    line.len() >= length && line.chars().all(|x| x == c)
+}
+
+/// A phase file as Document wrote it: every task open again and the completion
+/// summary empty. The agent's notes under a task stay.
+pub fn started_over(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::with_capacity(text.len());
+    let mut fenced = None;
+    let mut in_summary = false;
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(open) = fenced {
+            if closes(line, open) {
+                fenced = None;
+            }
+        } else if let Some(open) = fence(line) {
+            // One that is never closed is no sample to skip.
+            if lines[i + 1..].iter().any(|l| closes(l, open)) {
+                fenced = Some(open);
+            }
+        } else if line.starts_with("# ") || line.starts_with("## ") {
+            in_summary = line
+                .trim_start_matches('#')
+                .trim()
+                .eq_ignore_ascii_case("Phase Completion Summary");
+            out.push_str(line);
+            if in_summary {
+                out.push_str(if line.ends_with("\r\n") { "\r\n" } else { "\n" });
+            }
+            continue;
+        }
+        if in_summary {
+            continue;
+        }
+        match checkbox(line) {
+            // `specs.mjs` counts a task line inside a sample too. Any other
+            // box must hold a real mark: `- [1] RFC 9110` is a source.
+            Some((at, mark, rest))
+                if rest.trim_start().starts_with("**Task ")
+                    || (fenced.is_none()
+                        && matches!(mark, 'x' | 'X' | '/' | '!' | '?')
+                        && rest.starts_with(char::is_whitespace)) =>
+            {
+                out.push_str(&line[..at]);
+                out.push_str(" ]");
+                out.push_str(rest);
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// Write the phase file of `entry`, a phase row of `specs.mjs status`, as
+/// [`started_over`] gives it.
+fn start_over(copy: &Path, spec: &str, entry: &Value) -> Result<(), String> {
+    // The loop says itself what a spec without the file needs.
+    let Ok(file) = loop_commit::phase_file(copy, spec, entry) else {
+        return Ok(());
+    };
+    let why = |e: std::io::Error| format!("{}: {e}", file.display());
+    let text = std::fs::read_to_string(&file).map_err(why)?;
+    let fresh = started_over(&text);
+    if fresh != text {
+        std::fs::write(&file, fresh).map_err(why)?;
+    }
+    Ok(())
 }
 
 /// The contents of `open-failures.md` for `open`.
@@ -249,7 +357,7 @@ pub enum BuildResult {
     },
     /// The loop stopped: `cause` is the loop's word for why (`crash`,
     /// `refused`, `quick-check` and the rest), or XSI's own (`critical`,
-    /// `does-not-build`, `not-on-branch`, `could-not-start`). `again` says
+    /// `does-not-build`, `not-on-branch`, `git-failed`, `could-not-start`). `again` says
     /// the phase is returned for another try; a leftover Critical and a stop
     /// the person asked for are not.
     Stopped {
@@ -300,6 +408,8 @@ struct Seen {
     used: BTreeMap<u64, (u32, Usage)>,
     /// When the usage was last read.
     used_read: Option<Instant>,
+    /// The process group last noted for a crash of XSI.
+    noted: Option<u32>,
     /// When each agent was first seen running.
     started: BTreeMap<u64, std::time::SystemTime>,
     /// The usage limit the agent showed, with when it ends.
@@ -314,6 +424,7 @@ struct Seen {
 struct Peek {
     /// The phase the loop is on.
     current: u32,
+    step: LoopStep,
     sid: Option<String>,
     /// Each phase and its commit, once made.
     commits: Vec<(u32, Option<String>)>,
@@ -326,6 +437,7 @@ fn peek(slot: &LoopSlot) -> Option<Peek> {
     let rec = guard.as_ref()?;
     Some(Peek {
         current: rec.phases.get(rec.current).map_or(0, |p| p.n),
+        step: rec.step,
         sid: rec.sid.clone(),
         commits: rec.phases.iter().map(|p| (p.n, p.commit.clone())).collect(),
         report: rec.report.clone(),
@@ -411,7 +523,9 @@ impl BuildRun<'_> {
     }
 
     fn head(&self) -> Option<String> {
-        git::text(self.copy, &["rev-parse", "--verify", "-q", "HEAD"]).ok()
+        // Of XSI's own branch, whatever an agent left the copy on.
+        let branch = format!("refs/heads/{BRANCH}");
+        git::text(self.copy, &["rev-parse", "--verify", "-q", &branch]).ok()
     }
 
     /// Build the run's documented phases from `from_phase` on. Saves the run
@@ -423,6 +537,10 @@ impl BuildRun<'_> {
         };
         if self.record.build.base.is_none() {
             self.record.build.base = self.head();
+            self.record.build.planned = self
+                .not_built(&spec)
+                .map(|(ready, unready)| [ready, unready].concat())
+                .unwrap_or_default();
         }
         if self
             .record
@@ -431,7 +549,7 @@ impl BuildRun<'_> {
         {
             return BuildResult::could_not_start(from_phase, "run.json could not be saved.".into());
         }
-        let result = self.build_inner(&spec, from_phase);
+        let result = self.build_whole(&spec, from_phase);
         let (words, done) = match &result {
             BuildResult::Finished { .. } => ("done".to_string(), true),
             BuildResult::Stopped { line, .. } => (line.clone(), false),
@@ -446,7 +564,99 @@ impl BuildRun<'_> {
         result
     }
 
-    fn build_inner(&mut self, spec: &str, from_phase: u32) -> BuildResult {
+    /// The build, then any phase an agent added to the plan meanwhile: the
+    /// loop lists its phases once, when it starts.
+    fn build_whole(&mut self, spec: &str, from_phase: u32) -> BuildResult {
+        // On a later try, a phase added without its file would stop the loop
+        // again. One of the plan's own that lost its file still goes to an agent.
+        let planned = &self.record.build.planned;
+        let only = match self.not_built(spec) {
+            Ok((ready, unready))
+                if !planned.is_empty() && unready.iter().any(|n| !planned.contains(n)) =>
+            {
+                let own = unready.into_iter().filter(|n| planned.contains(n));
+                Some(ready.into_iter().chain(own).collect::<Vec<u32>>())
+            }
+            _ => None,
+        };
+        let mut result = self.build_inner(spec, from_phase, only.as_deref());
+        loop {
+            if !matches!(result, BuildResult::Finished { .. }) {
+                return result;
+            }
+            let (left, unready) = match self.not_built(spec) {
+                Ok(found) => found,
+                Err(why) => {
+                    return BuildResult::Stopped {
+                        cause: "plan-unread".into(),
+                        phase: from_phase,
+                        line: format!("The plan could not be read after the build: {why}"),
+                        again: true,
+                    }
+                }
+            };
+            let Some(&next) = left.first() else {
+                for phase in unready {
+                    let row = WarningRow {
+                        phase,
+                        text: "This phase was added to the plan during the build and was not built: its file or its line in the overview is missing.".into(),
+                    };
+                    if !self.record.build.warnings.contains(&row) {
+                        self.record.build.warnings.push(row);
+                    }
+                }
+                let _ = self.record.save(self.home);
+                return BuildResult::Finished {
+                    phases: self.record.build.phases.clone(),
+                    warnings: self.record.build.warnings.clone(),
+                };
+            };
+            self.record.notes.push(format!(
+                "Phase {next} was added to the plan during the build, so it is built too."
+            ));
+            let before = self.record.build.phases.len();
+            result = self.build_inner(spec, next, Some(&left));
+            if matches!(result, BuildResult::Finished { .. })
+                && self.record.build.phases.len() == before
+            {
+                return BuildResult::Stopped {
+                    cause: "not-built".into(),
+                    phase: next,
+                    line: format!(
+                        "Phase {next} was added to the plan during the build and was not built."
+                    ),
+                    again: true,
+                };
+            }
+        }
+    }
+
+    /// The phases in the plan this run has not built: those the loop can
+    /// build, and those whose file or overview line is missing.
+    fn not_built(&self, spec: &str) -> Result<(Vec<u32>, Vec<u32>), String> {
+        let status = loop_tools::specs_status(self.copy, spec)?;
+        let (mut left, mut unready) = (Vec::new(), Vec::new());
+        for entry in status["phases"].as_array().into_iter().flatten() {
+            let Some(n) = entry["number"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                continue;
+            };
+            if self.record.build.phases.iter().any(|p| p.phase == n) {
+                continue;
+            }
+            let ready = entry["checklist"].is_string()
+                && loop_commit::phase_file(self.copy, spec, entry).is_ok_and(|f| f.is_file());
+            if ready {
+                left.push(n);
+            } else {
+                unready.push(n);
+            }
+        }
+        left.sort_unstable();
+        Ok((left, unready))
+    }
+
+    /// Build the phases from `from_phase` on, or only those in `only`.
+    fn build_inner(&mut self, spec: &str, from_phase: u32, only: Option<&[u32]>) -> BuildResult {
         // Before the first phase: XSI's own folder out of git's lists, and
         // the failures carried so far.
         let carried = self.record.build.open_failures.clone();
@@ -457,6 +667,22 @@ impl BuildRun<'_> {
                 from_phase,
                 format!("{OPEN_FAILURES} could not be written: {why}"),
             );
+        }
+        match self.all_built(spec, only) {
+            Ok(false) => {}
+            // Stopped between its last phase and the end of the build.
+            Ok(true) => {
+                return BuildResult::Finished {
+                    phases: self.record.build.phases.clone(),
+                    warnings: self.record.build.warnings.clone(),
+                }
+            }
+            Err(why) => {
+                return BuildResult::could_not_start(
+                    from_phase,
+                    format!("The loop could not start: {why}"),
+                )
+            }
         }
         let mut setup = loop_setup(&self.quick_check);
         if let Some(rounds) = self.options.review_rounds {
@@ -492,7 +718,8 @@ impl BuildRun<'_> {
         } else if rec.resumed_files.is_some() {
             rec.resumed_files = Some(rec.own_dirty.len());
         }
-        rec.phases.retain(|p| p.n >= from_phase);
+        rec.phases
+            .retain(|p| p.n >= from_phase && only.is_none_or(|only| only.contains(&p.n)));
         if rec.phases.is_empty() {
             return BuildResult::could_not_start(
                 from_phase,
@@ -620,6 +847,15 @@ impl BuildRun<'_> {
                 }
             }
         }
+        // An agent that keeps drawing at its limit is never quiet, and one that
+        // left at once can be gone before a look: read the last screen.
+        let gave_up = matches!(
+            ended.as_ref().and_then(|e| e.cause),
+            Some("crash" | "silence" | "no-session")
+        );
+        if gave_up && !seen.halted && seen.at_limit.is_none() {
+            seen.at_limit = part.limit.as_ref().and_then(|l| host.limit_shown(l));
+        }
         host.manager.stop();
         // The loop drops its record as it ends, so a report posted just before
         // the end can go unseen by `follow`: read it once more here, or a stop
@@ -655,19 +891,23 @@ impl BuildRun<'_> {
         let Some(limit) = part.limit.as_ref() else {
             return;
         };
-        if seen
+        // The agent is done and quiet while the loop checks and commits.
+        if peek(slot).is_some_and(|p| matches!(p.step, LoopStep::Checking | LoopStep::Commit)) {
+            return;
+        }
+        // The words may stand in a file the agent shows: an agent at its limit
+        // ends or goes quiet, one at work keeps drawing. One that ended is
+        // read at once, since the loop soon starts another on a clean screen.
+        let ended = matches!(host.manager.snapshot().state, AgentState::Ended { .. });
+        let quiet = host.screen.quiet_for();
+        let read_lately = seen
             .limit_read
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
-        {
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+        if !ended && (quiet < LIMIT_QUIET || read_lately) {
             return;
         }
         seen.limit_read = Some(Instant::now());
-        if let Some(found) = limit_seen(
-            limit,
-            &host.screen.plain_tail(),
-            &host.screen.spaced_tail(),
-            Local::now(),
-        ) {
+        if let Some(found) = host.limit_shown(limit) {
             seen.at_limit = Some(found);
             let _ = loop_driver::request_stop_now(slot, Some(&host.manager), |_| {});
         }
@@ -680,6 +920,7 @@ impl BuildRun<'_> {
             sid,
             commits: phases,
             report,
+            ..
         }) = peek(slot)
         else {
             return;
@@ -705,6 +946,11 @@ impl BuildRun<'_> {
         }
         for (n, commit) in phases {
             let Some(commit) = commit else { continue };
+            // A phase that goes back for another try is not built: its commit
+            // comes off the branch before that try.
+            if seen.broke == Some(n) {
+                continue;
+            }
             if let std::collections::btree_map::Entry::Vacant(slot_for) = seen.commits.entry(n) {
                 slot_for.insert(commit.clone());
                 self.read_usage(manager, seen, true);
@@ -728,7 +974,10 @@ impl BuildRun<'_> {
         }
         let new_agent = !seen.used.contains_key(&running.generation);
         if new_agent {
-            agent_runner::note_process(&self.run_dir(), manager.process_id());
+            let run_dir = self.run_dir();
+            agent_runner::forget_process(&run_dir, seen.noted.take());
+            seen.noted = manager.process_id();
+            agent_runner::note_process(&run_dir, seen.noted);
         }
         let due = seen
             .used_read
@@ -812,32 +1061,35 @@ impl BuildRun<'_> {
             return false;
         };
         let commit = full.as_str();
-        let on_branch =
-            git::yes(self.copy, &["merge-base", "--is-ancestor", commit, "HEAD"]).unwrap_or(false);
+        self.record
+            .usage
+            .insert(format!("build-phase-{n}"), UsageRecord::from(used));
+        usage::remember(self.home, &self.record.settings.agent, used, Utc::now());
+        if !self.is_on_branch(commit) {
+            // Not built as far as the run goes: the phase goes again, and the
+            // spec in the copy may be another branch's.
+            let _ = self.record.save(self.home);
+            return false;
+        }
         if !self.record.build.phases.iter().any(|p| p.phase == n) {
             self.record.build.phases.push(BuiltPhase {
                 phase: n,
                 commit: Some(commit.to_string()),
             });
         }
-        if on_branch && !self.record.commits.iter().any(|c| c == commit) {
+        if !self.record.commits.iter().any(|c| c == commit) {
             self.record.commits.push(commit.to_string());
         }
-        if on_branch {
-            self.record.branch_at = Some(commit.to_string());
-            // The phase a retry was for is built.
-            if self
-                .record
-                .retry
-                .as_ref()
-                .is_some_and(|n| n.step == Step::Build)
-            {
-                self.record.retry = None;
-            }
+        self.record.branch_at = Some(commit.to_string());
+        // The phase a retry was for is built.
+        if self
+            .record
+            .retry
+            .as_ref()
+            .is_some_and(|n| n.step == Step::Build)
+        {
+            self.record.retry = None;
         }
-        self.record
-            .usage
-            .insert(format!("build-phase-{n}"), UsageRecord::from(used));
         if let Err(why) = save_spec_copy(&self.run_dir(), self.copy, self.record.feature.as_deref())
         {
             self.record.notes.push(format!(
@@ -845,24 +1097,139 @@ impl BuildRun<'_> {
             ));
         }
         let _ = self.record.save(self.home);
-        on_branch
+        true
+    }
+
+    /// Whether `commit` is on the run's branch. A git that fails (a computer
+    /// under load) is asked again; one that keeps failing is a no, with a note.
+    fn is_on_branch(&mut self, commit: &str) -> bool {
+        let branch = format!("refs/heads/{BRANCH}");
+        let asked = git::patiently(|| git::is_ancestor(self.copy, commit, &branch));
+        asked.unwrap_or_else(|why| {
+            self.record.notes.push(format!(
+                "Git could not say whether commit {commit} is on the {BRANCH} branch: {why}"
+            ));
+            false
+        })
+    }
+
+    /// Each phase the loop's own report calls committed, with its full commit
+    /// id where the copy holds it.
+    fn reported_commits(&self) -> Vec<(u32, String)> {
+        let report = self
+            .spec()
+            .and_then(|spec| loop_report::load(&session_reader::console_home()?, self.copy, &spec));
+        let Some(report) = report else {
+            return Vec::new();
+        };
+        report
+            .passed()
+            .into_iter()
+            .filter_map(|entry| {
+                let name = format!("{}^{{commit}}", entry.commit.as_deref()?);
+                let full = git::text(self.copy, &["rev-parse", "--verify", "-q", &name]).ok()?;
+                (!full.is_empty()).then_some((entry.phase, full))
+            })
+            .collect()
+    }
+
+    /// Before the loop looks at the spec: a phase it shows done that the run
+    /// never noted is opened again, so no phase is ever skipped unbuilt. True
+    /// when every phase is done and noted, each with its commit on the
+    /// branch, so nothing is left to build.
+    fn all_built(&mut self, spec: &str, only: Option<&[u32]>) -> Result<bool, String> {
+        let status = loop_tools::specs_status(self.copy, spec)?;
+        let noted: Vec<u32> = self.record.build.phases.iter().map(|p| p.phase).collect();
+        let phases: Vec<(u32, &Value)> = status["phases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((u32::try_from(p["number"].as_u64()?).ok()?, p)))
+            .filter(|(n, _)| noted.contains(n) || only.is_none_or(|only| only.contains(n)))
+            .collect();
+        let unnoted: Vec<u32> = phases
+            .iter()
+            .filter(|(n, p)| loop_driver::checklist_done(p) && !noted.contains(n))
+            .map(|(n, _)| *n)
+            .collect();
+        if !unnoted.is_empty() {
+            loop_commit::reopen(self.copy, spec, &unnoted)?;
+            for n in unnoted {
+                self.record.notes.push(format!(
+                    "Phase {n} was marked done with no commit of this run, so it is built again."
+                ));
+            }
+        }
+        // An agent builds nothing in a phase its overview row calls blocked.
+        let blocked: Vec<u32> = phases
+            .iter()
+            .filter(|(n, p)| p["checklist"] == "blocked" && !noted.contains(n))
+            .map(|(n, _)| *n)
+            .collect();
+        loop_commit::reopen(self.copy, spec, &blocked)?;
+        // The scheduler put aside the code of a phase that did not end, but
+        // the ticks its agent set came back with the spec: the next agent
+        // starts at the first open task and would leave that code out.
+        for (n, entry) in &phases {
+            if !noted.contains(n) {
+                start_over(self.copy, spec, entry)?;
+            }
+        }
+        if phases.is_empty() || phases.iter().any(|(n, _)| !noted.contains(n)) {
+            return Ok(false);
+        }
+        let branch = format!("refs/heads/{BRANCH}");
+        for built in &self.record.build.phases {
+            let commit = built.commit.as_deref().unwrap_or_default();
+            if !git::patiently(|| git::is_ancestor(self.copy, commit, &branch))
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!(
+                    "Phase {}'s commit is not on the branch.",
+                    built.phase
+                ));
+            }
+        }
+        Ok(true)
     }
 
     /// What the loop's end leaves for the run.
     fn finish_build(&mut self, seen: &Seen, ended: Option<LoopEnded>) -> BuildResult {
+        // An agent may have left the copy on another branch, whose files and
+        // commits are not the run's.
+        let elsewhere = back_on_branch(self.copy).err();
+        let mut off_branch = seen.off_branch;
+        let mut unread = None;
         // The commits the loop made, from the branch itself.
-        if let (Some(base), Some(head)) = (self.record.build.base.clone(), self.head()) {
-            let made: Vec<String> = git::text(
-                self.copy,
-                &["rev-list", "--reverse", &format!("{base}..{head}")],
-            )
-            .map(|text| text.lines().map(str::to_string).collect())
-            .unwrap_or_default();
+        if let Some(base) = self.record.build.base.clone() {
+            let range = format!("{base}..refs/heads/{BRANCH}");
+            let made: Vec<String> =
+                match git::patiently(|| git::text(self.copy, &["rev-list", "--reverse", &range])) {
+                    Ok(text) => text.lines().map(str::to_string).collect(),
+                    Err(why) => {
+                        unread = Some(why.to_string());
+                        Vec::new()
+                    }
+                };
             if let Some(first) = made.first() {
                 self.record.build.first_commit = Some(first.clone());
             }
             if let Some(last) = made.last() {
                 self.record.build.last_commit = Some(last.clone());
+            }
+            // The loop drops its record as it ends, so a phase committed just
+            // before (a stop during its commit) can go unseen by `follow`. Its
+            // report on disk names every phase it committed: one not noted
+            // here would leave the run without that phase.
+            for (n, commit) in self.reported_commits() {
+                let noted = self.record.build.phases.iter().any(|p| p.phase == n);
+                if noted || seen.broke == Some(n) || !made.contains(&commit) {
+                    continue;
+                }
+                let used = phase_usage(seen, n);
+                if !self.phase_done(n, &commit, &used) {
+                    off_branch.get_or_insert(n);
+                }
             }
             // The last phase's commit, when the loop finished faster than it
             // was seen in the record.
@@ -874,10 +1241,14 @@ impl BuildRun<'_> {
                         .phases
                         .iter()
                         .any(|p| p.commit.as_deref() == Some(last.as_str()));
-                    if !known {
-                        let n = ended.as_ref().map_or(seen.current, |e| e.phase);
+                    let n = ended.as_ref().map_or(seen.current, |e| e.phase);
+                    if !known && seen.broke != Some(n) {
                         let used = phase_usage(seen, n);
-                        let _ = self.phase_done(n, last, &used);
+                        // Finished with that phase not noted, a run that
+                        // carries on would take its commit off again.
+                        if !self.phase_done(n, last, &used) {
+                            off_branch.get_or_insert(n);
+                        }
                     }
                 }
             }
@@ -887,12 +1258,14 @@ impl BuildRun<'_> {
         // counts.
         let open = seen.current;
         if !self.record.build.phases.iter().any(|p| p.phase == open)
+            && off_branch != Some(open)
             && seen.used.values().any(|(p, _)| *p == open)
         {
-            self.record.usage.insert(
-                format!("build-phase-{open}"),
-                UsageRecord::from(&phase_usage(seen, open)),
-            );
+            let used = phase_usage(seen, open);
+            self.record
+                .usage
+                .insert(format!("build-phase-{open}"), UsageRecord::from(&used));
+            usage::remember(self.home, &self.record.settings.agent, &used, Utc::now());
         }
         let warnings = leftover_warnings(seen, ended.as_ref());
         for row in &warnings {
@@ -901,9 +1274,11 @@ impl BuildRun<'_> {
             }
         }
         let criticals = leftover_criticals(seen, ended.as_ref());
-        let _ = save_spec_copy(&self.run_dir(), self.copy, self.record.feature.as_deref());
+        if elsewhere.is_none() && off_branch.is_none() {
+            let _ = save_spec_copy(&self.run_dir(), self.copy, self.record.feature.as_deref());
+        }
         let _ = self.record.save(self.home);
-        agent_runner::forget_process(&self.run_dir());
+        agent_runner::forget_process(&self.run_dir(), seen.noted);
 
         if let Some((message, until)) = &seen.at_limit {
             return BuildResult::AtLimit {
@@ -931,11 +1306,27 @@ impl BuildRun<'_> {
                 again: true,
             };
         }
-        if let Some(n) = seen.off_branch {
+        if let Some(why) = unread {
+            return BuildResult::Stopped {
+                cause: "git-failed".into(),
+                phase: seen.current,
+                line: format!("Git could not list the commits of the build: {why}"),
+                again: true,
+            };
+        }
+        if let Some(n) = off_branch {
             return BuildResult::Stopped {
                 cause: "not-on-branch".into(),
                 phase: n,
                 line: format!("Phase {n}'s commit is not on the branch."),
+                again: true,
+            };
+        }
+        if let Some(why) = elsewhere {
+            return BuildResult::Stopped {
+                cause: "not-on-branch".into(),
+                phase: seen.current,
+                line: format!("While Phase {} was built {why}", seen.current),
                 again: true,
             };
         }
@@ -1109,6 +1500,16 @@ struct Host {
 }
 
 impl Host {
+    /// The usage limit on the screen now, with its end.
+    fn limit_shown(&self, limit: &Limit) -> Option<(String, Option<DateTime<Local>>)> {
+        limit_seen(
+            limit,
+            &self.screen.plain_tail(),
+            &self.screen.spaced_tail(),
+            self.screen.shown_at(),
+        )
+    }
+
     fn start(
         copy: &Path,
         run_dir: &Path,
@@ -1227,6 +1628,45 @@ impl Host {
 mod tests {
     use super::*;
     use plan2code_app_lib::loop_driver::{ReviewPart, TestsPart};
+
+    #[test]
+    fn a_phase_that_starts_over_has_its_tasks_open_and_no_summary() {
+        let text = "# Phase 2: P\r\n\r\n**Status:** In Progress\r\n\r\n## Tasks\r\n\r\n- [x] **Task 2.1:** One [x]\r\n  - [X] a part\r\n  - Test: it\r\n- [?] **Task 2.2:** Two\r\n- [!] **Task 2.3:** Three\r\n  > BLOCKED: no key.\r\n- [ ] **Task 2.4:** Four\r\n\r\n```\r\n- [x] sample\r\n## Phase Completion Summary\r\n```\r\n\r\n## Phase Completion Summary\r\n\r\nBuilt it.\r\n\r\n### More\r\n\r\nWords.\r\n\r\n## Notes\r\n\r\nKept.";
+        let fresh = started_over(text);
+        assert_eq!(
+            fresh,
+            "# Phase 2: P\r\n\r\n**Status:** In Progress\r\n\r\n## Tasks\r\n\r\n- [ ] **Task 2.1:** One [x]\r\n  - [ ] a part\r\n  - Test: it\r\n- [ ] **Task 2.2:** Two\r\n- [ ] **Task 2.3:** Three\r\n  > BLOCKED: no key.\r\n- [ ] **Task 2.4:** Four\r\n\r\n```\r\n- [x] sample\r\n## Phase Completion Summary\r\n```\r\n\r\n## Phase Completion Summary\r\n\r\n## Notes\r\n\r\nKept."
+        );
+        assert_eq!(started_over(&fresh), fresh);
+    }
+
+    #[test]
+    fn odd_fences_and_lists_do_not_keep_a_task_ticked() {
+        let after = |before: &str| {
+            let text =
+                format!("{before}- [x] **Task 1.2:** B\n\n## Phase Completion Summary\n\nBuilt.\n");
+            let fresh = started_over(&text);
+            assert!(
+                fresh.ends_with("- [ ] **Task 1.2:** B\n\n## Phase Completion Summary\n\n"),
+                "{fresh}"
+            );
+        };
+        after("  ```npm test```\n");
+        after("~~~\n```\n~~~\n");
+        after("```\nnever closed\n");
+        after("````md\n```\n- [x] sample\n````\n");
+        assert_eq!(
+            started_over("1. [x] **Task 1.1:** A\n   12. [?] part\n"),
+            "1. [ ] **Task 1.1:** A\n   12. [ ] part\n"
+        );
+        // A task line counts for `specs.mjs` inside a sample too.
+        assert_eq!(
+            started_over("```\n- [x] **Task 1.1:** A\n```\n"),
+            "```\n- [ ] **Task 1.1:** A\n```\n"
+        );
+        let kept = "- [1] RFC 9110\n- [x](a.md)\n- [ü] b\n-[x] c\n1 [x] d\n";
+        assert_eq!(started_over(kept), kept);
+    }
 
     fn outcome(phase: u32, failing: &[&str]) -> PhaseOutcome {
         PhaseOutcome {

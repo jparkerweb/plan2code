@@ -12,6 +12,7 @@ use crate::outside::GOT_OUT_FIRST;
 use crate::run::ending::EndKind;
 use crate::run_log;
 use crate::settings::{load_projects, ProjectSettings};
+use crate::store::check_not_lost;
 
 /// With the window not focused and no press for this long, the person is away.
 pub const AWAY_AFTER_MINUTES: i64 = 10;
@@ -78,12 +79,20 @@ pub struct Seen {
 pub struct Picture {
     pub ended: Vec<(String, u32, EndKind, String)>,
     pub waiting: BTreeMap<String, (u32, u32)>,
+    /// The runs in each log that could be read.
+    pub logged: BTreeMap<String, BTreeSet<u32>>,
 }
 
 pub fn picture(home: &Path, projects: &BTreeMap<String, ProjectSettings>) -> Picture {
     let mut picture = Picture::default();
     for (name, project) in projects {
-        for entry in run_log::load(home, name).unwrap_or_default().entries {
+        let log = run_log::load(home, name);
+        // A damaged log is empty until it is repaired: that says nothing.
+        if let (Ok(log), Ok(())) = (&log, check_not_lost(&run_log::log_file(home, name))) {
+            let runs = log.entries.iter().map(|e| e.run).collect();
+            picture.logged.insert(name.clone(), runs);
+        }
+        for entry in log.unwrap_or_default().entries {
             if let Some(ending) = entry.ending {
                 picture.ended.push((
                     name.clone(),
@@ -104,6 +113,13 @@ pub fn picture(home: &Path, projects: &BTreeMap<String, ProjectSettings>) -> Pic
 impl Seen {
     /// What is new in `picture` since the last look.
     pub fn look(&mut self, picture: &Picture) -> Vec<Event> {
+        // A project deleted and added again under its old name counts its runs
+        // from 1 again: what was told of the old ones must not hush the new.
+        self.ended
+            .retain(|(project, run)| match picture.logged.get(project) {
+                Some(runs) => runs.contains(run),
+                None => true,
+            });
         let mut events = Vec::new();
         for (project, run, ending, why) in &picture.ended {
             if !self.ended.insert((project.clone(), *run)) {
@@ -282,6 +298,24 @@ mod tests {
         picture.waiting.insert("kiln".into(), (0, 2));
         assert!(seen.look(&picture).is_empty());
         picture.waiting.insert("kiln".into(), (2, 2));
+        assert_eq!(seen.look(&picture).len(), 1);
+    }
+
+    #[test]
+    fn a_project_added_again_is_told_of_its_first_run() {
+        let mut seen = Seen::default();
+        let mut picture = Picture::default();
+        picture.ended.push(ended(1, EndKind::Finished, ""));
+        picture.logged.insert("kiln".into(), BTreeSet::from([1]));
+        assert_eq!(seen.look(&picture).len(), 1);
+        assert!(seen.look(&picture).is_empty());
+        // Its log cannot be read, then it is back: nothing is told twice.
+        assert!(seen.look(&Picture::default()).is_empty());
+        assert!(seen.look(&picture).is_empty());
+        // Deleted and added again: a new log, and a new run 1.
+        let mut empty = Picture::default();
+        empty.logged.insert("kiln".into(), BTreeSet::new());
+        assert!(seen.look(&empty).is_empty());
         assert_eq!(seen.look(&picture).len(), 1);
     }
 

@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 
 /// How long an ordinary call may take.
 pub const LIMIT: Duration = Duration::from_secs(120);
+/// How long a call that fills a folder with a project's files may take: a very
+/// large project, or one whose files come from a server, needs more.
+pub const FILL_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long a call that reaches a server may take.
 pub const NETWORK_LIMIT: Duration = Duration::from_secs(30);
 /// The ssh command XSI sets when the person set none: it never asks.
@@ -143,6 +146,12 @@ pub fn git<S: AsRef<OsStr>>(folder: &Path, args: &[S]) -> Result<Output, GitErro
     git_with(folder, args, &Options::default())
 }
 
+/// `git` for a call that fills a folder with files (`worktree add`,
+/// `checkout -f`, `reset --hard`), with the time that may take.
+pub fn fill<S: AsRef<OsStr>>(folder: &Path, args: &[S]) -> Result<Output, GitError> {
+    git_with(folder, args, &Options::limit(FILL_LIMIT))
+}
+
 /// `git`, with a call's own options.
 pub fn git_with<S: AsRef<OsStr>>(
     folder: &Path,
@@ -186,6 +195,29 @@ pub fn yes<S: AsRef<OsStr>>(folder: &Path, args: &[S]) -> Result<bool, GitError>
         Err(GitError::Failed { .. }) => Ok(false),
         Err(other) => Err(other),
     }
+}
+
+/// Whether `older` is in the history of `newer`. Unlike with [`yes`], a git
+/// that failed (exit code 128: a lock, a broken repository) is an error, not a
+/// no.
+pub fn is_ancestor(folder: &Path, older: &str, newer: &str) -> Result<bool, GitError> {
+    match git(folder, &["merge-base", "--is-ancestor", older, newer]) {
+        Ok(_) => Ok(true),
+        Err(GitError::Failed { code: Some(1), .. }) => Ok(false),
+        Err(other) => Err(other),
+    }
+}
+
+/// `ask` up to four times, a moment apart: a git that fails on a computer
+/// under load often works right after.
+pub fn patiently<T>(ask: impl Fn() -> Result<T, GitError>) -> Result<T, GitError> {
+    for _ in 0..3 {
+        if let Ok(answer) = ask() {
+            return Ok(answer);
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    ask()
 }
 
 /// The names in `-z` output, each as written (not trimmed), empty ones left
@@ -404,6 +436,23 @@ fn end_tree(child: &mut std::process::Child) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Keep the person's own git settings (signing, hooks, line endings) out of
+/// this process's unit tests, as the fixture of the tests in `tests/` does.
+#[cfg(test)]
+pub(crate) fn made_up_settings() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let file = std::env::temp_dir().join(format!("xsi-unit-{}.gitconfig", std::process::id()));
+        std::fs::write(
+            &file,
+            "[user]\n\tname = XSI test\n\temail = xsi@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n",
+        )
+        .unwrap();
+        std::env::set_var("GIT_CONFIG_GLOBAL", &file);
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    });
 }
 
 #[cfg(test)]

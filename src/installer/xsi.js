@@ -159,12 +159,15 @@ function askXsi(call, { home = xsiHome(), body = {}, limitMs = ASK_LIMIT_MS } = 
   });
 }
 
-/** The run in a `status` answer as `{ project, step, started }`, or null when none is going. */
+/**
+ * The run in a `status` answer as `{ project, step, started }`, or null when none is going. `window`
+ * is true when it is no run but something pressed in XSI's window, which does not carry on later.
+ */
 function runOf(status) {
   const run = status && status.run;
   if (!run || typeof run !== 'object') return null;
   const text = (value) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) : '');
-  return { project: text(run.project) || 'a project', step: text(run.step) || 'starting', started: text(run.started) };
+  return { project: text(run.project) || 'a project', step: text(run.step) || 'starting', started: text(run.started), ...(run.window === true && { window: true }) };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -192,20 +195,25 @@ const WHEN = { after: 'after', now: 'now' };
  * back, so everything is as it was. Now: quit-now; the run carries on later from its last
  * finished step.
  *
+ * `onQuitting` is called once XSI is on its way out for good: from there on an installer that ends
+ * early owes the person a started XSI (holdUntilRestart). When it returns such a hold, a Ctrl+C
+ * pressed while XSI quits ends the installer here, before anything is changed.
+ *
  * Resolves `{ wasRunning, stopped, how }`: `stopped` false means XSI is still running and its
  * program must not be replaced.
  */
-async function stopXsiForUpdate({ answer = null, ask = null, home = xsiHome(), log = console.log, pollMs = POLL_MS, quitLimitMs = QUIT_LIMIT_MS, onWaiting = holdCtrlC } = {}) {
+async function stopXsiForUpdate({ answer = null, ask = null, home = xsiHome(), log = console.log, pollMs = POLL_MS, quitLimitMs = QUIT_LIMIT_MS, onWaiting = holdCtrlC, onQuitting = () => {} } = {}) {
   const status = await askXsi('status', { home });
   if (!status) return { wasRunning: false, stopped: true, how: null };
   const run = runOf(status);
+  let hold = null;
   let how = WHEN.now;
   if (run) {
     how = WHEN[answer] || (ask ? WHEN[await ask(run)] : null) || WHEN.after;
   }
   if (how === WHEN.after) {
     if (await askXsi('finish-then-quit', { home })) {
-      log(`  Waiting for XSI's run on ${run.project} to finish (step: ${run.step}). Press Ctrl+C to stop waiting; nothing is changed.`);
+      log(`  ${run.window ? `Waiting for XSI to finish what you asked for on ${run.project} in its window.` : `Waiting for XSI's run on ${run.project} to finish (step: ${run.step}).`} Press Ctrl+C to stop waiting; nothing is changed.`);
       const release = onWaiting(log, home);
       let gone = false;
       let interrupted = false;
@@ -217,13 +225,21 @@ async function stopXsiForUpdate({ answer = null, ask = null, home = xsiHome(), l
         interrupted = Boolean(await release());
       }
       if (interrupted || !gone) return { wasRunning: true, stopped: false, how };
+      hold = onQuitting();
     }
-  } else if (await askXsi('quit-now', { home })) {
-    if (!(await waitGone({ home, limitMs: quitLimitMs, pollMs }))) return { wasRunning: true, stopped: false, how };
+  } else {
+    hold = onQuitting();
+    if ((await askXsi('quit-now', { home })) && !(await waitGone({ home, limitMs: quitLimitMs, pollMs }))) return { wasRunning: true, stopped: false, how };
   }
   const stopped = !(await askXsi('status', { home }));
-  return { wasRunning: true, stopped, how };
+  // The ending waits for XSI too, so both are over at about the same moment: never go on to the
+  // changes beside it.
+  const interrupted = Boolean(hold && hold.ending && (await hold.ending()));
+  return { wasRunning: true, stopped: stopped && !interrupted, how };
 }
+
+/** The signals that end an installer, with the exit code a shell gives: 128 plus the number. */
+const ENDING_SIGNALS = [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]];
 
 /**
  * While the update waits for a run, Ctrl+C ends the installer before anything was changed: XSI is
@@ -248,8 +264,7 @@ function holdCtrlC(log = console.log, home = xsiHome(), exit = (code) => process
       return true;
     });
   };
-  // The exit codes a shell gives for each signal: 128 plus its number.
-  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  for (const [signal, code] of ENDING_SIGNALS) {
     const handler = onSignal(code);
     handlers.push([signal, handler]);
     process.on(signal, handler);
@@ -260,11 +275,49 @@ function holdCtrlC(log = console.log, home = xsiHome(), exit = (code) => process
   };
 }
 
-/** Start XSI with its window hidden, as its start at sign-in does. False when it could not start. */
+/**
+ * From the moment XSI quits for an update until it is started again: Ctrl+C, a closed terminal or a
+ * stop signal starts it first (once it is gone) and then ends the installer. Returns the function
+ * that takes the handlers away again; its `ending()` resolves true once a signal already received
+ * has ended the installer, and false when none was.
+ */
+function holdUntilRestart({ log = console.log, home = xsiHome(), exit = (code) => process.exit(code), start = () => module.exports.startXsiHidden(), pollMs = POLL_MS, quitLimitMs = QUIT_LIMIT_MS } = {}) {
+  let ending = null;
+  const handlers = [];
+  const release = () => {
+    for (const [signal, handler] of handlers) process.removeListener(signal, handler);
+  };
+  for (const [signal, code] of ENDING_SIGNALS) {
+    // The handlers stay while it ends, so a second Ctrl+C does not cut the start short.
+    const end = async () => {
+      log('');
+      log('  Stopping. XSI is started again first...');
+      const gone = await waitGone({ home, limitMs: quitLimitMs, pollMs });
+      if (!gone) log('  Stopped. XSI has not quit yet; start it again yourself once it has.');
+      else if (start()) log('  Stopped before everything was installed; XSI was started again. Run plan2code update to finish.');
+      else log('  Stopped before everything was installed. XSI could not be started again: start it yourself.');
+      release();
+      exit(code);
+      return true;
+    };
+    const handler = () => {
+      if (!ending) ending = end();
+    };
+    handlers.push([signal, handler]);
+    process.on(signal, handler);
+  }
+  release.ending = () => ending || Promise.resolve(false);
+  return release;
+}
+
+/**
+ * Start XSI with its window hidden, as its start at sign-in does. False when it could not start.
+ * In the home folder: Windows lets nobody rename or delete the folder a running program started in.
+ */
 function startXsiHidden({ bin = xsiBinPath(), run = spawn } = {}) {
   if (!fs.existsSync(bin)) return false;
   try {
-    const child = run(bin, ['--hidden'], { detached: true, stdio: 'ignore', windowsHide: true });
+    const child = run(bin, ['--hidden'], { cwd: os.homedir(), detached: true, stdio: 'ignore', windowsHide: true });
     if (child && typeof child.on === 'function') child.on('error', () => {});
     if (child && typeof child.unref === 'function') child.unref();
     return true;
@@ -277,7 +330,7 @@ function startXsiHidden({ bin = xsiBinPath(), run = spawn } = {}) {
 function startXsiWindow({ bin = xsiBinPath(), run = spawn } = {}) {
   if (!fs.existsSync(bin)) return false;
   try {
-    const child = run(bin, [], { detached: true, stdio: 'ignore' });
+    const child = run(bin, [], { cwd: os.homedir(), detached: true, stdio: 'ignore' });
     if (child && typeof child.on === 'function') child.on('error', () => {});
     if (child && typeof child.unref === 'function') child.unref();
     return true;
@@ -296,7 +349,7 @@ async function quitXsiForRemoval({ confirmStop = async () => false, home = xsiHo
   if (!status) return { ok: true, refused: false, failed: [] };
   const run = runOf(status);
   if (run && !(await confirmStop(run))) {
-    return { ok: false, refused: true, failed: [`a run is going on ${run.project} (step: ${run.step}); stop it first, then remove XSI`] };
+    return { ok: false, refused: true, failed: [run.window ? `XSI is still working on something you asked for on ${run.project}; let it finish, then remove XSI` : `a run is going on ${run.project} (step: ${run.step}); stop it first, then remove XSI`] };
   }
   if (!(await askXsi('quit-now', { home })) || !(await waitGone({ home, limitMs: quitLimitMs, pollMs }))) {
     if (await askXsi('status', { home })) return { ok: false, refused: false, failed: ['XSI did not quit; quit it from its icon, then remove it again'] };
@@ -419,6 +472,7 @@ module.exports = {
   quitXsiForRemoval,
   removeXsiProgram,
   holdCtrlC,
+  holdUntilRestart,
   startXsiHidden,
   startXsiWindow,
   uninstallXsi,

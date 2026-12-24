@@ -77,7 +77,7 @@ function standIn(setup) {
   window.world = world;
   const judge = {
     project: "kiln", run: 14, idea: "Name the failed file", goal: "Clearer errors", summary: "Errors now name the <b>file</b>.", ending: "Finished.",
-    waiting: true, status: "", changedSinceBuilt: true, dropped: ["DROPPED line"], unsure: ["UNSURE line"],
+    waiting: true, canReject: true, status: "", changedSinceBuilt: true, dropped: ["DROPPED line"], unsure: ["UNSURE line"],
     warnings: [{ phase: "Phase 2", text: "WARNING left" }],
     choices: ["overruled", "notChallenged", "marked", "choice", "routine"].map((group) => ({
       group, step: "Plan", question: `Q ${group}`, answer: "yes", why: "WHY", mark: group === "marked" ? "Unsure" : null,
@@ -134,12 +134,16 @@ function standIn(setup) {
     },
     stop_run: () => (world.stopped = true),
     answer_stop: () => null,
-    judge: () => (world.judged ? { ...judge, waiting: false, status: "Approved." } : { ...judge, otherRuns: world.otherRuns ?? judge.otherRuns }),
-    changes: () => [{ path: "src/<img src=x>.js", status: "modified", added: 1, removed: 1 }],
+    judge: () => (world.judged ? { ...judge, waiting: false, canReject: !world.inMain, status: "Approved." } : { ...judge, otherRuns: world.otherRuns ?? judge.otherRuns, outside: world.outside ?? judge.outside }),
+    changes: () => {
+      if (world.changesFail) throw world.changesFail;
+      return [{ path: "src/<img src=x>.js", status: "modified", added: 1, removed: 1 }];
+    },
     file_diff: () => "diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1 +1 @@\n-old line\n+new line\n",
     approval_plan: ({ runs }) => ({ runs, branch: "XSI-approved", needs: world.needsRun && !runs.includes(world.needsRun) ? [{ run: 14, needs: [world.needsRun] }] : [], mainNote: null }),
     suggest_release: ({ runs }) => ({ plan: { runs, branch: "XSI-approved", needs: [], mainNote: null }, version: "2.1.0", change: "minor", breaks: true, why: "A new message.", release: { token: runs.length } }),
     approve_runs: ({ branch, version }) => {
+      if (world.approveFails) throw world.approveFails;
       world.judged = true;
       return { ok: true, branch, version, places: [{ file: "package.json", what: "version" }], unfilled: [], canPush: true, canPullRequest: false };
     },
@@ -390,6 +394,124 @@ test("Reject names the newer runs and says that skipping means never again", { s
   await page.click("#reject-badly-built");
   await page.waitForFunction(() => window.world.calls.some(([c]) => c === "reject_run"));
   assert.deepEqual(await calls(page, "reject_run"), [{ name: "kiln", run: 14, reason: "badly-built" }]);
+  await done(page, errors);
+});
+
+test("a run whose changes cannot be read is rejected from its page all the same", { skip }, async () => {
+  const { page, errors } = await judging({ changesFail: "This run's commits are no longer in the repository." });
+  await page.getByText("commits are no longer in the repository").waitFor();
+  await page.click("#reject");
+  await page.click("#reject-not-now");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "reject_run"));
+  assert.deepEqual(await calls(page, "reject_run"), [{ name: "kiln", run: 14, reason: "not-now" }]);
+  await done(page, errors);
+});
+
+test("an approved run is found again from its project, and rejected there", { skip }, async () => {
+  const { page, errors } = await open({ judged: true });
+  await page.evaluate(() => { window.world.overview.projects[0].approved = [14]; });
+  await changed(page);
+  await page.click("#open-kiln");
+  assert.equal(await page.textContent("#nav-judge-14"), "Approved run 14");
+  await page.click("#nav-judge-14");
+  await page.click("#reject");
+  await page.click("#reject-not-now");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "reject_run"));
+  await done(page, errors);
+});
+
+test("a run approved, rejected and put back is approved again without a restart", { skip }, async () => {
+  const { page, errors } = await judging();
+  const approve = async () => {
+    await page.click("#approve");
+    await page.waitForFunction(() => document.getElementById("approve-go")?.disabled === false);
+    await page.click("#approve-go");
+    await page.getByText("Approved on the branch XSI-approved").waitFor();
+    await page.click("#approve-close");
+  };
+  await approve();
+  await page.click("#reject");
+  await page.click("#reject-not-now");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "reject_run"));
+  // Put back, and on the branch again after the next rebuild.
+  await page.evaluate(() => { window.world.judged = false; });
+  await changed(page);
+  await approve();
+  assert.equal((await calls(page, "approve_runs")).length, 2);
+  await done(page, errors);
+});
+
+test("an error while a question is open is shown in it and can be closed there", { skip }, async () => {
+  const { page, errors } = await judging({ approveFails: "The disk is full." });
+  await page.click("#approve");
+  await page.waitForFunction(() => document.getElementById("approve-go")?.disabled === false);
+  await page.click("#approve-go");
+  await page.locator("#dialog #alerts p", { hasText: "The disk is full." }).waitFor();
+  await page.click("#alerts button");
+  assert.equal(await page.locator("#alerts p").count(), 0);
+  // Left open, it stays readable when the question is closed.
+  await page.click("#approve-go");
+  await page.locator("#dialog #alerts p").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("body > #alerts p").waitFor();
+  await page.click("#alerts button");
+  await done(page, errors);
+});
+
+test("a very long error can still be closed with the mouse", { skip }, async () => {
+  const { page, errors } = await judging({ approveFails: Array.from({ length: 80 }, (_, i) => `line ${i} of the hook`).join("\n") });
+  await page.click("#approve");
+  await page.waitForFunction(() => document.getElementById("approve-go")?.disabled === false);
+  await page.click("#approve-go");
+  await page.locator("#dialog #alerts p").waitFor();
+  const box = await page.locator("#alerts").boundingBox();
+  assert.ok(box.y >= 0, `the top is in view: ${box.y}`);
+  await page.click("#alerts button");
+  await done(page, errors);
+});
+
+test("an error with a long path keeps its Close button inside the box", { skip }, async () => {
+  const { page, errors } = await judging({ approveFails: `C:\\Users\\${"longname".repeat(12)}\\project.json could not be read` });
+  await page.click("#approve");
+  await page.waitForFunction(() => document.getElementById("approve-go")?.disabled === false);
+  await page.click("#approve-go");
+  await page.locator("#dialog #alerts p").waitFor();
+  const box = await page.locator("#alerts").boundingBox();
+  const close = await page.locator("#alerts button").boundingBox();
+  assert.ok(close.x + close.width <= box.x + box.width, `${close.x + close.width} is inside ${box.x + box.width}`);
+  await page.click("#alerts button");
+  await done(page, errors);
+});
+
+test("many changes in the person's own folder are folded, with their number", { skip }, async () => {
+  const { page, errors } = await open();
+  await page.evaluate(() => {
+    window.world.overview.needs.push({ kind: "judge", project: "kiln", run: 14, words: "Run 14 is ready" });
+    window.world.outside = Array.from({ length: 30 }, (_, i) => `During the build step: file${i}.txt changed. Was that you?`);
+  });
+  await changed(page);
+  await page.click("#need-judge-kiln-14");
+  await page.getByText("Show all 30 changes").waitFor();
+  assert.equal(await page.getByText("file29.txt").isVisible(), false);
+  await page.getByText("Show all 30 changes").click();
+  assert.equal(await page.getByText("file29.txt").isVisible(), true);
+  await done(page, errors);
+});
+
+test("an approved run can still be rejected, until it is in main", { skip }, async () => {
+  const { page, errors } = await judging();
+  await page.evaluate(() => { window.world.judged = true; });
+  await changed(page);
+  await page.getByText("Approved.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#approve").count(), 0);
+  await page.click("#reject");
+  await page.getByText("The branch it was approved onto stays as it is.").waitFor();
+  await page.click("#reject-not-now");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "reject_run"));
+  assert.deepEqual(await calls(page, "reject_run"), [{ name: "kiln", run: 14, reason: "not-now" }]);
+  await page.evaluate(() => { window.world.inMain = true; });
+  await changed(page);
+  await page.waitForFunction(() => !document.getElementById("reject"));
   await done(page, errors);
 });
 

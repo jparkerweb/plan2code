@@ -977,6 +977,19 @@ test("a send that fails frees the field at once with a note, and focus goes back
   assert.equal(await busyField(s).count(), 0);
   assert.equal(await suggestButton(s).isDisabled(), false);
   await s.page.waitForFunction(() => document.activeElement && document.activeElement.id === "loop-strength-suggest");
+  // A redraw replaces the button: once it has the focus, and again before the next frame.
+  const kept = await s.page.evaluate(async () => {
+    const { redraw } = await import(new URL("state.js", document.baseURI).href);
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    redraw();
+    await frame();
+    const once = document.activeElement.id;
+    redraw();
+    redraw();
+    await frame();
+    return [once, document.activeElement.id];
+  });
+  assert.deepEqual(kept, ["loop-strength-suggest", "loop-strength-suggest"], "a redraw keeps the focus on the button");
 });
 
 test("a pick for an unmapped word, or a phase left out, keeps that row as it was", async (t) => {

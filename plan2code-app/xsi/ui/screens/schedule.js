@@ -56,7 +56,15 @@ function scheduleFields(app, project) {
           ),
         ),
         times.map((time, i) =>
-          h('input', { type: 'time', id: `time-${i}`, 'aria-label': `Time ${i + 1}`, value: time, onchange: (e) => saveTimes(setTimes.days, times.map((old, at) => (at === i ? e.target.value : old))) }),
+          h('input', {
+            type: 'time',
+            id: `time-${i}`,
+            'aria-label': `Time ${i + 1}`,
+            value: time,
+            // Empty while a new time is typed: the old one stands until then.
+            onchange: (e) => e.target.value && saveTimes(setTimes.days, times.map((old, at) => (at === i ? e.target.value : old))),
+            onblur: (e) => e.target.value || (e.target.value = time),
+          }),
         ),
         h('button', { type: 'button', id: 'add-time', className: 'btn', onclick: () => saveTimes(setTimes.days, [...times, '12:00']) }, 'Add a time'),
         times.length > 1 && h('button', { type: 'button', id: 'drop-time', className: 'btn quiet', onclick: () => saveTimes(setTimes.days, times.slice(0, -1)) }, 'Remove the last time'),

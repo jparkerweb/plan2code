@@ -11,6 +11,7 @@ mod git_fixture;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use plan2code_app_lib::agents::{Agent, CustomAgent};
 use plan2code_app_lib::loop_driver::Limits;
 use plan2code_app_lib::loop_report;
 use plan2code_app_lib::models::StrengthRow;
-use plan2code_xsi_lib::agent_entry::Unattended;
+use plan2code_xsi_lib::agent_entry::{Limit, Unattended};
 use plan2code_xsi_lib::agent_runner::{self, Outcome, RunContext};
 use plan2code_xsi_lib::checks::{CheckResult, NOT_BUILT};
 use plan2code_xsi_lib::door::{install_tool, Door};
@@ -29,11 +30,14 @@ use plan2code_xsi_lib::run::loop_host::{
 };
 use plan2code_xsi_lib::run::prompts::{fill_rules, resolve_models, write_rules, Models};
 use plan2code_xsi_lib::run::record::{EndKind, RunRecord};
+use plan2code_xsi_lib::run::retry::{restore_spec_copy, Tried};
 use plan2code_xsi_lib::run::steps::{
-    AfterChecks, Drive, StepAgent, StepEnd, StepJob, ARCHIVE_DIR, SUMMARY_JSON,
+    check_document, AfterChecks, Drive, Reached, StepAgent, StepEnd, StepJob, ARCHIVE_DIR,
+    SUMMARY_JSON,
 };
 use plan2code_xsi_lib::run::{Skills, Step};
 use plan2code_xsi_lib::run_log;
+use plan2code_xsi_lib::safe_env::safe_env;
 use plan2code_xsi_lib::settings::ProjectSettings;
 use serde_json::{json, Value};
 
@@ -89,10 +93,12 @@ fn world() -> &'static World {
         std::env::set_var("PLAN2CODE_CONSOLE_HOME", &console_home);
 
         let skills_root = base.join("skills");
-        let finalize = skills_root.join("plan2code-4-finalize");
-        copy_dir(&src.join("skill-scripts"), &finalize.join("scripts"));
-        copy_dir(&console, &finalize.join("references").join("web-console"));
-        std::fs::write(finalize.join("SKILL.md"), "# a skill\n").unwrap();
+        for name in ["plan2code-2-document", "plan2code-4-finalize"] {
+            let skill = skills_root.join(name);
+            copy_dir(&src.join("skill-scripts"), &skill.join("scripts"));
+            copy_dir(&console, &skill.join("references").join("web-console"));
+            std::fs::write(skill.join("SKILL.md"), "# a skill\n").unwrap();
+        }
         World {
             console_home,
             skills: Skills {
@@ -224,6 +230,8 @@ impl Scene {
         let world = world();
         let home = git_fixture::folder(&format!("{tag} home"));
         let copy = Repo::new(tag);
+        // The branch XSI makes the copy on.
+        copy.git(&["checkout", "-q", "-b", "XSI"]);
         copy.write("check.cjs", CHECK_SCRIPT);
         copy.write("results.json", &results(&[]));
         copy.write(
@@ -336,7 +344,12 @@ impl Scene {
             post(&json!({ "schema": 1, "loop": { "driving": true } }));
             assert!(agent.announce("implement-review", &sid));
             let report = script(phase, &agent.copy);
-            let file = agent.copy.join(format!("{SPEC}/phase-{phase}.md"));
+            // `phase-1.md`, or a longer name such as `phase-1-setup.md`.
+            let spec = agent.copy.join(SPEC);
+            let mut file = spec.join(format!("phase-{phase}.md"));
+            if !file.is_file() {
+                file = spec.join(format!("phase-{phase}-setup.md"));
+            }
             let text = std::fs::read_to_string(&file).unwrap();
             std::fs::write(&file, text.replace("- [ ] **Task", "- [x] **Task")).unwrap();
             post(&json!({ "schema": 1, "loop": { "driving": true }, "loopOutcome": report }));
@@ -345,6 +358,20 @@ impl Scene {
 
     fn build(&mut self, script: PhaseScript) -> BuildResult {
         let on_agent = self.pretend(script);
+        self.build_with(on_agent)
+    }
+
+    fn build_with(&mut self, on_agent: OnAgent) -> BuildResult {
+        self.build_from(on_agent, 1, None, Unattended::default())
+    }
+
+    fn build_from(
+        &mut self,
+        on_agent: OnAgent,
+        from: u32,
+        halt: Option<Arc<AtomicBool>>,
+        part: Unattended,
+    ) -> BuildResult {
         let mut run = BuildRun {
             home: &self.home,
             record: &mut self.record,
@@ -364,15 +391,15 @@ impl Scene {
                     activity_every: Duration::from_millis(200),
                     commit_limit: Duration::from_secs(60),
                 }),
-                part: Some(Unattended::default()),
+                part: Some(part),
                 rows: Some(rows()),
                 on_agent: Some(on_agent),
                 // Extra review rounds are the loop's own, tested there.
                 review_rounds: Some(0),
-                halt: None,
+                halt,
             },
         };
-        run.build(1)
+        run.build(from)
     }
 
     /// The commits after `base`, oldest first.
@@ -415,11 +442,14 @@ fn report(phase: u32) -> Value {
 
 fn plain_work() -> PhaseScript {
     Arc::new(|phase, copy| {
-        write(
-            copy,
-            &format!("src/part-{phase}.js"),
-            &format!("export const part = {phase};\n"),
-        );
+        // As the skill does: only the tasks still open are worked on.
+        if read(copy, &format!("{SPEC}/phase-{phase}.md")).contains("- [ ] **Task") {
+            write(
+                copy,
+                &format!("src/part-{phase}.js"),
+                &format!("export const part = {phase};\n"),
+            );
+        }
         // XSI's own files made during the phase (rule 13, a challenge).
         write(
             copy,
@@ -578,6 +608,72 @@ fn an_off_limits_change_is_stopped_by_the_quick_check() {
 }
 
 #[test]
+fn the_builds_agents_are_kept_from_pushing() {
+    let _one = serial();
+    let mut scene = Scene::new("no push", 1, true);
+    let server = git_fixture::server("no push");
+    let address = server.to_string_lossy().replace('\\', "/");
+    scene.copy.git(&["remote", "add", "origin", &address]);
+    let names: Vec<String> = safe_env(&scene.copy.dir)
+        .unwrap()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with("GIT_"))
+        .collect();
+    assert!(names.contains(&"GIT_CONFIG_COUNT".to_string()), "{names:?}");
+    // What the agent's own process has, read from its terminal.
+    let had: Arc<Mutex<BTreeMap<String, String>>> = Arc::default();
+    let seen = Arc::clone(&had);
+    let work = scene.pretend(plain_work());
+    let on_agent: OnAgent = Arc::new(move |agent: PhaseAgent| {
+        for name in &names {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let start = format!("ENV {name}=");
+            agent.input(format!("ENV {name}\r").as_bytes());
+            while Instant::now() < deadline {
+                let text = agent.screen.spaced_tail();
+                let value = text
+                    .split(&start)
+                    .nth(1)
+                    .and_then(|rest| rest.lines().next())
+                    .map(|line| line.trim().to_string());
+                if let Some(value) = value {
+                    seen.lock().unwrap().insert(name.clone(), value);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        work(agent);
+    });
+    let result = scene.build_with(on_agent);
+    assert!(matches!(result, BuildResult::Finished { .. }), "{result:?}");
+    let had = had.lock().unwrap().clone();
+    assert_eq!(
+        had.get("GIT_TERMINAL_PROMPT").map(String::as_str),
+        Some("0")
+    );
+
+    // A push with exactly those settings never arrives; without them it does.
+    let push = |env: &BTreeMap<String, String>, to: &str| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&scene.copy.dir)
+            .args(["push", "-q", to, "HEAD:refs/heads/got-out"])
+            .envs(env)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    for to in ["origin", address.as_str()] {
+        assert!(!push(&had, to), "the agent could push to {to}: {had:?}");
+    }
+    assert_eq!(git_fixture::git(&server, &["for-each-ref"]), "");
+    assert!(push(&BTreeMap::new(), "origin"), "the server takes pushes");
+}
+
+#[test]
 fn a_test_that_fails_after_phase_1_passes_after_phase_2() {
     let _one = serial();
     let mut scene = Scene::new("open failure", 2, true);
@@ -630,6 +726,55 @@ fn a_phase_after_which_the_project_no_longer_builds_goes_back() {
     }
     // Phase 2 never started.
     assert_eq!(scene.prompts.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_phase_committed_on_another_branch_is_not_built_and_its_spec_is_not_kept() {
+    let _one = serial();
+    let mut scene = Scene::new("other branch", 2, true);
+    let base = scene.head();
+    let result = scene.build(Arc::new(|phase, copy| {
+        write(copy, &format!("src/part-{phase}.js"), "1\n");
+        if phase == 2 {
+            // Switched after the quick check, as a hook or a program left
+            // running can: the commit lands on the other branch.
+            git_fixture::git(copy, &["branch", "feature/mine"]);
+            write(
+                copy,
+                ".git/hooks/pre-commit",
+                "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/feature/mine\n",
+            );
+            write(
+                copy,
+                ".git/hooks/post-commit",
+                &format!("#!/bin/sh\necho \"not the run's\" > {SPEC}/overview.md\n"),
+            );
+            #[cfg(unix)]
+            for hook in ["pre-commit", "post-commit"] {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(
+                    copy.join(".git/hooks").join(hook),
+                    std::fs::Permissions::from_mode(0o755),
+                )
+                .unwrap();
+            }
+        }
+        report(phase)
+    }));
+    let BuildResult::Stopped { cause, again, .. } = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(cause, "not-on-branch");
+    assert!(again);
+    let record = &scene.record;
+    let built: Vec<u32> = record.build.phases.iter().map(|p| p.phase).collect();
+    assert_eq!(built, [1], "Phase 2 goes again");
+    let on_branch = scene.copy.git(&["rev-parse", "XSI"]);
+    assert_eq!(record.branch_at.as_deref(), Some(on_branch.as_str()));
+    assert_ne!(on_branch, base);
+    assert_eq!(record.commits, [on_branch]);
+    let saved = record.dir(&scene.home).join("specs").join(FEATURE);
+    assert!(!read(&saved, "overview.md").contains("not the run's"));
 }
 
 #[test]
@@ -852,6 +997,61 @@ fn a_new_failure_after_the_build_is_fixed_and_committed_or_fails_the_run() {
         .unwrap();
     assert_eq!(after, AfterChecks::Passed);
     assert!(steps.names().is_empty());
+}
+
+#[test]
+fn a_fix_of_the_checks_that_breaks_a_rule_is_not_committed() {
+    let _one = serial();
+    let mut scene = Scene::new("fix off limits", 2, true);
+    built(&mut scene);
+    write(&scene.copy.dir, "results.json", &results(&["share works"]));
+    let steps = Steps::new(scene.ctx.tool.clone());
+    steps.on(
+        "checks",
+        Arc::new(|job: &StepJob| {
+            write(&job.folder, "results.json", &results(&[]));
+            write(&job.folder, "secret/key.txt", "the key\n");
+            done()
+        }),
+    );
+    let before = scene.head();
+    let ended = drive(&mut scene, steps)
+        .check_after_build(&main_passes())
+        .unwrap()
+        .unwrap_err();
+    assert!(matches!(ended.tried, Tried::RuleBroken(_)), "{ended:?}");
+    assert!(
+        ended.words().contains("secret/key.txt"),
+        "{}",
+        ended.words()
+    );
+    assert_eq!(scene.head(), before);
+    assert!(!scene.record.done.contains(&Step::Checks), "it goes again");
+}
+
+#[test]
+fn a_last_commit_that_breaks_a_rule_is_not_made() {
+    let _one = serial();
+    let mut scene = Scene::new("last off limits", 2, true);
+    built(&mut scene);
+    let steps = Steps::new(scene.ctx.tool.clone());
+    steps.on("finalize", finalize_act(good_summary()));
+    drive(&mut scene, Arc::clone(&steps))
+        .finalize()
+        .unwrap()
+        .unwrap();
+    // Left in the copy after Finalize's own check.
+    write(&scene.copy.dir, "secret/key.txt", "the key\n");
+    let before = scene.head();
+    let ended = drive(&mut scene, steps).last_commit().unwrap().unwrap_err();
+    assert!(matches!(ended.tried, Tried::RuleBroken(_)), "{ended:?}");
+    assert!(
+        ended.words().contains("secret/key.txt"),
+        "{}",
+        ended.words()
+    );
+    assert_eq!(scene.head(), before);
+    assert!(scene.record.build.final_commit.is_none());
 }
 
 /// The commit of a fix leaves out `specs`, and a project may ignore that
@@ -1223,4 +1423,356 @@ fn the_log_has_an_entry_for_a_finished_a_failed_and_a_crashed_run() {
     assert!(text.contains("## Run 3"), "{text}");
     assert!(text.contains("Going, or cut off before it ended"), "{text}");
     assert!(text.contains("The plan step did not finish"), "{text}");
+}
+
+/// Stop pressed while phase `at` of `phases` is being committed, then the run
+/// carried on as the scheduler does: the branch back where the last noted
+/// phase left it, the saved spec put back, the build from the first phase not
+/// noted.
+fn stopped_during_a_commit(tag: &str, phases: u32, at: u32) {
+    let _one = serial();
+    let mut scene = Scene::new(tag, phases, true);
+    let base = scene.head();
+    let hooks = scene.copy.git(&["rev-parse", "--git-path", "hooks"]);
+    let mark = scene.home.join("committing");
+    let shown = mark.to_string_lossy().replace('\\', "/");
+    write(
+        &scene.copy.dir.join(hooks),
+        "pre-commit",
+        &format!("#!/bin/sh\nif [ -f src/part-{at}.js ] && [ ! -f '{shown}' ]; then touch '{shown}'; sleep 3; fi\nexit 0\n"),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = scene.copy.dir.join(".git/hooks/pre-commit");
+        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let halt = Arc::new(AtomicBool::new(false));
+    let press = Arc::clone(&halt);
+    std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(90);
+        while !mark.exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        press.store(true, Ordering::SeqCst);
+    });
+    let on = scene.pretend(plain_work());
+    let first = scene.build_from(on, 1, Some(halt), Unattended::default());
+    assert!(
+        matches!(&first, BuildResult::Stopped { cause, .. } if cause == "halted"),
+        "{first:?}"
+    );
+    let noted = |s: &Scene| -> Vec<u32> { s.record.build.phases.iter().map(|p| p.phase).collect() };
+    assert_eq!(noted(&scene), (1..=at).collect::<Vec<_>>());
+
+    let back = scene.record.branch_at.clone().unwrap();
+    assert_eq!(back, scene.head(), "nothing to take off the branch");
+    scene.copy.git(&["reset", "--hard", "-q", &back]);
+    scene.copy.git(&["clean", "-ffdq"]);
+    let dir = scene.record.dir(&scene.home);
+    restore_spec_copy(&dir, &scene.copy.dir, Some(FEATURE), false).unwrap();
+    let on = scene.pretend(plain_work());
+    let again = scene.build_from(on, at + 1, None, Unattended::default());
+    assert!(matches!(again, BuildResult::Finished { .. }), "{again:?}");
+    assert_eq!(noted(&scene), (1..=phases).collect::<Vec<_>>());
+    assert_eq!(scene.commits_since(&base).len(), phases as usize);
+    for n in 1..=phases {
+        assert!(scene.copy.dir.join(format!("src/part-{n}.js")).is_file());
+    }
+}
+
+#[test]
+fn a_phase_committed_while_the_run_is_stopped_is_noted_and_the_next_one_follows() {
+    stopped_during_a_commit("stop in commit", 3, 2);
+}
+
+#[test]
+fn a_run_stopped_in_its_last_commit_carries_on_as_built() {
+    stopped_during_a_commit("stop in last commit", 2, 2);
+}
+
+#[test]
+fn a_phase_marked_done_that_the_run_never_noted_is_built() {
+    let _one = serial();
+    let mut scene = Scene::new("ticked unnoted", 2, true);
+    let base = scene.head();
+    let first = scene.build(plain_work());
+    assert!(matches!(first, BuildResult::Finished { .. }), "{first:?}");
+    // As a crash between the spec's copy and the run's file leaves it.
+    let one = scene.record.build.phases[0].commit.clone().unwrap();
+    scene.record.build.phases.truncate(1);
+    scene.record.branch_at = Some(one.clone());
+    scene.copy.git(&["reset", "--hard", "-q", &one]);
+    let dir = scene.record.dir(&scene.home);
+    restore_spec_copy(&dir, &scene.copy.dir, Some(FEATURE), false).unwrap();
+    assert!(!scene.copy.dir.join("src/part-2.js").exists());
+    let on = scene.pretend(plain_work());
+    let again = scene.build_from(on, 2, None, Unattended::default());
+    assert!(matches!(again, BuildResult::Finished { .. }), "{again:?}");
+    assert!(scene.copy.dir.join("src/part-2.js").is_file());
+    assert_eq!(scene.commits_since(&base).len(), 2);
+    assert!(scene
+        .record
+        .notes
+        .iter()
+        .any(|n| n.starts_with("Phase 2 was marked done")));
+}
+
+/// A build whose agent shows limit words: it draws on when `busy`, as an
+/// agent at work does, and is quiet otherwise.
+fn shows_limit_words(tag: &str, busy: bool) -> BuildResult {
+    let mut scene = Scene::new(tag, 1, true);
+    if busy {
+        // Longer than the quiet that counts, with the agent done.
+        slow_commits(&scene, 13);
+    }
+    let work = scene.pretend(plain_work());
+    let on: OnAgent = Arc::new(move |agent: PhaseAgent| {
+        agent.screen.feed(b"You've hit your test limit\r\n");
+        let end = Instant::now() + Duration::from_secs(if busy { 5 } else { 60 });
+        while busy && Instant::now() < end {
+            agent.screen.feed(b".");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if busy {
+            work(agent);
+        }
+    });
+    scene.build_from(on, 1, None, with_limit())
+}
+
+fn with_limit() -> Unattended {
+    Unattended {
+        limit: Some(Limit {
+            messages: Some(vec!["You've hit your test limit".into()]),
+            reset_pattern: None,
+        }),
+        ..Unattended::default()
+    }
+}
+
+/// The project's own hook holds each commit up for `seconds`.
+fn slow_commits(scene: &Scene, seconds: u32) {
+    let hooks = scene.copy.git(&["rev-parse", "--git-path", "hooks"]);
+    let hook = scene.copy.dir.join(hooks).join("pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\nsleep {seconds}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+#[test]
+fn an_agent_that_draws_on_at_its_limit_is_at_its_limit() {
+    let _one = serial();
+    let mut scene = Scene::new("limit drawn", 1, true);
+    let on: OnAgent = Arc::new(|agent: PhaseAgent| {
+        agent.screen.feed(b"You've hit your test limit\r\n");
+        let end = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < end {
+            agent.screen.feed(b"\x1b[?25l");
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+    let result = scene.build_from(on, 1, None, with_limit());
+    assert!(matches!(result, BuildResult::AtLimit { .. }), "{result:?}");
+}
+
+#[test]
+fn a_phase_cut_off_with_its_tasks_ticked_is_built_from_its_start() {
+    let _one = serial();
+    let mut scene = Scene::new("ticked and cut off", 1, true);
+    cut_off_and_built_again(&mut scene, "phase-1.md", false);
+}
+
+#[test]
+fn a_phase_file_with_a_longer_name_and_a_blocked_row_starts_over_too() {
+    let _one = serial();
+    let mut scene = Scene::new("long name cut off", 1, true);
+    let spec = scene.copy.dir.join(SPEC);
+    std::fs::rename(spec.join("phase-1.md"), spec.join("phase-1-setup.md")).unwrap();
+    cut_off_and_built_again(&mut scene, "phase-1-setup.md", true);
+}
+
+/// The agent ticks its task in `name`, and marks its phase blocked when
+/// `block`, before its limit; the next try must build the code again.
+fn cut_off_and_built_again(scene: &mut Scene, name: &'static str, block: bool) {
+    let base = scene.head();
+    // The agent does and ticks its task, then reaches its limit.
+    let on: OnAgent = Arc::new(move |agent: PhaseAgent| {
+        write(&agent.copy, "src/part-1.js", "export const part = 1;\n");
+        let file = format!("{SPEC}/{name}");
+        let text = read(&agent.copy, &file).replace("- [ ] **Task", "- [x] **Task");
+        write(&agent.copy, &file, &text);
+        if block {
+            let overview = format!("{SPEC}/overview.md");
+            let text = read(&agent.copy, &overview)
+                .replace("- [ ] ", "- [!] ")
+                .replace("- [/] ", "- [!] ");
+            assert!(text.contains("- [!] "), "{text}");
+            write(&agent.copy, &overview, &text);
+        }
+        agent.screen.feed(b"You've hit your test limit\r\n");
+    });
+    let first = scene.build_from(on, 1, None, with_limit());
+    assert!(matches!(first, BuildResult::AtLimit { .. }), "{first:?}");
+    // As the scheduler carries on: the code put aside, the spec put back.
+    scene.copy.git(&["reset", "--hard", "-q", &base]);
+    scene.copy.git(&["clean", "-ffdq"]);
+    let dir = scene.record.dir(&scene.home);
+    restore_spec_copy(&dir, &scene.copy.dir, Some(FEATURE), false).unwrap();
+    let file = format!("{SPEC}/{name}");
+    assert!(read(&scene.copy.dir, &file).contains("- [x] **Task"));
+    let again = scene.build(Arc::new(move |phase, copy| {
+        // As the skill does: nothing in a blocked phase, else the open tasks.
+        let blocked = read(copy, &format!("{SPEC}/overview.md")).contains("- [!] ");
+        if !blocked && read(copy, &file).contains("- [ ] **Task") {
+            write(copy, "src/part-1.js", "export const part = 1;\n");
+        }
+        report(phase)
+    }));
+    assert!(matches!(again, BuildResult::Finished { .. }), "{again:?}");
+    assert!(scene.copy.dir.join("src/part-1.js").is_file());
+    let made = scene.commits_since(&base);
+    assert!(scene
+        .files_in(&made[0])
+        .iter()
+        .any(|f| f == "src/part-1.js"));
+}
+
+#[test]
+fn limit_words_count_in_a_build_only_once_the_agent_is_quiet() {
+    let _one = serial();
+    let result = shows_limit_words("limit words busy", true);
+    assert!(matches!(result, BuildResult::Finished { .. }), "{result:?}");
+    let result = shows_limit_words("limit words quiet", false);
+    assert!(matches!(result, BuildResult::AtLimit { .. }), "{result:?}");
+}
+
+#[test]
+fn words_the_build_wrote_never_fail_the_finished_document_step() {
+    let _one = serial();
+    let mut scene = Scene::new("words of the build", 2, true);
+    scene.record.feature = Some(FEATURE.into());
+    scene.record.marks_checked = true;
+    scene.record.done = vec![Step::Idea, Step::Pathfinder, Step::Plan, Step::Document];
+    let file = format!("{SPEC}/phase-1.md");
+    let text = read(&scene.copy.dir, &file).replace("- [ ] **Task", "- [!] **Task");
+    write(&scene.copy.dir, &file, &text);
+    let refused = check_document(&scene.copy.dir, &world().skills, FEATURE).unwrap_err();
+    assert!(
+        refused[0].contains("specs.mjs check did not pass"),
+        "a blocked task with no reason: {refused:?}"
+    );
+    let base = scene.head();
+    let agent = Steps::new(PathBuf::from("node"));
+    // Before the build it counts, once the build began it does not.
+    let before = drive(&mut scene, Arc::clone(&agent)).drive().unwrap();
+    assert!(matches!(before, Reached::Failed(_)), "{before:?}");
+    scene.record.build.base = Some(base);
+    // Nor does the limit on the plan's phases, which an agent may have passed.
+    scene.record.settings.limits.phases = 1;
+    let during = drive(&mut scene, agent).drive().unwrap();
+    assert!(
+        matches!(during, Reached::Documented { phases: 2, .. }),
+        "{during:?}"
+    );
+}
+
+#[test]
+fn a_phase_an_agent_adds_during_the_build_is_built_too() {
+    let _one = serial();
+    let mut scene = Scene::new("added phase", 2, true);
+    let base = scene.head();
+    let usual = plain_work();
+    let result = scene.build(Arc::new(move |phase, copy| {
+        if phase == 1 {
+            let overview = format!("{SPEC}/overview.md");
+            let mut text = read(copy, &overview);
+            // Phase 4 is only a line: there is nothing to build it from.
+            text.push_str("- [ ] Phase 3: Part 3\n- [ ] Phase 4: Later\n");
+            write(copy, &overview, &text);
+            let third = read(copy, &format!("{SPEC}/phase-2.md"))
+                .replace("Phase 2: Part 2", "Phase 3: Part 3")
+                .replace("Task 2.1", "Task 3.1");
+            write(copy, &format!("{SPEC}/phase-3.md"), &third);
+        }
+        usual(phase, copy)
+    }));
+    let BuildResult::Finished { phases, warnings } = result else {
+        panic!("the build did not finish: {result:?}");
+    };
+    assert_eq!(
+        phases.iter().map(|p| p.phase).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert!(scene.copy.dir.join("src/part-3.js").is_file());
+    assert_eq!(scene.commits_since(&base).len(), 3);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].phase, 4);
+    assert!(warnings[0].text.contains("was not built"));
+}
+
+#[test]
+fn a_phase_line_with_no_file_costs_no_run_when_a_later_phase_failed() {
+    let _one = serial();
+    let mut scene = Scene::new("line then failure", 2, true);
+    // Phase 1 adds a line with no file; Phase 2 fails its first try.
+    let usual = plain_work();
+    let failing: PhaseScript = {
+        let usual = Arc::clone(&usual);
+        Arc::new(move |phase, copy| {
+            let overview = format!("{SPEC}/overview.md");
+            if phase == 1 {
+                let text = read(copy, &overview) + "- [ ] Phase 3: Later\n";
+                write(copy, &overview, &text);
+                return usual(phase, copy);
+            }
+            let mut r = report(phase);
+            r["result"] = json!("failed");
+            r["reason"] = json!("tests");
+            r["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails", "failing": ["notes save"], "expectedFailures": [] });
+            r
+        })
+    };
+    let first = scene.build(failing);
+    assert!(
+        matches!(first, BuildResult::Stopped { phase: 2, .. }),
+        "{first:?}"
+    );
+    assert_eq!(scene.record.build.planned, [1, 2]);
+
+    let on_agent = scene.pretend(Arc::clone(&usual));
+    let second = scene.build_from(on_agent, 2, None, Unattended::default());
+    let BuildResult::Finished { phases, warnings } = second else {
+        panic!("the later try did not finish: {second:?}");
+    };
+    assert_eq!(phases.iter().map(|p| p.phase).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].phase, 3);
+
+    // Cut off between the last phase and the build's end: nothing is left.
+    let on_agent = scene.pretend(Arc::clone(&usual));
+    let third = scene.build_from(on_agent, 3, None, Unattended::default());
+    assert!(matches!(third, BuildResult::Finished { .. }), "{third:?}");
+
+    // One of the plan's own phases that lost its file is not left out: its
+    // agent starts, and here makes the file again.
+    scene.record.build.phases.pop();
+    let file = format!("{SPEC}/phase-2.md");
+    let text = read(&scene.copy.dir, &file).replace("[x]", "[ ]");
+    std::fs::remove_file(scene.copy.dir.join(&file)).unwrap();
+    let before = scene.prompts.lock().unwrap().len();
+    let on_agent = scene.pretend(Arc::new(move |phase, copy| {
+        write(copy, &file, &text);
+        usual(phase, copy)
+    }));
+    let again = scene.build_from(on_agent, 2, None, Unattended::default());
+    let BuildResult::Finished { phases, .. } = again else {
+        panic!("the lost phase was not built again: {again:?}");
+    };
+    assert_eq!(phases.iter().map(|p| p.phase).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(scene.prompts.lock().unwrap().len(), before + 1);
 }

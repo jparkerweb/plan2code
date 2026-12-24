@@ -5,12 +5,14 @@
 //! shared with the person's folder) or writes into the person's folder beyond
 //! git's own records of the worktree, the branch and `refs/xsi/`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use plan2code_app_lib::loop_tools;
 
 use crate::git::{self, GitError, Options};
+use crate::guard::link_leaves;
 use crate::project_check::{inside, same_folder, BRANCH, BRANCH_MARK};
 use crate::settings::{save_app, AppSettings, ProjectSettings};
 
@@ -91,11 +93,17 @@ pub struct Worktree {
     pub prunable: bool,
 }
 
-/// Every worktree of the repository at `folder`, the main one first.
+/// Every worktree of the repository at `folder`, the main one first; none when
+/// git fails. Nothing may be deleted on its word: see [`listed_worktrees`].
 pub fn worktrees(folder: &Path) -> Vec<Worktree> {
+    listed_worktrees(folder).unwrap_or_default()
+}
+
+/// [`worktrees`], a git that fails being an error and never "there are none".
+fn listed_worktrees(folder: &Path) -> Result<Vec<Worktree>, String> {
     git::git(folder, &["worktree", "list", "--porcelain", "-z"])
         .map(|out| parse_worktrees(&out.stdout))
-        .unwrap_or_default()
+        .map_err(said)
 }
 
 pub fn parse_worktrees(bytes: &[u8]) -> Vec<Worktree> {
@@ -158,7 +166,7 @@ pub fn make_copy(copy: &CopyOf) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&copy.copies)
         .map_err(|e| format!("{} could not be made: {e}", copy.copies.display()))?;
     repair_if_moved(copy);
-    let mut trees = worktrees(&copy.folder);
+    let mut trees = listed_worktrees(&copy.folder)?;
     // Records of copies whose folders are gone: XSI's own at this place, or
     // any that still holds the branch.
     let gone: Vec<&Worktree> = trees
@@ -172,18 +180,19 @@ pub fn make_copy(copy: &CopyOf) -> Result<PathBuf, String> {
         for tree in gone {
             forget_worktree(&copy.folder, &tree.path)?;
         }
-        trees = worktrees(&copy.folder);
+        trees = listed_worktrees(&copy.folder)?;
     }
     let ours = trees
         .iter()
         .find(|tree| same_folder(&tree.path, &path))
         .cloned();
-    // The project folder moved: the copy no longer finds its repository.
-    if ours.is_some() && git::text(&path, &["rev-parse", "--git-dir"]).is_err() {
-        let _ = git::git(
-            &copy.folder,
-            &["worktree".as_ref(), "repair".as_ref(), path.as_os_str()],
-        );
+    // The project folder moved, or the copy's `.git` is gone: the copy no
+    // longer finds its repository, and git in it might find another one above.
+    if ours.is_some() && !has_git_file(copy)? {
+        return Err(format!(
+            "{} is empty and git could not repair it. Delete the folder, then try again.",
+            path.display()
+        ));
     }
     match ours {
         Some(tree) => {
@@ -204,6 +213,18 @@ pub fn make_copy(copy: &CopyOf) -> Result<PathBuf, String> {
                 .into_iter()
                 .find(|tree| tree.branch.as_deref() == Some(BRANCH))
             {
+                // An older copy of XSI's own: nobody works in it, so checking
+                // out another branch there is no advice.
+                if other
+                    .path
+                    .parent()
+                    .is_some_and(|parent| same_folder(parent, &copy.copies))
+                {
+                    return Err(format!(
+                        "An older copy of XSI's, {}, still holds the {BRANCH} branch. This happens when a project's folder was renamed or moved: put it back under its old name, or move out of that copy what you want to keep, delete it, then try again.",
+                        other.path.display()
+                    ));
+                }
                 return Err(format!(
                     "The {BRANCH} branch is checked out in {}. Check out another branch there, then try again.",
                     other.path.display()
@@ -232,11 +253,36 @@ pub fn make_copy(copy: &CopyOf) -> Result<PathBuf, String> {
                 args.push(path.as_os_str().to_owned());
                 args.push(format!("refs/heads/{}", copy.main_branch).into());
             }
-            git::git(&copy.folder, &args).map_err(said)?;
+            git::fill(&copy.folder, &args).map_err(said)?;
         }
     }
     mark_branch(&copy.folder);
     Ok(path)
+}
+
+/// Make sure the copy at `path` is on the `XSI` branch before anything there
+/// commits or moves a branch: an agent may have switched it to another one, and
+/// that branch may be the person's. A switch that changed no commit (a new
+/// branch made where `XSI` stands) is taken back, the files as they are. Any
+/// other is an error, and every other branch stays where it is.
+pub fn back_on_branch(path: &Path) -> Result<(), String> {
+    let own = format!("refs/heads/{BRANCH}");
+    let on = git::text(path, &["symbolic-ref", "-q", "HEAD"]).ok();
+    if on.as_deref() == Some(own.as_str()) {
+        return Ok(());
+    }
+    let commit = |name: &str| git::text(path, &["rev-parse", "--verify", "-q", name]).ok();
+    let head = commit("HEAD");
+    if head.is_some() && head == commit(&own) {
+        return git::git(path, &["symbolic-ref", "HEAD", &own])
+            .map(|_| ())
+            .map_err(said);
+    }
+    Err(format!(
+        "the copy was switched from the {BRANCH} branch to {}. Work only on the branch the copy is on; never switch to another or make one.",
+        on.as_deref()
+            .map_or("a commit on no branch", |on| on.trim_start_matches("refs/heads/"))
+    ))
 }
 
 /// A copy moved to its place by hand: tell git where it is now, before any old
@@ -333,41 +379,78 @@ pub fn remove_copy_saving_as(copy: &CopyOf, label: &str) -> Result<Rebuilt, Stri
     let mut rebuilt = Rebuilt::default();
     // A copy moved here by hand is still the copy: save its work first.
     repair_if_moved(copy);
-    let registered = worktrees(&copy.folder)
+    let listed = match listed_worktrees(&copy.folder) {
+        Ok(listed) => listed,
+        // No copy on disk, so nothing to lose: a project whose folder is gone
+        // can still be removed.
+        Err(_) if nothing_at(&path) => return Ok(rebuilt),
+        Err(_) if !copy.folder.is_dir() => {
+            return Err(format!(
+                "The project's folder {} is not there, so unfinished work in XSI's copy cannot be saved. If you renamed or moved the folder, put it back and try again. Or delete the copy {} yourself, then try again.",
+                copy.folder.display(),
+                path.display()
+            ))
+        }
+        Err(why) => return Err(why),
+    };
+    let registered = listed
         .into_iter()
         .any(|tree| same_folder(&tree.path, &path));
-    if registered && path.exists() {
+    if registered && path.exists() && has_git_file(copy)? {
         rebuilt.saved = save_unfinished(copy, label)?;
     }
     if registered {
         unlock(&copy.folder, &path);
-        if git::git(
-            &copy.folder,
-            &[
-                "worktree".as_ref(),
-                "remove".as_ref(),
-                "--force".as_ref(),
-                "--force".as_ref(),
-                path.as_os_str(),
-            ],
-        )
-        .is_err()
-        {
-            remove_copy_folder(copy)?;
-            forget_worktree(&copy.folder, &path)?;
-        }
+        // The folder goes first, by XSI itself: `git worktree remove` before
+        // Git for Windows 2.54 deletes through a junction in it.
+        remove_copy_folder(copy)?;
+        forget_worktree(&copy.folder, &path)?;
     } else if path.join(".git").is_file() {
-        // Only a copy of this project that git forgot is deleted; any other
-        // folder there (another repository's worktree) is the person's.
+        // Another repository's worktree there is the person's.
         if !worktree_of(&copy.folder, &path) {
             return Err(format!(
                 "{} is in the way and is not XSI's copy. Move it somewhere else, then try again.",
                 path.display()
             ));
         }
+        // A copy git forgot (the project was cloned again in its place): git
+        // cannot save its files, so a folder that holds any stays.
+        if !holds_only_git_file(&path)? {
+            return Err(cannot_be_saved(&path));
+        }
         remove_copy_folder(copy)?;
     }
     Ok(rebuilt)
+}
+
+fn nothing_at(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether the copy at `path` holds anything to lose; one that cannot be read
+/// counts as if it does.
+pub fn holds_files(path: &Path) -> bool {
+    !nothing_at(path) && !holds_only_git_file(path).unwrap_or(false)
+}
+
+/// Whether nothing but a `.git` is in the folder at `path`.
+fn holds_only_git_file(path: &Path) -> Result<bool, String> {
+    let read = || -> std::io::Result<bool> {
+        for entry in std::fs::read_dir(path)? {
+            if entry?.file_name() != ".git" {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    read().map_err(|e| format!("{} could not be read: {e}", path.display()))
+}
+
+fn cannot_be_saved(path: &Path) -> String {
+    format!(
+        "{} is no longer a working copy git knows, so the files in it cannot be saved. Move out what you want to keep, delete the folder, then try again.",
+        path.display()
+    )
 }
 
 /// Whether the worktree at `path` belongs to the repository at `folder`: its
@@ -403,11 +486,66 @@ fn remove_copy_folder(copy: &CopyOf) -> Result<(), String> {
     if !inside(&path, &copy.copies) || same_folder(&path, &copy.folder) {
         return Err(format!("{} is not a copy XSI may delete.", path.display()));
     }
-    match std::fs::remove_dir_all(&path) {
+    // `.git` goes last: without it a folder deleted halfway (a file held open)
+    // is no copy of anything, and the next try could neither save nor delete it.
+    let delete = || {
+        for entry in std::fs::read_dir(&path)? {
+            let entry = entry?;
+            if entry.file_name() != ".git" {
+                remove_any(&entry.path())?;
+            }
+        }
+        remove_any(&path.join(".git"))?;
+        std::fs::remove_dir(&path)
+    };
+    match delete() {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.exists() => Ok(()),
         Err(e) => Err(format!("{} could not be deleted: {e}", path.display())),
     }
+}
+
+/// Delete a file, a folder with all in it, or a link itself (never what it
+/// points to). Nothing there is fine.
+fn remove_any(at: &Path) -> std::io::Result<()> {
+    let removed = match std::fs::symlink_metadata(at) {
+        // On Windows a folder link or a junction needs `remove_dir`.
+        Ok(meta) if meta.file_type().is_symlink() => {
+            std::fs::remove_file(at).or_else(|_| std::fs::remove_dir(at))
+        }
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(at),
+        Ok(_) => std::fs::remove_file(at),
+        Err(e) => Err(e),
+    };
+    match removed {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+/// Whether the copy git lists still has the `.git` file that makes it one,
+/// written again when it is gone (a delete that stopped halfway, an agent that
+/// removed it). False for an empty folder; an error when files are left that
+/// cannot be saved, so none is deleted unsaved.
+fn has_git_file(copy: &CopyOf) -> Result<bool, String> {
+    let path = copy.path();
+    let there = || path.join(".git").is_file() && worktree_of(&copy.folder, &path);
+    if there() {
+        return Ok(true);
+    }
+    let _ = git::git(
+        &copy.folder,
+        &["worktree".as_ref(), "repair".as_ref(), path.as_os_str()],
+    );
+    if there() {
+        return Ok(true);
+    }
+    let mut entries = std::fs::read_dir(&path)
+        .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+    if entries.next().is_none() {
+        return Ok(false);
+    }
+    Err(cannot_be_saved(&path))
 }
 
 /// Move every copy to `new_folder` and save the setting. Refused while a run
@@ -665,6 +803,121 @@ fn is_junction(path: &Path) -> bool {
     }
 }
 
+/// Only Windows has junctions; git takes every other link as a file.
+#[cfg(not(windows))]
+fn is_junction(_: &Path) -> bool {
+    false
+}
+
+/// The junction on the way to `relative` (or at it) that leads out of
+/// `folder`, as a path in `folder`. Git on Windows takes a junction as an
+/// ordinary folder: it lists, adds and, on a reset, deletes the files behind
+/// it, wherever they are.
+pub fn link_out(folder: &Path, relative: &str) -> Option<String> {
+    let mut so_far = String::new();
+    for part in relative.split('/').filter(|p| !p.is_empty()) {
+        if !so_far.is_empty() {
+            so_far.push('/');
+        }
+        so_far.push_str(part);
+        let at = folder.join(&so_far);
+        if is_junction(&at) && link_leaves(folder, &at) {
+            return Some(so_far);
+        }
+    }
+    None
+}
+
+/// Remove every junction leading out of `folder` that git would follow: one on
+/// the way to a file of the index, of `commits`, or a new one. Only the link
+/// goes, never a file behind it. Called before each command that puts files
+/// back, which would delete or write through it. An ignored link no listed
+/// file is behind (a linked package) stays, unless it is in a folder that
+/// stands where a commit has a file: git deletes that folder whole. The links
+/// removed.
+pub fn cut_links_out(folder: &Path, commits: &[&str]) -> Result<Vec<String>, String> {
+    if !cfg!(windows) {
+        return Ok(Vec::new());
+    }
+    let listed = git::git(
+        folder,
+        &["ls-files", "-z", "-c", "-o", "--exclude-standard"],
+    )
+    .map_err(said)?;
+    let mut files = git::split_z(&listed.stdout);
+    let mut of_commits = BTreeSet::new();
+    for commit in commits {
+        // A name that is no commit yet has no files.
+        if let Ok(out) = git::git(folder, &["ls-tree", "-r", "-z", commit]) {
+            for entry in git::split_z(&out.stdout) {
+                let Some((kind, name)) = entry.split_once('\t') else {
+                    continue;
+                };
+                // Not a submodule, whose folder is a folder in the commit too.
+                if kind.contains(" blob ") {
+                    of_commits.insert(name.to_string());
+                }
+                files.push(name.to_string());
+            }
+        }
+    }
+    // Each folder is looked at once, and a file only for a repository behind
+    // the link, which git lists by the link's own name.
+    let mut places: BTreeSet<&str> = BTreeSet::new();
+    for file in &files {
+        match file.trim_end_matches('/').rsplit_once('/') {
+            Some((parent, _)) if !file.ends_with('/') => places.insert(parent),
+            _ => places.insert(file.as_str()),
+        };
+    }
+    let mut cut = Vec::new();
+    let mut remove = |link: String| {
+        // Removes a junction itself; a real folder with files is refused.
+        std::fs::remove_dir(folder.join(&link))
+            .map_err(|e| format!("The link {link} could not be removed: {e}"))?;
+        plan2code_app_lib::log::line(&format!(
+            "XSI: removed the link {link}, which led out of {}",
+            folder.display()
+        ));
+        cut.push(link);
+        Ok::<(), String>(())
+    };
+    for place in places {
+        while let Some(link) = link_out(folder, place) {
+            remove(link)?;
+        }
+    }
+    // The links on the way are gone, so these are folders of the copy itself.
+    for file in of_commits {
+        if std::fs::symlink_metadata(folder.join(&file)).is_ok_and(|m| m.is_dir()) {
+            let mut inside = Vec::new();
+            links_within(folder, &file, &mut inside)?;
+            for link in inside {
+                remove(link)?;
+            }
+        }
+    }
+    Ok(cut)
+}
+
+/// Every junction in the folder `at` (a path in `folder`) that leads out of
+/// `folder`, ignored ones too. No link is followed.
+fn links_within(folder: &Path, at: &str, found: &mut Vec<String>) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("{at} could not be read: {e}");
+    for entry in std::fs::read_dir(folder.join(at)).map_err(fail)? {
+        let entry = entry.map_err(fail)?;
+        let name = format!("{at}/{}", entry.file_name().to_string_lossy());
+        if is_junction(&entry.path()) {
+            if link_leaves(folder, &entry.path()) {
+                found.push(name);
+            }
+        } else if entry.file_type().map_err(fail)?.is_dir() {
+            links_within(folder, &name, found)?;
+        }
+    }
+    Ok(())
+}
+
 /// Make a junction at `at` to the folder `points`, as `mklink /J` does: no
 /// developer mode or administrator needed, unlike a symbolic link.
 #[cfg(windows)]
@@ -695,11 +948,40 @@ fn make_junction(points: &Path, at: &Path) -> std::io::Result<()> {
 
 /* --------------------------------------------------------------- cleaning */
 
+/// How long a git command still going in the copy gets to let go of the index.
+const LOCK_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Remove the `index.lock` a git command ended midway left in the copy, which
+/// makes every later checkout and reset fail. Only for a caller that has the
+/// copy to itself, its agent ended; and only the copy's own lock, never the
+/// project's.
+pub fn drop_stale_lock(copy: &CopyOf) -> Result<(), String> {
+    let path = copy.path();
+    // A worktree's `.git` is a file; a folder would be a repository itself.
+    if !path.join(".git").is_file() {
+        return Ok(());
+    }
+    let lock = git::text(&path, &["rev-parse", "--git-path", "index.lock"]).map_err(said)?;
+    let lock = path.join(lock);
+    let until = std::time::Instant::now() + LOCK_GRACE;
+    while lock.exists() {
+        if std::time::Instant::now() >= until {
+            return std::fs::remove_file(&lock)
+                .map_err(|e| format!("{} could not be removed: {e}", lock.display()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// Save the copy's tracked, changed and untracked files (not ignored ones) as
 /// one commit on top of its HEAD, under `refs/xsi/<project>/unfinished/<run>`.
-/// Nothing to save is `None`. The copy's own index is never touched.
+/// Nothing to save is `None`. The copy's own index is never touched. Links that
+/// lead out of the copy go first ([`cut_links_out`]): what is behind them is not
+/// the run's work.
 pub fn save_unfinished(copy: &CopyOf, run: &str) -> Result<Option<String>, String> {
     let path = copy.path();
+    cut_links_out(&path, &["HEAD", &format!("refs/heads/{BRANCH}")])?;
     let index = std::env::temp_dir().join(format!(
         "xsi-save-{}-{}.index",
         std::process::id(),
@@ -716,7 +998,8 @@ pub fn save_unfinished(copy: &CopyOf, run: &str) -> Result<Option<String>, Strin
         } else {
             git::git_with(&path, &["read-tree", "HEAD"], &options).map_err(said)?;
         }
-        git::git_with(&path, &["add", "-A", "--", "."], &options).map_err(said)?;
+        open_nested_repos(&path, &options)?;
+        git::git_with(&path, &add_all_but(&[]), &options).map_err(said)?;
         let tree = git::text_with(&path, &["write-tree"], &options).map_err(said)?;
         let head_tree = git::text(&path, &["rev-parse", "HEAD^{tree}"]).map_err(said)?;
         if tree == head_tree {
@@ -756,6 +1039,110 @@ pub fn save_unfinished(copy: &CopyOf, run: &str) -> Result<Option<String>, Strin
     result
 }
 
+/// `git add -A` for everything but the folders `left_out`. `--sparse`: a copy
+/// with only part of the project on disk has its new files added too.
+pub(crate) fn add_all_but(left_out: &[String]) -> Vec<String> {
+    let mut args: Vec<String> = ["add", "-A", "--sparse", "--", "."]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    args.extend(
+        left_out
+            .iter()
+            .map(|name| format!(":(exclude,literal){name}")),
+    );
+    args
+}
+
+/// The folders in `folder` that are git repositories of their own and not in
+/// the index `options` name, ignored ones left out.
+pub(crate) fn nested_repos(folder: &Path, options: &Options) -> Result<Vec<String>, String> {
+    let out = git::git_with(
+        folder,
+        &["ls-files", "-z", "-o", "--exclude-standard"],
+        options,
+    )
+    .map_err(said)?;
+    // Git lists every other new file by its name; only a repository, which it
+    // does not look into, ends with a `/`.
+    Ok(git::split_z(&out.stdout)
+        .iter()
+        .filter_map(|name| name.strip_suffix('/'))
+        .map(str::to_string)
+        .collect())
+}
+
+/// Turn each repository inside the copy into ordinary files, so they are saved
+/// with the rest: git would keep only its commit's id. Its `.git` goes, and
+/// its entry in the index `options` name. A link that leads to one goes
+/// itself, never what is behind it.
+fn open_nested_repos(folder: &Path, options: &Options) -> Result<(), String> {
+    // One look for each level of repositories inside repositories.
+    for _ in 0..50 {
+        let listed = git::git_with(folder, &["ls-files", "-z", "-s"], options).map_err(said)?;
+        let mut entries = Vec::new();
+        for entry in git::split_z(&listed.stdout) {
+            let Some((_, name)) = entry
+                .split_once('\t')
+                .filter(|(kind, _)| kind.starts_with("160000 "))
+            else {
+                continue;
+            };
+            // An empty folder is how git leaves one it did not fill.
+            let filled = std::fs::read_dir(folder.join(name))
+                .is_ok_and(|mut entries| entries.next().is_some());
+            if filled {
+                entries.extend_from_slice(name.as_bytes());
+                entries.push(0);
+            }
+        }
+        if !entries.is_empty() {
+            git::git_with(
+                folder,
+                &["update-index", "--force-remove", "-z", "--stdin"],
+                &options.clone().with_stdin(entries),
+            )
+            .map_err(said)?;
+        }
+        let nested = nested_repos(folder, options)?;
+        if nested.is_empty() {
+            return Ok(());
+        }
+        for name in nested {
+            open_nested_repo(folder, &name).map_err(|e| {
+                format!("The repository {name} in the copy could not be saved: {e}")
+            })?;
+            plan2code_app_lib::log::line(&format!(
+                "XSI: {name} in {} was a repository of its own; its files are saved as ordinary ones",
+                folder.display()
+            ));
+        }
+    }
+    Err("The copy holds too many git repositories inside each other to save its files.".into())
+}
+
+fn open_nested_repo(folder: &Path, name: &str) -> Result<(), String> {
+    let mut at = folder.to_path_buf();
+    for part in name.split('/').filter(|p| !p.is_empty()) {
+        at.push(part);
+        let meta = std::fs::symlink_metadata(&at).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() {
+            return remove_any(&at).map_err(|e| e.to_string());
+        }
+    }
+    if same_folder(&at, folder) {
+        return Err("it is the copy itself".into());
+    }
+    remove_any(&at.join(".git")).map_err(|e| e.to_string())?;
+    // Git never looked into it, so the links in it are not cut yet.
+    let mut links = Vec::new();
+    links_within(folder, name, &mut links)?;
+    for link in links {
+        std::fs::remove_dir(folder.join(&link)).map_err(|e| format!("{link}: {e}"))?;
+    }
+    Ok(())
+}
+
 /// `options` with XSI as the author and committer of its own side commits.
 pub fn identity(options: Options) -> Options {
     options
@@ -782,6 +1169,7 @@ pub struct Cleaned {
 /// installed packages, then copy the picked private files in again.
 pub fn clean(copy: &CopyOf, run: &str, private_files: &[String]) -> Result<Cleaned, String> {
     let path = make_copy(copy)?;
+    drop_stale_lock(copy)?;
     let mut cleaned = Cleaned {
         saved: save_unfinished(copy, run)?,
         ..Cleaned::default()
@@ -796,8 +1184,8 @@ pub fn clean(copy: &CopyOf, run: &str, private_files: &[String]) -> Result<Clean
     ] {
         let _ = git::git(&path, &args);
     }
-    git::git(&path, &["checkout", "-f", BRANCH]).map_err(said)?;
-    git::git(&path, &["reset", "--hard", &format!("refs/heads/{BRANCH}")]).map_err(said)?;
+    git::fill(&path, &["checkout", "-f", BRANCH]).map_err(said)?;
+    git::fill(&path, &["reset", "--hard", &format!("refs/heads/{BRANCH}")]).map_err(said)?;
     // Untracked files go; ignored ones (installed packages) stay.
     git::git(&path, &["clean", "-ffdq"]).map_err(said)?;
     // Under the spec folders the ignored files go too; tracked ones stay.
@@ -810,6 +1198,18 @@ pub fn clean(copy: &CopyOf, run: &str, private_files: &[String]) -> Result<Clean
         args.extend(spec_folders);
         git::git(&path, &args).map_err(said)?;
     }
+    place_private_files(copy, private_files, &mut cleaned)?;
+    Ok(cleaned)
+}
+
+/// Put the private files into the copy as they are in the person's folder
+/// now, over the ones there.
+pub(crate) fn place_private_files(
+    copy: &CopyOf,
+    private_files: &[String],
+    cleaned: &mut Cleaned,
+) -> Result<(), String> {
+    let path = copy.path();
     for file in private_files {
         let Some(relative) = safe_relative(file) else {
             cleaned.missing.push(file.clone());
@@ -824,7 +1224,7 @@ pub fn clean(copy: &CopyOf, run: &str, private_files: &[String]) -> Result<Clean
         std::fs::copy(&from, &to).map_err(|e| format!("{relative} could not be copied in: {e}"))?;
         cleaned.copied.push(relative);
     }
-    Ok(cleaned)
+    Ok(())
 }
 
 /// Where `relative` (git's spelling) is written in the copy at `top`, made

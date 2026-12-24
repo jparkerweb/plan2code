@@ -91,6 +91,14 @@ pub fn check_project(folder: &Path, main_branch: &str, copies_folder: &Path) -> 
                 .into(),
         );
     }
+    if git::text(folder, &["config", "--type=bool", "core.sparseCheckout"])
+        .is_ok_and(|said| said == "true")
+    {
+        problems.push(
+            "This repository uses git's sparse checkout, so only part of its files are on disk. XSI does not support that: its copy would miss the same files, and git refuses to commit new ones outside the chosen folders. Run `git sparse-checkout disable` in it, or pick a full clone."
+                .into(),
+        );
+    }
     if let Some(name) = foreign_xsi_branch(folder, copies_folder) {
         problems.push(format!(
             "A branch named \"{name}\" already exists and XSI did not make it. Rename or delete it first (on Windows and macOS \"XSI\" and \"xsi\" are one name)."

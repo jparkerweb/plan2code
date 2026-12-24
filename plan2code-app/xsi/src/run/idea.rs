@@ -17,7 +17,7 @@ use super::steps::{StepAgent, StepJob};
 use super::XSI_SPEC_DIR;
 use crate::agent_runner::Outcome;
 use crate::guard;
-use crate::settings::{project_file, ProjectSettings};
+use crate::settings::{project_file, saving, ProjectSettings};
 use crate::store::{read_json, write_json, Stored};
 
 pub const IDEA_JSON: &str = "specs/_xsi/idea.json";
@@ -144,12 +144,15 @@ pub enum Picked {
 
 /// Check the idea step's files: three to five ideas, a verdict per test for
 /// each, one pick that passes all five and names an existing goal, touches
-/// no off-limits file, and has its challenge recorded; and the note with its
-/// parts. Every problem found is listed.
+/// no off-limits file, did not end for good (`ended`, weighed at the project's
+/// `commit`), and has its challenge recorded; and the note with its parts.
+/// Every problem found is listed.
 pub fn check_idea(
     copy: &Path,
     run_dir: &Path,
     project: &ProjectSettings,
+    ended: &[EndedIdea],
+    commit: &str,
 ) -> Result<Picked, Vec<String>> {
     let mut problems = Vec::new();
     let file: IdeaFile = match std::fs::read_to_string(copy.join(IDEA_JSON)) {
@@ -188,6 +191,26 @@ pub fn check_idea(
             if !idea.tests.pass_all() {
                 problems.push(format!(
                     "The pick \"{}\" does not pass all five tests.",
+                    idea.text
+                ));
+            }
+            // Taken off the list by its words once it is built.
+            if idea.source == Source::Person
+                && !project.ideas.iter().any(|i| same_text(i, &idea.text))
+            {
+                problems.push(format!(
+                    "The pick \"{}\" has the source \"person\" but is not one of the person's ideas, word for word.",
+                    idea.text
+                ));
+            }
+            let now = Now {
+                goals: &project.goals,
+                project_commit: commit,
+                person_ideas: &project.ideas,
+            };
+            if let ComeBack::No(why) = may_come_back(&idea.text, ended, &now) {
+                problems.push(format!(
+                    "The pick \"{}\" ended before and must not be picked: {why}",
                     idea.text
                 ));
             }
@@ -369,18 +392,25 @@ impl Leftovers {
         self.person.push(note);
     }
 
+    /// How many runs of `idea` broke partway.
+    pub fn times_broke(&self, idea: &str) -> usize {
+        self.ended
+            .iter()
+            .filter(|e| e.why == EndedWhy::Broke && same_text(&e.idea, idea))
+            .count()
+    }
+
     /// Keep what the idea step left: good ideas that lost become leftovers,
     /// the person's ideas that lost get their reason, and ideas that failed
     /// the tests are listed as ended. A leftover that was picked or failed
-    /// leaves the leftovers. The person's own list is never changed.
+    /// leaves the leftovers, one of the person's that was also kept there too.
+    /// The person's own list is never changed.
     pub fn take_idea_step(&mut self, file: &IdeaFile, run: u32, goals: &[String], commit: &str) {
         let pick = file.pick.as_deref();
         for idea in &file.ideas {
             let picked = pick.is_some_and(|p| same_text(p, &idea.text));
             if picked {
-                if idea.source == Source::Leftover {
-                    self.leftovers.retain(|l| !same_text(&l.idea, &idea.text));
-                }
+                self.leftovers.retain(|l| !same_text(&l.idea, &idea.text));
                 continue;
             }
             let reason = if idea.lost_because.trim().is_empty() {
@@ -435,6 +465,13 @@ impl Leftovers {
         self.keep(leftover);
     }
 
+    /// The person said "Not now" to a built idea: it is weighed again, whatever
+    /// ended it before that.
+    pub fn weigh_again(&mut self, leftover: Leftover) {
+        self.ended.retain(|e| !same_text(&e.idea, &leftover.idea));
+        self.keep(leftover);
+    }
+
     /// An idea ended for `why`.
     pub fn end_idea(&mut self, idea: EndedIdea) {
         self.ended.push(idea);
@@ -482,6 +519,7 @@ pub fn move_to_my_ideas(home: &Path, project: &str, idea: &str) -> Result<bool, 
         return Ok(false);
     };
     let file = project_file(home, project);
+    let _held = saving();
     let mut settings: ProjectSettings = read_json(&file)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("{} is missing.", file.display()))?;
@@ -492,6 +530,23 @@ pub fn move_to_my_ideas(home: &Path, project: &str, idea: &str) -> Result<bool, 
     leftovers.leftovers.retain(|l| !same_text(&l.idea, idea));
     save_leftovers(home, project, &leftovers)?;
     Ok(true)
+}
+
+/// Take `idea` off the person's own list: a run built it, or they never want
+/// it again.
+pub fn use_up(home: &Path, project: &str, idea: &str) -> Result<(), String> {
+    let file = project_file(home, project);
+    let _held = saving();
+    let settings: Option<ProjectSettings> = read_json(&file).map_err(|e| e.to_string())?;
+    let Some(mut settings) = settings else {
+        return Ok(());
+    };
+    let before = settings.ideas.len();
+    settings.ideas.retain(|i| !same_text(i, idea));
+    if settings.ideas.len() != before {
+        write_json(&file, &settings).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// The ideas that ended, newest last.
@@ -519,7 +574,8 @@ pub enum ComeBack {
 
 /// Whether an idea that ended may be weighed again. Rejected as a wrong idea
 /// or with no reason: never, unless the person puts it on their list again.
-/// Broke partway: one more try from the beginning, with a note on why. Did
+/// Broke partway: one more try from the beginning, with a note on why (after
+/// the second it left their list, so there it was put back). Did
 /// not pass the tests: only once the goals or the project changed, with the
 /// reason written down.
 pub fn may_come_back(idea: &str, log: &[EndedIdea], now: &Now) -> ComeBack {
@@ -527,7 +583,9 @@ pub fn may_come_back(idea: &str, log: &[EndedIdea], now: &Now) -> ComeBack {
     let Some(last) = entries.last() else {
         return ComeBack::Yes(None);
     };
-    if now.person_ideas.iter().any(|i| same_text(i, idea)) {
+    let broke = entries.iter().filter(|e| e.why == EndedWhy::Broke).count();
+    let untouched = last.why == EndedWhy::Broke && broke < 2;
+    if !untouched && now.person_ideas.iter().any(|i| same_text(i, idea)) {
         return ComeBack::Yes(Some(format!(
             "It ended in run {}, and you put it back on your list.",
             last.run
@@ -540,7 +598,6 @@ pub fn may_come_back(idea: &str, log: &[EndedIdea], now: &Now) -> ComeBack {
         )),
         EndedWhy::RejectedNoReason => ComeBack::No(format!("You rejected it in run {}.", last.run)),
         EndedWhy::Broke => {
-            let broke = entries.iter().filter(|e| e.why == EndedWhy::Broke).count();
             if broke >= 2 {
                 ComeBack::No(format!("It broke partway twice, last in run {}.", last.run))
             } else {
@@ -623,7 +680,8 @@ pub fn idea_task(project: &ProjectSettings, leftovers: &Leftovers, commit: &str)
         .iter()
         .map(|idea| match may_come_back(idea, &leftovers.ended, &now) {
             ComeBack::Yes(Some(note)) => {
-                format!("{idea} ({note} It skips the \"not in the log\" test.)")
+                // On a line of its own: the pick repeats the idea word for word.
+                format!("{idea}\n  XSI's note, not part of the idea: {note} It skips the \"not in the log\" test.")
             }
             _ => idea.clone(),
         })
@@ -688,7 +746,7 @@ pub fn idea_task(project: &ProjectSettings, leftovers: &Leftovers, commit: &str)
         "Write {IDEA_JSON} as one JSON object:
 {{
   \"ideas\": [ three to five of {{
-    \"text\": \"the idea in a sentence\",
+    \"text\": \"the idea in a sentence; one of the person's, word for word as listed\",
     \"source\": \"person\" | \"agent\" | \"leftover\",
     \"goal\": \"the goal it serves, word for word, or empty\",
     \"tests\": {{
@@ -921,6 +979,20 @@ mod tests {
             ),
             ComeBack::No(_)
         ));
+        // On the list all along, never put back: the same one more try. It
+        // left the list with its second break, so there it was put back.
+        match may_come_back("Share notes by link", &[ended(EndedWhy::Broke, 3)], &back) {
+            ComeBack::Yes(Some(note)) => assert!(note.contains("One more try"), "{note}"),
+            other => panic!("{other:?}"),
+        }
+        match may_come_back(
+            "Share notes by link",
+            &[ended(EndedWhy::Broke, 3), ended(EndedWhy::Broke, 4)],
+            &back,
+        ) {
+            ComeBack::Yes(Some(note)) => assert!(note.contains("you put it back"), "{note}"),
+            other => panic!("{other:?}"),
+        }
         // Did not pass: only after a change, with the reason.
         assert!(matches!(
             may_come_back(
@@ -1002,6 +1074,22 @@ mod tests {
         assert_eq!(leftovers.ended[0].idea, "Dark mode");
         assert_eq!(leftovers.ended[0].why, EndedWhy::DidNotPass);
         assert_eq!(leftovers.ended[0].project_commit, "aaa");
+        // Kept as a leftover and on the person's list too: picked from the
+        // list, it leaves the leftovers all the same.
+        let mut kept = Leftovers {
+            leftovers: vec![Leftover {
+                idea: "Share by link".into(),
+                goal: "Share notes".into(),
+                reason: "stopped".into(),
+                run: 1,
+                cut_from: None,
+            }],
+            ..Leftovers::default()
+        };
+        let mut from_list = file.clone();
+        from_list.ideas[0].source = Source::Person;
+        kept.take_idea_step(&from_list, 2, &goals, "aaa");
+        assert!(kept.leftovers.iter().all(|l| l.idea != "Share by link"));
         leftovers.keep_cut_rest("Share with groups", "Share notes", "Share by link", 2);
         assert_eq!(
             leftovers.leftovers[1].cut_from.as_deref(),
@@ -1083,7 +1171,8 @@ mod tests {
         for part in [
             "- Share notes",
             "- Random jokes",
-            "Old idea (It ended in run 2, and you put it back on your list. It skips",
+            // The idea alone on its line, as the pick must repeat it.
+            "- Old idea\n  XSI's note, not part of the idea: It ended in run 2, and you put it back on your list. It skips",
             "Export (serves \"Share notes\"",
             "Wrong one (You rejected it as a wrong idea in run 1.)",
             "- secret/",

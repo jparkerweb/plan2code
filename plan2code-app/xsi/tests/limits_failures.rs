@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{Duration as Span, Local, Utc};
 use git_fixture::{base, folder, git, Repo};
@@ -25,10 +25,12 @@ use plan2code_xsi_lib::clock::{Clock, FakeClock};
 use plan2code_xsi_lib::door::Door;
 use plan2code_xsi_lib::guard::CheckJobs;
 use plan2code_xsi_lib::line::LineBook;
+use plan2code_xsi_lib::outside::GOT_OUT_FIRST;
+use plan2code_xsi_lib::project_copy::CopyOf;
 use plan2code_xsi_lib::rebuild::{load_runs, Place};
 use plan2code_xsi_lib::repair::RepairAgent;
 use plan2code_xsi_lib::run::answers::{self, Desk};
-use plan2code_xsi_lib::run::ending::{EndKind, StopAnswer};
+use plan2code_xsi_lib::run::ending::{self, EndKind, EndPlace, StopAnswer};
 use plan2code_xsi_lib::run::idea::{self, load_leftovers, EndedWhy, NOTE_HEADINGS};
 use plan2code_xsi_lib::run::loop_host::{BuildResult, BuildRun};
 use plan2code_xsi_lib::run::prompts::{resolve_models, Models};
@@ -39,8 +41,8 @@ use plan2code_xsi_lib::run::steps::{
 };
 use plan2code_xsi_lib::run::{Skills, Step};
 use plan2code_xsi_lib::run_log;
-use plan2code_xsi_lib::scheduler::{Agents, RunTiming, Scheduler, Shared};
-use plan2code_xsi_lib::settings::{save_project, ProjectSettings};
+use plan2code_xsi_lib::scheduler::{Agents, NotReady, RunTiming, Scheduler, Shared};
+use plan2code_xsi_lib::settings::{load_projects, save_project, ProjectSettings};
 use serde_json::json;
 
 const FEATURE: &str = "share-notes";
@@ -114,6 +116,31 @@ fn write(dir: &Path, file: &str, text: &str) {
     let path = dir.join(file);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
+}
+
+/// Wait for something another thread does. Four minutes without it fail the
+/// test by name, where an endless wait would hang every check after it. One
+/// minute was too short on a computer busy with something else.
+fn wait_until(what: &str, there: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(240);
+    while !there() {
+        assert!(
+            Instant::now() < deadline,
+            "four minutes went by without {what}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Wait until no run is going, with a limit: a whole run takes seconds.
+fn idle(s: &Scheduler) {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let projects = load_projects(&s.shared.home).0;
+    while projects.keys().any(|p| s.is_going(p)) {
+        assert!(Instant::now() < deadline, "a run is still going");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.wait_idle();
 }
 
 /* ------------------------------------------------ what each step writes */
@@ -309,6 +336,11 @@ struct Pretend {
     phases: AtomicU32,
     /// The made-up clock, for steps that take time.
     clock: Mutex<Option<Arc<FakeClock>>>,
+    /// Set: the run waits in its setup, before the rebuild, until it is not.
+    hold_setup: AtomicBool,
+    in_setup: AtomicBool,
+    /// Why the agent's short test before a run fails, when it does.
+    test_fails: Mutex<Option<NotReady>>,
 }
 
 fn done() -> StepEnd {
@@ -663,8 +695,17 @@ impl Agents for PretendAgents {
         _strength: Strength,
         _ctx: &RunContext,
         _run_dir: &Path,
+        _halt: Arc<AtomicBool>,
     ) -> Option<Box<dyn RepairAgent>> {
         None
+    }
+
+    fn test(&self, _: &Agent, folder: &Path, _: Arc<AtomicBool>) -> Result<(), NotReady> {
+        assert!(folder.join(".git").exists(), "the copy is there");
+        match self.pretend.test_fails.lock().unwrap().clone() {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
     }
 
     fn probe(&self, _agent: &str) -> bool {
@@ -674,6 +715,12 @@ impl Agents for PretendAgents {
 
     fn checkpoint(&self, point: &str) {
         self.pretend.maybe_die(point);
+        if point == "rebuild" && self.pretend.hold_setup.load(Ordering::SeqCst) {
+            self.pretend.in_setup.store(true, Ordering::SeqCst);
+            wait_until("the setup to go on", || {
+                !self.pretend.hold_setup.load(Ordering::SeqCst)
+            });
+        }
     }
 }
 
@@ -686,6 +733,8 @@ struct World {
     pretend: Arc<Pretend>,
     door: Arc<Door>,
     knows_limit: bool,
+    /// An answer to Stop is kept after a moment, not after 20 seconds.
+    quick_stop: bool,
 }
 
 impl World {
@@ -706,6 +755,7 @@ impl World {
             pretend,
             door: Door::start().unwrap(),
             knows_limit: true,
+            quick_stop: false,
         };
         world.save("p", world.settings("pretend"));
         world
@@ -749,6 +799,7 @@ impl World {
                 challenge_limit: Duration::from_secs(30),
                 repair_limit: Duration::from_secs(30),
                 tick: Duration::from_millis(1),
+                stop_limit: Duration::from_millis(if self.quick_stop { 100 } else { 20_000 }),
             },
             build: Default::default(),
         })
@@ -764,7 +815,7 @@ impl World {
     fn settle(&self, s: &Arc<Scheduler>) {
         for _ in 0..4 {
             s.tick().unwrap();
-            s.wait_idle();
+            idle(s);
         }
     }
 
@@ -785,6 +836,11 @@ impl World {
             .person
             .git(&["log", "--reverse", "--format=%s", "main..XSI"]);
         text.lines().map(str::to_string).collect()
+    }
+
+    /// The person's own list as it is saved now.
+    fn ideas(&self) -> Vec<String> {
+        load_projects(&self.home).0["p"].ideas.clone()
     }
 
     fn refs(&self, prefix: &str) -> Vec<String> {
@@ -809,12 +865,17 @@ fn finished_branch() -> Vec<String> {
 #[test]
 fn a_whole_run_finishes_from_the_idea_to_its_log_entry() {
     let w = World::new("finished");
+    let mut settings = w.settings("pretend");
+    settings.ideas.push("Another idea".into());
+    w.save("p", settings);
     let s = w.start();
     w.run_now(&s, "p");
     assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
     assert_eq!(w.on_branch(), finished_branch());
     let record = w.record("p", 1);
     assert!(record.build.final_commit.is_some());
+    // Built, the idea is used up: the next run does not get it again.
+    assert_eq!(w.ideas(), ["Another idea"]);
     assert_eq!(
         load_runs(&w.home, "p").unwrap()[&1].stack.place,
         Place::OnStack
@@ -882,6 +943,7 @@ fn nothing_worth_doing_and_too_big_end_with_their_reasons() {
     let (kind, why) = w.ending(1);
     assert_eq!(kind, EndKind::TooBig);
     assert!(why.contains("cannot be cut"), "{why}");
+    assert!(w.ideas().is_empty(), "too big as it is, so off the list");
     // As an idea that did not pass the tests.
     let leftovers = load_leftovers(&w.home, "p").unwrap();
     assert!(leftovers
@@ -947,7 +1009,698 @@ fn a_phase_that_fails_three_times_breaks_the_run_and_its_work_leaves_the_branch(
         Place::Failed
     );
     assert!(s.shared.line.state().running.is_empty());
-    assert_eq!(w.record("p", 1).failures["build"], 3);
+    assert_eq!(w.record("p", 1).failures["build-phase-2"], 3);
+    // Still on the person's list for its one more try, and off it after that.
+    assert_eq!(w.ideas(), [PICK]);
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(2).0, EndKind::BrokePartway);
+    assert!(w.ideas().is_empty(), "{:?}", w.ideas());
+}
+
+#[test]
+fn an_agent_that_changed_and_fails_its_test_starts_no_run() {
+    let w = World::new("agent changed");
+    *w.pretend.test_fails.lock().unwrap() = Some(NotReady::Failed("it asked a question".into()));
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(
+        w.ending(1),
+        (EndKind::CouldNotStart, "it asked a question".to_string())
+    );
+    assert!(w.pretend.names().is_empty(), "no step started");
+    *w.pretend.test_fails.lock().unwrap() = None;
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(2).0, EndKind::Finished);
+}
+
+/// A branch of the person's with a commit of its own.
+fn login_branch(w: &World) -> String {
+    w.person.git(&["checkout", "-q", "-b", "feature/login"]);
+    w.person.write("login.js", "1\n");
+    let mine = w.person.commit("Login");
+    w.person.git(&["checkout", "-q", "main"]);
+    mine
+}
+
+#[test]
+fn an_agent_that_switches_to_the_persons_branch_never_moves_it() {
+    // In a planning step: the try fails, the next one works.
+    let w = World::new("switched");
+    let mine = login_branch(&w);
+    w.pretend.on(
+        "plan",
+        Arc::new(|job: &StepJob, p: &Pretend| {
+            git(
+                &job.folder,
+                &["commit", "-q", "--allow-empty", "-m", "The agent's own"],
+            );
+            git(&job.folder, &["checkout", "-q", "feature/login"]);
+            p.usual(job)
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.person.git(&["rev-parse", "feature/login"]), mine);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(w.pretend.count("plan"), 2);
+    assert_eq!(w.on_branch(), finished_branch(), "its commit left XSI");
+
+    // In the build, until the run fails: its work leaves XSI, not feature/login.
+    let w = World::new("switched build");
+    let mine = login_branch(&w);
+    w.pretend.on_phase(
+        2,
+        Arc::new(|_, copy: &Path| {
+            git(copy, &["checkout", "-q", "feature/login"]);
+            Some(BuildResult::Stopped {
+                cause: "not-on-branch".into(),
+                phase: 2,
+                line: "The copy was switched.".into(),
+                again: true,
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::BrokePartway);
+    assert_eq!(w.person.git(&["rev-parse", "feature/login"]), mine);
+    assert!(w.on_branch().is_empty(), "{:?}", w.on_branch());
+}
+
+#[test]
+fn a_new_branch_where_xsi_stands_costs_no_try() {
+    let w = World::new("new branch");
+    w.pretend.on(
+        "plan",
+        Arc::new(|job: &StepJob, p: &Pretend| {
+            git(&job.folder, &["checkout", "-q", "-b", "feature/mine"]);
+            p.usual(job)
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(w.pretend.count("plan"), 1);
+    assert_eq!(w.on_branch(), finished_branch());
+}
+
+#[test]
+fn a_finished_run_whose_end_could_not_be_written_ends_finished_later() {
+    let w = World::new("late end");
+    let s = w.start();
+    w.run_now(&s, "p");
+    // As it is saved when the very last write failed: on the stack, not ended.
+    let mut record = w.record("p", 1);
+    record.ending = None;
+    record.ended = None;
+    record.save(&w.home).unwrap();
+    let app = plan2code_xsi_lib::settings::load_app(&w.home).unwrap();
+    let copy = CopyOf::new(&w.home, &app, "p", &record.settings);
+    let place = EndPlace {
+        home: &w.home,
+        copy: Some(&copy),
+        line: None,
+    };
+    let why = "run.json could not be written";
+    // Another run's file cannot be read: its end waits, and its work stays.
+    let other = w.home.join("projects/p/runs/2");
+    std::fs::create_dir_all(other.join("run.json")).unwrap();
+    let mut end = || {
+        ending::end(
+            &place,
+            &mut record,
+            EndKind::BrokePartway,
+            why,
+            None,
+            Utc::now(),
+        )
+    };
+    end().unwrap_err();
+    assert_eq!(w.on_branch(), finished_branch(), "nothing left the branch");
+    std::fs::remove_dir_all(&other).unwrap();
+    end().unwrap();
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(w.on_branch(), finished_branch(), "it stays to be judged");
+    assert_eq!(
+        load_runs(&w.home, "p").unwrap()[&1].stack.place,
+        Place::OnStack
+    );
+}
+
+#[test]
+fn a_list_that_cannot_be_saved_does_not_undo_a_finished_run() {
+    let w = World::new("list locked");
+    let file = plan2code_xsi_lib::settings::project_file(&w.home, "p");
+    let blocked = file.clone();
+    w.pretend.on(
+        "finalize",
+        Arc::new(move |job: &StepJob, p: &Pretend| {
+            std::fs::write(&blocked, "not json").unwrap();
+            p.usual(job)
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    let notes = w.record("p", 1).notes;
+    assert!(
+        notes.iter().any(|n| n.contains("take it off yourself")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_limit_or_a_stop_during_the_marks_check_leaves_it_for_later() {
+    let w = World::new("marks limit");
+    let until = w.clock.now() + Span::hours(1);
+    w.pretend.on(
+        "marks-check-1",
+        Arc::new(move |_: &StepJob, _: &Pretend| {
+            StepEnd::of(Outcome::AtLimit {
+                message: "You've hit your limit".into(),
+                until: Some(until),
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert!(!w.record("p", 1).marks_checked);
+    assert_eq!(s.shared.line.state().limits.len(), 1);
+    // Stopped in the check, on its second go.
+    w.pretend.on("marks-check-1", until_stopped());
+    w.clock.advance(Span::minutes(63));
+    s.tick().unwrap();
+    wait_until("the check", || w.pretend.count("marks-check-1") == 2);
+    assert!(s.stop("p").unwrap());
+    idle(&s);
+    assert!(!w.record("p", 1).marks_checked);
+    w.pretend.acts.lock().unwrap().clear();
+    s.answer_stop("p", Some(StopAnswer::CarryOnLater)).unwrap();
+    s.carry_on_now("p").unwrap();
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(w.pretend.count("marks-check"), 3);
+    let record = w.record("p", 1);
+    assert!(record.marks_checked && !record.marks_check_failed);
+}
+
+#[test]
+fn a_run_that_waited_carries_on_without_looking_at_main_again() {
+    let w = World::new("main looked at once");
+    let offline = w.home.join("offline");
+    let mut settings = w.settings("pretend");
+    settings.setup_command = format!(
+        "node -e \"process.exit(require('fs').existsSync('{}') ? 3 : 0)\"",
+        offline.to_string_lossy().replace('\\', "/")
+    );
+    settings.check_command = "node -e \"process.exit(0)\"".into();
+    w.save("p", settings);
+    let until = w.clock.now() + Span::hours(1);
+    w.pretend.on(
+        "plan",
+        Arc::new(move |_: &StepJob, _: &Pretend| {
+            StepEnd::of(Outcome::AtLimit {
+                message: "You've hit your limit".into(),
+                until: Some(until),
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(s.shared.line.state().limits.len(), 1);
+    w.pretend.acts.lock().unwrap().clear();
+    // Main's saved round no longer counts, and its setup would fail now.
+    std::fs::remove_file(w.home.join("projects/p/checks.json")).unwrap();
+    std::fs::write(&offline, "").unwrap();
+    w.clock.advance(Span::minutes(63));
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+}
+
+#[test]
+fn a_limit_in_the_short_test_makes_the_run_wait_and_its_setup_goes_again() {
+    let w = World::new("test limit");
+    let until = w.clock.now() + Span::hours(1);
+    *w.pretend.test_fails.lock().unwrap() = Some(NotReady::AtLimit {
+        said: "You've hit your limit".into(),
+        until: Some(until.with_timezone(&Utc)),
+    });
+    let s = w.start();
+    w.run_now(&s, "p");
+    let record = w.record("p", 1);
+    assert!(record.ending.is_none(), "{:?}", record.ending);
+    assert!(record.notes.iter().any(|n| n.contains("usage limit")));
+    let line = s.shared.line.state();
+    assert_eq!(line.limits[0].until, Some(until.with_timezone(&Utc)));
+    assert_eq!(line.carrying.len(), 1);
+    assert!(line.running.is_empty(), "its place is free");
+    assert!(w.pretend.names().is_empty(), "no step started");
+    *w.pretend.test_fails.lock().unwrap() = None;
+    w.clock.advance(Span::minutes(63));
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+}
+
+#[test]
+fn a_limit_or_a_stop_during_a_missed_marks_challenge_leaves_it_for_later() {
+    let w = World::new("challenge limit");
+    // The check finds the one row Pathfinder left unmarked.
+    w.pretend.on(
+        "marks-check-1",
+        Arc::new(|_: &StepJob, _: &Pretend| said("MARK 1: hard to undo")),
+    );
+    w.pretend
+        .on("marks", Arc::new(|_: &StepJob, _: &Pretend| done()));
+    let until = w.clock.now() + Span::hours(1);
+    w.pretend.on(
+        "challenge-2-1",
+        Arc::new(move |_: &StepJob, _: &Pretend| {
+            StepEnd::of(Outcome::AtLimit {
+                message: "You've hit your limit".into(),
+                until: Some(until),
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    let record = w.record("p", 1);
+    assert!(!record.marks_checked && record.marks_found.is_some());
+    assert_eq!(s.shared.line.state().limits.len(), 1);
+    let challenge = || {
+        let run = w.home.join("projects/p/runs/1");
+        answers::Challenges::of_run(&run).get(2).unwrap()
+    };
+    assert!(!challenge().settled(), "a limit settles nothing");
+    // Stopped in the same challenge, on its second go.
+    w.pretend.on("challenge-2-1", until_stopped());
+    w.clock.advance(Span::minutes(63));
+    s.tick().unwrap();
+    wait_until("the challenge", || w.pretend.count("challenge-2-1") == 2);
+    assert!(s.stop("p").unwrap());
+    idle(&s);
+    assert!(!challenge().settled(), "nor does a stop");
+    w.pretend.acts.lock().unwrap().remove("challenge-2-1");
+    s.answer_stop("p", Some(StopAnswer::CarryOnLater)).unwrap();
+    s.carry_on_now("p").unwrap();
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert!(challenge().answer.is_some());
+    assert_eq!(w.pretend.count("marks-check"), 1, "the check ran once");
+    let record = w.record("p", 1);
+    assert!(record.marks_checked && record.marks_found.is_none());
+    assert_eq!(record.added_marks.len(), 1);
+}
+
+#[test]
+fn a_failed_runs_spec_is_still_saved_after_its_work_left_the_branch() {
+    let w = World::new("spec kept");
+    let critical: PhaseAct = Arc::new(|n, copy: &Path| {
+        // The spec's last state, which no commit holds.
+        write(copy, &format!("specs/{FEATURE}/late.md"), "late\n");
+        Some(BuildResult::Stopped {
+            cause: "critical".into(),
+            phase: n,
+            line: "A Critical finding is left.".into(),
+            again: false,
+        })
+    });
+    w.pretend.on_phase(2, critical);
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::BrokePartway);
+    assert!(w.on_branch().is_empty());
+    let saved = w.home.join("projects/p/runs/1/specs").join(FEATURE);
+    assert!(saved.join("overview.md").is_file());
+    assert!(saved.join("late.md").is_file());
+
+    // Left on another branch, whose files are not the run's.
+    let w = World::new("spec elsewhere");
+    let _ = login_branch(&w);
+    w.pretend.on_phase(
+        2,
+        Arc::new(|n, copy: &Path| {
+            git(copy, &["checkout", "-q", "-f", "feature/login"]);
+            write(
+                copy,
+                &format!("specs/{FEATURE}/overview.md"),
+                "not the run's\n",
+            );
+            Some(BuildResult::Stopped {
+                cause: "critical".into(),
+                phase: n,
+                line: "A Critical finding is left.".into(),
+                again: false,
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::BrokePartway);
+    let saved = w.home.join("projects/p/runs/1/specs").join(FEATURE);
+    let overview = std::fs::read_to_string(saved.join("overview.md")).unwrap();
+    assert!(overview.contains("Phase Checklist"), "{overview}");
+}
+
+#[test]
+fn a_built_run_whose_end_fails_is_finished_later_and_never_taken_off() {
+    let w = World::new("built end fails");
+    // Another run's file cannot be read, so this one cannot join the stack.
+    let other = w.home.join("projects/p/runs/7");
+    let blocked = other.join("run.json");
+    w.pretend.on(
+        "finalize",
+        Arc::new(move |job: &StepJob, p: &Pretend| {
+            std::fs::create_dir_all(&blocked).unwrap();
+            p.usual(job)
+        }),
+    );
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    idle(&s);
+    let _ = s.tick();
+    assert!(w.record("p", 1).ending.is_none());
+    assert_eq!(w.on_branch(), finished_branch(), "nothing left the branch");
+    assert!(
+        s.shared.line.state().running.is_empty(),
+        "the other projects go on"
+    );
+    std::fs::remove_dir_all(&other).unwrap();
+    s.tick().unwrap();
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(w.on_branch(), finished_branch());
+    assert_eq!(
+        load_runs(&w.home, "p").unwrap()[&1].stack.place,
+        Place::OnStack
+    );
+}
+
+#[test]
+fn a_built_run_with_no_end_is_ended_before_the_next_rebuild() {
+    let w = World::new("built no end");
+    let s = w.start();
+    w.run_now(&s, "p");
+    // As XSI finds it after it quit before the end could be written.
+    let mut record = w.record("p", 1);
+    record.ending = None;
+    record.ended = None;
+    record.save(&w.home).unwrap();
+    let mut file = load_runs(&w.home, "p").unwrap().remove(&1).unwrap();
+    file.stack = Default::default();
+    plan2code_xsi_lib::rebuild::save_run(&w.home, "p", 1, &file).unwrap();
+    let app = plan2code_xsi_lib::settings::load_app(&w.home).unwrap();
+    let copy = CopyOf::new(&w.home, &app, "p", &record.settings);
+    ending::take_left_work_off(&w.home, &copy, &[]).unwrap();
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+    assert_eq!(
+        load_runs(&w.home, "p").unwrap()[&1].stack.place,
+        Place::OnStack
+    );
+}
+
+/// Run `number` as it is on disk when its end could not be written: `built`
+/// says whether its last commit was made, `listed` whether it joined the list.
+fn without_its_end(w: &World, number: u32, built: bool, listed: bool) -> CopyOf {
+    let mut record = w.record("p", number);
+    record.ending = None;
+    record.ended = None;
+    if !built {
+        record.build.final_commit = None;
+    }
+    record.save(&w.home).unwrap();
+    if !listed {
+        let mut file = load_runs(&w.home, "p").unwrap().remove(&number).unwrap();
+        file.stack = Default::default();
+        plan2code_xsi_lib::rebuild::save_run(&w.home, "p", number, &file).unwrap();
+    }
+    let app = plan2code_xsi_lib::settings::load_app(&w.home).unwrap();
+    CopyOf::new(&w.home, &app, "p", &record.settings)
+}
+
+#[test]
+fn a_run_ended_late_never_moves_the_branch_of_a_later_run() {
+    for settled_first in [true, false] {
+        let w = World::new(&format!("late end {settled_first}"));
+        let s = w.start();
+        w.run_now(&s, "p");
+        if settled_first {
+            without_its_end(&w, 1, false, false);
+        }
+        // The same idea again: run 1 used it up.
+        w.save("p", w.settings("pretend"));
+        w.run_now(&s, "p");
+        assert_eq!(w.ending(2).0, EndKind::Finished, "{:?}", w.ending(2));
+        let branch = w.on_branch();
+        if !settled_first {
+            // Its end is tried again only now, with run 2 on the branch.
+            let copy = without_its_end(&w, 1, false, false);
+            ending::take_left_work_off(&w.home, &copy, &[]).unwrap();
+        }
+        assert_eq!(w.on_branch(), branch, "run 2's work stays");
+        assert!(!branch.is_empty());
+        let record = w.record("p", 1);
+        assert_eq!(record.ending.unwrap().kind, EndKind::BrokePartway);
+        assert!(!record.kept.is_empty(), "its commits are kept");
+        let runs = load_runs(&w.home, "p").unwrap();
+        assert_eq!(runs[&1].stack.place, Place::Failed);
+        assert_eq!(runs[&2].stack.place, Place::OnStack);
+    }
+}
+
+#[test]
+fn a_run_found_on_a_server_is_not_finished_when_its_end_is_written_late() {
+    for place in [Place::Building, Place::Failed] {
+        let w = World::new(&format!("late got out {place:?}"));
+        let server = git_fixture::server(&format!("late got out {place:?}"));
+        w.person
+            .git(&["remote", "add", "origin", &server.to_string_lossy()]);
+        let s = w.start();
+        w.run_now(&s, "p");
+        assert_eq!(w.ending(1).0, EndKind::Finished);
+        let copy = without_its_end(&w, 1, true, false);
+        let mut file = load_runs(&w.home, "p").unwrap().remove(&1).unwrap();
+        file.stack.place = place;
+        plan2code_xsi_lib::rebuild::save_run(&w.home, "p", 1, &file).unwrap();
+        git(
+            &copy.path(),
+            &["push", "-q", "origin", "HEAD:refs/heads/oops"],
+        );
+        ending::take_left_work_off(&w.home, &copy, &[]).unwrap();
+        let (kind, why) = w.ending(1);
+        assert_eq!(kind, EndKind::BrokePartway, "{why}");
+        assert!(why.starts_with(GOT_OUT_FIRST), "{why}");
+        assert!(w.on_branch().is_empty());
+    }
+}
+
+#[test]
+fn a_late_end_says_when_the_servers_could_not_be_asked() {
+    let w = World::new("late unknown");
+    let s = w.start();
+    w.run_now(&s, "p");
+    let copy = without_its_end(&w, 1, true, false);
+    let away = folder("late unknown server").join("away");
+    w.person
+        .git(&["remote", "add", "origin", &away.to_string_lossy()]);
+    ending::take_left_work_off(&w.home, &copy, &[]).unwrap();
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+    let notes = w.record("p", 1).notes;
+    assert!(
+        notes.iter().any(|n| n.contains("XSI cannot tell")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_wrong_idea_stays_wrong_when_the_run_also_got_out() {
+    let w = World::new("wrong and out");
+    let s = w.start();
+    w.run_now(&s, "p");
+    let copy = without_its_end(&w, 1, false, false);
+    let mut record = w.record("p", 1);
+    let warning = format!("{GOT_OUT_FIRST} oops on origin.");
+    record.got_out = Some(warning.clone());
+    let place = ending::EndPlace {
+        home: &w.home,
+        copy: Some(&copy),
+        line: None,
+    };
+    ending::end(
+        &place,
+        &mut record,
+        EndKind::StoppedByYou,
+        "You stopped it: a wrong idea.",
+        Some(StopAnswer::WrongIdea),
+        Utc::now(),
+    )
+    .unwrap();
+    assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
+    let record = w.record("p", 1);
+    assert_eq!(record.stop_answer, Some(StopAnswer::WrongIdea));
+    assert!(record.notes.contains(&warning), "the warning is kept");
+    let left = plan2code_xsi_lib::run::idea::load_leftovers(&w.home, "p").unwrap();
+    let why = left.ended.last().unwrap().why;
+    assert_eq!(
+        why,
+        plan2code_xsi_lib::run::idea::EndedWhy::RejectedWrongIdea
+    );
+}
+
+#[test]
+fn a_rejection_stands_when_the_runs_end_is_written_late() {
+    use plan2code_xsi_lib::reject::{reject, RejectReason};
+    let w = World::new("late rejected");
+    let s = w.start();
+    w.run_now(&s, "p");
+    let copy = without_its_end(&w, 1, true, true);
+    let now = w.clock.now().with_timezone(&Utc);
+    reject(&w.home, &copy, 1, RejectReason::WrongIdea, now).unwrap();
+    // A run that is not over is left alone.
+    ending::take_left_work_off(&w.home, &copy, &[1]).unwrap();
+    assert!(w.record("p", 1).ending.is_none());
+    ending::take_left_work_off(&w.home, &copy, &[]).unwrap();
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+    let runs = load_runs(&w.home, "p").unwrap();
+    assert_eq!(runs[&1].stack.place, Place::Rejected);
+}
+
+#[test]
+fn quit_and_an_update_wait_for_what_the_window_is_at_work_on() {
+    let w = World::new("window work");
+    let s = w.start();
+    assert!(!s.any_work());
+    let approval = s.working("p");
+    let hold = s.hold("p").unwrap();
+    assert!(s.any_work() && !s.any_going());
+    let run = s.door_status().run.expect("told to an update");
+    assert_eq!(run.project, "p");
+    assert!(run.window, "told apart from a run");
+    drop(hold);
+    assert!(s.any_work(), "the approval still goes");
+    // Quit now gives it its moment too.
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(approval);
+    });
+    s.quit_runs(Duration::from_secs(20));
+    assert!(!s.any_work());
+    ends.join().unwrap();
+    assert_eq!(s.door_status().run, None);
+}
+
+#[test]
+fn a_run_whose_end_cannot_be_written_gives_its_place_back_later() {
+    let w = World::new("disk full");
+    // `line.json` cannot be replaced for a while, as on a full disk.
+    let line = w.home.join("line.json");
+    let aside = w.home.join("line.json.aside");
+    let (from, to) = (line.clone(), aside.clone());
+    w.pretend.on(
+        "finalize",
+        Arc::new(move |job: &StepJob, p: &Pretend| {
+            std::fs::rename(&from, &to).unwrap();
+            std::fs::create_dir(&from).unwrap();
+            write(&from, "full", "");
+            p.usual(job)
+        }),
+    );
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    idle(&s);
+    assert_eq!(s.shared.line.state().running.len(), 1, "it holds its place");
+    let _ = s.tick();
+    assert_eq!(s.shared.line.state().running.len(), 1);
+
+    std::fs::remove_dir_all(&line).unwrap();
+    std::fs::rename(&aside, &line).unwrap();
+    s.tick().unwrap();
+    assert!(
+        s.shared.line.state().running.is_empty(),
+        "its place is free"
+    );
+    assert!(w.record("p", 1).ending.is_some());
+    w.pretend.acts.lock().unwrap().clear();
+    // The same idea again: run 1 used it up.
+    w.save("p", w.settings("pretend"));
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(2).0, EndKind::Finished);
+}
+
+#[test]
+fn a_run_found_on_a_server_stops_at_once() {
+    // Pushed by the build, then by Finalize: each is looked at.
+    for step in ["build", "finalize"] {
+        let w = World::new(&format!("got out {step}"));
+        let server = git_fixture::server(&format!("got out {step}"));
+        w.person
+            .git(&["remote", "add", "origin", &server.to_string_lossy()]);
+        let push = |copy: &Path| {
+            git(copy, &["push", "-q", "origin", "HEAD:refs/heads/oops"]);
+        };
+        if step == "build" {
+            w.pretend.on_phase(
+                2,
+                Arc::new(move |_, copy: &Path| {
+                    push(copy);
+                    None
+                }),
+            );
+        } else {
+            w.pretend.on(
+                "finalize",
+                Arc::new(move |job: &StepJob, p: &Pretend| {
+                    push(&job.folder);
+                    p.usual(job)
+                }),
+            );
+        }
+        let s = w.start();
+        w.run_now(&s, "p");
+        let (kind, why) = w.ending(1);
+        assert_eq!(kind, EndKind::BrokePartway, "{step}: {why}");
+        assert!(why.starts_with(GOT_OUT_FIRST), "{step}: {why}");
+        assert!(why.contains("oops"), "{step}: {why}");
+        assert!(w.on_branch().is_empty(), "{step}");
+        let finalized = w.pretend.names().contains(&"finalize".to_string());
+        assert_eq!(finalized, step == "finalize", "no step after the build");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_failed_run_that_committed_through_a_junction_deletes_nothing_outside() {
+    let w = World::new("junction run");
+    let outside = folder("junction run outside");
+    write(&outside, "file.txt", "real\n");
+    let points = outside.clone();
+    w.pretend.on_phase(
+        2,
+        Arc::new(move |_, copy: &Path| {
+            if !copy.join("vendor").exists() {
+                git_fixture::junction(&points, &copy.join("vendor"));
+            }
+            git(copy, &["add", "-A", "--", "vendor"]);
+            git(
+                copy,
+                &["commit", "-q", "--allow-empty", "-m", "The agent's own"],
+            );
+            Some(BuildResult::Stopped {
+                cause: "crash".into(),
+                phase: 2,
+                line: "The agent crashed in Phase 2.".into(),
+                again: true,
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::BrokePartway);
+    assert!(w.on_branch().is_empty());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("file.txt")).unwrap_or_default(),
+        "real\n"
+    );
 }
 
 #[test]
@@ -986,9 +1739,7 @@ fn a_run_that_waits_24_hours_is_cut_off_and_keeps_its_idea() {
 fn until_stopped() -> Act {
     Arc::new(|_: &StepJob, pretend: &Pretend| {
         let halt = pretend.halt.lock().unwrap().clone().unwrap();
-        while !halt.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the stop", || halt.load(Ordering::SeqCst));
         StepEnd::of(Outcome::Stopped)
     })
 }
@@ -1006,7 +1757,7 @@ fn a_plan2code_loops_mark_keeps_the_tick_from_starting_a_run_until_it_goes() {
     s.run_now("p", true).unwrap();
     for _ in 0..3 {
         s.tick().unwrap();
-        s.wait_idle();
+        idle(&s);
     }
     assert!(s.shared.line.state().running.is_empty());
     assert!(w.pretend.names().is_empty(), "{:?}", w.pretend.names());
@@ -1026,14 +1777,272 @@ fn an_answer_given_while_the_run_is_still_stopping_counts() {
     let s = w.start();
     s.run_now("p", true).unwrap();
     s.tick().unwrap();
-    while !w.pretend.names().contains(&"plan".to_string()) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("the plan step", || {
+        w.pretend.names().contains(&"plan".to_string())
+    });
     assert!(s.stop("p").unwrap());
     // No wait: the question is on screen as soon as Stop is pressed.
     s.answer_stop("p", None).unwrap();
-    s.wait_idle();
+    idle(&s);
     assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
+}
+
+#[test]
+fn stop_during_the_setup_starts_no_step_and_an_early_answer_is_kept() {
+    let mut w = World::new("stop in setup");
+    w.quick_stop = true;
+    w.pretend.hold_setup.store(true, Ordering::SeqCst);
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    wait_until("the setup", || w.pretend.in_setup.load(Ordering::SeqCst));
+    assert!(s.stop("p").unwrap());
+    // The setup outlasts the wait: the answer is taken, and given later.
+    s.answer_stop("p", Some(StopAnswer::WrongIdea)).unwrap();
+    assert!(s.is_going("p"));
+    w.pretend.hold_setup.store(false, Ordering::SeqCst);
+    idle(&s);
+    assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
+    assert_eq!(w.record("p", 1).stop_answer, Some(StopAnswer::WrongIdea));
+    assert_eq!(w.pretend.names(), Vec::<String>::new());
+    assert!(s.shared.line.state().carrying.is_empty());
+
+    // Carry on later goes through the whole setup again.
+    w.pretend.hold_setup.store(true, Ordering::SeqCst);
+    w.pretend.in_setup.store(false, Ordering::SeqCst);
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    wait_until("the setup", || w.pretend.in_setup.load(Ordering::SeqCst));
+    assert!(s.stop("p").unwrap());
+    w.pretend.hold_setup.store(false, Ordering::SeqCst);
+    s.answer_stop("p", Some(StopAnswer::CarryOnLater)).unwrap();
+    idle(&s);
+    s.carry_on_now("p").unwrap();
+    w.settle(&s);
+    assert_eq!(w.ending(2).0, EndKind::Finished);
+}
+
+#[test]
+fn a_project_folder_that_vanishes_ends_its_run_and_holds_up_no_other() {
+    let w = World::new("vanished");
+    let other = Repo::new("vanished other");
+    other.write("src/notes.js", "export const notes = [];\n");
+    other.write(".gitignore", "node_modules/\n");
+    other.commit("The project");
+    let away = w.person.dir.with_extension("away");
+    let (from, to) = (w.person.dir.clone(), away.clone());
+    w.pretend.on_phase(
+        2,
+        Arc::new(move |_, _: &Path| {
+            std::fs::rename(&from, &to).unwrap();
+            Some(BuildResult::Stopped {
+                cause: "crash".into(),
+                phase: 2,
+                line: "The agent crashed in Phase 2.".into(),
+                again: true,
+            })
+        }),
+    );
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    idle(&s);
+    assert_eq!(w.ending(1).0, EndKind::BrokePartway);
+    assert!(
+        s.shared.line.state().running.is_empty(),
+        "its place is free"
+    );
+    assert!(w.record("p", 1).work_left.is_some());
+
+    // Another project goes on as if nothing happened.
+    w.pretend.phase_acts.lock().unwrap().clear();
+    w.save(
+        "q",
+        ProjectSettings {
+            folder: other.dir.clone(),
+            ..w.settings("pretend")
+        },
+    );
+    s.run_now("q", true).unwrap();
+    s.tick().unwrap();
+    idle(&s);
+    let ending = w.record("q", 1).ending.expect("the other run ended");
+    assert_eq!(ending.kind, EndKind::Finished, "{}", ending.reason);
+
+    // The folder is back: the next run first puts the old work aside.
+    std::fs::rename(&away, &w.person.dir).unwrap();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(2).0, EndKind::Finished, "{:?}", w.ending(2));
+    assert!(w.record("p", 1).work_left.is_none());
+    assert_eq!(
+        load_runs(&w.home, "p").unwrap()[&1].stack.place,
+        Place::Failed
+    );
+    assert!(w
+        .refs("refs/xsi/p/runs/1/")
+        .contains(&"refs/xsi/p/runs/1/failed".to_string()));
+    assert_eq!(w.on_branch(), finished_branch());
+}
+
+#[test]
+fn run_now_asks_when_the_usage_limit_is_passed() {
+    use plan2code_xsi_lib::line::Pressed;
+    use plan2code_xsi_lib::usage::{remember, Usage, Window};
+    let w = World::new("usage rule");
+    let s = w.start();
+    let used = Usage {
+        windows: vec![Window {
+            name: "week".into(),
+            used_percent: Some(99.0),
+            resets_at: Some(Utc::now() + Span::days(2)),
+        }],
+        ..Usage::default()
+    };
+    remember(&w.home, "pretend", &used, Utc::now());
+    let asked = s.run_now("p", false).unwrap();
+    assert!(
+        matches!(&asked, Pressed::Ask(why) if why.contains("99")),
+        "{asked:?}"
+    );
+    w.clock.advance(Span::days(3));
+    assert_eq!(s.run_now("p", false).unwrap(), Pressed::InLine);
+}
+
+#[test]
+fn a_scheduled_turn_over_the_usage_limit_waits_for_the_reset() {
+    use plan2code_xsi_lib::usage::{remember, Usage, Window};
+    let w = World::new("usage turn");
+    let every_day = json!({
+        "kind": "set-times",
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "times": ["09:00:00"],
+    });
+    w.save(
+        "p",
+        ProjectSettings {
+            schedule: Some(serde_json::from_value(every_day).unwrap()),
+            ..w.settings("pretend")
+        },
+    );
+    let tomorrow = (Local::now() + Span::days(1)).date_naive();
+    let at = |hour, minute| {
+        tomorrow
+            .and_hms_opt(hour, minute, 0)
+            .unwrap()
+            .and_local_timezone(Local)
+            .unwrap()
+    };
+    w.clock.set(at(8, 59));
+    let s = w.start();
+    let used = Usage {
+        windows: vec![Window {
+            name: "week".into(),
+            used_percent: Some(99.0),
+            resets_at: Some(at(9, 5).with_timezone(&Utc)),
+        }],
+        ..Usage::default()
+    };
+    remember(&w.home, "pretend", &used, at(8, 59).with_timezone(&Utc));
+    let look = |minutes: u32| {
+        w.clock.set(at(9, minutes));
+        s.tick().unwrap();
+        idle(&s);
+    };
+    s.tick().unwrap();
+    for minute in 0..5 {
+        look(minute);
+    }
+    assert_eq!(s.shared.line.state().turns.len(), 1, "the turn came up");
+    assert_eq!(w.pretend.names(), Vec::<String>::new(), "and waits");
+    look(6);
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+}
+
+#[test]
+fn a_stop_and_its_answer_outlive_xsi_quitting() {
+    // In the setup, stopped, with or without an answer, when XSI quits.
+    let quit_in_setup = |tag: &str, answer: Option<StopAnswer>| {
+        let mut w = World::new(tag);
+        w.quick_stop = true;
+        w.pretend.hold_setup.store(true, Ordering::SeqCst);
+        let s = w.start();
+        s.run_now("p", true).unwrap();
+        s.tick().unwrap();
+        wait_until("the setup", || w.pretend.in_setup.load(Ordering::SeqCst));
+        assert!(s.stop("p").unwrap());
+        if answer.is_some() {
+            s.answer_stop("p", answer).unwrap();
+        }
+        (w, s)
+    };
+
+    // The setup outlasts the quit: the next start knows the answer.
+    let (w, old) = quit_in_setup("quit answered", Some(StopAnswer::WrongIdea));
+    old.quit_runs(Duration::from_millis(50));
+    assert!(w.record("p", 1).ending.is_none());
+    let s = w.start();
+    let saved = s.shared.line.state().carrying[0].clone();
+    assert!(saved.on_request, "it would go on by itself");
+    assert_eq!(saved.answer, Some(StopAnswer::WrongIdea));
+    w.settle(&s);
+    assert_eq!(w.record("p", 1).stop_answer, Some(StopAnswer::WrongIdea));
+    assert!(s.shared.line.state().carrying.is_empty());
+    assert_eq!(w.pretend.names(), Vec::<String>::new());
+    w.pretend.hold_setup.store(false, Ordering::SeqCst);
+    idle(&old);
+
+    // Not answered: it waits for the answer and does not go on by itself.
+    let (w, old) = quit_in_setup("quit unanswered", None);
+    old.quit_runs(Duration::from_millis(50));
+    let s = w.start();
+    assert!(s.shared.line.state().carrying[0].on_request);
+    w.settle(&s);
+    assert!(s.shared.line.state().carrying[0].on_request);
+    assert_eq!(w.pretend.names(), Vec::<String>::new());
+    w.pretend.hold_setup.store(false, Ordering::SeqCst);
+    idle(&old);
+
+    // The setup ends while XSI waits to quit: the answer is given at once.
+    let (w, s) = quit_in_setup("quit in time", Some(StopAnswer::WrongIdea));
+    w.pretend.hold_setup.store(false, Ordering::SeqCst);
+    s.quit_runs(Duration::from_secs(60));
+    assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
+    assert_eq!(w.record("p", 1).stop_answer, Some(StopAnswer::WrongIdea));
+}
+
+#[test]
+fn a_run_whose_copy_vanished_still_has_its_commits_kept() {
+    let w = World::new("copy gone");
+    w.pretend.kill_at("build-2-before");
+    {
+        let s = w.start();
+        s.run_now("p", true).unwrap();
+        s.tick().unwrap();
+        wait_until("the run to stop", || !s.is_going("p"));
+    }
+    let list = w.person.git(&["worktree", "list", "--porcelain"]);
+    let copy = list
+        .split("\n\n")
+        .find(|one| one.contains("refs/heads/XSI"))
+        .and_then(|one| one.lines().next()?.strip_prefix("worktree "))
+        .unwrap_or_else(|| panic!("no copy in {list}"));
+    // One folder can have two spellings (`/var` is `/private/var` on macOS).
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+    assert!(real(Path::new(copy)).starts_with(real(base())), "{copy}");
+    std::fs::remove_dir_all(copy).unwrap();
+
+    let s = w.start();
+    w.settle(&s);
+    let (kind, why) = w.ending(1);
+    assert_eq!(kind, EndKind::BrokePartway, "{why}");
+    assert!(w.record("p", 1).work_left.is_some());
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(2).0, EndKind::Finished, "{:?}", w.ending(2));
+    assert!(w.record("p", 1).work_left.is_none());
+    let kept = w
+        .person
+        .git(&["log", "--format=%s", "refs/xsi/p/runs/1/failed"]);
+    assert!(kept.contains("Build part 1"), "{kept}");
 }
 
 #[test]
@@ -1048,11 +2057,11 @@ fn stop_asks_and_each_answer_ends_or_waits() {
         let s = w.start();
         s.run_now("p", true).unwrap();
         s.tick().unwrap();
-        while !w.pretend.names().contains(&"plan".to_string()) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the plan step", || {
+            w.pretend.names().contains(&"plan".to_string())
+        });
         assert!(s.stop("p").unwrap());
-        s.wait_idle();
+        idle(&s);
         // The agent ended, the place is free, and the answer is asked.
         let line = s.shared.line.state();
         assert!(line.running.is_empty(), "{tag}");
@@ -1066,11 +2075,13 @@ fn stop_asks_and_each_answer_ends_or_waits() {
                     .ended
                     .iter()
                     .any(|e| e.idea == PICK && e.why == EndedWhy::RejectedWrongIdea));
+                assert!(w.ideas().is_empty(), "{:?}", w.ideas());
             }
             None => {
                 assert_eq!(w.ending(1).0, EndKind::StoppedByYou);
                 assert_eq!(w.record("p", 1).stop_answer, Some(StopAnswer::NotNow));
                 assert!(leftovers.leftovers.iter().any(|l| l.idea == PICK));
+                assert_eq!(w.ideas(), [PICK], "not built, so not used up");
             }
             Some(StopAnswer::CarryOnLater) => {
                 // It waits to be asked, and carries on from the last
@@ -1089,11 +2100,11 @@ fn stop_asks_and_each_answer_ends_or_waits() {
                 let s = w.start();
                 s.run_now("p", true).unwrap();
                 s.tick().unwrap();
-                while !w.pretend.names().contains(&"plan".to_string()) {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+                wait_until("the plan step", || {
+                    w.pretend.names().contains(&"plan".to_string())
+                });
                 s.stop("p").unwrap();
-                s.wait_idle();
+                idle(&s);
                 s.answer_stop("p", Some(StopAnswer::CarryOnLater)).unwrap();
                 w.clock.advance(Span::hours(25));
                 w.settle(&s);
@@ -1121,9 +2132,7 @@ fn killed_at(point: &str) -> World {
         s.run_now("p", true).unwrap();
         s.tick().unwrap();
         // The run's thread dies at the point; the program is gone with it.
-        while s.is_going("p") {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the run to stop", || !s.is_going("p"));
         assert!(
             w.pretend.kills.lock().unwrap().is_empty(),
             "{point} was not reached"
@@ -1215,6 +2224,99 @@ fn killed_in_finalize_the_last_commit_or_the_rebuild_it_carries_on() {
         assert_eq!(w.pretend.count("idea"), ideas, "{point}");
         assert_eq!(*w.pretend.built.lock().unwrap(), [1, 2], "{point}");
         assert_eq!(w.on_branch(), finished_branch(), "{point}");
+    }
+}
+
+#[test]
+fn a_change_in_the_persons_folder_is_listed_in_every_part_of_the_run() {
+    let w = World::new("outside all along");
+    let person = w.person.dir.clone();
+    w.pretend.on_phase(
+        1,
+        Arc::new(move |_, _| {
+            std::fs::write(person.join("in-build.txt"), "x").unwrap();
+            None
+        }),
+    );
+    let person = w.person.dir.clone();
+    w.pretend.on(
+        "finalize",
+        Arc::new(move |job, pretend| {
+            std::fs::write(person.join("in-finalize.txt"), "x").unwrap();
+            pretend.usual(job)
+        }),
+    );
+    // Changed before the run: not the run's.
+    std::fs::write(w.person.dir.join("before.txt"), "x").unwrap();
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    let listed = w.record("p", 1).outside;
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(listed[0].contains("During the build step: in-build.txt"));
+    assert!(listed[1].contains("During the finalize step: in-finalize.txt"));
+}
+
+/// The door's answer to `ask` for a choice made after the planning steps.
+fn ask_late(pretend: &Pretend, folder: &Path, question: &str) -> (i32, String) {
+    let door = pretend.door.lock().unwrap().clone().expect("the door");
+    let file = format!("{}/late.json", plan2code_xsi_lib::run::XSI_SPEC_DIR);
+    write(
+        folder,
+        &file,
+        &json!({"step":"build","question":question,"options":["yes","no"],"pick":"yes","reasons":["simple"],"mark":"Unsure"}).to_string(),
+    );
+    let env = [
+        ("XSI_DOOR", door.url.as_str()),
+        ("XSI_KEY", door.key.as_str()),
+    ];
+    node(&door.tool, &["ask", &file], folder, &env)
+}
+
+#[test]
+fn a_choice_is_challenged_in_the_build_and_in_finalize_also_after_a_restart() {
+    let w = World::new("late challenges");
+    let pretend = Arc::downgrade(&w.pretend);
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&answers);
+    w.pretend.on_phase(
+        1,
+        Arc::new(move |_, copy| {
+            let pretend = pretend.upgrade().unwrap();
+            noted
+                .lock()
+                .unwrap()
+                .push(ask_late(&pretend, copy, "Cache it?"));
+            None
+        }),
+    );
+    let noted = Arc::clone(&answers);
+    let finalize: Act = Arc::new(move |job, pretend| {
+        noted
+            .lock()
+            .unwrap()
+            .push(ask_late(pretend, &job.folder, "Name it so?"));
+        pretend.usual(job)
+    });
+    for name in ["finalize", "finalize-2"] {
+        w.pretend.on(name, Arc::clone(&finalize));
+    }
+    // XSI starts again with the build behind it.
+    w.pretend.kill_at("finalize");
+    {
+        let s = w.start();
+        s.run_now("p", true).unwrap();
+        s.tick().unwrap();
+        wait_until("the run to stop", || !s.is_going("p"));
+    }
+    let s = w.start();
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    let answers = answers.lock().unwrap();
+    assert_eq!(answers.len(), 2);
+    for (code, said) in answers.iter() {
+        assert_eq!(*code, 0, "{said}");
+        assert!(said.contains("reaches more people"), "{said}");
     }
 }
 
@@ -1317,8 +2419,9 @@ fn a_limit_with_no_end_is_checked_every_few_hours() {
     // Due: the agent does not answer yet.
     w.clock.advance(Span::hours(3));
     w.settle(&s);
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(w.pretend.probes.load(Ordering::SeqCst), 1);
+    wait_until("the small check", || {
+        w.pretend.probes.load(Ordering::SeqCst) >= 1
+    });
     assert_eq!(s.shared.line.state().limits.len(), 1);
     // Not due again an hour later; three hours later it answers.
     w.pretend.acts.lock().unwrap().remove("plan");
@@ -1328,10 +2431,13 @@ fn a_limit_with_no_end_is_checked_every_few_hours() {
     assert_eq!(w.pretend.probes.load(Ordering::SeqCst), 1);
     w.clock.advance(Span::hours(3));
     w.settle(&s);
-    while w.pretend.probes.load(Ordering::SeqCst) < 2 {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    std::thread::sleep(Duration::from_millis(100));
+    wait_until("the small check", || {
+        w.pretend.probes.load(Ordering::SeqCst) >= 2
+    });
+    // It answered: the limit goes on the check's own thread.
+    wait_until("the end of the limit", || {
+        s.shared.line.state().limits.is_empty()
+    });
     w.settle(&s);
     assert_eq!(
         w.ending(1).0,
@@ -1503,9 +2609,7 @@ fn a_run_that_was_going_when_xsi_started_waits_to_carry_on() {
         let s = w.start();
         s.run_now("p", true).unwrap();
         s.tick().unwrap();
-        while s.is_going("p") {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the run to stop", || !s.is_going("p"));
     }
     let s = w.start();
     let line = s.shared.line.state();
@@ -1555,9 +2659,9 @@ fn a_run_going_goes_on_when_the_versions_differ_and_the_door_tells_its_step() {
     assert!(!s.door_status().draining);
     s.run_now("p", true).unwrap();
     s.tick().unwrap();
-    while !w.pretend.names().contains(&"plan".to_string()) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("the plan step", || {
+        w.pretend.names().contains(&"plan".to_string())
+    });
     let status = s.door_status();
     let run = status.run.expect("a run is going");
     assert_eq!(run.project, "p");
@@ -1622,4 +2726,87 @@ fn no_run_starts_while_xsis_own_update_is_on_its_way() {
     going.store(false, Ordering::SeqCst);
     w.settle(&s);
     assert_eq!(w.ending(1).0, EndKind::Finished);
+}
+
+#[test]
+fn a_weekend_asleep_after_a_limit_ended_does_not_cut_the_run_off() {
+    let w = World::new("asleep after limit");
+    let until = w.clock.now() + Span::hours(3);
+    w.pretend.on_phase(
+        2,
+        Arc::new(move |_, _: &Path| {
+            Some(BuildResult::AtLimit {
+                phase: 2,
+                message: "You've hit your session limit".into(),
+                until: Some(until),
+            })
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    w.pretend.phase_acts.lock().unwrap().clear();
+    w.clock.advance(Span::hours(64));
+    w.settle(&s);
+    let ending = w.record("p", 1).ending.unwrap();
+    assert_eq!(ending.kind, EndKind::Finished, "{ending:?}");
+}
+
+/// Pathfinder's first try leaves out the plan draft; the second does `then`.
+fn pathfinder_repaired(tag: &str, then: impl Fn(&Path) + Send + Sync + 'static) {
+    let w = World::new(tag);
+    w.pretend.on(
+        "pathfinder",
+        Arc::new(|job: &StepJob, _: &Pretend| {
+            write_pathfinder(&job.folder);
+            let draft = format!("specs/{FEATURE}/PLAN-DRAFT-20261218.md");
+            std::fs::remove_file(job.folder.join(draft)).unwrap();
+            done()
+        }),
+    );
+    w.pretend.on(
+        "pathfinder-2",
+        Arc::new(move |job: &StepJob, _: &Pretend| {
+            then(&job.folder);
+            done()
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    let ending = w.record("p", 1).ending.unwrap();
+    assert_eq!(ending.kind, EndKind::Finished, "{ending:?}");
+}
+
+#[test]
+fn a_second_pathfinder_try_may_complete_the_folder_of_the_first() {
+    pathfinder_repaired("pathfinder same folder", |copy| {
+        write(
+            copy,
+            &format!("specs/{FEATURE}/PLAN-DRAFT-20261218.md"),
+            "# Plan draft\n\n**Status:** Phase 3 Complete - Resume at Phase 4\n\nWritten by plan2code-0-pathfinder.\n",
+        );
+    });
+}
+
+#[test]
+fn failed_tries_count_for_one_phase_and_not_for_the_whole_build() {
+    let w = World::new("each phase fails once");
+    w.pretend.phases.store(3, Ordering::SeqCst);
+    for n in 1..=3u32 {
+        let failed = Arc::new(AtomicBool::new(false));
+        w.pretend.on_phase(
+            n,
+            Arc::new(move |_, _: &Path| {
+                (!failed.swap(true, Ordering::SeqCst)).then(|| BuildResult::Stopped {
+                    cause: "crash".into(),
+                    phase: n,
+                    line: format!("The agent crashed in Phase {n}."),
+                    again: true,
+                })
+            }),
+        );
+    }
+    let s = w.start();
+    w.run_now(&s, "p");
+    let ending = w.record("p", 1).ending.unwrap();
+    assert_eq!(ending.kind, EndKind::Finished, "{ending:?}");
 }

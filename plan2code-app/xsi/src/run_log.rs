@@ -6,7 +6,7 @@
 //! and the agent's own figure per step, and the later changes with their dates.
 //! A run that ended at the idea step is one line. Skipped turns are never
 //! entries. The person can delete an entry (warned that its idea may be tried
-//! again) and save the whole log as `XSI-LOG.md`.
+//! again) and save the whole log as `XSI-LOG-<project>.md`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::run::idea::{load_leftovers, same_text, save_leftovers};
 use crate::run::record::{EndKind, RunRecord, UsageRecord};
 use crate::run::Step;
 use crate::store::{read_json, write_json, Stored};
@@ -22,7 +23,7 @@ use crate::store::{read_json, write_json, Stored};
 /// The log's file name in a project's folder.
 pub const LOG_FILE: &str = "log.json";
 /// The file the log is saved as.
-pub const SAVED_NAME: &str = "XSI-LOG.md";
+pub const SAVED_NAME: &str = "XSI-LOG";
 /// Finished runs with one agent before a usual time is shown.
 pub const USUAL_AFTER: usize = 3;
 /// What deleting an entry warns.
@@ -367,9 +368,9 @@ pub enum Deleted {
     NotFound,
 }
 
-/// Delete run `run`'s entry. Without `confirmed`, nothing is deleted and the
-/// warning is returned: the idea may be tried again. The run's saved files
-/// are separate and stay.
+/// Delete run `run`'s entry, and with it the mark that its idea ended there.
+/// Without `confirmed`, nothing is deleted and the warning is returned: the
+/// idea may be tried again. The run's saved files are separate and stay.
 pub fn delete_entry(
     home: &Path,
     project: &str,
@@ -377,11 +378,21 @@ pub fn delete_entry(
     confirmed: bool,
 ) -> Result<Deleted, String> {
     let log = load(home, project)?;
-    if !log.entries.iter().any(|e| e.run == run) {
+    let Some(entry) = log.entries.iter().find(|e| e.run == run) else {
         return Ok(Deleted::NotFound);
-    }
+    };
     if !confirmed {
         return Ok(Deleted::Warn(DELETE_WARNING.to_string()));
+    }
+    if let Some(idea) = &entry.idea {
+        let mut leftovers = load_leftovers(home, project)?;
+        let before = leftovers.ended.len();
+        leftovers
+            .ended
+            .retain(|e| !(e.run == run && same_text(&e.idea, idea)));
+        if leftovers.ended.len() != before {
+            save_leftovers(home, project, &leftovers)?;
+        }
     }
     change(home, project, |log| log.entries.retain(|e| e.run != run))?;
     Ok(Deleted::Deleted)
@@ -576,14 +587,31 @@ pub fn markdown(project: &str, log: &Log) -> String {
     out
 }
 
-/// Save the log as `XSI-LOG.md` in `folder`, the place the person picked.
+/// Save the log as `XSI-LOG-<project>.md` in `folder`, the place the person
+/// picked. A file already there is never replaced: the name gets a number.
 pub fn save_as_file(home: &Path, project: &str, folder: &Path) -> Result<PathBuf, String> {
     let log = load(home, project)?;
-    let file = folder.join(SAVED_NAME);
-    let temp = folder.join(format!("{SAVED_NAME}.tmp"));
-    std::fs::write(&temp, markdown(project, &log)).map_err(|e| e.to_string())?;
-    std::fs::rename(&temp, &file).map_err(|e| e.to_string())?;
-    Ok(file)
+    let text = markdown(project, &log);
+    for n in 1.. {
+        let number = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let file = folder.join(format!("{SAVED_NAME}-{project}{number}.md"));
+        let mut made = match std::fs::File::create_new(&file) {
+            Ok(made) => made,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => continue,
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        };
+        if let Err(e) = std::io::Write::write_all(&mut made, text.as_bytes()) {
+            drop(made);
+            let _ = std::fs::remove_file(&file);
+            return Err(format!("{}: {e}", file.display()));
+        }
+        return Ok(file);
+    }
+    unreachable!()
 }
 
 #[cfg(test)]
@@ -780,8 +808,13 @@ mod tests {
         let folder = home.join("picked");
         std::fs::create_dir_all(&folder).unwrap();
         let file = save_as_file(&home, "p", &folder).unwrap();
-        assert_eq!(file, folder.join(SAVED_NAME));
-        let text = std::fs::read_to_string(file).unwrap();
+        assert_eq!(file, folder.join("XSI-LOG-p.md"));
+        // One already there is never replaced.
+        std::fs::write(&file, "mine").unwrap();
+        let next = save_as_file(&home, "p", &folder).unwrap();
+        assert_eq!(next, folder.join("XSI-LOG-p-2.md"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+        let text = std::fs::read_to_string(next).unwrap();
         assert!(text.contains("## Run 2"));
         assert!(!text.contains("## Run 1"));
     }

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::record::MarkRecord;
-use super::steps::{StepAgent, StepJob};
+use super::steps::{StepAgent, StepEnd, StepJob};
 use super::XSI_SPEC_DIR;
 use crate::agent_runner::Outcome;
 use crate::door::{Call, Caller, Door, Request};
@@ -359,6 +359,45 @@ impl AskReply {
 /// is found again and reused; one with no answer yet is tried again under its
 /// own number. No answer: once more, then "not challenged".
 pub fn ask(place: &AskPlace, request: ChallengeRequest) -> Result<AskReply, String> {
+    let question = request.question.clone();
+    match challenge(place, request) {
+        Ok(reply) => Ok(reply),
+        Err(NotAsked::Error(why)) => Err(why),
+        Err(NotAsked::Halted) => Err("The run was stopped.".into()),
+        // The agent that asked is at work and cannot wait for the limit's end.
+        Err(NotAsked::AtLimit(_)) => {
+            let challenges = Challenges::of_run(&place.run_dir);
+            let mut record = challenges.find(&question).ok_or("its record is gone")?;
+            record.not_challenged = true;
+            challenges.save(&record)?;
+            Ok(AskReply {
+                number: record.number,
+                answer: None,
+            })
+        }
+    }
+}
+
+/// Why a challenge came to no end: it is asked again, under its own number,
+/// when the run carries on.
+#[derive(Debug)]
+pub enum NotAsked {
+    /// The run was stopped.
+    Halted,
+    /// The challenger's agent is at its usage limit: how its start ended.
+    AtLimit(Box<StepEnd>),
+    Error(String),
+}
+
+impl From<String> for NotAsked {
+    fn from(why: String) -> NotAsked {
+        NotAsked::Error(why)
+    }
+}
+
+/// [`ask`] for XSI's own challenges, which can wait: a stop or a usage limit
+/// settles nothing.
+pub fn challenge(place: &AskPlace, request: ChallengeRequest) -> Result<AskReply, NotAsked> {
     let challenges = Challenges::of_run(&place.run_dir);
     let mut record = match challenges.find(&request.question) {
         Some(found) if found.settled() => {
@@ -384,6 +423,9 @@ pub fn ask(place: &AskPlace, request: ChallengeRequest) -> Result<AskReply, Stri
     let done = crate::agent_runner::done_command(&place.agent.tool());
     let prompt = challenger_prompt(&record.request, &done);
     while record.tries < 2 && record.answer.is_none() {
+        if place.agent.halted() {
+            return Err(NotAsked::Halted);
+        }
         record.tries += 1;
         let name = format!("challenge-{}-{}", record.number, record.tries);
         // The challenger reads a snapshot of the copy, never the copy itself:
@@ -414,6 +456,14 @@ pub fn ask(place: &AskPlace, request: ChallengeRequest) -> Result<AskReply, Stri
         };
         let end = place.agent.run(&job);
         drop_snapshot(&place.folder, &work);
+        if place.agent.halted() {
+            return Err(NotAsked::Halted);
+        }
+        if matches!(end.outcome, Outcome::AtLimit { .. }) {
+            record.errors.push(format!("{:?}", end.outcome));
+            challenges.save(&record)?;
+            return Err(NotAsked::AtLimit(Box::new(end)));
+        }
         match (&end.outcome, end.said.as_deref().and_then(parse_answer)) {
             (Outcome::Done, Some(answer)) => record.answer = Some(answer),
             (Outcome::Done, None) => record
@@ -449,7 +499,7 @@ pub fn snapshot(copy: &Path, work: &Path) -> Result<PathBuf, String> {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let path = work.to_string_lossy().into_owned();
-    crate::git::git(copy, &["worktree", "add", "-q", "--detach", &path, &commit])
+    crate::git::fill(copy, &["worktree", "add", "-q", "--detach", &path, &commit])
         .map_err(|e| e.to_string())?;
     Ok(work.to_path_buf())
 }
@@ -458,8 +508,11 @@ pub fn snapshot(copy: &Path, work: &Path) -> Result<PathBuf, String> {
 pub fn drop_snapshot(copy: &Path, work: &Path) {
     if work.exists() {
         let path = work.to_string_lossy().into_owned();
-        let _ = crate::git::git(copy, &["worktree", "remove", "--force", "--force", &path]);
+        // The folder first: older git deletes through a junction in it.
         let _ = std::fs::remove_dir_all(work);
+        if !work.exists() {
+            let _ = crate::git::git(copy, &["worktree", "remove", "--force", "--force", &path]);
+        }
     }
 }
 

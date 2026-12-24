@@ -5,12 +5,14 @@
 
 use std::path::Path;
 
-use crate::project_copy::{remove_copy_saving_as, CopyOf};
-use crate::settings::{load_app, load_projects};
+use crate::project_copy::{holds_files, remove_copy_saving_as, CopyOf};
+use crate::settings::{app_file, load_app, load_projects};
+use crate::store::check_not_lost;
 
 /// Remove every project's copy, one line per project and action through
 /// `say`. True when every copy went; a project folder that is gone is
-/// skipped with a line, and counts as nothing left undone.
+/// skipped with a line, and counts as nothing left undone unless its copy
+/// still holds files.
 pub fn remove_copies(home: &Path, mut say: impl FnMut(&str)) -> bool {
     let app = match load_app(home) {
         Ok(app) => app,
@@ -19,6 +21,10 @@ pub fn remove_copies(home: &Path, mut say: impl FnMut(&str)) -> bool {
             return false;
         }
     };
+    if let Err(lost) = check_not_lost(&app_file(home)) {
+        say(&format!("XSI's settings could not be read: {lost}"));
+        return false;
+    }
     let (projects, broken) = load_projects(home);
     let mut all_went = true;
     for problem in broken {
@@ -27,12 +33,47 @@ pub fn remove_copies(home: &Path, mut say: impl FnMut(&str)) -> bool {
         ));
         all_went = false;
     }
+    // A copy no project owns (its settings were deleted by hand) would go
+    // unsaved with XSI's data. Folders with a dot are XSI's own passing ones.
+    if all_went {
+        for entry in std::fs::read_dir(home.join("copies"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let owned = projects
+                .iter()
+                .any(|(n, p)| CopyOf::new(home, &app, n, p).path() == entry.path());
+            if owned
+                || name.starts_with('.')
+                || !entry.path().is_dir()
+                || !holds_files(&entry.path())
+            {
+                continue;
+            }
+            say(&format!(
+                "{} belongs to no project XSI knows and still holds files. Move out what you want to keep, delete that folder, then try again.",
+                entry.path().display()
+            ));
+            all_went = false;
+        }
+    }
     if projects.is_empty() {
         say("XSI has no projects, so there is no copy to remove.");
     }
     let label = format!("remove-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     for (name, project) in &projects {
         let copy = CopyOf::new(home, &app, name, project);
+        if !project.folder.is_dir() && holds_files(&copy.path()) {
+            say(&format!(
+                "{name}: its folder {} is gone, so the unfinished work in its copy cannot be saved. Bring the folder back (is its drive plugged in?) and try again, or delete {} yourself.",
+                project.folder.display(),
+                copy.path().display()
+            ));
+            all_went = false;
+            continue;
+        }
         if !project.folder.is_dir() {
             say(&format!(
                 "{name}: skipped, its folder {} is gone.",

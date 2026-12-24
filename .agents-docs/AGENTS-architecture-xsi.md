@@ -27,6 +27,20 @@ Outside `src/`:
 - `rules/rules.md`: the rules for a run with nobody there, built into the program; each run gets a filled-in copy (models by step, path of `xsi.mjs`), and every first prompt names it.
 - `tests/`: integration tests with a pretend agent and throwaway git folders (`common/git_fixture.rs`); they build the `fake-agent` crate themselves. The window pages have browser tests in `scripts/test-xsi-window-setup.mjs` and `scripts/test-xsi-window-runs.mjs`.
 
+## Rules that keep work safe
+
+- **A repository inside the copy** (`guard.rs` `NestedRepo`, `project_copy.rs` `open_nested_repos`): git would commit only its commit's id. The guard refuses it; a save turns it into ordinary files first. Every `add -A` of XSI's goes through `add_all_but` or runs after the guard.
+- **Deleting a copy**: its work is saved first and `.git` goes last, so a delete that stops halfway can be tried again. A copy without `.git` is repaired (`has_git_file`) before any git call in it, since git would look for a repository above. One git no longer lists is never deleted while it holds files, and a `git worktree list` that fails is an error, not an empty list (`listed_worktrees`).
+- **The saved spec** (`save_spec_copy`) is taken only while the copy is on `XSI`, before a run's work leaves the branch, and never loses a folder the copy no longer has. A phase whose commit is not on `XSI` is not built; one committed as the loop ends is noted from the loop's report (`reported_commits`), and one marked done but never noted is opened again (`all_built`). A phase that starts over gets its ticks and summary taken back (`started_over`), since its code was put aside. For history questions a decision hangs on, use `git::is_ancestor`: `git::yes` reads any failure as a no.
+- **A usage limit or a stop is no verdict**: not on the agent's short test (`NotReady::AtLimit`), a repair (`StopsAtLimit`) or a challenge (`NotAsked`). The run waits and does that part again.
+- **A run whose end cannot be written** is ended by `end_again` or, before any rebuild, by `take_left_work_off`: Finished when its last commit is there, unless something got out (`got_out` in `run.json`, saved first). A late end never moves the branch once a later run was built on it (`later_run_built`) and never undoes what the person decided (`join_stack` joins once).
+- **Commits no run knows** (a project removed and added again) are kept under `refs/xsi/<project>/branch/` before `XSI` moves (`keep_unknown`); mains it was built on (`mains.json`) are the person's own and do not count.
+- **A damaged file** stays an error until it is dealt with (`check_not_lost`): only its first reader would hear of it otherwise.
+- **Main's checks** (`checks.rs` `MainChecks`): `checks.json` holds what they were made with (`made_with`). A failure counts for an hour, and a main that did not build is not saved. A run keeps its own result (`on_main` in `run.json`) and does not look again when it carries on: a setup that fails for a passing reason would end it partway.
+- **"Is it there?" before a delete** is asked with `ls-tree`, never `cat-file -e`: `git::yes` reads a failed call as "no", and a file nobody could look up would be removed.
+- **Slow git calls**: one that fills a whole folder goes through `git::fill` (`FILL_LIMIT`, 30 minutes); the rest keep the normal limit.
+- **Work pressed in the window** counts like a run for Quit and for an update: wrap a slow press in `Scheduler::working` (a `Hold` has it built in).
+
 ## Files on disk (`~/.plan2code/xsi/`)
 
 `PLAN2CODE_XSI_HOME` moves the folder, for tests. The running program drops it with the other `PLAN2CODE_*` variables before it starts anything; only `--remove-copies` and the installer honor it.
@@ -43,7 +57,7 @@ Outside `src/`:
 | `projects/<name>/project.json` | the project's settings |
 | `projects/<name>/log.json`, `leftovers.json`, `checks.json` | the log; ideas kept and ideas that ended; the last checks on plain main |
 | `projects/<name>/runs/numbers.json` | run numbering |
-| `projects/<name>/runs/<number>/` | `run.json`, `rules.md`, `answers.md` and `answers.json`, `challenges/<n>.json`, `specs/` (copy after each step), `screens/<step>.raw`, `usage/`, check outputs |
+| `projects/<name>/runs/<number>/` | `run.json`, `rules.md`, `prompts/<step>.md` (a first prompt over `PROMPT_LIMIT`, too long for a command line; a read-only agent's goes in `specs/_xsi/` of the folder it works in, while it runs), `answers.md` and `answers.json`, `challenges/<n>.json`, `specs/` (copy after each step), `screens/<step>.raw`, `usage/`, check outputs |
 
 Outside that folder: the `XSI` branch and `xsi-*` approval branches in the project, `refs/xsi/` (commits of rejected, set-aside and failed runs, unfinished work, `server-main`), and the system's start-at-sign-in entry. Cleanup in the console keeps `xsi` (`KEPT_PLAN2CODE_ENTRIES` in `sessions.mjs`).
 
@@ -69,7 +83,7 @@ A change here must leave Plan2Code behaving the same with XSI absent. The pinned
 
 | Where | Change |
 |-------|--------|
-| `src-tauri/src/loop_driver.rs`, `phase_rounds.rs`, `loop_report.rs` | `HostOptions`, `judge_for_host`, the end detail; the loop reports file locked while written |
+| `src-tauri/src/loop_driver.rs`, `phase_rounds.rs`, `loop_report.rs` | `HostOptions`, `judge_for_host`, the end detail; the loop reports file locked while written, each save through a temporary file of its own (`temp_beside`) |
 | `src-tauri/src/agents.rs`, `agent_manager.rs` | `effort_args` public; line breaks in an argument become one space on the `cmd` route; `process_id()` |
 | `src-tauri/src/loop_mark.rs`, `xsi_busy.rs`, `versions.rs`, `main.rs`, `ui/app.js`, `ui/meter.js` | the loop mark, the busy notice, the update question ([desktop app](./AGENTS-architecture-desktop-app.md)) |
 | `src-tauri/src/node_check.rs` | a folder already on PATH is not added again from the saved PATH (Windows) |

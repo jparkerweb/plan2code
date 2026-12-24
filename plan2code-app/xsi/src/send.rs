@@ -210,11 +210,31 @@ pub fn pull_request_text(
         summaries.push(format!("- Run {number}: {summary}"));
     }
     let first = first.ok_or_else(|| format!("No approved run is on {branch}."))?;
+    let whole = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = shortened(&whole, TITLE_LENGTH);
+    let mut body = summaries.join("\n");
+    if short != whole {
+        body = format!("{}\n\n{body}", first.trim());
+    }
     let title = match summaries.len() {
-        1 => first,
-        n => format!("{first} (and {} more)", n - 1),
+        1 => short,
+        n => format!("{short} (and {} more)", n - 1),
     };
-    Ok((title, summaries.join("\n")))
+    Ok((title, body))
+}
+
+/// The most of an idea that goes in a title: GitHub refuses one over 256
+/// characters and GitLab one over 255.
+const TITLE_LENGTH: usize = 200;
+
+/// `text` cut at a word to at most `most` characters.
+fn shortened(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(most - 3).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{}...", cut.trim_end_matches([',', ';', ':', '.', ' ']))
 }
 
 /// Open a pull request (a merge request on GitLab) for a pushed `branch`. The

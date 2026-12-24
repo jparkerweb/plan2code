@@ -8,10 +8,10 @@
 //! posts to the door's `check` call with a key read from a file in XSI's own
 //! folder, never from the agent's environment.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use plan2code_app_lib::loop_commit::{denied, too_big, StagedFile, MAX_STAGED_BYTES};
 use serde_json::{json, Value};
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use crate::door::Door;
 use crate::git::{self, Options};
 use crate::project_check::{inside, same_folder};
-use crate::project_copy::safe_relative;
+use crate::project_copy::{add_all_but, back_on_branch, link_out, nested_repos, safe_relative};
 use crate::settings::ProjectSettings;
 
 /// Bytes read from the start of a file to tell text from binary.
@@ -55,6 +55,9 @@ pub enum Rule {
     SecretContent(&'static str),
     TooBig,
     LinkOutside,
+    /// A folder that is a git repository of its own: a commit would hold only
+    /// its commit's id, never its files.
+    NestedRepo,
 }
 
 /// A broken rule and the file that broke it.
@@ -75,6 +78,9 @@ impl Broken {
             Rule::SecretContent(what) => format!("{file} holds what looks like {what}."),
             Rule::TooBig => format!("{file} is over 5 MB."),
             Rule::LinkOutside => format!("{file} is a link that points outside the copy."),
+            Rule::NestedRepo => format!(
+                "{file} is a git repository of its own, so its files would not be committed. Delete {file}/.git (only that one, never the .git at the top of the copy), then run `git rm -r -f -q --cached --ignore-unmatch -- \":(literal){file}\"`."
+            ),
         }
     }
 
@@ -86,6 +92,7 @@ impl Broken {
             Rule::SecretContent(_) => "secret-content",
             Rule::TooBig => "too-big",
             Rule::LinkOutside => "link-outside",
+            Rule::NestedRepo => "nested-repo",
         }
     }
 }
@@ -170,7 +177,10 @@ pub fn changed_files(copy: &Path) -> Result<Vec<Changed>, String> {
             .map_err(|e| e.to_string())?;
         }
         let options = Options::default().with_index(&index);
-        git::git_with(copy, &["add", "-A", "--", "."], &options).map_err(|e| e.to_string())?;
+        // A repository inside the copy is named by itself: git adds only its
+        // commit's id, and refuses the whole add when it has no commit yet.
+        let nested = nested_repos(copy, &options)?;
+        git::git_with(copy, &add_all_but(&nested), &options).map_err(|e| e.to_string())?;
         let out = git::git_with(
             copy,
             &[
@@ -185,7 +195,9 @@ pub fn changed_files(copy: &Path) -> Result<Vec<Changed>, String> {
             &options,
         )
         .map_err(|e| e.to_string())?;
-        Ok(parse_name_status(&out.stdout))
+        let mut changed = parse_name_status(&out.stdout);
+        changed.extend(nested.iter().map(|name| Changed::file(name)));
+        Ok(changed)
     })();
     let _ = std::fs::remove_file(&index);
     result
@@ -285,59 +297,221 @@ pub fn check_copy(
     base: &str,
 ) -> Result<GuardResult, String> {
     let put_back = put_back_version_lines(copy, project, base)?;
-    let changed = changed_files(copy)?;
-    Ok(GuardResult {
-        broken: rules(copy, project, &changed),
-        put_back,
-    })
+    let mut broken = rules(copy, project, &changed_files(copy)?);
+    // An agent told never to commit may still have: its commits count too.
+    for one in rules_in_commits(copy, project, base)? {
+        if !broken.contains(&one) {
+            broken.push(one);
+        }
+    }
+    Ok(GuardResult { broken, put_back })
+}
+
+/// The rule a file breaks by its names alone.
+fn broken_by_name(project: &ProjectSettings, change: &Changed) -> Option<Broken> {
+    let names = || std::iter::once(change.path.as_str()).chain(change.old_path.as_deref());
+    let broken = |file: &str, rule: Rule| {
+        Some(Broken {
+            file: file.to_string(),
+            rule,
+        })
+    };
+    if let Some(name) = names().find(|name| is_off_limits(project, name)) {
+        return broken(name, Rule::OffLimits);
+    }
+    if let Some(name) = names().find(|name| {
+        project
+            .private_files
+            .iter()
+            .any(|file| spelled(file) == spelled(name))
+    }) {
+        return broken(name, Rule::PrivateFile);
+    }
+    if change.deleted {
+        return None;
+    }
+    denied(&change.path).and_then(|what| broken(&change.path, Rule::SecretName(what)))
+}
+
+/// Every rule the commits after `base` break, each commit looked at by itself:
+/// a secret added in one and taken out in the next is still in the history.
+pub fn rules_in_commits(
+    copy: &Path,
+    project: &ProjectSettings,
+    base: &str,
+) -> Result<Vec<Broken>, String> {
+    let commits = git::text(copy, &["rev-list", "--reverse", &format!("{base}..HEAD")])
+        .map_err(|e| e.to_string())?;
+    let mut found: Vec<Broken> = Vec::new();
+    for commit in commits.lines() {
+        let out = git::git(
+            copy,
+            &[
+                "diff",
+                "--raw",
+                "--no-abbrev",
+                "-z",
+                "-M",
+                "--no-ext-diff",
+                &format!("{commit}^"),
+                commit,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        for (change, mode, blob) in parse_raw(&out.stdout) {
+            let broken = match broken_by_name(project, &change) {
+                Some(broken) => Some(broken),
+                None if change.deleted => None,
+                None => broken_in_blob(copy, &change.path, &mode, &blob)?,
+            };
+            if let Some(broken) = broken.filter(|b| !found.contains(b)) {
+                found.push(broken);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// `--raw -z` output, `:<modes> <blobs> <status>\0path\0[new\0]`: each change
+/// with its new mode and blob.
+fn parse_raw(bytes: &[u8]) -> Vec<(Changed, String, String)> {
+    let mut parts = git::split_z(bytes).into_iter();
+    let mut out = Vec::new();
+    while let Some(head) = parts.next() {
+        let fields: Vec<&str> = head.split(' ').collect();
+        let (Some(mode), Some(blob), Some(status), Some(first)) =
+            (fields.get(1), fields.get(3), fields.get(4), parts.next())
+        else {
+            break;
+        };
+        let two = status.starts_with(['R', 'C']);
+        let Some(path) = (if two {
+            parts.next()
+        } else {
+            Some(first.clone())
+        }) else {
+            break;
+        };
+        out.push((
+            Changed {
+                path,
+                old_path: status.starts_with('R').then_some(first),
+                deleted: status.starts_with('D'),
+            },
+            mode.to_string(),
+            blob.to_string(),
+        ));
+    }
+    out
+}
+
+/// The rule a committed file breaks by what it holds.
+fn broken_in_blob(
+    copy: &Path,
+    file: &str,
+    mode: &str,
+    blob: &str,
+) -> Result<Option<Broken>, String> {
+    // The same commits are checked again after every phase: a blob that held
+    // nothing wrong once holds nothing wrong for good.
+    static CLEAN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let clean = CLEAN.get_or_init(|| Mutex::new(HashSet::new()));
+    let broken = |rule: Rule| {
+        Ok(Some(Broken {
+            file: file.to_string(),
+            rule,
+        }))
+    };
+    let read = || {
+        git::git(copy, &["cat-file", "blob", blob])
+            .map(|out| out.stdout)
+            .map_err(|e| e.to_string())
+    };
+    match mode {
+        // A repository inside the copy: a commit's id, none of its files.
+        "160000" => return broken(Rule::NestedRepo),
+        "120000" => {
+            let target = String::from_utf8_lossy(&read()?).into_owned();
+            return if target_leaves(copy, &copy.join(file), Path::new(&target)) {
+                broken(Rule::LinkOutside)
+            } else {
+                Ok(None)
+            };
+        }
+        _ => {}
+    }
+    if clean
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(blob)
+    {
+        return Ok(None);
+    }
+    let bytes = git::text(copy, &["cat-file", "-s", blob])
+        .map_err(|e| e.to_string())?
+        .parse::<u64>()
+        .map_err(|e| e.to_string())?;
+    if too_big(&StagedFile {
+        path: file.to_string(),
+        bytes,
+    }) {
+        return broken(Rule::TooBig);
+    }
+    if bytes <= MAX_STAGED_BYTES {
+        if let Some(what) = secret_in(&read()?) {
+            return broken(Rule::SecretContent(what));
+        }
+    }
+    clean
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(blob.to_string());
+    Ok(None)
 }
 
 /// Every rule `changed` breaks.
 pub fn rules(copy: &Path, project: &ProjectSettings, changed: &[Changed]) -> Vec<Broken> {
-    let mut broken = Vec::new();
+    let mut broken: Vec<Broken> = Vec::new();
     for change in changed {
-        let names: Vec<&str> = std::iter::once(change.path.as_str())
-            .chain(change.old_path.as_deref())
-            .collect();
-        let mut push = |file: &str, rule: Rule| {
-            broken.push(Broken {
-                file: file.to_string(),
-                rule,
-            })
-        };
-        if let Some(name) = names.iter().find(|name| {
-            project
-                .off_limits_files
-                .iter()
-                .any(|entry| under(name, entry))
-        }) {
-            push(name, Rule::OffLimits);
-            continue;
-        }
-        if let Some(name) = names.iter().find(|name| {
-            project
-                .private_files
-                .iter()
-                .any(|file| spelled(file) == spelled(name))
-        }) {
-            push(name, Rule::PrivateFile);
+        if let Some(one) = broken_by_name(project, change) {
+            broken.push(one);
             continue;
         }
         if change.deleted {
             continue;
         }
         let file = change.path.as_str();
-        if let Some(what) = denied(file) {
-            push(file, Rule::SecretName(what));
+        // A file behind a junction looks like any other, so the way to it is
+        // looked at too. Named once, however many files are behind it.
+        if let Some(link) = link_out(copy, file) {
+            let one = Broken {
+                file: link,
+                rule: Rule::LinkOutside,
+            };
+            if !broken.contains(&one) {
+                broken.push(one);
+            }
             continue;
         }
         let full = copy.join(file);
         let Ok(meta) = std::fs::symlink_metadata(&full) else {
             continue;
         };
+        let mut push = |file: &str, rule: Rule| {
+            broken.push(Broken {
+                file: file.to_string(),
+                rule,
+            })
+        };
         if meta.file_type().is_symlink() {
             if link_leaves(copy, &full) {
                 push(file, Rule::LinkOutside);
+            }
+            continue;
+        }
+        if meta.is_dir() {
+            if is_nested_repo(copy, file) {
+                push(file, Rule::NestedRepo);
             }
             continue;
         }
@@ -359,13 +533,40 @@ pub fn rules(copy: &Path, project: &ProjectSettings, changed: &[Changed]) -> Vec
     broken
 }
 
+/// Whether the folder `name` is a repository of its own: it holds a `.git`, or
+/// git's index has it as one.
+fn is_nested_repo(copy: &Path, name: &str) -> bool {
+    std::fs::symlink_metadata(copy.join(name).join(".git")).is_ok()
+        || git::text(
+            copy,
+            &["ls-files", "-s", "--", &format!(":(literal){name}")],
+        )
+        .is_ok_and(|said| said.lines().any(|line| line.starts_with("160000 ")))
+}
+
+/// Whether a folder on the way to `name` in `copy` is a link (of any kind) out
+/// of the copy.
+fn behind_link_out(copy: &Path, name: &str) -> bool {
+    let mut at = copy.to_path_buf();
+    name.split('/').any(|part| {
+        at.push(part);
+        std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
+            && link_leaves(copy, &at)
+    })
+}
+
 /// Whether the link at `link` points to a place outside `copy`.
-fn link_leaves(copy: &Path, link: &Path) -> bool {
-    let Ok(target) = std::fs::read_link(link) else {
-        return true;
-    };
+pub(crate) fn link_leaves(copy: &Path, link: &Path) -> bool {
+    match std::fs::read_link(link) {
+        Ok(target) => target_leaves(copy, link, &target),
+        Err(_) => true,
+    }
+}
+
+/// Whether a link at `link` to `target` points to a place outside `copy`.
+fn target_leaves(copy: &Path, link: &Path, target: &Path) -> bool {
     let joined = if target.is_absolute() {
-        target
+        target.to_path_buf()
     } else {
         link.parent().unwrap_or(copy).join(target)
     };
@@ -523,9 +724,15 @@ pub fn put_back_version_lines(
             }
             continue;
         }
-        let at_base = git::git(copy, &["cat-file", "--filters", &format!("{base}:{name}")])
-            .ok()
-            .map(|out| out.stdout);
+        // Asked first: a git that fails must not look like no changelog.
+        let spot = format!("{base}:{name}");
+        let failed = |e: git::GitError| format!("{name} could not be compared with {base}: {e}");
+        let at_base = if is_at(copy, base, &name).map_err(failed)? {
+            let out = git::git(copy, &["cat-file", "--filters", &spot]).map_err(failed)?;
+            Some(out.stdout)
+        } else {
+            None
+        };
         let now = std::fs::read(&full).ok();
         if now == at_base {
             continue;
@@ -545,8 +752,10 @@ pub fn put_back_version_lines(
         let Some(name) = safe_relative(file) else {
             continue;
         };
-        // A linked version file is skipped: writing it would reach the target.
+        // A linked version file is skipped, and one behind a link out of the
+        // copy: writing it would reach the target.
         if is_changelog(&name)
+            || behind_link_out(copy, &name)
             || !std::fs::symlink_metadata(copy.join(&name)).is_ok_and(|m| m.is_file())
         {
             continue;
@@ -557,6 +766,12 @@ pub fn put_back_version_lines(
         }
     }
     Ok(done)
+}
+
+/// Whether `name` is in `base`. Unlike `cat-file -e`, `ls-tree` fails only when
+/// git could not tell.
+fn is_at(copy: &Path, base: &str, name: &str) -> Result<bool, git::GitError> {
+    git::git(copy, &["ls-tree", "-z", base, "--", name]).map(|out| !out.stdout.is_empty())
 }
 
 /// Whether `name` is a link (mode 120000) in `base`.
@@ -596,7 +811,7 @@ fn put_back_link(
     }
     // Asked before anything is removed, so a git that does not answer leaves
     // the file as it is.
-    let at_base = git::yes(copy, &["cat-file", "-e", &format!("{base}:{name}")])
+    let at_base = is_at(copy, base, name)
         .map_err(|e| format!("{name} could not be compared with {base}: {e}"))?;
     if std::fs::symlink_metadata(&full).is_ok() {
         // On Windows a link to a folder goes with remove_dir.
@@ -667,11 +882,16 @@ fn put_back_lines_in(copy: &Path, base: &str, name: &str) -> Result<usize, Strin
     let bytes = std::fs::read(&full).map_err(|e| format!("{name}: {e}"))?;
     let text = String::from_utf8_lossy(&bytes);
     let own = own_version_lines(name, &text);
-    let replacements = version_hunks(&String::from_utf8_lossy(&out.stdout), &own);
+    // One character per byte, so a file that is not UTF-8 keeps its others.
+    let by_byte = |bytes: &[u8]| bytes.iter().map(|&b| char::from(b)).collect::<String>();
+    let replacements = version_hunks(&by_byte(&out.stdout), &own);
     if replacements.is_empty() {
         return Ok(0);
     }
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let mut lines: Vec<String> = by_byte(&bytes)
+        .split_inclusive('\n')
+        .map(str::to_string)
+        .collect();
     let mut count = 0;
     for (number, old) in &replacements {
         let Some(line) = lines.get_mut(number - 1) else {
@@ -689,8 +909,8 @@ fn put_back_lines_in(copy: &Path, base: &str, name: &str) -> Result<usize, Strin
         count += 1;
     }
     let mut file = std::fs::File::create(&full).map_err(|e| format!("{name}: {e}"))?;
-    file.write_all(lines.concat().as_bytes())
-        .map_err(|e| format!("{name}: {e}"))?;
+    let back: Vec<u8> = lines.concat().chars().map(|c| c as u8).collect();
+    file.write_all(&back).map_err(|e| format!("{name}: {e}"))?;
     Ok(count)
 }
 
@@ -992,7 +1212,10 @@ impl CheckJobs {
             None => not_passed(
                 "XSI check: XSI knows no copy for this run, so nothing may be committed.".into(),
             ),
-            Some(job) => match check_copy(&job.copy, &job.project, &job.base) {
+            // The commit this answer allows lands on the branch the copy is on.
+            Some(job) => match back_on_branch(&job.copy)
+                .and_then(|()| check_copy(&job.copy, &job.project, &job.base))
+            {
                 Ok(result) => result.to_json(),
                 Err(why) => not_passed(format!(
                     "XSI check could not run ({why}), so nothing may be committed."

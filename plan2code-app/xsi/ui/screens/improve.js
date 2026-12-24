@@ -74,9 +74,10 @@ function suggestions(app, project, key) {
     );
   }
   const addTicked = async () => {
-    const add = state.list.filter((s) => s.ticked).map((s) => s.text);
-    if (add.length) await app.save({ [key]: [...settings[key], ...add] }, name);
+    const add = (state.list ?? []).filter((s) => s.ticked).map((s) => s.text);
+    // Closed first: a second press while the save goes would add them again.
     close();
+    if (add.length) await app.save({ [key]: [...settings[key], ...add] }, name);
   };
   return h(
     'div',

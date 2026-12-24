@@ -115,6 +115,9 @@ pub struct RunStatus {
     /// The step it is on, or `starting` before its first.
     pub step: String,
     pub started: chrono::DateTime<chrono::Utc>,
+    /// Not a run but something pressed in the window: cut off, it does not
+    /// carry on by itself.
+    pub window: bool,
 }
 
 /// What the `status` call tells besides XSI's version.
@@ -150,6 +153,7 @@ pub fn status_json(status: &ControlStatus) -> Value {
             "project": run.project,
             "step": run.step,
             "started": run.started.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            "window": run.window,
         })
     });
     json!({ "ok": true, "version": VERSION, "run": run, "draining": status.draining })
@@ -777,6 +781,7 @@ mod tests {
                 project: "kiln".into(),
                 step: "build".into(),
                 started,
+                window: false,
             }),
             draining: true,
         };
@@ -785,7 +790,7 @@ mod tests {
             json!({
                 "ok": true,
                 "version": VERSION,
-                "run": {"project": "kiln", "step": "build", "started": "2026-12-19T02:00:00Z"},
+                "run": {"project": "kiln", "step": "build", "started": "2026-12-19T02:00:00Z", "window": false},
                 "draining": true,
             })
         );

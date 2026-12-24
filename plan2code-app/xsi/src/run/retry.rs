@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ending::EndKind;
 use super::record::RunRecord;
-use super::steps::{copy_tree, ARCHIVE_DIR};
+use super::steps::{copy_tree, saved_specs, ARCHIVE_DIR};
 use super::{Step, XSI_SPEC_DIR};
 use crate::project_copy::{clean, CopyOf};
 use crate::store::{read_json, write_json, Stored};
@@ -181,7 +181,7 @@ pub fn restore_spec_copy(
     feature: Option<&str>,
     archived: bool,
 ) -> Result<(), String> {
-    let saved = run_dir.join("specs");
+    let saved = saved_specs(run_dir)?;
     let own = XSI_SPEC_DIR.trim_start_matches("specs/");
     let mut folders: Vec<(String, PathBuf)> = vec![(own.to_string(), copy.join(XSI_SPEC_DIR))];
     if let Some(feature) = feature {
@@ -465,6 +465,11 @@ mod tests {
         restore_spec_copy(&run_dir, &copy, Some("share"), true).unwrap();
         assert!(!copy.join("specs/share").exists());
         assert!(copy.join("specs--completed/share/phase-1.md").is_file());
+        // A save cut off between its two renames left only the old copy.
+        std::fs::rename(run_dir.join("specs"), run_dir.join("specs.old")).unwrap();
+        restore_spec_copy(&run_dir, &copy, Some("share"), false).unwrap();
+        assert!(copy.join("specs/share/phase-1.md").is_file());
+        assert!(copy.join("specs/_xsi/idea.md").is_file());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

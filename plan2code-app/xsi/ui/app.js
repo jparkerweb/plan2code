@@ -17,8 +17,10 @@ const MERGING = 'Merging the whole XSI branch by hand brings no changelog entrie
 const FETCH = {
   run: () => api.runView(app.current),
   judge: async () => {
-    const [page, files] = await Promise.all([api.judge(app.current, app.run), api.changes(app.current, app.run)]);
-    return { ...page, files };
+    // Without its changes the page still opens: the run can be rejected there.
+    const changes = api.changes(app.current, app.run).then((files) => ({ files }), (words) => ({ files: [], filesError: String(words) }));
+    const [page, shown] = await Promise.all([api.judge(app.current, app.run), changes]);
+    return { ...page, ...shown };
   },
   kept: () => api.kept(app.current),
   log: () => api.logView(app.current),
@@ -59,8 +61,8 @@ const app = {
   },
   render,
   error(words) {
-    const box = document.getElementById('alerts');
-    box.replaceChildren(h('p', {}, String(words), h('button', { type: 'button', onclick: () => box.replaceChildren() }, 'Close')));
+    alerts.replaceChildren(h('p', {}, String(words), h('button', { type: 'button', onclick: () => alerts.replaceChildren() }, 'Close')));
+    placeAlerts();
   },
   /** Run one call; its failure is shown and read out. */
   async call(work) {
@@ -81,9 +83,11 @@ const app = {
   /** Save a change at once. Saves go one after another, in the order made. */
   save(patch, name = app.current) {
     const project = app.data.projects.find((p) => p.name === name);
-    // Held before the answer, so the next change starts from this one.
+    // Held and drawn before the answer: the next change starts from this one,
+    // also in the handlers on the screen, which hold what was drawn.
     if (project) project.settings = { ...project.settings, ...patch };
     pending += 1;
+    if (project) render();
     saves = saves.then(async () => {
       const saved = await app.call(() => api.update(name, patch));
       pending -= 1;
@@ -157,14 +161,17 @@ const app = {
     const dialog = document.getElementById('dialog');
     app.panel = { draw, dismiss };
     dialog.oncancel = null;
+    document.body.append(alerts);
     dialog.replaceChildren();
     paint();
     if (!dialog.open) dialog.showModal();
+    placeAlerts();
   },
   paint: () => paint(),
   close() {
     app.panel = null;
     document.getElementById('dialog').close();
+    placeAlerts();
   },
   /** A yes or no question. The keyboard starts on No. */
   confirm(title, lines, yes, act, no = 'Cancel') {
@@ -188,6 +195,12 @@ const app = {
     app.open(name);
   },
 };
+const alerts = document.getElementById('alerts');
+/** Beside an open question nothing outside it can be pressed or read. */
+function placeAlerts() {
+  const dialog = document.getElementById('dialog');
+  (dialog.open ? dialog : document.body).append(alerts);
+}
 function paint() {
   if (!app.panel) return;
   const dialog = document.getElementById('dialog');
@@ -232,7 +245,8 @@ function projectNav(project) {
   const { name } = project;
   const needs = (app.overview?.needs ?? []).filter((n) => n.project === name && (n.kind === 'judge' || n.kind === 'outside'));
   const row = app.overview?.projects.find((p) => p.name === name);
-  const waiting = [...new Set([...needs.map((n) => n.run), app.page === 'judge' ? app.run : null])].filter((run) => run != null);
+  const approved = row?.approved ?? [];
+  const waiting = [...new Set([...needs.map((n) => n.run), ...approved, app.page === 'judge' ? app.run : null])].filter((run) => run != null);
   const going = project.running || row?.run != null || app.page === 'run';
   const to = (id, label, page, run = null) =>
     h('button', { type: 'button', id, className: 'btn quiet', 'aria-current': app.page === page && app.run === run && 'page', onclick: () => app.go(page, name, run) }, label);
@@ -241,7 +255,7 @@ function projectNav(project) {
     { id: 'project-nav', className: 'row', 'aria-label': `Pages of ${name}` },
     to('nav-steps', 'Setup', 'steps'),
     going && to('nav-run', 'Run going', 'run'),
-    waiting.map((run) => to(`nav-judge-${run}`, `Judge run ${run}`, 'judge', run)),
+    waiting.map((run) => to(`nav-judge-${run}`, approved.includes(run) ? `Approved run ${run}` : `Judge run ${run}`, 'judge', run)),
     to('nav-kept', 'Kept runs', 'kept'),
     to('nav-log', 'Log', 'log'),
     to('nav-settings', 'Project settings', 'settings'),
@@ -257,21 +271,21 @@ function screen(project) {
 /** Update was pressed: with a run going the program asks first, after the run or now. */
 async function pressUpdate(how = null) {
   const answer = await app.call(() => api.startUpdate(how));
-  if (answer?.ask) askUpdate();
+  if (answer?.ask) askUpdate(answer.run ?? true);
 }
 
-/** Asked only while a run is going. Closing the question updates nothing. */
-function askUpdate() {
+/** Asked only while a run goes, or something pressed here (`run` false). Closing the question updates nothing. */
+function askUpdate(run) {
   const answer = (how) => {
     app.close();
     void pressUpdate(how);
   };
   app.ask(() => [
-    h('h2', { id: 'dialog-title' }, 'A run is going.'),
-    h('button', { type: 'button', id: 'update-after', className: 'btn', onclick: () => answer('after') }, 'Update after the run'),
-    h('p', { className: 'sm mut' }, 'No new turns start; the update goes ahead by itself once the run is done.'),
+    h('h2', { id: 'dialog-title' }, run ? 'A run is going.' : 'XSI is still working on something you asked for.'),
+    h('button', { type: 'button', id: 'update-after', className: 'btn', onclick: () => answer('after') }, run ? 'Update after the run' : 'Update when it is done'),
+    h('p', { className: 'sm mut' }, `No new turns start; the update goes ahead by itself once ${run ? 'the run' : 'it'} is done.`),
     h('button', { type: 'button', id: 'update-now', className: 'btn', onclick: () => answer('now') }, 'Update now'),
-    h('p', { className: 'sm mut' }, 'The run is cut off and carries on later from its last finished step, with the new version.'),
+    h('p', { className: 'sm mut' }, run ? 'The run is cut off and carries on later from its last finished step, with the new version.' : 'What it is doing is cut off and left unfinished.'),
     h('button', { type: 'button', id: 'update-cancel', className: 'btn pri', autofocus: true, onclick: () => app.close() }, 'Cancel'),
   ]);
 }
@@ -329,18 +343,18 @@ async function lookAtTheme() {
   }
 }
 
-/** Quitting while a run goes is asked here. Closing the question cancels. */
-function askQuit() {
+/** Quitting while a run goes, or something pressed here (`run` false), is asked here. Closing the question cancels. */
+function askQuit({ run = true } = {}) {
   const answer = (how) => {
     app.close();
     void app.call(() => api.quit(how));
   };
   app.ask(
     () => [
-      h('h2', { id: 'dialog-title' }, 'A run is going.'),
-      h('button', { type: 'button', id: 'quit-when-done', className: 'btn', onclick: () => answer('when-done') }, 'Quit when the run is done'),
+      h('h2', { id: 'dialog-title' }, run ? 'A run is going.' : 'XSI is still working on something you asked for.'),
+      h('button', { type: 'button', id: 'quit-when-done', className: 'btn', onclick: () => answer('when-done') }, run ? 'Quit when the run is done' : 'Quit when it is done'),
       h('p', { className: 'sm mut' }, 'No new turns start.'),
-      h('button', { type: 'button', id: 'quit-now', className: 'btn', onclick: () => answer('now') }, 'Quit now and carry on later'),
+      h('button', { type: 'button', id: 'quit-now', className: 'btn', onclick: () => answer('now') }, run ? 'Quit now and carry on later' : 'Quit now and leave it unfinished'),
       h('button', { type: 'button', id: 'quit-cancel', className: 'btn pri', autofocus: true, onclick: () => answer('cancel') }, 'Cancel'),
     ],
     () => void app.call(() => api.quit('cancel')),
@@ -350,12 +364,13 @@ function askQuit() {
 document.getElementById('dialog').addEventListener('close', (event) => {
   // Another question may already have taken its place; an answer leaves no panel.
   if (event.target.open) return;
+  placeAlerts();
   const { panel } = app;
   app.panel = null;
   panel?.dismiss?.();
 });
 window.addEventListener('focus', lookAtTheme);
-api.on('xsi-ask-quit', askQuit);
+api.on('xsi-ask-quit', (asked) => askQuit(asked ?? {}));
 // Registered last: the one every change comes through.
 api.onChanged(() => app.reload());
 lookAtTheme();

@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -23,6 +23,7 @@ use plan2code_app_lib::loop_driver::{strength_rows_for, Strength};
 use plan2code_app_lib::loop_mark;
 
 use crate::agent_runner::{self, Outcome, RunContext};
+use crate::agent_test;
 use crate::approve;
 use crate::checks::{checks_on_main, CheckResult};
 use crate::clock::Clock;
@@ -35,7 +36,7 @@ use crate::outside::{self, GotOut, GOT_OUT_FIRST};
 use crate::project_check::BRANCH;
 use crate::project_copy::{clean, make_copy, run_setup, CopyOf};
 use crate::rebuild::{self, keep_commits, Builder};
-use crate::repair::{RepairAgent, RunnerAgent, REPAIR_LIMIT};
+use crate::repair::{RepairAgent, RunnerAgent, StopsAtLimit, REPAIR_LIMIT};
 use crate::run::answers::Desk;
 use crate::run::ending::{self, EndKind, EndPlace, StopAnswer};
 use crate::run::loop_host::{BuildOptions, BuildResult, BuildRun};
@@ -51,6 +52,7 @@ use crate::settings::{
     load_app, load_projects, project_name, save_project, ProjectSettings, Strengths,
 };
 use crate::update;
+use crate::usage;
 
 /// How often the scheduler looks when nothing happens.
 pub const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -59,8 +61,12 @@ pub const PROBE_LIMIT: Duration = Duration::from_secs(3 * 60);
 
 /* ------------------------------------------------------------- stopping */
 
-/// How long an answer to Stop waits for the run to have stopped.
+/// How long an answer to Stop waits for the run to have stopped; after that it
+/// is kept, and given when the run has.
 const STOP_LIMIT: Duration = Duration::from_secs(20);
+
+/// Why a stopped setup came to nothing; the run's halt says the rest.
+const STOPPED: &str = "The run was stopped.";
 
 /// Why a run was asked to stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +109,24 @@ impl Halt {
 
 /* ------------------------------------------------------------ the agents */
 
+/// Why no run may start with an agent now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotReady {
+    /// The run could not start: why, in plain words.
+    Failed(String),
+    /// The agent is at its usage limit: the run waits for its end.
+    AtLimit {
+        said: String,
+        until: Option<DateTime<Utc>>,
+    },
+}
+
+impl From<String> for NotReady {
+    fn from(why: String) -> NotReady {
+        NotReady::Failed(why)
+    }
+}
+
 /// How a run starts its agents. XSI's own is [`RealAgents`]; tests give
 /// pretend ones.
 pub trait Agents: Send + Sync {
@@ -137,7 +161,14 @@ pub trait Agents: Send + Sync {
         strength: Strength,
         ctx: &RunContext,
         run_dir: &Path,
+        halt: Arc<AtomicBool>,
     ) -> Option<Box<dyn RepairAgent>>;
+
+    /// The agent's short test in the copy at `folder`, when the agent changed
+    /// since it last passed. Why no run may start with it, when it fails.
+    fn test(&self, _agent: &Agent, _folder: &Path, _halt: Arc<AtomicBool>) -> Result<(), NotReady> {
+        Ok(())
+    }
 
     /// The small check of an agent at its limit with no known end: one short
     /// read-only start. True when the agent answered.
@@ -174,13 +205,54 @@ impl Agents for RealAgents {
         strength: Strength,
         ctx: &RunContext,
         run_dir: &Path,
+        halt: Arc<AtomicBool>,
     ) -> Option<Box<dyn RepairAgent>> {
         Some(Box::new(RunnerAgent {
             agent: agent.clone(),
             strength: strength.word().to_string(),
             ctx: ctx.clone(),
             run_dir: run_dir.to_path_buf(),
+            halt,
         }))
+    }
+
+    fn test(&self, agent: &Agent, folder: &Path, halt: Arc<AtomicBool>) -> Result<(), NotReady> {
+        let file = agent_test::tests_file(&self.home);
+        let version = agent_test::agent_version(agent);
+        let tool =
+            install_tool(&self.home).map_err(|e| format!("xsi.mjs could not be written: {e}"))?;
+        let mut limit = None;
+        let tested = agent_test::test_before_run(agent, &file, version, || {
+            let id = format!("test-{}", crate::door::random_key());
+            let keys = self.door.open_run(&id);
+            let ctx = RunContext {
+                door: Arc::clone(&self.door),
+                run: id.clone(),
+                keys,
+                tool,
+            };
+            let dir = self.home.join("probes").join(&id);
+            let result = agent_test::short_test_until(agent, folder, &dir, &ctx, &halt);
+            self.door.close_run(&id);
+            let _ = std::fs::remove_dir_all(&dir);
+            // A usage limit is no verdict on the agent: nothing is kept.
+            limit = result.as_ref().and_then(|r| {
+                r.at_limit()
+                    .map(|(said, until)| (said.to_string(), until.map(|u| u.with_timezone(&Utc))))
+            });
+            result.filter(|_| limit.is_none())
+        });
+        if let Some((said, until)) = limit {
+            return Err(NotReady::AtLimit { said, until });
+        }
+        match tested {
+            Some(record) if !record.passed => Err(NotReady::Failed(format!(
+                "{} changed since its last short test, or did not pass it, and did not pass it now: {}",
+                agent.label(),
+                record.reason.unwrap_or_default()
+            ))),
+            _ => Ok(()),
+        }
     }
 
     fn probe(&self, agent_id: &str) -> bool {
@@ -199,23 +271,17 @@ impl Agents for RealAgents {
             tool: tool.clone(),
         };
         let dir = self.home.join("probes").join(&id);
-        let job = agent_runner::AgentJob {
-            agent,
-            strength: Strength::Thrifty.word().to_string(),
-            effort: None,
-            prompt: format!(
-                "XSI is checking whether you answer. Change nothing; only run: {}",
-                agent_runner::done_command(&tool)
-            ),
-            folder: dir.clone(),
-            read_only: true,
-            extra_env: Vec::new(),
-            run_dir: dir.clone(),
-            step: "probe".into(),
+        let rows = plan2code_app_lib::loop_driver::strength_rows_for(&agent);
+        let outcome = match agent_runner::probe_job(agent, &rows, &dir, &tool) {
+            Ok(job) => crate::repair::run_limited(&job, &ctx, PROBE_LIMIT, &Default::default()),
+            Err(why) => Outcome::Crashed(why),
         };
-        let _ = std::fs::create_dir_all(&dir);
-        let outcome = crate::repair::run_limited(&job, &ctx, PROBE_LIMIT);
         self.door.close_run(&id);
+        if outcome != Outcome::Done {
+            plan2code_app_lib::log::line(&format!(
+                "XSI: {agent_id} did not answer the check of its usage limit: {outcome:?}"
+            ));
+        }
         let _ = std::fs::remove_dir_all(&dir);
         outcome == Outcome::Done
     }
@@ -231,6 +297,8 @@ pub struct RunTiming {
     pub repair_limit: Duration,
     /// How often the work clock looks while the run's steps go.
     pub tick: Duration,
+    /// How long an answer to Stop waits for the run to have stopped.
+    pub stop_limit: Duration,
 }
 
 impl Default for RunTiming {
@@ -240,6 +308,7 @@ impl Default for RunTiming {
             challenge_limit: crate::run::answers::TRY_LIMIT,
             repair_limit: REPAIR_LIMIT,
             tick: LOOK_EVERY,
+            stop_limit: STOP_LIMIT,
         }
     }
 }
@@ -337,6 +406,8 @@ struct Going<'a> {
     on_main: CheckResult,
     /// The work clock while the steps go.
     work: Option<Arc<Mutex<WorkClock>>>,
+    /// The person's folder as the last step left it.
+    outside_seen: Option<outside::Snapshot>,
     _desk: DeskEntry<'a>,
 }
 
@@ -419,50 +490,92 @@ impl RunJob {
             .shared
             .line
             .set_step(&self.project, record.number, "setup");
-        match self.set_up(&mut record, &copy) {
+        let set_up = self.set_up(&mut record, &copy);
+        // Stopped meanwhile: whatever the setup came to, the run waits for the
+        // answer, and a setup cut short goes again when it carries on.
+        if self.halt.why().is_some() {
+            drop(set_up);
+            return self.halted_at(&mut record, &copy, None);
+        }
+        match set_up {
             Ok(Ok(going)) => self.steps(going),
-            Ok(Err(why)) => self.end(&mut record, Some(&copy), EndKind::CouldNotStart, &why),
+            Ok(Err(NotReady::AtLimit { said, until })) => {
+                record.notes.push(format!(
+                    "The agent reached its usage limit in the setup: {said} The run gave up its place until the agent is back."
+                ));
+                record.save(&self.shared.home)?;
+                let agent = record.settings.agent.clone();
+                self.wait_for_limit(&agent, until, &said)
+            }
+            Ok(Err(NotReady::Failed(why))) => {
+                self.end(&mut record, Some(&copy), EndKind::CouldNotStart, &why)
+            }
             Err(why) => self.end(&mut record, Some(&copy), EndKind::CouldNotStart, &why),
         }
     }
 
     /// Everything before a new run's first step. `Ok(Err)` is why it could
-    /// not start.
+    /// not start, or that it was stopped: Stop is looked for between the parts.
     fn set_up<'a>(
         &'a self,
         record: &mut RunRecord,
         copy: &CopyOf,
-    ) -> Result<Result<Going<'a>, String>, String> {
+    ) -> Result<Result<Going<'a>, NotReady>, String> {
         let home = &self.shared.home;
         let settings = record.settings.clone();
         let Some(agent) = self.shared.agents.agent(&settings.agent) else {
             return Ok(Err(format!(
                 "The agent {} is not in the agent list.",
                 settings.agent
-            )));
+            )
+            .into()));
         };
         let main = match newest_main(&settings, &self.project) {
             Ok(main) => main,
-            Err(why) => return Ok(Err(why)),
+            Err(why) => return Ok(Err(why.into())),
         };
         record.main_commit = Some(main.commit.clone());
         record.main_note = main.note.clone();
         record.save(home)?;
+        let stopped = || self.halt.why().is_some();
+        if stopped() {
+            return Ok(Err(STOPPED.to_string().into()));
+        }
         if let Err(why) = make_copy(copy) {
-            return Ok(Err(why));
+            return Ok(Err(why.into()));
+        }
+        let line = self.shared.line.state();
+        let going = line.running.iter().map(|r| (&r.project, r.run));
+        let waiting = line.carrying.iter().map(|c| (&c.project, c.run));
+        let open: Vec<u32> = going
+            .chain(waiting)
+            .filter(|(project, _)| **project == self.project)
+            .filter_map(|(_, run)| run)
+            .chain([record.number])
+            .collect();
+        if let Err(why) = ending::take_left_work_off(home, copy, &open) {
+            return Ok(Err(why.into()));
         }
         let on_main = match checks_on_main(home, copy, &settings, &main.commit) {
             Ok(on_main) => on_main,
-            Err(why) => return Ok(Err(why)),
+            Err(why) => return Ok(Err(why.into())),
         };
+        record.on_main = Some(on_main.clone());
+        if stopped() {
+            return Ok(Err(STOPPED.to_string().into()));
+        }
         // Repairs before the run: under the run, outside its time.
         let run_dir = record.dir(home);
         let entry = self.desk_entry(record.number);
         let ctx = self.context(&entry.id)?;
-        let repairer = self
-            .shared
-            .agents
-            .repair(&agent, settings.strengths.repair, &ctx, &run_dir);
+        let repairer = self.shared.agents.repair(
+            &agent,
+            settings.strengths.repair,
+            &ctx,
+            &run_dir,
+            self.halt.flag(),
+        );
+        let repairer = repairer.as_deref().map(StopsAtLimit::new);
         self.shared.agents.checkpoint("rebuild");
         let built = rebuild::rebuild(&Builder {
             home,
@@ -470,11 +583,17 @@ impl RunJob {
             project: &settings,
             main: main.commit.clone(),
             on_main: Some(on_main.clone()),
-            agent: repairer.as_deref(),
+            agent: repairer.as_ref().map(|r| r as &dyn RepairAgent),
             repair_limit: self.shared.timing.repair_limit,
         });
+        // No run was set aside for it: the setup goes again after the limit.
+        if let Some((said, until)) = repairer.as_ref().and_then(StopsAtLimit::limit) {
+            return Ok(Err(NotReady::AtLimit { said, until }));
+        }
         if let Err(why) = built {
-            return Ok(Err(format!("The XSI branch could not be made: {why}")));
+            return Ok(Err(
+                format!("The XSI branch could not be made: {why}").into()
+            ));
         }
         // The rebuild wrote its own part of the file: read the run again.
         if let Some(read) = RunRecord::load(home, &self.project, record.number)? {
@@ -483,11 +602,27 @@ impl RunJob {
                 record.rest.insert("stack".into(), stack);
             }
         }
+        if stopped() {
+            return Ok(Err(STOPPED.to_string().into()));
+        }
+        if let Err(why) = self
+            .shared
+            .agents
+            .test(&agent, &copy.path(), self.halt.flag())
+        {
+            return Ok(Err(why));
+        }
+        if stopped() {
+            return Ok(Err(STOPPED.to_string().into()));
+        }
         if let Err(why) = clean(copy, &record.number.to_string(), &settings.private_files) {
-            return Ok(Err(format!("The copy could not be cleaned: {why}")));
+            return Ok(Err(format!("The copy could not be cleaned: {why}").into()));
+        }
+        if stopped() {
+            return Ok(Err(STOPPED.to_string().into()));
         }
         if let Err(why) = run_setup(&copy.path(), &settings) {
-            return Ok(Err(why));
+            return Ok(Err(why.into()));
         }
         record.branch_at = git::text(&copy.path(), &["rev-parse", "HEAD"]).ok();
         record.save(home)?;
@@ -498,6 +633,7 @@ impl RunJob {
             agent,
             on_main,
             work: None,
+            outside_seen: None,
             _desk: entry,
         }))
     }
@@ -540,11 +676,12 @@ impl RunJob {
             return Ok(RunOutcome::Ended(ending));
         }
         let run_dir = record.dir(home);
-        if let Some(said) = agent_runner::end_left_over(&run_dir) {
-            record.notes.push(said);
-        }
+        record.notes.extend(agent_runner::end_left_over(&run_dir));
         let app = load_app(home).map_err(|e| e.to_string())?;
         let copy = CopyOf::new(home, &app, &self.project, &record.settings);
+        if let Some(why) = record.got_out.clone() {
+            return self.end(&mut record, Some(&copy), EndKind::BrokePartway, &why);
+        }
         // Cut off before its setup finished: the setup goes again.
         if record.branch_at.is_none() {
             return self.set_up_and_go(record, copy);
@@ -571,9 +708,13 @@ impl RunJob {
         }
         put_aside(&copy, &mut record, &run_dir)?;
         let main = record.main_commit.clone().unwrap_or_default();
-        let on_main = match checks_on_main(home, &copy, &record.settings, &main) {
-            Ok(on_main) => on_main,
-            Err(why) => return self.end(&mut record, Some(&copy), EndKind::BrokePartway, &why),
+        let on_main = match record.on_main.clone() {
+            Some(on_main) => on_main,
+            // A run set up by an earlier version.
+            None => match checks_on_main(home, &copy, &record.settings, &main) {
+                Ok(on_main) => on_main,
+                Err(why) => return self.end(&mut record, Some(&copy), EndKind::BrokePartway, &why),
+            },
         };
         record
             .notes
@@ -587,6 +728,7 @@ impl RunJob {
             agent,
             on_main,
             work: None,
+            outside_seen: None,
             _desk: entry,
         })
     }
@@ -678,6 +820,10 @@ impl RunJob {
         let home = &self.shared.home;
         let run_dir = going.record.dir(home);
         let id = ctx.run.clone();
+        // Also for a run that carries on after its build.
+        self.drive(going, step_agent, models, &id).open_desk();
+        // What the person did before the run, or while it waited, is theirs.
+        going.outside_seen = outside::note(&going.record.settings.folder).ok();
         loop {
             let work = ticker.look(self.now(), &run_dir);
             going.record.worked_secs = work.counted_secs;
@@ -698,7 +844,10 @@ impl RunJob {
             // From the idea, or the last finished step, to documented phases.
             let reached = {
                 let mut drive = self.drive(going, step_agent, models, &id);
-                drive.drive()?
+                let reached = drive.drive();
+                let seen = drive.outside_seen.take();
+                going.outside_seen = seen;
+                reached?
             };
             match reached {
                 Reached::Documented { .. } => {}
@@ -711,14 +860,7 @@ impl RunJob {
                 },
             }
             // The build, from the first phase not built yet.
-            let from = going
-                .record
-                .build
-                .phases
-                .iter()
-                .map(|p| p.phase)
-                .max()
-                .map_or(1, |n| n + 1);
+            let from = next_phase(&going.record);
             let path = going.copy.path();
             let base = going
                 .record
@@ -751,6 +893,7 @@ impl RunJob {
                 };
                 self.shared.agents.build(&mut run, from)
             };
+            self.compare_outside(going, step_agent, models, &id, Step::Build)?;
             if let Some(outcome) = self.got_out(going)? {
                 return Ok(outcome);
             }
@@ -805,16 +948,26 @@ impl RunJob {
             let on_main = going.on_main.clone();
             let failure = {
                 let mut drive = self.drive(going, step_agent, models, &id);
-                if !drive.record.done.contains(&Step::Checks) {
-                    drive.check_after_build(&on_main)?.err()
+                let step = if drive.record.done.contains(&Step::Checks) {
+                    Step::Finalize
+                } else {
+                    Step::Checks
+                };
+                let ended = if !drive.record.done.contains(&Step::Checks) {
+                    drive.check_after_build(&on_main).map(Result::err)
                 } else if !drive.record.done.contains(&Step::Finalize) {
-                    drive.finalize()?.err()
+                    drive.finalize().map(Result::err)
                 } else if drive.record.build.final_commit.is_none() {
                     self.shared.agents.checkpoint("last-commit");
-                    drive.last_commit()?.err()
+                    drive.last_commit().map(Result::err)
                 } else {
-                    None
-                }
+                    Ok(None)
+                };
+                // XSI's own checks ran in between, with no agent to compare after.
+                drive.compare_outside(step);
+                let seen = drive.outside_seen.take();
+                going.outside_seen = seen;
+                ended?
             };
             if let Some(failure) = failure {
                 match self.failed(going, failure)? {
@@ -849,8 +1002,25 @@ impl RunJob {
             desk: Some((&self.shared.desk, id.to_string())),
             step_limit: self.shared.timing.step_limit,
             challenge_limit: self.shared.timing.challenge_limit,
-            outside_seen: None,
+            outside_seen: going.outside_seen.take(),
         }
+    }
+
+    /// List what changed in the person's folder during `step`, which ran
+    /// without a [`Drive`] of its own.
+    fn compare_outside(
+        &self,
+        going: &mut Going,
+        agent: &Arc<dyn StepAgent>,
+        models: &Models,
+        id: &str,
+        step: Step,
+    ) -> Result<(), String> {
+        let mut drive = self.drive(going, agent, models, id);
+        drive.compare_outside(step);
+        let seen = drive.outside_seen.take();
+        going.outside_seen = seen;
+        going.record.save(&self.shared.home)
     }
 
     /// Whether something of the run is already on a server: if so, it stops
@@ -871,30 +1041,52 @@ impl RunJob {
             }
             GotOut::Out(lines) => {
                 let why = format!("{GOT_OUT_FIRST} {}", lines.join(" "));
-                self.halt.set(HaltWhy::GotOut(why));
-                self.halted(going).map(Some)
+                self.stop_got_out(going, why).map(Some)
             }
         }
+    }
+
+    /// Stop at once for work found on a server, the reason saved first.
+    fn stop_got_out(&self, going: &mut Going, why: String) -> Result<RunOutcome, String> {
+        going.record.got_out = Some(why.clone());
+        let _ = going.record.save(&self.shared.home);
+        self.halt.set(HaltWhy::GotOut(why));
+        self.halted(going)
     }
 
     /// The run was asked to stop: by the person, its time limit, or
     /// something that got out.
     fn halted(&self, going: &mut Going) -> Result<RunOutcome, String> {
+        let worked = going
+            .work
+            .as_ref()
+            .map(|work| work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs);
+        let Going { record, copy, .. } = going;
+        self.halted_at(record, copy, worked)
+    }
+
+    /// [`RunJob::halted`] from anywhere in the run, its setup included, which
+    /// has no work clock yet.
+    fn halted_at(
+        &self,
+        record: &mut RunRecord,
+        copy: &CopyOf,
+        worked: Option<f64>,
+    ) -> Result<RunOutcome, String> {
+        if let Some(secs) = worked {
+            record.worked_secs = secs;
+        }
         match self.halt.why() {
             Some(HaltWhy::TimeUp) | None => {
                 let why = format!(
                     "The run's time limit of {} hours ran out.",
-                    going.record.settings.limits.hours
+                    record.settings.limits.hours
                 );
-                self.finish(going, EndKind::BrokePartway, &why)
+                self.end(record, Some(copy), EndKind::BrokePartway, &why)
             }
-            Some(HaltWhy::GotOut(why)) => self.finish(going, EndKind::BrokePartway, &why),
+            Some(HaltWhy::GotOut(why)) => self.end(record, Some(copy), EndKind::BrokePartway, &why),
             Some(HaltWhy::Quit) => {
-                if let Some(work) = &going.work {
-                    going.record.worked_secs =
-                        work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs;
-                }
-                going.record.save(&self.shared.home)?;
+                record.save(&self.shared.home)?;
                 self.shared
                     .line
                     .wait_to_carry_on(&self.project, None, false)
@@ -904,14 +1096,10 @@ impl RunJob {
             Some(HaltWhy::Stop) => {
                 // The agent ended at once; the place goes, and the run waits
                 // for the answer.
-                going.record.notes.push("You pressed Stop.".into());
+                record.notes.push("You pressed Stop.".into());
                 // A new Stop asks its question again.
-                going.record.stop_answer = None;
-                if let Some(work) = &going.work {
-                    going.record.worked_secs =
-                        work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs;
-                }
-                going.record.save(&self.shared.home)?;
+                record.stop_answer = None;
+                record.save(&self.shared.home)?;
                 self.shared
                     .line
                     .wait_to_carry_on(&self.project, None, true)
@@ -921,6 +1109,25 @@ impl RunJob {
         }
     }
 
+    /// The agent is at its usage limit: the run gives up its place until then.
+    fn wait_for_limit(
+        &self,
+        agent: &str,
+        until: Option<DateTime<Utc>>,
+        said: &str,
+    ) -> Result<RunOutcome, String> {
+        let line = &self.shared.line;
+        line.limit_reached(agent, until, said)
+            .map_err(|e| e.to_string())?;
+        line.wait_to_carry_on(
+            &self.project,
+            until.map(|u| u + Span::minutes(AFTER_LIMIT_MINUTES)),
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(RunOutcome::Waiting)
+    }
+
     /// A failed try: again, a wait for the limit, or the end. `None` goes on
     /// with the next try.
     fn failed(&self, going: &mut Going, failure: Failure) -> Result<Option<RunOutcome>, String> {
@@ -928,7 +1135,11 @@ impl RunJob {
             return self.halted(going).map(Some);
         }
         let home = &self.shared.home;
-        let key = failure.step.word().to_string();
+        // Each phase of the build has its own tries, as each step has.
+        let key = match failure.step {
+            Step::Build => format!("build-phase-{}", next_phase(&going.record)),
+            step => step.word().to_string(),
+        };
         let tries = going.record.failures.get(&key).copied().unwrap_or(0) + 1;
         let next = next_try(failure.step, &failure.tried, tries, failure.strength);
         // A usage limit, or something that got out, is no failure of the step.
@@ -948,6 +1159,11 @@ impl RunJob {
                     strength,
                 });
                 let run_dir = going.record.dir(home);
+                // A commit the failed try left on the branch (an agent's own,
+                // which the guard may have refused) would fail every try after.
+                if failure.step == Step::Build {
+                    self.branch_back(&mut going.record, &going.copy)?;
+                }
                 put_aside(&going.copy, &mut going.record, &run_dir)?;
                 going.record.save(home)?;
                 Ok(None)
@@ -962,28 +1178,32 @@ impl RunJob {
                         work.lock().unwrap_or_else(|p| p.into_inner()).counted_secs;
                 }
                 going.record.save(home)?;
-                let line = &self.shared.line;
-                line.limit_reached(&agent, until, &said)
-                    .map_err(|e| e.to_string())?;
-                line.wait_to_carry_on(
-                    &self.project,
-                    until.map(|u| u + Span::minutes(AFTER_LIMIT_MINUTES)),
-                    false,
-                )
-                .map_err(|e| e.to_string())?;
-                Ok(Some(RunOutcome::Waiting))
+                self.wait_for_limit(&agent, until, &said).map(Some)
             }
             Next::Fail { ending, why } => self.finish(going, ending, &why).map(Some),
-            Next::StopNow { why } => {
-                self.halt
-                    .set(HaltWhy::GotOut(format!("{GOT_OUT_FIRST} {why}")));
-                self.halted(going).map(Some)
-            }
+            Next::StopNow { why } => self
+                .stop_got_out(going, format!("{GOT_OUT_FIRST} {why}"))
+                .map(Some),
         }
     }
 }
 
 /* ---------------------------------------------------------- the scheduler */
+
+/// The first phase the run has not built.
+fn next_phase(record: &RunRecord) -> u32 {
+    let built = |n: &u32| record.build.phases.iter().any(|p| p.phase == *n);
+    (1..).find(|n| !built(n)).unwrap_or(1)
+}
+
+/// See [`Scheduler::keep_busy`].
+struct KeptBusy<'a>(&'a Scheduler, String);
+
+impl Drop for KeptBusy<'_> {
+    fn drop(&mut self) {
+        self.0.busy().remove(&self.1);
+    }
+}
 
 /// A run going on its thread.
 struct Thread {
@@ -1007,6 +1227,10 @@ pub struct Scheduler {
     door_draining: AtomicBool,
     /// What each run that ended on its thread came to, newest last.
     pub finished: Mutex<Vec<(String, Result<RunOutcome, String>)>>,
+    /// Runs whose end could not be written, with why they ended.
+    not_ended: Mutex<BTreeMap<String, (Option<u32>, String)>>,
+    /// What the window is at work on now: each piece's project and start.
+    window_work: Mutex<BTreeMap<u64, (String, DateTime<Utc>)>>,
     /// The console home whose loop marks hold a project's turn back (the
     /// Plan2Code app's `loop_mark.rs`); `None` reads no marks.
     marks_home: Mutex<Option<PathBuf>>,
@@ -1068,9 +1292,11 @@ impl Scheduler {
             poke,
             poked: Mutex::new(poked),
             busy: Mutex::new(BTreeSet::new()),
+            window_work: Mutex::default(),
             draining: AtomicBool::new(false),
             door_draining: AtomicBool::new(false),
             finished: Mutex::new(Vec::new()),
+            not_ended: Mutex::default(),
             marks_home: Mutex::new(None),
             places: Mutex::new(BTreeMap::new()),
             skills_version: Mutex::new(None),
@@ -1114,7 +1340,7 @@ impl Scheduler {
     }
 
     /// What the door's `status` call tells: the run going that started
-    /// first, and whether XSI is waiting for it to quit.
+    /// first (else what the window is at work on), and whether XSI is waiting for it to quit.
     pub fn door_status(&self) -> ControlStatus {
         let line = self.shared.line.state();
         let run = line
@@ -1129,6 +1355,20 @@ impl Scheduler {
                     run.step.clone()
                 },
                 started: run.started,
+                window: false,
+            })
+            // An approval or a repair cut off halfway is as bad as a run cut
+            // off, so whoever wants to quit XSI hears of it the same way.
+            .or_else(|| {
+                self.window_work()
+                    .values()
+                    .next()
+                    .map(|(project, started)| RunStatus {
+                        project: project.clone(),
+                        step: WINDOW_STEP.to_string(),
+                        started: *started,
+                        window: true,
+                    })
             });
         ControlStatus {
             run,
@@ -1263,8 +1503,31 @@ impl Scheduler {
             thread.halt.set(HaltWhy::Quit);
         }
         let until = std::time::Instant::now() + limit;
-        while self.any_going() && std::time::Instant::now() < until {
+        while self.any_work() && std::time::Instant::now() < until {
             thread::sleep(Duration::from_millis(50));
+        }
+        self.settle_ended();
+    }
+
+    /// Whether a run is going, or something the person pressed in the window (an
+    /// approval, a repair, a test): Quit asks first, and an update waits.
+    pub fn any_work(&self) -> bool {
+        self.any_going() || !self.window_work().is_empty()
+    }
+
+    fn window_work(&self) -> MutexGuard<'_, BTreeMap<u64, (String, DateTime<Utc>)>> {
+        self.window_work.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The window works on `project` until this is dropped.
+    pub fn working(self: &Arc<Self>, project: &str) -> Working {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::SeqCst);
+        self.window_work()
+            .insert(id, (project.to_string(), Utc::now()));
+        Working {
+            scheduler: Arc::clone(self),
+            id,
         }
     }
 
@@ -1284,6 +1547,7 @@ impl Scheduler {
             return Err("XSI is already busy with this project. Wait for that to end.".into());
         }
         Ok(Hold {
+            _working: self.working(project),
             scheduler: Arc::clone(self),
             project: project.to_string(),
         })
@@ -1343,12 +1607,13 @@ impl Scheduler {
     /// with no known end, then the line's decision, each start on a thread.
     pub fn tick(&self) -> Result<(), String> {
         self.reap()?;
+        self.end_again();
         let home = &self.shared.home;
         let line = &self.shared.line;
         let app = load_app(home).map_err(|e| e.to_string())?;
         let (projects, _) = load_projects(home);
         line.look(&projects).map_err(|e| e.to_string())?;
-        self.cut_off()?;
+        self.cut_off();
         self.check_limits();
         // Runs already going go on; no new one starts on other versions, or
         // while an update is on its way.
@@ -1356,7 +1621,7 @@ impl Scheduler {
             return Ok(());
         }
         let waiting_runs = waiting_counts(home, &projects);
-        let usage = BTreeMap::new();
+        let usage = usage::last_known(home, self.now());
         let loops = self.loop_held(&projects);
         // Kept locked until the starts are made, so no hold slips in between.
         let held = self.busy();
@@ -1400,6 +1665,68 @@ impl Scheduler {
             .insert(project.to_string(), Thread { halt, handle });
     }
 
+    fn not_ended(&self) -> MutexGuard<'_, BTreeMap<String, (Option<u32>, String)>> {
+        self.not_ended.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// `project`'s copy for XSI itself until this is dropped; none while the
+    /// window has it.
+    fn keep_busy(&self, project: &str) -> Option<KeptBusy<'_>> {
+        self.busy()
+            .insert(project.to_string())
+            .then(|| KeptBusy(self, project.to_string()))
+    }
+
+    /// Try again to end the runs whose end could not be written (a full disk),
+    /// so none of them holds its place until XSI starts again.
+    fn end_again(&self) {
+        let left = self.not_ended().clone();
+        for (project, (number, why)) in left {
+            // Its next run writes this one's end first, before its rebuild.
+            if self.is_going(&project) {
+                continue;
+            }
+            // Not while the window works in the copy, and it waits for this.
+            let Some(_busy) = self.keep_busy(&project) else {
+                continue;
+            };
+            let state = self.shared.line.state();
+            let holds = state.running.iter().any(|r| r.project == project);
+            let another = state
+                .running
+                .iter()
+                .any(|r| r.project == project && r.run != number)
+                || state
+                    .carrying
+                    .iter()
+                    .any(|c| c.project == project && c.run != number);
+            let ended = number.is_some_and(|n| {
+                matches!(RunRecord::load(&self.shared.home, &project, n), Ok(Some(record)) if record.ending.is_some())
+            });
+            if another {
+                // The place is that run's now, so it is not freed here.
+                if ended {
+                    self.not_ended().remove(&project);
+                }
+                continue;
+            }
+            if ended && !holds {
+                self.not_ended().remove(&project);
+                continue;
+            }
+            match self.end_waiting(&project, number, EndKind::BrokePartway, &why, None) {
+                Ok(()) => {
+                    self.not_ended().remove(&project);
+                }
+                // The place goes all the same, so the other projects go on.
+                Err(_) if holds => {
+                    let _ = self.shared.line.run_ended(&project);
+                }
+                Err(_) => {}
+            }
+        }
+    }
+
     /// Join the threads that ended. One that died (a crash) leaves its run
     /// waiting to carry on, as a restart would.
     fn reap(&self) -> Result<(), String> {
@@ -1424,8 +1751,28 @@ impl Scheduler {
                 plan2code_app_lib::log::line(&format!("XSI: {project}: {why}"));
                 // XSI's own trouble ends the run, so it never holds its place.
                 let state = self.shared.line.state();
-                if state.running.iter().any(|r| r.project == project) {
-                    self.end_waiting(&project, None, EndKind::BrokePartway, why, None)?;
+                // Work already on a server is no finished run, whatever error
+                // kept its end from being written.
+                let why = match thread.halt.why() {
+                    Some(HaltWhy::GotOut(got_out)) => got_out,
+                    _ => why.clone(),
+                };
+                if let Some(running) = state.running.iter().find(|r| r.project == project) {
+                    // Not even its end could be written: the place is freed
+                    // all the same, so the other projects go on.
+                    if let Err(e) =
+                        self.end_waiting(&project, None, EndKind::BrokePartway, &why, None)
+                    {
+                        plan2code_app_lib::log::line(&format!(
+                            "XSI: {project}: its run could not be ended: {e}"
+                        ));
+                        if let Err(e) = self.shared.line.run_ended(&project) {
+                            plan2code_app_lib::log::line(&format!(
+                                "XSI: {project}: its place could not be freed, tried again at the next look: {e}"
+                            ));
+                        }
+                        self.not_ended().insert(project.clone(), (running.run, why));
+                    }
                 }
             }
             self.finished
@@ -1433,7 +1780,23 @@ impl Scheduler {
                 .unwrap_or_else(|p| p.into_inner())
                 .push((project, outcome));
         }
+        // Answers to Stop given before the run had stopped, some of them
+        // before XSI last quit. One that fails is tried again at the next look.
+        for carry in self.shared.line.state().carrying {
+            if let Some(answer) = carry.answer {
+                if let Err(e) = self.give_answer(&carry.project, answer) {
+                    plan2code_app_lib::log::line(&format!("XSI: {}: {e}", carry.project));
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Act on every run that ended, before XSI quits.
+    pub fn settle_ended(&self) {
+        if let Err(why) = self.reap() {
+            plan2code_app_lib::log::line(&format!("XSI: {why}"));
+        }
     }
 
     /// End a run that is not on a thread: one that waits.
@@ -1488,7 +1851,7 @@ impl Scheduler {
 
     /// Runs that waited 24 hours in all end: Cut off, or after a Stop,
     /// Stopped by you as Not now. Time in line does not count.
-    fn cut_off(&self) -> Result<(), String> {
+    fn cut_off(&self) {
         let now = self.now();
         let state = self.shared.line.state();
         for carry in state.carrying {
@@ -1496,14 +1859,14 @@ impl Scheduler {
             {
                 continue;
             }
-            if carry.on_request {
+            let ended = if carry.on_request {
                 self.end_waiting(
                     &carry.project,
                     carry.run,
                     EndKind::StoppedByYou,
                     "Stopped and not carried on within 24 hours, so it counts as Not now.",
                     Some(StopAnswer::NotNow),
-                )?;
+                )
             } else {
                 self.end_waiting(
                     &carry.project,
@@ -1511,10 +1874,16 @@ impl Scheduler {
                     EndKind::CutOff,
                     "It waited 24 hours in all to carry on.",
                     None,
-                )?;
+                )
+            };
+            // Tried again at the next look; the other projects go on.
+            if let Err(e) = ended {
+                plan2code_app_lib::log::line(&format!(
+                    "XSI: {}: its run could not be ended: {e}",
+                    carry.project
+                ));
             }
         }
-        Ok(())
     }
 
     /// The small check of each agent at its limit with no known end, every
@@ -1550,6 +1919,13 @@ impl Scheduler {
     pub fn stop(&self, project: &str) -> Result<bool, String> {
         if let Some(thread) = self.threads().get(project) {
             thread.halt.set(HaltWhy::Stop);
+            // Saved too: XSI may quit before the run has stopped.
+            if thread.halt.why() == Some(HaltWhy::Stop) {
+                self.shared
+                    .line
+                    .note_stop(project, None)
+                    .map_err(|e| e.to_string())?;
+            }
             return Ok(true);
         }
         self.shared
@@ -1571,10 +1947,26 @@ impl Scheduler {
         let answer = answer.unwrap_or(StopAnswer::NotNow);
         // The question opens as soon as Stop is pressed, and the run is only
         // noted as waiting once its agent has ended.
-        let until = std::time::Instant::now() + STOP_LIMIT;
+        let until = std::time::Instant::now() + self.shared.timing.stop_limit;
         while self.is_stopping(project) && std::time::Instant::now() < until {
             thread::sleep(Duration::from_millis(50));
         }
+        // Its checks or its setup command still go: the answer is saved with
+        // the run and given once it has stopped (see `reap`).
+        if self.is_stopping(project)
+            && self
+                .shared
+                .line
+                .note_stop(project, Some(answer))
+                .map_err(|e| e.to_string())?
+        {
+            return Ok(());
+        }
+        self.give_answer(project, answer)
+    }
+
+    /// The answer for a run that has stopped.
+    fn give_answer(&self, project: &str, answer: StopAnswer) -> Result<(), String> {
         let state = self.shared.line.state();
         let Some(carry) = state.carrying.iter().find(|c| c.project == project) else {
             return Err(format!("No stopped run of {project} waits for an answer."));
@@ -1587,7 +1979,10 @@ impl Scheduler {
                         record.save(&self.shared.home)?;
                     }
                 }
-                Ok(())
+                self.shared
+                    .line
+                    .answer_given(project)
+                    .map_err(|e| e.to_string())
             }
             StopAnswer::WrongIdea | StopAnswer::NotNow => self.end_waiting(
                 project,
@@ -1617,7 +2012,7 @@ impl Scheduler {
         let home = &self.shared.home;
         let app = load_app(home).map_err(|e| e.to_string())?;
         let (projects, _) = load_projects(home);
-        let usage = BTreeMap::new();
+        let usage = usage::last_known(home, self.now());
         let waiting = waiting_counts(home, &projects);
         let loops = self.loop_held(&projects);
         let held = self.busy().clone();
@@ -1657,6 +2052,7 @@ pub fn answer_busy(scheduler: &Arc<Scheduler>) {
 
 /// A project the window is using; see [`Scheduler::hold`].
 pub struct Hold {
+    _working: Working,
     scheduler: Arc<Scheduler>,
     project: String,
 }
@@ -1667,6 +2063,22 @@ impl Drop for Hold {
         self.scheduler.poke();
     }
 }
+
+/// Something the person pressed in the window is at work; see
+/// [`Scheduler::working`].
+pub struct Working {
+    scheduler: Arc<Scheduler>,
+    id: u64,
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        self.scheduler.window_work().remove(&self.id);
+    }
+}
+
+/// The step the door tells while no run is going and the window is at work.
+const WINDOW_STEP: &str = "something you asked for in its window";
 
 /// Runs waiting for the person's approval, by project.
 fn waiting_counts(

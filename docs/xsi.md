@@ -15,6 +15,7 @@ result for you to judge. You approve the good runs and reject the rest.
 - [The line and the limits](#the-line-and-the-limits)
 - [What the endings mean](#what-the-endings-mean)
 - [Where everything is kept](#where-everything-is-kept)
+- [Known limits](#known-limits)
 - [When you get stuck](#when-you-get-stuck)
 
 ## What XSI is, and is not
@@ -59,8 +60,8 @@ This is the warning you tick **I understand** under. Read it before you add a pr
   **Agents & models** settings. XSI shows whether an agent was **Tried on whole runs** or **Not
   tried on whole runs yet**; Claude Code and Devin are the ones that say they were.
 - **The computer on and awake** at the times you schedule.
-- **A project that is a git repository** with at least one commit, no submodules, and no branch of
-  your own named `XSI` (in any spelling). You add the top folder of the repository.
+- **A project that is a git repository** with at least one commit, no submodules, no sparse
+  checkout, and no branch of your own named `XSI` (in any spelling). You add the top folder of the repository.
 - **A supported system:** Windows (x64), macOS (Apple silicon or Intel) or Linux (x64). On Linux,
   like the desktop app, XSI needs WebKitGTK 4.1, and its icon needs the AppIndicator library (on
   Debian and Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libayatana-appindicator3-1`).
@@ -94,7 +95,8 @@ menu. To open it later, use its icon, or run the program:
 **Closing the window does not stop XSI.** It only hides the window. On Windows and macOS, click the
 icon to bring it back; on Linux, use the icon's menu, **Open XSI**. Starting the program a second
 time also shows the window. To stop XSI, choose **Quit** in the icon's menu. With a run going it asks:
-**Quit when the run is done**, **Quit now and carry on later**, or **Cancel**.
+**Quit when the run is done**, **Quit now and carry on later**, or **Cancel**. It asks too while it is
+still working on something you pressed, such as an approval or **Try again**.
 
 The first time you save a schedule, XSI asks **Start with your computer?** The box
 **Start XSI when I sign in** is already ticked there. Schedules only run while XSI is running. You
@@ -112,7 +114,8 @@ A new project is off until you turn it on. Every change on these pages is saved 
   server, XSI uses the newer of the server's copy and yours. It downloads it without touching your
   branches.
 - **Agent:** pick one. XSI then runs a short test in its copy (up to three minutes): the agent must
-  start with no question in the way, write a file and report back. **Test again** repeats it. If the
+  start with no question in the way, write a file and report back. **Test again** repeats it. XSI
+  repeats it by itself before a run when the agent has changed. If the
   agent cannot be started without your connected services, XSI warns you, and you must tick
   **I accept this for this agent**.
 - **Strengths per step** (folded away): Thrifty, Balanced or Best for each step. The defaults are fine.
@@ -210,7 +213,8 @@ To try the change yourself, approve it and check out the new branch. Nothing is 
 ### Approve
 
 1. Press **Approve**. Tick **Also approve run N** to put more runs on the same branch. If a run needs
-   an earlier one, the dialog says so: tick that one too.
+   an earlier one, the dialog says so: tick that one too. That can be a run you approved already that
+   is not in main yet.
 2. XSI asks the agent what kind of change it is and suggests a version and changelog lines. This can
    take a while. Change the **Branch** name (it must start with `xsi-`) or type **Another version**
    if you like.
@@ -225,7 +229,8 @@ counts too), XSI sees it at a later run and drops it from the branch.
 
 ### Reject
 
-Press **Reject** and pick a reason:
+Press **Reject** and pick a reason. You can also reject a run after approving it, until it is in main:
+open the project and press **Approved run N**. The branch you approved it onto stays as it is.
 
 | Button | What happens to the idea |
 | --- | --- |
@@ -276,8 +281,9 @@ The row of a waiting project says why it waits.
 
 The project's row says the agent is at its usage limit, when it is expected back, and what it said. The run
 gives up its place and carries on by itself from its last finished step, 2 minutes after the limit
-ends. With no known end, XSI checks every 3 hours. A limit never counts as a failed try. A run that
-has waited 24 hours in all ends as **Cut off**. **Run now** is refused while the agent is at its
+ends. With no known end, XSI checks every 3 hours. A limit never counts as a failed try, also when it
+comes while the run is being set up. **Test again** at the limit keeps the earlier result. A run that
+has waited 24 hours in all ends as **Cut off**; time asleep after the limit ended does not count. **Run now** is refused while the agent is at its
 limit.
 
 ## What the endings mean
@@ -302,7 +308,8 @@ starting with "XSI stopped this run at once: something from it is already on a s
 server.
 
 The **Log** page also has **Leftovers** (**Move to my ideas**, **Delete**), **Delete entry** (XSI may
-then try that idea again) and **Save as a file** (`XSI-LOG.md`, in a folder you pick).
+then try that idea again) and **Save as a file** (`XSI-LOG-<project>.md`, in a folder you
+pick; a file already there is kept).
 
 ## Where everything is kept
 
@@ -328,16 +335,29 @@ In your own project, XSI adds only the `XSI` branch, git's record of the copy, h
 you approve (named `xsi-...`). It writes files into your folder only when you press
 **Copy to my project**.
 
+## Known limits
+
+- **Forks:** **Push it** goes to the repository your main branch follows. When you work on a fork, that
+  can be the original one, not yours.
+- **A new agent:** an agent you install while XSI is running is found after you quit XSI and open it
+  again.
+- **Failing checks on main:** when main's checks fail, XSI looks at main again after an hour at the
+  earliest, unless main or the project's commands change.
+- **Usage limits with no known end:** time asleep then counts toward the 24 hours a run may wait.
+- **Refused ideas:** an idea you refused can come back if the agent words it differently.
+- **macOS and Linux:** XSI has not been checked by hand on them yet.
+
 ## When you get stuck
 
 ### An unsigned app
 
 XSI is not code-signed, so your system may warn about it. **None of what follows has been checked
-from a release yet.** It is what each system is expected to show.
+from a release yet.** The first start on Windows is what a trial build showed; the rest is what each
+system is expected to show.
 
 | System | When it first starts | At sign-in |
 | --- | --- | --- |
-| Windows | SmartScreen may show "Windows protected your PC". Press **More info**, then **Run anyway** | XSI is expected to appear in Task Manager's Startup apps and to start with no window |
+| Windows | A copy marked as downloaded showed "Open File - Security Warning" with an unknown publisher. Press **Run**. SmartScreen may show "Windows protected your PC" instead: press **More info**, then **Run anyway** | XSI is expected to appear in Task Manager's Startup apps and to start with no window |
 | macOS | It may be stopped. Open **System Settings**, **Privacy & Security**, and press **Open Anyway** | macOS may say that a background or login item was added; check **Login Items** if XSI does not start |
 | Linux | Nothing to allow | XSI is expected to start from your session's autostart with no window |
 
@@ -388,17 +408,29 @@ works only while no run is going. Use this button rather than moving the folders
 ### A copy that looks broken
 
 Open the project's **Project settings** and press **Rebuild the copy**. Unfinished work is saved
-first.
+first. When XSI says the files cannot be saved, it deletes nothing: move out what you want to keep,
+delete the folder, then try again.
+
+### A damaged file
+
+When a project's settings or a run's file cannot be read, XSI sets it aside and says so at the top of
+the window until you repair the file and rename it back. A run's file you may also delete, to go on
+without that run; until then XSI does not rebuild that project's branch. Do not delete only a
+project's settings file: XSI's copy of the project would stay behind and hold the `XSI` branch. If the
+file cannot be repaired, delete both it and the project's folder in XSI's copies folder, then add the
+project again. Unfinished work in that folder is lost, and runs waiting for you leave XSI.
 
 ### Removing XSI
 
 - **One project:** **Project settings**, **Remove this project**. XSI's copy goes and no branch is
-  touched. XSI then asks whether to delete its saved specs and log. A run that is going must be
-  stopped first.
+  touched. Runs still waiting for you leave XSI for good, also when you add the project again; the
+  dialog names them, and their commits are kept under `refs/xsi/`. XSI then asks whether to delete its
+  saved specs and log. A run that is going must be stopped first.
 - **XSI only:** run the installer, choose **A** (Advanced), then **R** (REMOVE XSI). If a run is
   going, it asks before stopping it. Unfinished work is saved, the copies and the start at sign-in are
   removed, and your branches stay. It then asks whether to delete XSI's settings, logs and kept work
-  too (default No).
+  too (default No). If a project's folder is away (an unplugged drive), XSI is not removed while its
+  copy still holds files: bring the folder back and try again.
 - **All of Plan2Code:** `plan2code uninstall` removes XSI with the rest.
 
 The `XSI` branch and `refs/xsi/` stay in your project. Delete the branch yourself once you no longer

@@ -10,6 +10,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::Clock;
+use crate::run::ending::StopAnswer;
 use crate::schedule::due_turns;
 use crate::settings::{AppSettings, ProjectSettings};
 use crate::store::{read_json, write_json, StoreError, Stored};
@@ -55,6 +56,16 @@ pub struct Running {
     pub agent: String,
     pub step: String,
     pub started: DateTime<Utc>,
+    /// What it waited before, since the 24 hours are for the whole run.
+    #[serde(default)]
+    pub waited_seconds: i64,
+    /// The person pressed Stop and the run is still on its way there: it waits
+    /// to be asked, also when XSI ends first.
+    #[serde(default)]
+    pub stopped: bool,
+    /// Their answer, when it came before the run had stopped.
+    #[serde(default)]
+    pub answer: Option<StopAnswer>,
 }
 
 /// A run in the middle of its work that gave up its place.
@@ -78,12 +89,19 @@ pub struct Carrying {
     /// Time in line from earlier stretches, before something held it again.
     #[serde(default)]
     pub in_line_seconds: i64,
+    /// What the run waited the times before, in seconds.
+    #[serde(default)]
+    pub waited_seconds: i64,
+    /// An answer to Stop that still has to be acted on.
+    #[serde(default)]
+    pub answer: Option<StopAnswer>,
 }
 
 impl Carrying {
-    /// The waiting that counts toward the run's limit.
+    /// The waiting that counts toward the run's limit, all of it.
     pub fn waited(&self, now: DateTime<Utc>) -> Duration {
         self.ready_since.unwrap_or(now) - self.since - Duration::seconds(self.in_line_seconds)
+            + Duration::seconds(self.waited_seconds)
     }
 }
 
@@ -217,6 +235,12 @@ impl LineState {
 
     /// Drop what ran out: ended limits, and mark the runs that can go on.
     fn settle(&mut self, now: DateTime<Utc>) {
+        let last_look = self.last_look;
+        let ended: Vec<(String, DateTime<Utc>)> = self
+            .limits
+            .iter()
+            .filter_map(|limit| Some((limit.agent.clone(), limit.until.filter(|u| *u <= now)?)))
+            .collect();
         self.limits
             .retain(|limit| limit.until.is_none_or(|until| until > now));
         for carry in &mut self.carrying {
@@ -224,7 +248,24 @@ impl LineState {
                 && carry.until.is_none_or(|until| until <= now)
                 && !self.limits.iter().any(|limit| limit.agent == carry.agent);
             match carry.ready_since {
-                None if ready => carry.ready_since = Some(now),
+                // A computer asleep, or XSI closed, may see the end of a limit
+                // days late: the wait ends when the limit did, though never
+                // before the last look, which found the run still held.
+                None if ready => {
+                    let known = ended
+                        .iter()
+                        .filter(|(agent, _)| *agent == carry.agent)
+                        .map(|(_, until)| *until)
+                        .chain(carry.until)
+                        .max()
+                        .filter(|_| !carry.on_request);
+                    carry.ready_since = Some(known.map_or(now, |until| {
+                        until
+                            .max(carry.since)
+                            .max(last_look.unwrap_or(until))
+                            .min(now)
+                    }));
+                }
                 Some(since) if !ready => {
                     carry.in_line_seconds += (now - since).num_seconds();
                     carry.ready_since = None;
@@ -638,12 +679,16 @@ pub fn apply(state: &mut LineState, decision: &Decision, settings: Settings, now
                     continue;
                 };
                 let carry = state.carrying.remove(i);
+                let waited_seconds = carry.waited(now).num_seconds();
                 Running {
                     project: carry.project,
                     run: carry.run,
                     agent: carry.agent,
                     step: carry.step,
                     started: carry.started,
+                    waited_seconds,
+                    stopped: false,
+                    answer: None,
                 }
             }
             kind => {
@@ -664,6 +709,9 @@ pub fn apply(state: &mut LineState, decision: &Decision, settings: Settings, now
                         .unwrap_or_default(),
                     step: String::new(),
                     started: now,
+                    waited_seconds: 0,
+                    stopped: false,
+                    answer: None,
                 }
             }
         };
@@ -800,10 +848,12 @@ impl LineBook {
                     started: run.started,
                     since: now,
                     until: None,
-                    on_request: false,
+                    on_request: run.stopped,
                     asked: false,
                     ready_since: None,
                     in_line_seconds: 0,
+                    waited_seconds: run.waited_seconds,
+                    answer: run.answer,
                 });
             }
             state.settle(now);
@@ -1007,12 +1057,38 @@ impl LineBook {
                 started: run.started,
                 since: now,
                 until,
-                on_request,
+                on_request: on_request || run.stopped,
                 asked: false,
                 ready_since: None,
                 in_line_seconds: 0,
+                waited_seconds: run.waited_seconds,
+                answer: run.answer,
             });
             state.settle(now);
+        })
+    }
+
+    /// Stop, or its answer, on a run that still goes. False when none of the
+    /// project does: it has stopped, or ended, in the meantime.
+    pub fn note_stop(&self, project: &str, answer: Option<StopAnswer>) -> Result<bool, StoreError> {
+        self.change(
+            |state| match state.running.iter_mut().find(|r| r.project == project) {
+                Some(run) => {
+                    run.stopped = true;
+                    run.answer = answer.or(run.answer);
+                    true
+                }
+                None => false,
+            },
+        )
+    }
+
+    /// The saved answer to Stop was acted on.
+    pub fn answer_given(&self, project: &str) -> Result<(), StoreError> {
+        self.change(|state| {
+            if let Some(carry) = state.carrying.iter_mut().find(|c| c.project == project) {
+                carry.answer = None;
+            }
         })
     }
 

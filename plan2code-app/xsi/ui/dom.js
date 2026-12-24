@@ -2,7 +2,7 @@
 // without losing what is being typed. Handlers are element properties (not
 // listeners), so morph() can carry them over to the element it keeps: a
 // handler reads its element from the event, never from a variable.
-const HANDLERS = ['onclick', 'oninput', 'onchange', 'onkeydown', 'ontoggle'];
+const HANDLERS = ['onclick', 'oninput', 'onchange', 'onblur', 'onkeydown', 'ontoggle'];
 const PROPERTIES = new Set(['value', 'checked', 'disabled', ...HANDLERS]);
 
 export function h(tag, props = {}, ...children) {

@@ -476,6 +476,7 @@ export function strengthField(s, redo) {
   const suggest = el("button", "btn loop-strength-suggest", "Suggest for me");
   suggest.type = "button";
   suggest.id = "loop-strength-suggest";
+  suggest.dataset.keepFocus = "true"; // a redraw keeps its focus, as a field's (withFocus)
   suggest.title = "The agent reads each phase and picks a strength for it";
   suggest.disabled = busy || page.pendingResult || page.gone || !s.facts.phasesLeft.length;
   suggest.addEventListener("click", () => askForSuggestion(s, words));
@@ -485,7 +486,8 @@ export function strengthField(s, redo) {
     // Only when nothing else took focus meanwhile: the busy redraw dropped it on the body.
     requestAnimationFrame(() => {
       const a = document.activeElement;
-      if (suggest.isConnected && (!a || a === document.body)) suggest.focus();
+      // Looked up now: another draw since then replaced this one's button.
+      if (!a || a === document.body) document.getElementById(suggest.id)?.focus();
     });
   }
   box.appendChild(all);

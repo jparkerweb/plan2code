@@ -383,6 +383,32 @@ fn main_moving_in_a_file_a_run_also_changes_moves_the_run_as_one_commit() {
 }
 
 #[test]
+fn a_rebuild_saves_only_work_that_really_was_unfinished() {
+    let w = Project::new("unfinished");
+    w.run(1, &[&[("b.txt", "bee one\n")]]);
+    w.on_main(&[("other.txt", "new\n")], "Main moves");
+    rebuild::rebuild(&w.builder(None)).unwrap();
+    let saved = || {
+        w.repo
+            .git(&["for-each-ref", "--format=%(refname)", "refs/xsi/"])
+            .lines()
+            .filter(|name| name.contains("/unfinished/"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(saved(), Vec::<String>::new(), "the copy was clean");
+    write(&w.copy.path(), "half.txt", "half\n");
+    w.on_main(&[("other.txt", "newer\n")], "Main moves again");
+    rebuild::rebuild(&w.builder(None)).unwrap();
+    let kept = saved();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let files = w
+        .repo
+        .git(&["diff", "--name-only", &format!("{0}^..{0}", kept[0])]);
+    assert_eq!(files, "half.txt");
+}
+
+#[test]
 fn a_run_taken_out_of_the_middle_leaves_the_others_and_keeps_its_commits() {
     let p = Project::new("middle");
     p.run(1, &[&[("c.txt", "sea\n")]]);
@@ -640,7 +666,15 @@ fn a_repair_that_works_is_one_commit_marked_changed_with_what_was_dropped() {
 
 #[test]
 fn a_repair_that_leaves_a_marker_moves_head_or_runs_out_of_time_sets_the_run_aside() {
+    // The guard looks before XSI commits what the agent left.
+    let forbidden: Script = Box::new(|job, _| {
+        agent_writes(job, "a.txt", "fixed\n");
+        agent_writes(job, "secret/key.txt", "mine\n");
+        agent_writes(job, "specs/_xsi/repair.json", GOOD_REPORT);
+        say(job, "SIGNAL done repaired");
+    });
     let cases: Vec<(&str, Script, &str)> = vec![
+        ("off limits", forbidden, "off-limits"),
         (
             "marker",
             repairs_to("one\n<<<<<<< ours\ntwo\n", GOOD_REPORT),
@@ -667,7 +701,8 @@ fn a_repair_that_leaves_a_marker_moves_head_or_runs_out_of_time_sets_the_run_asi
         ),
     ];
     for (tag, script, why) in cases {
-        let p = Project::new(&format!("aside {tag}"));
+        let mut p = Project::new(&format!("aside {tag}"));
+        p.settings.off_limits_files = vec!["secret/".into()];
         p.run(1, &[&[("a.txt", &a_with(1, "TWO"))]]);
         let r2 = p.run(2, &[&[("d.txt", "dee\n")]]);
         p.on_main(&[("a.txt", &a_with(1, "two from main"))], "Main moves on");
@@ -900,6 +935,53 @@ fn checks_count_only_new_failures_that_fail_again() {
 }
 
 #[test]
+fn a_repeat_that_did_not_run_through_proves_nothing_flaky() {
+    let p = Project::new("repeat");
+    let path = p.copy.path();
+    let out = p.home.join("repeat.txt");
+    let round = p.home.join("round");
+    // Each round prints the next of `says`, the last one again after that.
+    let judge = |says: &[&str]| {
+        let _ = std::fs::remove_file(&round);
+        write(
+            &path,
+            "rounds.cjs",
+            &format!(
+                "const fs = require('fs');\nconst f = {round:?};\nconst n = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) : 0;\nfs.writeFileSync(f, String(n + 1));\nconst says = {says:?};\nconst say = says[Math.min(n, says.length - 1)];\nconsole.log(say);\nprocess.exit(say === 'ok' ? 0 : 1);\n"
+            ),
+        );
+        let mut project = p.settings.clone();
+        project.check_command = "node rounds.cjs".into();
+        project.single_check_command.clear();
+        let result = run_checks(&path, &project, &out);
+        let on_main = CheckResult {
+            built: true,
+            failures: vec!["old".into()],
+            ..CheckResult::default()
+        };
+        let found = new_failures(&path, &project, &result, &on_main, &out);
+        (found.counted.join(","), found.flaky.join(","))
+    };
+    let broken = "error[E0425]: cannot find value\nerror: could not compile `proj`";
+    let pair = |counted: &str, flaky: &str| (counted.to_string(), flaky.to_string());
+    // The ordinary ones first.
+    assert_eq!(judge(&["not ok 1 - late", "ok"]), pair("", "late"));
+    assert_eq!(judge(&["not ok 1 - late"]), pair("late", ""));
+    // The repeat did not build: it does not show that the check passes.
+    assert_eq!(judge(&["not ok 1 - late", broken]), pair("late", ""));
+    // The first round did not build, and the repeat finds a new failure.
+    let first = plan2code_xsi_lib::checks::NOT_BUILT;
+    assert_eq!(
+        judge(&[broken, "not ok 1 - late\nnot ok 2 - old"]),
+        pair("late", first)
+    );
+    assert_eq!(
+        judge(&[broken, "not ok 1 - late", "ok"]),
+        pair("", &format!("{first},late"))
+    );
+}
+
+#[test]
 fn the_short_lived_copies_leave_the_persons_other_worktrees_alone() {
     let p = Project::new("other worktrees");
     // The person's own worktree on a drive that is unplugged right now.
@@ -1009,6 +1091,53 @@ fn main_that_does_not_build_cannot_start() {
 }
 
 #[test]
+fn a_corrected_setup_is_seen_at_once_on_main_and_in_the_copy() {
+    let mut p = Project::new("setup corrected");
+    p.repo.write(".gitignore", "node_modules/\n.env\n");
+    p.on_main(&[("rules.txt", "reads env|.env|KEY\n")], "Checks");
+    git(&p.copy.path(), &["reset", "-q", "--hard", &p.main()]);
+    p.repo.git(&["update-ref", "refs/heads/XSI", &p.main()]);
+    p.run(1, &[&[("d.txt", "dee\n")]]);
+    let look = |p: &Project| checks_on_main(&p.home, &p.copy, &p.settings, &p.main()).unwrap();
+    assert_eq!(look(&p).failures, ["reads env"]);
+    // The person adds the private file: main and the command stay the same.
+    p.repo.write(".env", "KEY=1\n");
+    p.settings.private_files = vec![".env".into()];
+    assert!(look(&p).passed(), "main was looked at again");
+    // The copy has no such file yet; a run coming back is checked as main was.
+    take_off(&p.home, &p.copy, 1, Place::Aside, "It clashed").unwrap();
+    p.on_main(&[("c.txt", "sea\n")], "Main moves on");
+    let mut b = p.builder(None);
+    b.on_main = Some(look(&p));
+    rebuild::rebuild(&b).unwrap();
+    assert_eq!(p.place(1), Place::OnStack);
+    // An old one in the copy is replaced.
+    take_off(&p.home, &p.copy, 1, Place::Aside, "It clashed").unwrap();
+    write(&p.copy.path(), ".env", "OLD\n");
+    p.on_main(&[("c.txt", "sea again\n")], "Main moves again");
+    let mut b = p.builder(None);
+    b.on_main = Some(look(&p));
+    rebuild::rebuild(&b).unwrap();
+    assert_eq!(p.place(1), Place::OnStack);
+}
+
+#[test]
+fn main_that_did_not_build_is_tried_again() {
+    let p = Project::new("built later");
+    let there = p.home.join("server is up");
+    let mut settings = p.settings.clone();
+    settings.check_command = format!(
+        "node -e \"if (!require('fs').existsSync('{}')) {{ console.log('error: could not compile'); process.exit(1) }}\"",
+        there.to_string_lossy().replace('\\', "/")
+    );
+    checks_on_main(&p.home, &p.copy, &settings, &p.main()).unwrap_err();
+    std::fs::write(&there, "").unwrap();
+    assert!(checks_on_main(&p.home, &p.copy, &settings, &p.main())
+        .unwrap()
+        .passed());
+}
+
+#[test]
 fn a_repair_that_brings_in_a_new_failure_is_set_aside() {
     let p = Project::new("repair fails checks");
     p.on_main(&[("rules.txt", "has bee|b.txt|bee\n")], "Checks");
@@ -1093,6 +1222,98 @@ fn a_thrown_away_repair_keeps_its_old_commits_and_answer_so_try_again_repairs_it
     );
 }
 
+/// An agent that is always at its usage limit.
+struct AtItsLimit;
+
+impl RepairAgent for AtItsLimit {
+    fn signals(&self) -> (String, String) {
+        ("done".into(), "failed".into())
+    }
+    fn run(&self, _: &Path, _: &str, _: Duration) -> Outcome {
+        Outcome::AtLimit {
+            message: "You've hit your limit".into(),
+            until: None,
+        }
+    }
+}
+
+#[test]
+fn a_repair_at_its_usage_limit_sets_no_run_aside() {
+    let p = Project::new("repair limit");
+    let commits = p.run(1, &[&[("a.txt", &a_with(1, "TWO"))]]);
+    p.on_main(&[("a.txt", &a_with(1, "two from main"))], "Main moves on");
+    let before = p.xsi();
+    let agent = plan2code_xsi_lib::repair::StopsAtLimit::new(&AtItsLimit);
+    rebuild::rebuild(&p.builder(Some(&agent))).unwrap_err();
+    assert_eq!(agent.limit().unwrap().0, "You've hit your limit");
+    assert_eq!(p.place(1), Place::OnStack);
+    assert_eq!(p.xsi(), before, "the branch stays");
+    let run = &load_runs(&p.home, "proj").unwrap()[&1];
+    assert_eq!(run.stack.head, commits.head);
+
+    // Try again at a limit: set aside as it was.
+    let mut run = run.clone();
+    run.stack.place = Place::Aside;
+    run.stack.aside_reason = Some("It clashed.".into());
+    rebuild::save_run(&p.home, "proj", 1, &run).unwrap();
+    let agent = plan2code_xsi_lib::repair::StopsAtLimit::new(&AtItsLimit);
+    try_again(&p.builder(Some(&agent)), 1).unwrap_err();
+    let after = &load_runs(&p.home, "proj").unwrap()[&1];
+    assert_eq!(after.stack.place, Place::Aside);
+    assert_eq!(after.stack.aside_reason.as_deref(), Some("It clashed."));
+
+    // Also a run approved before it was set aside.
+    let mut run = after.clone();
+    run.stack.approved = true;
+    run.stack.place = Place::OnStack;
+    rebuild::save_run(&p.home, "proj", 1, &run).unwrap();
+    let asked = rebuild::rebuild(&p.builder(Some(&AtItsLimit))).unwrap();
+    assert_eq!(asked.asks, [1], "is it in main?");
+    answer_in_main(&p.home, &p.copy, 1, false).unwrap();
+    let mut run = load_runs(&p.home, "proj").unwrap()[&1].clone();
+    run.stack.place = Place::Aside;
+    run.stack.aside_reason = Some("It clashed.".into());
+    rebuild::save_run(&p.home, "proj", 1, &run).unwrap();
+    let agent = plan2code_xsi_lib::repair::StopsAtLimit::new(&AtItsLimit);
+    try_again(&p.builder(Some(&agent)), 1).unwrap_err();
+    let after = &load_runs(&p.home, "proj").unwrap()[&1];
+    assert_eq!(after.stack.place, Place::Aside);
+    assert_eq!(after.stack.aside_reason.as_deref(), Some("It clashed."));
+    assert!(after.stack.approved);
+}
+
+/// The person rejects the run in the window while its repair goes.
+struct RejectedMeanwhile<'a>(&'a Project);
+
+impl RepairAgent for RejectedMeanwhile<'_> {
+    fn signals(&self) -> (String, String) {
+        AtItsLimit.signals()
+    }
+    fn run(&self, folder: &Path, prompt: &str, limit: Duration) -> Outcome {
+        use plan2code_xsi_lib::reject::{reject, RejectReason};
+        let now = chrono::Utc::now();
+        reject(&self.0.home, &self.0.copy, 1, RejectReason::WrongIdea, now).unwrap();
+        AtItsLimit.run(folder, prompt, limit)
+    }
+}
+
+#[test]
+fn a_rejection_during_try_again_stands_when_the_repair_reaches_its_limit() {
+    let p = Project::new("reject in repair");
+    p.run(1, &[&[("a.txt", &a_with(1, "TWO"))]]);
+    p.on_main(&[("a.txt", &a_with(1, "two from main"))], "Main moves on");
+    let mut run = load_runs(&p.home, "proj").unwrap()[&1].clone();
+    run.stack.place = Place::Aside;
+    rebuild::save_run(&p.home, "proj", 1, &run).unwrap();
+    let inner = RejectedMeanwhile(&p);
+    let agent = plan2code_xsi_lib::repair::StopsAtLimit::new(&inner);
+    try_again(&p.builder(Some(&agent)), 1).unwrap_err();
+    let after = &load_runs(&p.home, "proj").unwrap()[&1];
+    assert_eq!(after.stack.place, Place::Rejected);
+    assert!(after.stack.rejected.is_some());
+    assert!(!after.stack.kept.is_empty());
+}
+
 #[test]
 fn a_kill_between_applying_and_moving_the_branch_leaves_the_old_branch_whole() {
     let p = Project::new("kill");
@@ -1174,5 +1395,36 @@ fn apply_reads_a_clash_and_already_in_main() {
         )
         .unwrap_or(Applied::Clash(vec![])),
         Applied::AlreadyInMain
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_repair_that_links_a_folder_outside_is_refused_and_the_folder_stays() {
+    let outside = folder("aside link outside");
+    write(&outside, "file.txt", "real\n");
+    let points = outside.clone();
+    let p = Project::new("aside link");
+    p.run(1, &[&[("a.txt", &a_with(1, "TWO"))]]);
+    p.on_main(&[("a.txt", &a_with(1, "two from main"))], "Main moves on");
+    let agent = Pretend::new(
+        "aside link",
+        Box::new(move |job, folder| {
+            git_fixture::junction(&points, &folder.join("vendor"));
+            git(folder, &["add", "-A"]);
+            agent_writes(job, "a.txt", "fixed\n");
+            agent_writes(job, "specs/_xsi/repair.json", GOOD_REPORT);
+            say(job, "SIGNAL done repaired");
+        }),
+    );
+    let rebuilt = rebuild::rebuild(&p.builder(Some(&agent))).unwrap();
+    assert!(
+        rebuilt.aside[0].1.contains("points outside the copy"),
+        "{}",
+        rebuilt.aside[0].1
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("file.txt")).unwrap(),
+        "real\n"
     );
 }

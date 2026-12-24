@@ -14,18 +14,20 @@ use plan2code_xsi_lib::actions::{
     save_app_settings, take_back, AppPatch,
 };
 use plan2code_xsi_lib::clock::{Clock, SystemClock};
-use plan2code_xsi_lib::commands::{add, Window};
+use plan2code_xsi_lib::commands::{add, project_view, state_view, Window};
 use plan2code_xsi_lib::door::Door;
 use plan2code_xsi_lib::line::{LineBook, PauseLength};
 use plan2code_xsi_lib::project_copy::{make_copy, worktrees, CopyOf};
-use plan2code_xsi_lib::rebuild::{join_stack, load_runs, Place};
+use plan2code_xsi_lib::rebuild::{join_stack, load_runs, save_run, Place};
 use plan2code_xsi_lib::repair::RunCommits;
 use plan2code_xsi_lib::run::ending::EndKind;
 use plan2code_xsi_lib::run::idea::{save_leftovers, Leftover, Leftovers};
 use plan2code_xsi_lib::run::record::{Ending, RunRecord, RunSummary};
 use plan2code_xsi_lib::run_log;
 use plan2code_xsi_lib::scheduler::{RealAgents, Scheduler, Shared};
-use plan2code_xsi_lib::settings::{load_app, load_projects, save_project, ProjectSettings};
+use plan2code_xsi_lib::settings::{
+    load_app, load_projects, project_file, save_project, ProjectSettings,
+};
 use plan2code_xsi_lib::views;
 
 fn scheduler(home: &Path) -> Arc<Scheduler> {
@@ -175,8 +177,10 @@ fn the_judging_page_lists_the_run_and_its_changes() {
     project.run(2, "new file.txt", "hello\n");
     let page = views::judge(&project.window, &project.name, 1).unwrap();
     assert_eq!(page["waiting"], true);
+    assert_eq!(page["canReject"], true);
     assert_eq!(page["summary"], "What run 1 did.");
     assert_eq!(page["otherRuns"][0]["run"], 2);
+    assert_eq!(page["otherRuns"][0]["approved"], false);
     let files = views::changes(&project.window, &project.name, 1).unwrap();
     assert_eq!(files[0]["path"], "a.txt");
     assert_eq!(files[0]["added"], 1);
@@ -187,6 +191,75 @@ fn the_judging_page_lists_the_run_and_its_changes() {
     assert!(diff.contains("+hello"), "{diff}");
     let plan = approval_plan(&project.window, &project.name, &[1]).unwrap();
     assert!(plan["branch"].as_str().unwrap().starts_with("xsi-1-idea-1"));
+}
+
+#[test]
+fn an_approved_run_can_still_be_rejected_from_its_page() {
+    let project = Project::new("reject approved");
+    project.run(1, "a.txt", "one\nchanged\n");
+    let mut run = load_runs(&project.home, &project.name).unwrap()[&1].clone();
+    run.stack.approved = true;
+    save_run(&project.home, &project.name, 1, &run).unwrap();
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["waiting"], false);
+    assert_eq!(page["canReject"], true);
+    // Its page can be reached for as long as it is on the branch.
+    let listed = || views::overview(&project.window).unwrap()["projects"][0]["approved"].clone();
+    assert_eq!(listed(), serde_json::json!([1]));
+    reject_run(&project.window, &project.name, 1, "not-now").unwrap();
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["canReject"], false);
+    assert_eq!(listed(), serde_json::json!([]));
+    // Put back, it has to be judged again.
+    put_back(&project.window, &project.name, 1).unwrap();
+    let mut run = load_runs(&project.home, &project.name).unwrap()[&1].clone();
+    assert!(!run.stack.approved);
+    run.stack.place = Place::OnStack;
+    save_run(&project.home, &project.name, 1, &run).unwrap();
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["waiting"], true);
+}
+
+#[test]
+fn a_second_worktree_of_a_project_is_not_added() {
+    let project = Project::new("two worktrees");
+    let second = project.repo.dir.with_extension("second");
+    project.repo.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "side",
+        second.to_str().unwrap(),
+    ]);
+    let added = add(&project.home, &second).unwrap();
+    assert!(added.name.is_none());
+    assert!(
+        added.problems.iter().any(|p| p.contains("same repository")),
+        "{:?}",
+        added.problems
+    );
+}
+
+#[test]
+fn the_judging_page_says_when_nobody_looked_for_missed_marks() {
+    let project = Project::new("judge marks");
+    project.run(1, "a.txt", "one\nchanged\n");
+    let said = |checked: bool, failed: bool| {
+        let mut record = RunRecord::load(&project.home, &project.name, 1)
+            .unwrap()
+            .unwrap();
+        record.marks_checked = checked;
+        record.marks_check_failed = failed;
+        record.save(&project.home).unwrap();
+        views::judge(&project.window, &project.name, 1)
+            .unwrap()
+            .to_string()
+            .contains("not checked for missed marks")
+    };
+    assert!(!said(true, false));
+    assert!(said(true, true), "it gave no answer twice");
+    assert!(said(false, false));
 }
 
 #[test]
@@ -208,6 +281,14 @@ fn a_rejected_run_is_kept_and_put_back_or_deleted() {
 
     // A run that waits for the person is never deleted.
     assert!(delete_kept(&project.window, name, &[2]).is_err());
+    // Nor one whose commits still have to be put aside: its folder says so.
+    let mut record = RunRecord::load(&project.home, name, 1).unwrap().unwrap();
+    record.work_left = Some(EndKind::BrokePartway);
+    record.save(&project.home).unwrap();
+    let why = delete_kept(&project.window, name, &[1]).unwrap_err();
+    assert!(why.contains("not put aside yet"), "{why}");
+    record.work_left = None;
+    record.save(&project.home).unwrap();
     delete_kept(&project.window, name, &[1]).unwrap();
     assert!(!load_runs(&project.home, name).unwrap().contains_key(&1));
     let log = views::log_view(&project.window, name).unwrap();
@@ -220,6 +301,69 @@ fn a_rejected_run_is_kept_and_put_back_or_deleted() {
     let log = views::log_view(&project.window, name).unwrap();
     assert_eq!(log["entries"].as_array().unwrap().len(), 1);
     assert_eq!(log["entries"][0]["ending"], "Finished");
+}
+
+#[test]
+fn a_deleted_entry_lets_its_idea_be_tried_again() {
+    use plan2code_xsi_lib::run::idea::{load_leftovers, may_come_back, ComeBack, Now};
+    let project = Project::new("tried again");
+    project.run(1, "a.txt", "one\nfirst\n");
+    let name = &project.name;
+    let mut record = RunRecord::load(&project.home, name, 1).unwrap().unwrap();
+    record.idea.get_or_insert("Sort the list".into());
+    record.save(&project.home).unwrap();
+    plan2code_xsi_lib::run_log::note_run(&project.home, &record).unwrap();
+    let idea = record.idea.clone().unwrap();
+    reject_run(&project.window, name, 1, "wrong-idea").unwrap();
+    let may = || {
+        let ended = load_leftovers(&project.home, name).unwrap().ended;
+        let now = Now {
+            goals: &[],
+            project_commit: "",
+            person_ideas: &[],
+        };
+        may_come_back(&idea, &ended, &now)
+    };
+    assert!(matches!(may(), ComeBack::No(_)));
+    delete_entry(&project.window, name, 1).unwrap();
+    assert_eq!(may(), ComeBack::Yes(None));
+}
+
+#[test]
+fn an_idea_put_off_with_not_now_may_be_picked_whatever_ended_it_before() {
+    use plan2code_xsi_lib::run::idea::{
+        load_leftovers, may_come_back, ComeBack, EndedIdea, EndedWhy, Now,
+    };
+    let project = Project::new("not now again");
+    project.run(1, "a.txt", "one\nfirst\n");
+    let name = &project.name;
+    let mut record = RunRecord::load(&project.home, name, 1).unwrap().unwrap();
+    record.idea.get_or_insert("Sort the list".into());
+    record.save(&project.home).unwrap();
+    let idea = record.idea.clone().unwrap();
+    // Refused before, then put back on the person's list and built.
+    let mut leftovers = Leftovers::default();
+    leftovers.end_idea(EndedIdea {
+        idea: idea.clone(),
+        why: EndedWhy::RejectedWrongIdea,
+        reason: String::new(),
+        run: 0,
+        goals: vec![],
+        project_commit: String::new(),
+    });
+    save_leftovers(&project.home, name, &leftovers).unwrap();
+    reject_run(&project.window, name, 1, "not-now").unwrap();
+    let after = load_leftovers(&project.home, name).unwrap();
+    assert!(after.leftovers.iter().any(|l| l.idea == idea));
+    let now = Now {
+        goals: &[],
+        project_commit: "",
+        person_ideas: &[],
+    };
+    assert_eq!(
+        may_come_back(&idea, &after.ended, &now),
+        ComeBack::Yes(None)
+    );
 }
 
 #[test]
@@ -264,6 +408,20 @@ fn the_app_settings_stay_in_their_bounds() {
 }
 
 #[test]
+fn a_project_whose_folder_is_gone_can_be_removed_once_its_copy_is_gone_too() {
+    let project = Project::new("folder gone");
+    let name = project.name.clone();
+    std::fs::rename(&project.repo.dir, project.repo.dir.with_extension("moved")).unwrap();
+    // With a copy on disk its files are protected: nothing is removed.
+    remove_project(&project.window, &name).unwrap_err();
+    assert!(project.copy.path().join("README.md").is_file());
+    assert!(!load_projects(&project.home).0.is_empty());
+    std::fs::remove_dir_all(project.copy.path()).unwrap();
+    remove_project(&project.window, &name).unwrap();
+    assert!(load_projects(&project.home).0.is_empty());
+}
+
+#[test]
 fn removing_a_project_keeps_its_branches_and_data_until_asked() {
     let project = Project::new("remove");
     project.run(1, "a.txt", "one\nchanged\n");
@@ -273,7 +431,18 @@ fn removing_a_project_keeps_its_branches_and_data_until_asked() {
         "not removed yet"
     );
     write(&project.copy.path(), "half.txt", "unfinished\n");
+    let head = load_runs(&project.home, &name).unwrap()[&1]
+        .stack
+        .head
+        .clone();
+    let shown = project_view(&project.window, &name).unwrap().waiting;
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].starts_with("Run 1: "), "{shown:?}");
     let removed = remove_project(&project.window, &name).unwrap();
+    // The waiting run's commits outlive the project.
+    let kept = removed["keptRuns"][0].as_str().unwrap();
+    assert!(kept.contains("/runs/1/removed"), "{kept}");
+    assert_eq!(project.repo.git(&["rev-parse", kept]), head);
     assert!(removed["keptBytes"].as_u64().unwrap() > 0);
     assert!(removed["saved"].as_str().unwrap().starts_with("refs/xsi/"));
     assert!(load_projects(&project.home).0.is_empty());
@@ -471,4 +640,78 @@ fn a_project_whose_folder_was_not_ready_is_matched_once_it_is() {
         scheduler.loop_held(&projects).contains("later"),
         "the place is asked again once git can answer"
     );
+}
+
+#[test]
+fn a_damaged_project_file_is_named_until_it_is_dealt_with() {
+    let project = Project::new("damaged project");
+    let file = project_file(&project.home, &project.name);
+    std::fs::write(&file, "{ nope").unwrap();
+    // The first reader moves it aside; every later one still hears of it.
+    let _ = load_projects(&project.home);
+    for _ in 0..2 {
+        let problems = state_view(&project.window).problems;
+        assert!(
+            problems.iter().any(|p| p.contains("is damaged")),
+            "{problems:?}"
+        );
+    }
+    // The way out it names when the file cannot be repaired.
+    for entry in std::fs::read_dir(file.parent().unwrap()).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().contains(".broken-") {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
+    std::fs::remove_dir_all(project.copy.path()).unwrap();
+    assert!(state_view(&project.window).problems.is_empty());
+    let added = add(&project.home, &project.repo.dir).unwrap();
+    let name = added.name.expect("added again");
+    let settings = load_projects(&project.home).0[&name].clone();
+    let app = load_app(&project.home).unwrap();
+    make_copy(&CopyOf::new(&project.home, &app, &name, &settings)).unwrap();
+}
+
+#[test]
+fn a_renamed_project_folder_is_named_in_plain_words() {
+    let project = Project::new("renamed folder");
+    let new = project.repo.dir.with_extension("renamed");
+    std::fs::rename(&project.repo.dir, &new).unwrap();
+    let why = remove_project(&project.window, &project.name).unwrap_err();
+    assert!(why.contains("is not there"), "{why}");
+    let name = add(&project.home, &new).unwrap().name.expect("added");
+    let settings = load_projects(&project.home).0[&name].clone();
+    let app = load_app(&project.home).unwrap();
+    let copy = CopyOf::new(&project.home, &app, &name, &settings);
+    let why = make_copy(&copy).unwrap_err();
+    assert!(why.contains("An older copy of XSI's"), "{why}");
+    // Following the words works, for the new project and the old one.
+    std::fs::remove_dir_all(project.copy.path()).unwrap();
+    make_copy(&copy).unwrap();
+    remove_project(&project.window, &project.name).unwrap();
+}
+
+#[test]
+fn a_project_cloned_again_can_be_removed_with_a_waiting_run() {
+    let project = Project::new("cloned again");
+    project.run(1, "a.txt", "one\nchanged\n");
+    let name = project.name.clone();
+    // Another repository at the same place knows none of the run's commits.
+    std::fs::remove_dir_all(project.repo.dir.join(".git")).unwrap();
+    git(&project.repo.dir, &["init", "-q", "-b", "main"]);
+    git(&project.repo.dir, &["add", "-A"]);
+    git(&project.repo.dir, &["commit", "-q", "-m", "Again"]);
+    // Its page opens and says why the changes are missing.
+    assert_eq!(
+        views::judge(&project.window, &name, 1).unwrap()["canReject"],
+        true
+    );
+    let why = views::changes(&project.window, &name, 1).unwrap_err();
+    assert!(why.contains("You can still reject the run"), "{why}");
+    remove_project(&project.window, &name).unwrap_err();
+    assert!(project.copy.path().join("README.md").is_file());
+    std::fs::remove_dir_all(project.copy.path()).unwrap();
+    let removed = remove_project(&project.window, &name).unwrap();
+    assert_eq!(removed["lostRuns"][0], 1);
+    assert_eq!(removed["keptRuns"].as_array().unwrap().len(), 0);
+    assert!(load_projects(&project.home).0.is_empty());
 }

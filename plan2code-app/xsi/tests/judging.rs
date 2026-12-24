@@ -33,7 +33,9 @@ use plan2code_xsi_lib::run::idea::{load_leftovers, save_leftovers, EndedWhy, Lef
 use plan2code_xsi_lib::run::record::{NeedsVersion, RunRecord, RunSummary};
 use plan2code_xsi_lib::run_log::{self, ChangeKind};
 use plan2code_xsi_lib::send::{can_open_pull_request, pull_request_text, push, Tools};
-use plan2code_xsi_lib::settings::{project_file, save_project, ChangelogChoice, ProjectSettings};
+use plan2code_xsi_lib::settings::{
+    load_projects, project_file, save_project, ChangelogChoice, ProjectSettings,
+};
 
 /* ------------------------------------------------------------ the project */
 
@@ -593,6 +595,21 @@ fn an_unreleased_heading_takes_the_bullets_and_no_version_changes() {
 }
 
 #[test]
+fn a_release_that_touches_an_off_limits_file_is_not_committed() {
+    let mut p = Project::versioned("release off limits");
+    p.run(1, "A thing", &[("b.txt", "bee\n")]);
+    p.settings.off_limits_files = vec!["version.json".into()];
+    let refused = p.approve(&[1], Some("1.1.0")).unwrap_err();
+    assert!(
+        refused.why.contains("last commit was not made") && refused.why.contains("version.json"),
+        "{}",
+        refused.why
+    );
+    assert_eq!(p.waiting(), [1]);
+    assert!(!p.has_branch("xsi-*"), "no branch is left");
+}
+
+#[test]
 fn a_number_kept_only_in_the_changelog_is_reported() {
     let p = Project::new(
         "heading-only",
@@ -669,11 +686,16 @@ fn a_rejected_middle_run_leaves_and_can_be_put_back() {
     );
 
     reject(&p.home, &p.copy, 1, RejectReason::NotNow, Utc::now()).unwrap();
+    let mut listed = p.settings.clone();
+    listed.ideas = vec!["Fourth  thing".into(), "Another".into()];
+    save_project(&p.home, "proj", &listed).unwrap();
     reject(&p.home, &p.copy, 4, RejectReason::WrongIdea, Utc::now()).unwrap();
     assert_eq!(p.waiting(), [2, 3]);
     let leftovers = load_leftovers(&p.home, "proj").unwrap();
     assert_eq!(leftovers.leftovers[0].idea, "First thing");
     assert_eq!(leftovers.ended[0].why, EndedWhy::RejectedWrongIdea);
+    // Off the person's list too: still on it, it would count as put back.
+    assert_eq!(load_projects(&p.home).0["proj"].ideas, ["Another"]);
     let kept = p.stack(1).kept.last().cloned().unwrap();
     assert!(kept.starts_with("refs/xsi/proj/runs/1/rejected"), "{kept}");
     let rebuilt = p.rebuild();
@@ -728,8 +750,9 @@ fn a_rejected_middle_run_leaves_and_can_be_put_back() {
     .unwrap();
     assert_eq!(rebuilt.came_back, [1, 2, 4]);
     // Run 3 was built on run 2: set aside while 2 was away, it comes back at
-    // the rebuild after. Run 2 is still approved, so it does not wait.
-    assert_eq!(p.waiting(), [1, 4]);
+    // the rebuild after. Rejecting run 2 took its approval back, so it waits
+    // to be judged again.
+    assert_eq!(p.waiting(), [1, 2, 4]);
     let again = rebuild::rebuild(&Builder {
         home: &p.home,
         copy: &p.copy,
@@ -741,7 +764,7 @@ fn a_rejected_middle_run_leaves_and_can_be_put_back() {
     })
     .unwrap();
     assert_eq!(again.came_back, [3]);
-    assert_eq!(p.waiting(), [1, 3, 4]);
+    assert_eq!(p.waiting(), [1, 2, 3, 4]);
 }
 
 #[test]
@@ -781,4 +804,184 @@ fn a_fill_that_does_not_match_is_listed() {
     }];
     let done = approve(&p.approver(None), &p.plan(&[1]), &given).unwrap();
     assert_eq!(done.unfilled, ["since.js: the since note (the version)"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn approve_never_writes_through_a_link_the_setup_command_makes() {
+    let mut p = Project::versioned("setup link");
+    let outside = folder("setup link outside");
+    write(&outside, "theme.txt", "mine\n");
+    p.run(3, "A theme", &[("shared/theme.txt", "the run's\n")]);
+    p.settings.setup_command = format!(
+        "node -e \"const fs=require('fs');if(!fs.lstatSync('shared').isSymbolicLink()){{fs.rmSync('shared',{{recursive:true}});fs.symlinkSync('{}','shared','junction')}}\"",
+        outside.to_string_lossy().replace('\\', "/")
+    );
+    let done = p.approve(&[3], Some("1.0.1")).unwrap();
+    assert_eq!(p.show(&done.branch, "shared/theme.txt"), "the run's");
+    assert_eq!(
+        std::fs::read_to_string(outside.join("theme.txt")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn commits_no_run_knows_are_kept_before_the_branch_moves() {
+    let p = Project::versioned("unknown commits");
+    p.run(1, "First", &[("b.txt", "b\n")]);
+    p.run(2, "Second", &[("c.txt", "c\n")]);
+    let refs = || {
+        p.repo.git(&[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/xsi/proj/branch/",
+        ])
+    };
+    let head = p.stack(2).head;
+    // Its own runs need no ref of that kind, moved or not.
+    p.rebuild();
+    assert_eq!(refs(), "");
+    // As in a project removed and added again: the runs are known no more.
+    let runs = rebuild::run_file(&p.home, "proj", 1);
+    std::fs::remove_dir_all(runs.parent().unwrap().parent().unwrap()).unwrap();
+    p.rebuild();
+    let main = p.repo.git(&["rev-parse", "main"]);
+    assert_eq!(p.repo.git(&["rev-parse", "XSI"]), main);
+    let kept = refs();
+    assert_eq!(kept.lines().count(), 1, "{kept}");
+    assert_eq!(p.repo.git(&["rev-parse", &kept]), head);
+    // Nothing new to keep the next time.
+    p.rebuild();
+    assert_eq!(refs(), kept);
+}
+
+#[test]
+fn a_damaged_run_file_holds_the_rebuild_back_until_it_is_dealt_with() {
+    let p = Project::versioned("damaged run");
+    p.run(1, "First", &[("b.txt", "b\n")]);
+    let head = p.stack(1).head;
+    let file = rebuild::run_file(&p.home, "proj", 1);
+    let good = std::fs::read(&file).unwrap();
+    std::fs::write(&file, "{\"stack\": ").unwrap();
+    load_runs(&p.home, "proj").unwrap_err();
+    let why = load_runs(&p.home, "proj").unwrap_err();
+    assert!(why.contains("is damaged"), "{why}");
+    let main = p.repo.git(&["rev-parse", "main"]);
+    let built = rebuild::rebuild(&Builder {
+        home: &p.home,
+        copy: &p.copy,
+        project: &p.settings,
+        main,
+        on_main: None,
+        agent: None,
+        repair_limit: Duration::from_secs(60),
+    });
+    assert!(built.is_err());
+    assert_eq!(p.repo.git(&["rev-parse", "XSI"]), head);
+    std::fs::write(&file, good).unwrap();
+    assert_eq!(p.waiting(), [1]);
+}
+
+#[test]
+fn a_run_on_an_approved_one_can_be_approved_with_it() {
+    let p = Project::versioned("needs approved");
+    p.run(1, "First", &[("b.txt", "b\n")]);
+    p.run(2, "Second", &[("b.txt", "b\nmore\n")]);
+    p.approve(&[1], Some("1.1.0")).unwrap();
+    assert_eq!(p.waiting(), [2]);
+    assert_eq!(p.plan(&[2]).needs[0].needs, [1]);
+    assert!(p.plan(&[1, 2]).needs.is_empty());
+    let done = p.approve(&[1, 2], Some("1.2.0")).unwrap();
+    assert_eq!(p.show(&done.branch, "b.txt"), "b\nmore");
+}
+
+#[test]
+fn a_long_idea_is_cut_in_the_title_and_whole_in_the_text() {
+    let p = Project::versioned("long idea");
+    let idea = format!("Name the file\nthat failed {}", "and say why ".repeat(30));
+    p.run(1, &idea, &[("b.txt", "b\n")]);
+    let done = p.approve(&[1], Some("1.0.1")).unwrap();
+    let (title, body) = pull_request_text(&p.home, &p.copy, &done.branch).unwrap();
+    assert!(
+        title.starts_with("Name the file that failed and say why"),
+        "{title}"
+    );
+    assert!(title.ends_with("..."), "{title}");
+    assert!(
+        title.chars().count() <= 200 && !title.contains('\n'),
+        "{title}"
+    );
+    assert!(body.contains(idea.trim()), "{body}");
+    assert!(body.ends_with("- Run 1: What run 1 did."), "{body}");
+}
+
+#[test]
+fn a_rewritten_commit_on_main_leaves_no_ref_behind() {
+    let p = Project::versioned("amended main");
+    p.run(1, "First", &[("b.txt", "b\n")]);
+    for n in 0..3 {
+        p.repo.write("mine.txt", &format!("{n}\n"));
+        commit_all(&p.repo.dir, "Mine");
+        p.rebuild();
+        p.repo
+            .git(&["commit", "-q", "--amend", "-m", &format!("Mine, again {n}")]);
+        p.rebuild();
+    }
+    assert_eq!(p.repo.git(&["for-each-ref", "refs/xsi/proj/branch/"]), "");
+    assert_eq!(p.waiting(), [1]);
+}
+
+#[test]
+fn a_run_whose_commits_are_gone_is_named_and_can_be_rejected() {
+    let p = Project::versioned("cloned again");
+    p.run(1, "First thing", &[("b.txt", "bee\n")]);
+    p.run(2, "Second thing", &[("c.txt", "sea\n")]);
+    // Another repository in the same place knows none of the runs' commits.
+    std::fs::remove_dir_all(p.repo.dir.join(".git")).unwrap();
+    std::fs::remove_dir_all(p.copy.path()).unwrap();
+    git(&p.repo.dir, &["init", "-q", "-b", "main"]);
+    commit_all(&p.repo.dir, "Cloned again");
+    make_copy(&p.copy).unwrap();
+    let builder = Builder {
+        home: &p.home,
+        copy: &p.copy,
+        project: &p.settings,
+        main: p.repo.git(&["rev-parse", "main"]),
+        on_main: None,
+        agent: None,
+        repair_limit: Duration::from_secs(60),
+    };
+    let why = rebuild::rebuild(&builder).unwrap_err();
+    assert!(why.contains("commits of run 1 are no longer"), "{why}");
+    let why = plan_approval(&p.home, &p.copy, &p.settings, &[2]).unwrap_err();
+    assert!(why.contains("commits of run 2 are no longer"), "{why}");
+    // Set aside, Try again leaves it there: on the branch it would hold up
+    // every rebuild. And a run said to be in main needs no commits.
+    let stand = |number: u32, place: Place| {
+        let mut run = load_runs(&p.home, "proj").unwrap()[&number].clone();
+        run.stack.place = place;
+        rebuild::save_run(&p.home, "proj", number, &run).unwrap();
+    };
+    stand(2, Place::Aside);
+    let why = rebuild::try_again(&builder, 2).unwrap_err();
+    assert!(why.contains("cannot be tried again"), "{why}");
+    assert_eq!(p.stack(2).place, Place::Aside);
+    rebuild::answer_in_main(&p.home, &p.copy, 1, true).unwrap();
+    assert_eq!(p.stack(1).place, Place::InMain);
+    stand(1, Place::OnStack);
+    stand(2, Place::OnStack);
+    for run in [1, 2] {
+        assert!(newer_runs_touching(&p.home, &p.copy, run)
+            .unwrap()
+            .is_empty());
+        reject(&p.home, &p.copy, run, RejectReason::NotNow, Utc::now()).unwrap();
+        assert!(p.stack(run).kept.is_empty());
+        put_back(&p.home, &p.copy, run, Utc::now()).unwrap_err();
+    }
+    rebuild::rebuild(&builder).unwrap();
+    // A git that cannot answer is no "gone": nothing is rejected on it.
+    p.run(3, "Third thing", &[("d.txt", "dee\n")]);
+    std::fs::rename(&p.repo.dir, p.repo.dir.with_extension("away")).unwrap();
+    reject(&p.home, &p.copy, 3, RejectReason::NotNow, Utc::now()).unwrap_err();
+    assert_eq!(p.waiting(), [3]);
 }

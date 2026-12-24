@@ -40,6 +40,11 @@ pub enum StoreError {
         kept: PathBuf,
         why: String,
     },
+    /// The file did not read some time ago, and is still at `kept`.
+    Lost {
+        file: PathBuf,
+        kept: PathBuf,
+    },
     /// A newer XSI wrote the file, so it was left as it is.
     Newer {
         file: PathBuf,
@@ -60,6 +65,27 @@ impl fmt::Display for StoreError {
                 file.display(),
                 kept.display()
             ),
+            StoreError::Lost { file, kept } => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                write!(
+                    f,
+                    "{} is damaged and was kept as {}. Repair that file and rename it back to {name}",
+                    file.display(),
+                    kept.display()
+                )?;
+                // Without its settings a project's copy would stay behind and
+                // hold the XSI branch, so it must go with them.
+                if name == "project.json" {
+                    let project = file.parent().and_then(|p| p.file_name());
+                    write!(
+                        f,
+                        ". XSI cannot run or remove the project until then. If it cannot be repaired, delete it together with the folder {} in XSI's copies folder, then add the project again: unfinished work in that folder is lost, and runs waiting for you leave XSI.",
+                        project.unwrap_or_default().to_string_lossy()
+                    )
+                } else {
+                    write!(f, ", or delete it to go on without it.")
+                }
+            }
             StoreError::Newer { file, schema } => write!(
                 f,
                 "{} was made by a newer XSI (schema {schema}), so nothing was changed.",
@@ -159,6 +185,33 @@ fn keep_old(file: &Path, schema: u64) -> io::Result<()> {
         return Ok(());
     }
     retried(|| std::fs::copy(file, &copy)).map(|_| ())
+}
+
+/// A file that was moved aside because it did not read, with none written in
+/// its place since: an error for as long as that lasts, since only the first
+/// reader was told. `Ok` when nothing is aside.
+pub fn check_not_lost(file: &Path) -> Result<(), StoreError> {
+    if file.exists() {
+        return Ok(());
+    }
+    let start = format!(
+        "{}.broken-",
+        file.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let kept = std::fs::read_dir(file.parent().unwrap_or(Path::new(".")))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&start))
+        .map(|entry| entry.path())
+        .max();
+    match kept {
+        Some(kept) => Err(StoreError::Lost {
+            file: file.to_path_buf(),
+            kept,
+        }),
+        None => Ok(()),
+    }
 }
 
 /// The file as a `T`, or `None` when there is none. An older file is copied to

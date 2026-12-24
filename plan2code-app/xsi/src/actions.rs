@@ -18,11 +18,11 @@ use crate::main_branch::newest_main;
 use crate::project_copy::{self, CopyOf};
 use crate::rebuild::{self, Builder};
 use crate::reject::{self, RejectReason};
-use crate::repair::{RunnerAgent, REPAIR_LIMIT};
-use crate::run::ending::StopAnswer;
+use crate::repair::{RunnerAgent, StopsAtLimit, REPAIR_LIMIT};
+use crate::run::ending::{self, StopAnswer};
 use crate::run::idea;
 use crate::run::steps::copy_to_my_project;
-use crate::scheduler::Scheduler;
+use crate::scheduler::{Scheduler, Working};
 use crate::settings::{self, load_app, AppSettings, ProjectSettings};
 use crate::views::{project_of, record_of, sending};
 use crate::{agent_entry, git, run_log, send};
@@ -32,6 +32,11 @@ fn scheduler(window: &Window) -> Result<&Arc<Scheduler>, String> {
         .scheduler
         .as_ref()
         .ok_or_else(|| "XSI's run part did not start. Quit XSI and open it again.".to_string())
+}
+
+/// Keeps Quit and an update waiting while the window works on a project.
+fn working(window: &Window, name: &str) -> Option<Working> {
+    window.scheduler.as_ref().map(|s| s.working(name))
 }
 
 fn copy_of(window: &Window, name: &str, project: &ProjectSettings) -> Result<CopyOf, String> {
@@ -126,6 +131,7 @@ fn helper(window: &Window, project: &ProjectSettings) -> Result<(Entry, RunnerAg
         strength: project.strengths.repair.word().to_string(),
         ctx: entry.ctx.clone(),
         run_dir: entry.dir.clone(),
+        halt: Default::default(),
     };
     Ok((entry, runner))
 }
@@ -137,6 +143,7 @@ pub fn approval_plan(window: &Window, name: &str, runs: &[u32]) -> Result<Value,
 }
 
 pub fn suggest_release(window: &Window, name: &str, runs: &[u32]) -> Result<Value, String> {
+    let _working = working(window, name);
     let (project, copy) = project_copy_of(window, name)?;
     let plan = approve::plan_approval(&window.home, &copy, &project, runs)?;
     let (_entry, agent) = helper(window, &project)?;
@@ -212,6 +219,7 @@ fn branch_wanted(folder: &Path, typed: &str, suggested: &str) -> Result<String, 
 }
 
 pub fn approve_runs(window: &Window, name: &str, ask: ApproveAsk) -> Result<Value, String> {
+    let _working = working(window, name);
     let (project, copy) = project_copy_of(window, name)?;
     let mut plan = approve::plan_approval(&window.home, &copy, &project, &ask.runs)?;
     plan.branch = branch_wanted(&project.folder, &ask.branch, &plan.branch)?;
@@ -252,11 +260,13 @@ pub fn approve_runs(window: &Window, name: &str, ask: ApproveAsk) -> Result<Valu
 }
 
 pub fn push_branch(window: &Window, name: &str, branch: &str) -> Result<String, String> {
+    let _working = working(window, name);
     let project = project_of(&window.home, name)?;
     send::push(&project.folder, &project.main_branch, branch)
 }
 
 pub fn open_pull_request(window: &Window, name: &str, branch: &str) -> Result<String, String> {
+    let _working = working(window, name);
     let (_, copy) = project_copy_of(window, name)?;
     send::open_pull_request(&window.home, &copy, branch, &send::Tools::default())
 }
@@ -276,6 +286,7 @@ pub fn reject_run(window: &Window, name: &str, run: u32, reason: &str) -> Result
         "skipped" => RejectReason::Skipped,
         _ => return Err("There is no such reason.".into()),
     };
+    let _working = working(window, name);
     let (_, copy) = project_copy_of(window, name)?;
     reject::reject(&window.home, &copy, run, reason, Utc::now())
 }
@@ -294,8 +305,10 @@ pub fn try_again(window: &Window, name: &str, run: u32) -> Result<(), String> {
     let (project, copy) = project_copy_of(window, name)?;
     let main = newest_main(&project, name)?;
     project_copy::make_copy(&copy)?;
+    ending::take_left_work_off(&window.home, &copy, &[])?;
     let on_main = checks_on_main(&window.home, &copy, &project, &main.commit)?;
     let (_entry, agent) = helper(window, &project)?;
+    let agent = StopsAtLimit::new(&agent);
     let builder = Builder {
         home: &window.home,
         copy: &copy,
@@ -305,8 +318,13 @@ pub fn try_again(window: &Window, name: &str, run: u32) -> Result<(), String> {
         agent: Some(&agent),
         repair_limit: REPAIR_LIMIT,
     };
-    rebuild::try_again(&builder, run)?;
-    Ok(())
+    match (rebuild::try_again(&builder, run), agent.limit()) {
+        (Ok(_), _) => Ok(()),
+        (Err(_), Some((said, _))) => Err(format!(
+            "The agent is at its usage limit, so nothing was changed. Try again when it is back: {said}"
+        )),
+        (Err(why), None) => Err(why),
+    }
 }
 
 pub fn put_back(window: &Window, name: &str, run: u32) -> Result<(), String> {
@@ -323,6 +341,14 @@ pub fn delete_kept(window: &Window, name: &str, runs: &[u32]) -> Result<(), Stri
         .collect();
     if let Some(run) = runs.iter().find(|n| !allowed.contains(&u64::from(**n))) {
         return Err(format!("Run {run} is not one of the kept runs."));
+    }
+    // Its folder holds the only note that its commits must still be put aside.
+    for &run in runs {
+        if record_of(&window.home, name, run)?.work_left.is_some() {
+            return Err(format!(
+                "Run {run}'s commits are not put aside yet. XSI does that before the next run; delete it after that."
+            ));
+        }
     }
     for &run in runs {
         let folder = crate::run::run_dir(&window.home, name, run);
@@ -431,6 +457,30 @@ pub fn remove_project(window: &Window, name: &str) -> Result<Value, String> {
     let scheduler = scheduler(window)?;
     let _hold = scheduler.hold(name)?;
     let (_, copy) = project_copy_of(window, name)?;
+    // Added again, the project knows none of its runs: without a ref of their
+    // own, the next rebuild would leave their commits to git's cleaning.
+    let mut kept_runs = Vec::new();
+    let mut lost_runs = Vec::new();
+    if copy.folder.is_dir() {
+        for (number, run) in rebuild::load_runs(&window.home, name)? {
+            if run.stack.place != rebuild::Place::OnStack || run.stack.head.is_empty() {
+                continue;
+            }
+            // Gone with a repository deleted and cloned again: there is nothing
+            // left to keep, and the project must still be removable.
+            if !rebuild::has_commit(&copy.folder, &run.stack.head) {
+                lost_runs.push(number);
+            } else {
+                kept_runs.push(rebuild::keep_commits(
+                    &copy.folder,
+                    name,
+                    number,
+                    "removed",
+                    &run.stack.head,
+                )?);
+            }
+        }
+    }
     let removed = project_copy::remove_copy(&copy)?;
     scheduler
         .shared
@@ -438,12 +488,24 @@ pub fn remove_project(window: &Window, name: &str) -> Result<Value, String> {
         .forget(name)
         .map_err(|e| e.to_string())?;
     let file = settings::project_file(&window.home, name);
+    // A setting read just before and saved just after would bring it back.
+    let _held = settings::saving();
     std::fs::remove_file(&file)
         .map_err(|e| format!("{} could not be deleted: {e}", file.display()))?;
+    // An older damaged settings file would count as this project still lost.
+    let folder = file.parent().unwrap_or(&window.home);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = entry.file_name().to_string_lossy().into_owned();
+        if old.starts_with("project.json.broken-") {
+            let _ = std::fs::rename(entry.path(), folder.join(format!("removed-{old}")));
+        }
+    }
     let data: PathBuf = window.home.join("projects").join(name);
     Ok(json!({
         "keptBytes": crate::views::folder_size(&data),
         "saved": removed.saved,
+        "keptRuns": kept_runs,
+        "lostRuns": lost_runs,
     }))
 }
 

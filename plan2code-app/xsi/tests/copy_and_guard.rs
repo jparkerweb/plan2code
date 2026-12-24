@@ -229,6 +229,57 @@ fn rebuilding_leaves_another_repositorys_worktree_alone() {
 }
 
 #[test]
+fn a_copy_git_no_longer_lists_is_never_deleted_with_files_in_it() {
+    let repo = Repo::new("forgotten");
+    let copy = copy_of(&repo, "forgotten");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "unfinished.txt", "work\n");
+
+    // Git fails: that is not "there are no copies".
+    let config = repo.dir.join(".git/config");
+    let good = std::fs::read(&config).unwrap();
+    std::fs::write(&config, "[broken").unwrap();
+    project_copy::remove_copy(&copy).unwrap_err();
+    std::fs::write(&config, good).unwrap();
+    assert!(path.join("unfinished.txt").is_file());
+
+    // The project was cloned again in its place: no record of the copy.
+    std::fs::remove_dir_all(repo.dir.join(".git/worktrees")).unwrap();
+    for refused in [
+        project_copy::rebuild_copy(&copy).unwrap_err(),
+        project_copy::remove_copy(&copy).unwrap_err(),
+    ] {
+        assert!(refused.contains("cannot be saved"), "{refused}");
+    }
+    assert!(path.join("unfinished.txt").is_file());
+    // Emptied by the person, all but its `.git`: made again.
+    for entry in std::fs::read_dir(&path).unwrap().flatten() {
+        if entry.file_name() != ".git" {
+            let at = entry.path();
+            if at.is_dir() {
+                std::fs::remove_dir_all(at).unwrap();
+            } else {
+                std::fs::remove_file(at).unwrap();
+            }
+        }
+    }
+    project_copy::rebuild_copy(&copy).unwrap();
+    assert!(path.join("README.md").is_file());
+}
+
+#[test]
+fn a_git_that_fails_is_no_answer_about_history() {
+    let repo = Repo::new("ancestor");
+    let first = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("more.txt", "more\n");
+    repo.commit("More");
+    let is = |a: &str, b: &str| plan2code_xsi_lib::git::is_ancestor(&repo.dir, a, b);
+    assert!(is(&first, "HEAD").unwrap());
+    assert!(!is("HEAD", &first).unwrap());
+    is(&"1".repeat(40), "HEAD").unwrap_err();
+}
+
+#[test]
 fn cleaning_keeps_packages_and_saves_unfinished_work_to_read_back() {
     let repo = Repo::new("clean");
     repo.write(".gitignore", "node_modules/\n.env.local\nspecs/\n");
@@ -597,6 +648,31 @@ fn a_linked_changelog_goes_back_as_a_link_and_its_target_stays() {
 }
 
 #[test]
+fn a_version_put_back_keeps_the_files_other_bytes() {
+    let repo = Repo::new("latin-1");
+    let file = repo.dir.join("setup.cfg.toml");
+    let with = |version: &str| {
+        [
+            b"[package]\nauthor = \"Ren\xe9\"\nversion = \"" as &[u8],
+            version.as_bytes(),
+            b"\"\ntitle = \"caf\xe9\"\n",
+        ]
+        .concat()
+    };
+    std::fs::write(&file, with("1.0.0")).unwrap();
+    let base = repo.commit("Base");
+    let copy = copy_of(&repo, "latin-1");
+    let path = make_copy(&copy).unwrap();
+    std::fs::write(path.join("setup.cfg.toml"), with("1.1.0")).unwrap();
+    let mut project = settings(&repo);
+    project.version_files = vec!["setup.cfg.toml".into()];
+    let put_back = guard::put_back_version_lines(&path, &project, &base).unwrap();
+    let now = std::fs::read(path.join("setup.cfg.toml")).unwrap();
+    assert_eq!(put_back.len(), 1, "{put_back:?}");
+    assert_eq!(now, with("1.0.0"));
+}
+
+#[test]
 fn links_that_leave_the_copy_are_caught() {
     let repo = Repo::new("links");
     let copy = copy_of(&repo, "links");
@@ -867,6 +943,64 @@ fn a_bump_beside_another_edit_goes_back_and_dependency_versions_stay() {
 }
 
 #[test]
+fn a_commit_the_agent_made_itself_is_checked_too() {
+    let repo = Repo::new("own commit");
+    repo.write("keep/rules.txt", "kept\n");
+    repo.write("src/app.js", "one\n");
+    let base = repo.commit("Base");
+    let mut project = settings(&repo);
+    project.off_limits_files = vec!["keep".into()];
+    let copy = copy_of(&repo, "own commit");
+    let path = make_copy(&copy).unwrap();
+    let broken = || guard::check_copy(&path, &project, &base).unwrap().broken;
+
+    write(&path, "src/app.js", "two\n");
+    commit_all(&path, "Fine");
+    assert_eq!(broken(), []);
+    // Off limits, committed: nothing is left to see in the working folder.
+    write(&path, "keep/rules.txt", "changed\n");
+    commit_all(&path, "Off limits");
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    let found = broken();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].file.as_str(), &found[0].rule),
+        ("keep/rules.txt", &Rule::OffLimits)
+    );
+    git(&path, &["reset", "-q", "--hard", "HEAD~1"]);
+    assert_eq!(broken(), []);
+    // A secret added and taken out again is still in the history.
+    let key = ["-----BEGIN RSA ", "PRIVATE KEY-----\n"].concat();
+    write(&path, "src/key.js", &key);
+    commit_all(&path, "Add");
+    std::fs::remove_file(path.join("src/key.js")).unwrap();
+    commit_all(&path, "Take out");
+    let found = broken();
+    assert!(
+        matches!(&found[..], [one] if one.file == "src/key.js" && matches!(one.rule, Rule::SecretContent(_))),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_lock_git_left_in_the_copy_is_removed_and_the_projects_own_stays() {
+    let repo = Repo::new("stale lock");
+    let copy = copy_of(&repo, "stale lock");
+    let path = make_copy(&copy).unwrap();
+    let own = path.join(git(&path, &["rev-parse", "--git-path", "index.lock"]));
+    let theirs = repo.dir.join(".git").join("index.lock");
+    std::fs::write(&own, "").unwrap();
+    std::fs::write(&theirs, "").unwrap();
+    write(&path, "half.js", "half\n");
+    let cleaned = clean(&copy, "1", &[]).unwrap();
+    assert!(cleaned.saved.is_some());
+    assert!(!own.exists());
+    assert!(theirs.exists(), "the person's own lock is not XSI's");
+    assert!(!path.join("half.js").exists());
+    std::fs::remove_file(&theirs).unwrap();
+}
+
+#[test]
 fn a_push_to_a_separate_push_address_is_seen() {
     let repo = Repo::new("push address");
     let fetch = server("push address fetch");
@@ -1071,4 +1205,422 @@ fn a_copy_moved_by_copying_keeps_its_junctions_as_junctions() {
         .to_lowercase()
         .replace('\\', "/");
     assert!(points.ends_with(&expected), "{points} for {expected}");
+}
+
+/// The outside folder of the junction tests: two files that must survive.
+#[cfg(windows)]
+fn outside_folder(tag: &str) -> std::path::PathBuf {
+    let outside = folder(&format!("{tag} outside"));
+    write(&outside, "file.txt", "real\n");
+    write(&outside, "sub/deep.txt", "real\n");
+    outside
+}
+
+#[cfg(windows)]
+fn assert_whole(outside: &Path) {
+    for file in ["file.txt", "sub/deep.txt"] {
+        let text = std::fs::read_to_string(outside.join(file)).unwrap_or_default();
+        assert_eq!(text, "real\n", "{file} outside the copy was touched");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn files_behind_a_junction_out_of_the_copy_are_refused_and_never_deleted() {
+    let repo = Repo::new("junction");
+    repo.write(".gitignore", "node_modules/\n");
+    repo.write("src/a.txt", "a\n");
+    repo.commit("Base");
+    let copy = copy_of(&repo, "junction");
+    let path = make_copy(&copy).unwrap();
+    let outside = outside_folder("junction");
+    git_fixture::junction(&outside, &path.join("deep/vendor"));
+    // Fine: one that stays in the copy, and an ignored one (a linked package).
+    git_fixture::junction(&path.join("src"), &path.join("same"));
+    git_fixture::junction(&outside, &path.join("node_modules/linked"));
+    let broken = rules_broken(&path, &settings(&repo));
+    assert_eq!(
+        broken,
+        vec![("deep/vendor".to_string(), Rule::LinkOutside)],
+        "the link once, not each file behind it"
+    );
+
+    // Staged, as git takes it for a folder: a reset would delete the files.
+    git(&path, &["add", "-A"]);
+    assert!(git(&path, &["ls-files"]).contains("deep/vendor/sub/deep.txt"));
+    let cleaned = clean(&copy, "1", &[]).unwrap();
+    assert_whole(&outside);
+    assert!(!path.join("deep/vendor").exists());
+    assert!(path.join("node_modules/linked/file.txt").is_file());
+    assert!(path.join("src/a.txt").is_file());
+    // What is behind the link is not saved as the run's work either.
+    if let Some(saved) = cleaned.saved {
+        let files = git(&path, &["ls-tree", "-r", "--name-only", &saved]);
+        assert!(!files.contains("vendor"), "{files}");
+    }
+
+    // A whole repository behind the link: git lists it by the link's name.
+    let other = Repo::new("junction other");
+    git_fixture::junction(&other.dir, &path.join("lib"));
+    assert_eq!(
+        rules_broken(&path, &settings(&repo)),
+        vec![("lib".to_string(), Rule::LinkOutside)]
+    );
+    clean(&copy, "2", &[]).unwrap();
+    assert!(other.dir.join("README.md").is_file());
+    assert!(other.dir.join(".git").is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_read_only_helper_that_makes_a_junction_loses_the_link_not_the_files() {
+    let repo = Repo::new("junction helper");
+    repo.write("src/a.txt", "a\n");
+    repo.commit("Base");
+    let outside = outside_folder("junction helper");
+    let before = plan2code_xsi_lib::agent_runner::read_only_guard(&repo.dir).unwrap();
+    git_fixture::junction(&outside, &repo.dir.join("vendor"));
+    repo.write("src/a.txt", "changed\n");
+    let put_back = before.restore().unwrap();
+    assert!(put_back.contains(&"src/a.txt".to_string()), "{put_back:?}");
+    assert_whole(&outside);
+    assert!(!repo.dir.join("vendor").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.dir.join("src/a.txt")).unwrap(),
+        "a\n"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn an_ignored_link_in_a_folder_that_replaced_a_file_is_cut_first() {
+    let repo = Repo::new("junction replaced");
+    repo.write(".gitignore", "node_modules/\n");
+    repo.write("lib", "a file\n");
+    repo.commit("Base");
+    let copy = copy_of(&repo, "junction replaced");
+    let path = make_copy(&copy).unwrap();
+    let outside = outside_folder("junction replaced");
+    std::fs::remove_file(path.join("lib")).unwrap();
+    write(&path, "lib/index.js", "1\n");
+    git_fixture::junction(&outside, &path.join("lib/node_modules/linked"));
+    clean(&copy, "1", &[]).unwrap();
+    assert_whole(&outside);
+    assert!(path.join("lib").is_file(), "the project's file again");
+}
+
+#[cfg(windows)]
+#[test]
+fn removing_a_copy_and_a_snapshot_leaves_what_a_link_in_them_points_to() {
+    let repo = Repo::new("junction removed");
+    repo.write(".gitignore", "node_modules/\n");
+    repo.commit("Base");
+    let copy = copy_of(&repo, "junction removed");
+    let path = make_copy(&copy).unwrap();
+    let outside = outside_folder("junction removed");
+    let work = folder("junction removed work").join("snapshot");
+    plan2code_xsi_lib::run::answers::snapshot(&path, &work).unwrap();
+    git_fixture::junction(&outside, &work.join("node_modules/linked"));
+    plan2code_xsi_lib::run::answers::drop_snapshot(&path, &work);
+    git_fixture::junction(&outside, &path.join("node_modules/linked"));
+    project_copy::remove_copy(&copy).unwrap();
+    assert_whole(&outside);
+    assert!(!path.exists() && !work.exists());
+    assert_eq!(worktrees(&repo.dir).len(), 1, "git's records went too");
+}
+
+/// A folder link at `at` to `points`, of the kind this system makes.
+fn link_folder(points: &Path, at: &Path) {
+    #[cfg(windows)]
+    git_fixture::junction(points, at);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(points, at).unwrap();
+}
+
+#[test]
+fn a_version_file_behind_a_link_out_of_the_copy_is_never_written() {
+    let repo = Repo::new("linked version");
+    repo.write(
+        "packages/app/package.json",
+        "{\n  \"version\": \"1.0.0\"\n}\n",
+    );
+    repo.commit("Base");
+    let copy = copy_of(&repo, "linked version");
+    let path = make_copy(&copy).unwrap();
+    let base = git(&path, &["rev-parse", "HEAD"]);
+    let mine = folder("linked version mine");
+    let text = "{\n  \"version\": \"2.0.0\"\n}\n";
+    write(&mine, "package.json", text);
+    std::fs::remove_dir_all(path.join("packages/app")).unwrap();
+    link_folder(&mine, &path.join("packages/app"));
+    let mut project = settings(&repo);
+    project.version_files = vec!["packages/app/package.json".into()];
+    let result = guard::check_copy(&path, &project, &base).unwrap();
+    assert!(!result.passed(), "the link is refused");
+    assert_eq!(
+        std::fs::read_to_string(mine.join("package.json")).unwrap(),
+        text
+    );
+}
+
+#[test]
+fn nothing_is_committed_while_the_copy_is_on_another_branch() {
+    let repo = Repo::new("other branch");
+    let copy = copy_of(&repo, "other branch");
+    let path = make_copy(&copy).unwrap();
+    repo.git(&["branch", "same"]);
+    repo.git(&["checkout", "-q", "-b", "feature/login"]);
+    repo.write("login.js", "1\n");
+    let mine = repo.commit("Login");
+    repo.git(&["checkout", "-q", "main"]);
+    let jobs = guard::CheckJobs::default();
+    jobs.put(
+        "run",
+        guard::CheckJob {
+            copy: path.clone(),
+            project: settings(&repo),
+            base: git(&path, &["rev-parse", "HEAD"]),
+        },
+    );
+    assert_eq!(jobs.answer("run")["passed"], true);
+    // A branch where `XSI` stands: taken back, the files kept.
+    git(&path, &["checkout", "-q", "same"]);
+    write(&path, "new.js", "1\n");
+    assert_eq!(jobs.answer("run")["passed"], true);
+    assert_eq!(git(&path, &["symbolic-ref", "--short", "HEAD"]), "XSI");
+    assert!(path.join("new.js").is_file());
+    // The person's own work: refused, and left alone.
+    git(&path, &["checkout", "-q", "feature/login"]);
+    let answer = jobs.answer("run");
+    assert_eq!(answer["passed"], false);
+    assert!(
+        answer["line"].as_str().unwrap().contains("feature/login"),
+        "{answer}"
+    );
+    assert_eq!(repo.git(&["rev-parse", "feature/login"]), mine);
+}
+
+/// A repository of its own at `at`, with a commit when `committed`.
+fn inner_repo(at: &Path, file: &str, committed: bool) {
+    std::fs::create_dir_all(at).unwrap();
+    git(at, &["init", "-q"]);
+    write(at, file, "inner\n");
+    if committed {
+        commit_all(at, "Inner");
+    }
+}
+
+#[test]
+fn a_repository_inside_the_copy_is_refused_and_its_files_are_saved() {
+    let repo = Repo::new("nested");
+    let copy = copy_of(&repo, "nested");
+    let path = make_copy(&copy).unwrap();
+    inner_repo(&path.join("web"), "app.js", true);
+    inner_repo(&path.join("web/deep"), "deep.js", true);
+    inner_repo(&path.join("fresh one"), "new.js", false);
+    write(&path, "own.txt", "own\n");
+    let mut broken = rules_broken(&path, &settings(&repo));
+    broken.sort_by(|a, b| a.0.cmp(&b.0));
+    let both = vec![
+        ("fresh one".to_string(), Rule::NestedRepo),
+        ("web".to_string(), Rule::NestedRepo),
+    ];
+    assert_eq!(broken, both);
+    // One already staged, as git takes it: only a commit's id.
+    git(&path, &["add", "web"]);
+    let mut broken = rules_broken(&path, &settings(&repo));
+    broken.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(broken, both);
+
+    let saved = clean(&copy, "1", &[]).unwrap().saved.unwrap();
+    for (file, text) in [
+        ("web/app.js", "inner"),
+        ("web/deep/deep.js", "inner"),
+        ("fresh one/new.js", "inner"),
+        ("own.txt", "own"),
+    ] {
+        assert_eq!(
+            git(&repo.dir, &["show", &format!("{saved}:{file}")]),
+            text,
+            "{file}"
+        );
+    }
+    assert!(!path.join("web").exists() && !path.join("fresh one").exists());
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    assert_eq!(git(&path, &["symbolic-ref", "--short", "HEAD"]), "XSI");
+
+    // Committed by the agent itself: caught in the commit too.
+    let base = git(&path, &["rev-parse", "HEAD"]);
+    inner_repo(&path.join("web"), "app.js", true);
+    git(&path, &["add", "web"]);
+    git(&path, &["commit", "-q", "-m", "The agent's own"]);
+    let found = guard::rules_in_commits(&path, &settings(&repo), &base).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].rule, Rule::NestedRepo);
+    assert!(found[0].words().contains("web/.git"));
+
+    // What the words say to do works, also for a name with a space.
+    inner_repo(&path.join("fresh one"), "new.js", true);
+    git(&path, &["add", "fresh one"]);
+    let changed = guard::changed_files(&path).unwrap();
+    let broken = guard::rules(&path, &settings(&repo), &changed);
+    let words = broken
+        .iter()
+        .find(|b| b.file == "fresh one")
+        .unwrap()
+        .words();
+    assert!(
+        words.contains("--ignore-unmatch -- \":(literal)fresh one\"`"),
+        "{words}"
+    );
+    std::fs::remove_dir_all(path.join("fresh one/.git")).unwrap();
+    let unstage = ":(literal)fresh one";
+    git(
+        &path,
+        &[
+            "rm",
+            "-r",
+            "-f",
+            "-q",
+            "--cached",
+            "--ignore-unmatch",
+            "--",
+            unstage,
+        ],
+    );
+    let broken = rules_broken(&path, &settings(&repo));
+    assert!(broken.iter().all(|(f, _)| !f.starts_with("fresh one")));
+}
+
+#[test]
+fn saving_a_repository_never_reaches_through_a_link() {
+    let repo = Repo::new("nested link");
+    let copy = copy_of(&repo, "nested link");
+    let path = make_copy(&copy).unwrap();
+    // To the copy itself, whose `.git` must stay.
+    link_folder(&path, &path.join("loop"));
+    let outside = folder("nested link outside");
+    write(&outside, "file.txt", "real\n");
+    inner_repo(&path.join("web"), "app.js", true);
+    link_folder(&outside, &path.join("web/out"));
+    clean(&copy, "1", &[]).unwrap();
+    assert!(path.join(".git").is_file() && path.join("README.md").is_file());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("file.txt")).unwrap(),
+        "real\n"
+    );
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_helper_can_run_beside_a_repository_with_no_commit() {
+    let repo = Repo::new("nested helper");
+    inner_repo(&repo.dir.join("fresh"), "new.js", false);
+    let before = plan2code_xsi_lib::agent_runner::read_only_guard(&repo.dir).unwrap();
+    repo.write("extra.txt", "x\n");
+    before.restore().unwrap();
+    assert!(!repo.dir.join("extra.txt").exists());
+    assert!(repo.dir.join("fresh/new.js").is_file());
+}
+
+#[test]
+fn a_copy_that_lost_its_git_file_is_repaired_and_its_work_saved() {
+    let repo = Repo::new("no git file");
+    let copy = copy_of(&repo, "no git file");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "wip.txt", "unfinished\n");
+    std::fs::remove_file(path.join(".git")).unwrap();
+    let saved = rebuild_copy(&copy).unwrap().saved.expect("saved first");
+    assert_eq!(
+        git(&repo.dir, &["show", &format!("{saved}:wip.txt")]),
+        "unfinished"
+    );
+    assert!(path.join(".git").is_file() && !path.join("wip.txt").exists());
+    // `clean` finds it repaired too.
+    std::fs::remove_file(path.join(".git")).unwrap();
+    clean(&copy, "2", &[]).unwrap();
+    // A folder where the file was cannot be repaired: nothing is deleted.
+    std::fs::remove_file(path.join(".git")).unwrap();
+    git(&path, &["init", "-q"]);
+    write(&path, "wip.txt", "again\n");
+    let why = rebuild_copy(&copy).unwrap_err();
+    assert!(why.contains("cannot be saved"), "{why}");
+    assert!(path.join("wip.txt").is_file());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_delete_that_stops_halfway_leaves_a_copy_that_can_be_deleted_later() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let repo = Repo::new("held open");
+    let copy = copy_of(&repo, "held open");
+    let path = make_copy(&copy).unwrap();
+    write(&path, "held.txt", "x\n");
+    // Open to nobody else, as a scanner or an editor holds a file.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(path.join("held.txt"))
+        .unwrap();
+    rebuild_copy(&copy).unwrap_err();
+    assert!(path.join(".git").is_file(), "still a copy of the project");
+    drop(held);
+    rebuild_copy(&copy).unwrap();
+    assert!(path.join("README.md").is_file() && !path.join("held.txt").exists());
+}
+
+#[test]
+fn a_sparse_checkout_is_refused_and_its_new_files_are_still_saved() {
+    let repo = Repo::new("sparse");
+    repo.write("in/a.txt", "a\n");
+    repo.write("out/b.txt", "b\n");
+    repo.commit("Two folders");
+    let copy = copy_of(&repo, "sparse");
+    let path = make_copy(&copy).unwrap();
+    git(&path, &["sparse-checkout", "set", "in"]);
+    write(&path, "elsewhere/new.txt", "new\n");
+    let saved = clean(&copy, "1", &[]).unwrap().saved.unwrap();
+    let files = git(&repo.dir, &["ls-tree", "-r", "--name-only", &saved]);
+    assert!(files.contains("elsewhere/new.txt"), "{files}");
+    assert!(
+        files.contains("out/b.txt"),
+        "what is not on disk stays: {files}"
+    );
+    git(&repo.dir, &["sparse-checkout", "set", "in"]);
+    let refused = check_project(&repo.dir, "main", &copy.copies);
+    assert!(refused.iter().any(|p| p.contains("sparse")), "{refused:?}");
+}
+
+#[test]
+fn a_changelog_git_cannot_read_is_never_removed() {
+    let repo = Repo::new("changelog unread");
+    repo.write("CHANGELOG.md", "# Changes\n");
+    repo.write(".gitattributes", "CHANGELOG.md filter=broken\n");
+    repo.commit("A changelog");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["config", "filter.broken.smudge", "exit 1"]);
+    repo.git(&["config", "filter.broken.required", "true"]);
+    let said = guard::put_back_version_lines(&repo.dir, &settings(&repo), &base).unwrap_err();
+    assert!(
+        said.contains("CHANGELOG.md could not be compared"),
+        "{said}"
+    );
+    assert!(repo.dir.join("CHANGELOG.md").exists());
+}
+
+#[test]
+fn a_changelog_whose_old_version_is_gone_is_never_removed() {
+    let repo = Repo::new("changelog lost");
+    repo.write("CHANGELOG.md", "# Changes\n");
+    repo.commit("A changelog");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    let id = repo.git(&["rev-parse", "HEAD:CHANGELOG.md"]);
+    let object = repo.dir.join(".git/objects").join(&id[..2]).join(&id[2..]);
+    std::fs::rename(&object, repo.dir.join(".git/away")).unwrap();
+    let said = guard::put_back_version_lines(&repo.dir, &settings(&repo), &base).unwrap_err();
+    assert!(
+        said.contains("CHANGELOG.md could not be compared"),
+        "{said}"
+    );
+    assert!(repo.dir.join("CHANGELOG.md").exists());
 }

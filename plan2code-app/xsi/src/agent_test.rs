@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,8 +25,8 @@ use serde_json::{json, Value};
 
 use crate::agent_entry::{unattended_for, Unattended};
 use crate::agent_runner::{
-    done_command, failed_command, start_with, wait_for, AgentJob, Outcome, RunContext, RunningJob,
-    Timing,
+    done_command, failed_command, start_with, wait_for, AgentJob, AwakeTime, Outcome, RunContext,
+    RunningJob, Timing,
 };
 use crate::door::random_key;
 use crate::screen::match_form;
@@ -78,10 +77,21 @@ pub struct TestResult {
     pub reason: Option<String>,
     /// How long the writing part took.
     pub took: Duration,
-    /// How the writing part ended.
+    /// How the writing part ended; at a usage limit, the part that reached it.
     pub ended_by: Option<Outcome>,
     /// Whether the writing part needed the reminder.
     pub reminded: bool,
+}
+
+impl TestResult {
+    /// The usage limit that kept the agent from being tested, in its own words,
+    /// with when it ends: no verdict on the agent.
+    pub fn at_limit(&self) -> Option<(&str, Option<chrono::DateTime<chrono::Local>>)> {
+        match &self.ended_by {
+            Some(Outcome::AtLimit { message, until }) => Some((message, *until)),
+            _ => None,
+        }
+    }
 }
 
 fn failed(reason: String, took: Duration, ended_by: Option<Outcome>) -> TestResult {
@@ -130,7 +140,8 @@ fn named(files: &[String]) -> String {
     files.join(", ")
 }
 
-/// Run one part: start, let `on_start` act (tests), wait at most `limit`.
+/// Run one part: start, let `on_start` act (tests), wait at most `limit` (time
+/// asleep does not count).
 fn run_part(
     job: &AgentJob,
     ctx: &RunContext,
@@ -145,18 +156,21 @@ fn run_part(
     on_start(&running);
     let stop = running.stop_handle();
     let finished = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = channel::<()>();
     let watchdog = {
         let finished = Arc::clone(&finished);
+        let mut awake = AwakeTime::start();
         thread::spawn(move || {
-            if rx.recv_timeout(limit).is_err() && !finished.load(Ordering::SeqCst) {
-                stop.store(true, Ordering::SeqCst);
+            while !finished.load(Ordering::SeqCst) {
+                if awake.look() >= limit {
+                    stop.store(true, Ordering::SeqCst);
+                    return;
+                }
+                thread::sleep(Duration::from_millis(100));
             }
         })
     };
     let outcome = wait_for(&running, &timing);
     finished.store(true, Ordering::SeqCst);
-    let _ = tx.send(());
     let _ = watchdog.join();
     Ok((outcome, running, started.elapsed()))
 }
@@ -172,7 +186,7 @@ fn remove_test_files(folder: &Path, files: &[&str], made_specs: bool) {
 }
 
 /// The lightest strength `rows` maps.
-fn lightest(rows: &BTreeMap<String, StrengthRow>) -> Option<String> {
+pub(crate) fn lightest(rows: &BTreeMap<String, StrengthRow>) -> Option<String> {
     STRENGTH_ORDER
         .iter()
         .find(|word| rows.contains_key(**word))
@@ -316,10 +330,10 @@ pub fn short_test_with(
             took,
             Some(outcome.clone()),
         ),
-        Ok((Outcome::AtLimit { message, .. }, _, _)) => failed(
+        Ok((Outcome::AtLimit { message, until }, _, _)) => failed(
             format!("It is at its usage limit: {message}"),
             took,
-            Some(outcome.clone()),
+            Some(Outcome::AtLimit { message, until }),
         ),
         // What the guard put back is what the agent wrote: looked at before
         // the folder is, since afterward the file is gone either way.
@@ -373,6 +387,41 @@ pub fn short_test_with(
     TestResult { reminded, ..result }
 }
 
+/// [`short_test`] for a run that is starting: ended early, with no result,
+/// once `halt` is set.
+pub fn short_test_until(
+    agent: &Agent,
+    folder: &Path,
+    run_dir: &Path,
+    ctx: &RunContext,
+    halt: &Arc<AtomicBool>,
+) -> Option<TestResult> {
+    let over = Arc::new(AtomicBool::new(false));
+    let result = short_test_with(
+        agent,
+        folder,
+        run_dir,
+        ctx,
+        &unattended_for(agent),
+        &loop_driver::strength_rows_for(agent),
+        TestTiming::default(),
+        &|running, _, _, _| {
+            let (stop, halt, over) = (running.stop_handle(), Arc::clone(halt), Arc::clone(&over));
+            thread::spawn(move || {
+                while !over.load(Ordering::SeqCst) {
+                    if halt.load(Ordering::SeqCst) {
+                        stop.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                }
+            });
+        },
+    );
+    over.store(true, Ordering::SeqCst);
+    (!halt.load(Ordering::SeqCst)).then_some(result)
+}
+
 /// Run the short test of `agent` in `folder` (the project's copy).
 pub fn short_test(agent: &Agent, folder: &Path, run_dir: &Path, ctx: &RunContext) -> TestResult {
     short_test_with(
@@ -409,13 +458,20 @@ pub fn tests_file(home: &Path) -> PathBuf {
 /// The first line `agent --version` prints, or none when it cannot be run.
 pub fn agent_version(agent: &Agent) -> Option<String> {
     let program = agent.installed_at()?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("--version")
+        // Started at sign-in, XSI's own PATH may lack the agent's node.
+        .env("PATH", plan2code_app_lib::node_check::resolved_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn().ok()?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -470,6 +526,25 @@ pub fn needs_test(record: Option<&TestRecord>, version: Option<&str>, asked: boo
     asked || record.is_none_or(|record| record.version.as_deref() != version)
 }
 
+/// Before a run: the kept result holds while the agent's version is the one it
+/// passed on; otherwise the test runs again. One that did not pass goes again
+/// too, since a usage limit or a lost network may have been the reason. A
+/// version that cannot be read says nothing, so a pass is kept. `test` gives
+/// nothing when it was stopped, which is no result. The new one, when there is.
+pub fn test_before_run(
+    agent: &Agent,
+    file: &Path,
+    version: Option<String>,
+    test: impl FnOnce() -> Option<TestResult>,
+) -> Option<TestRecord> {
+    let kept = load_record(file, agent.id());
+    if kept.is_some_and(|k| k.passed && (version.is_none() || k.version == version)) {
+        return None;
+    }
+    let result = test()?;
+    ensure_tested(agent, file, version, true, || result).ok()
+}
+
 /// Before a run (or on request): the agent's kept result, after testing it
 /// again when `needs_test` says so. `test` runs the short test.
 pub fn ensure_tested(
@@ -478,14 +553,20 @@ pub fn ensure_tested(
     version: Option<String>,
     asked: bool,
     test: impl FnOnce() -> TestResult,
-) -> TestRecord {
+) -> Result<TestRecord, String> {
     let kept = load_record(file, agent.id());
     if !needs_test(kept.as_ref(), version.as_deref(), asked) {
         if let Some(kept) = kept {
-            return kept;
+            return Ok(kept);
         }
     }
     let result = test();
+    // A usage limit says nothing about the agent: what is kept stays.
+    if let Some((said, _)) = result.at_limit() {
+        return Err(format!(
+            "The agent is at its usage limit, so it was not tested. Test it again when it is back. It said: {said}"
+        ));
+    }
     let record = TestRecord {
         version,
         passed: result.passed,
@@ -493,7 +574,7 @@ pub fn ensure_tested(
         at: chrono::Local::now().to_rfc3339(),
     };
     let _ = save_record(file, agent.id(), &record);
-    record
+    Ok(record)
 }
 
 /// The words beside the agent's name: whether it was tried on whole runs.
@@ -513,6 +594,7 @@ mod tests {
     };
 
     fn git(dir: &Path, args: &[&str]) {
+        crate::git::made_up_settings();
         let ok = Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -860,23 +942,81 @@ mod tests {
                 reminded: false,
             }
         };
-        let first = ensure_tested(&agent, &file, Some("1.0".into()), false, test);
+        let first = ensure_tested(&agent, &file, Some("1.0".into()), false, test).unwrap();
         assert!(first.passed);
         assert_eq!(
             load_record(&file, "fake").unwrap().version.as_deref(),
             Some("1.0")
         );
         // Same version: kept, not run again.
-        ensure_tested(&agent, &file, Some("1.0".into()), false, test);
+        ensure_tested(&agent, &file, Some("1.0".into()), false, test).unwrap();
         assert_eq!(runs.get(), 1);
         // A new version, or the person asking: run again.
-        ensure_tested(&agent, &file, Some("1.1".into()), false, test);
-        ensure_tested(&agent, &file, Some("1.1".into()), true, test);
+        ensure_tested(&agent, &file, Some("1.1".into()), false, test).unwrap();
+        ensure_tested(&agent, &file, Some("1.1".into()), true, test).unwrap();
         assert_eq!(runs.get(), 3);
+        // Tested again at its usage limit: the pass is kept.
+        let limited = || {
+            failed(
+                "a limit".into(),
+                Duration::ZERO,
+                Some(Outcome::AtLimit {
+                    message: "You've hit your limit".into(),
+                    until: None,
+                }),
+            )
+        };
+        let why = ensure_tested(&agent, &file, Some("1.1".into()), true, limited).unwrap_err();
+        assert!(why.contains("You've hit your limit"), "{why}");
+        assert!(load_record(&file, "fake").unwrap().passed);
         // Another agent's record sits beside it.
         save_record(&file, "other", &first).unwrap();
         assert!(load_record(&file, "fake").is_some());
         assert!(needs_test(None, None, false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn before_a_run_the_test_goes_again_only_for_a_changed_agent_or_a_failed_test() {
+        let dir = temp_dir("before-run");
+        let file = tests_file(&dir);
+        let agent = fake_agent();
+        let runs = std::cell::Cell::new(0);
+        let look = |version: Option<&str>, passed: bool| {
+            test_before_run(&agent, &file, version.map(str::to_string), || {
+                runs.set(runs.get() + 1);
+                Some(TestResult {
+                    passed,
+                    ..failed("a reason".into(), Duration::ZERO, None)
+                })
+            })
+            .map(|record| record.passed)
+        };
+        assert_eq!(look(Some("1.0"), true), Some(true), "never tested");
+        assert_eq!(look(Some("1.0"), true), None, "the same agent");
+        assert_eq!(look(None, true), None, "a version that cannot be read");
+        assert_eq!(look(Some("1.1"), false), Some(false), "a changed agent");
+        assert_eq!(look(Some("1.1"), true), Some(true), "it failed last time");
+        assert_eq!(runs.get(), 3);
+        // At its limit: whichever part reached it, no verdict.
+        let limited = failed(
+            "a limit".into(),
+            Duration::ZERO,
+            Some(Outcome::AtLimit {
+                message: "You've hit your limit".into(),
+                until: None,
+            }),
+        );
+        assert_eq!(limited.at_limit().unwrap().0, "You've hit your limit");
+        assert!(failed("x".into(), Duration::ZERO, None)
+            .at_limit()
+            .is_none());
+        // Stopped: no result, and the kept one stays.
+        assert!(test_before_run(&agent, &file, Some("1.2".into()), || None).is_none());
+        assert_eq!(
+            load_record(&file, "fake").unwrap().version.as_deref(),
+            Some("1.1")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -21,8 +21,13 @@ use crate::checks::{
 use crate::git::{self, GitError, Options};
 use crate::guard;
 use crate::main_branch::newest_main;
-use crate::project_copy::{identity, parse_test_map, run_setup, safe_relative, CopyOf};
-use crate::rebuild::{apply, load_runs, order_of, save_run, stack_lock, Applied, Place, RunFile};
+use crate::project_copy::{
+    cut_links_out, identity, parse_test_map, run_setup, safe_relative, CopyOf,
+};
+use crate::rebuild::{
+    apply, commits_gone, gone_words, load_runs, order_of, save_run, stack_lock, Applied, Place,
+    RunFile,
+};
 use crate::repair::{self, author_of, message_of, FileReport, RepairAgent, RepairJob, RunCommits};
 use crate::run::record::{NeedsVersion, RunRecord};
 use crate::run_log::{self, ChangeKind};
@@ -92,6 +97,11 @@ pub fn plan_approval(
     }
     check_on_stack(&all, &runs)?;
     let folder = &copy.folder;
+    for number in &runs {
+        if commits_gone(folder, &all[number].stack)? {
+            return Err(gone_words(*number));
+        }
+    }
     let mut current = main.commit.clone();
     let mut used: Vec<u32> = Vec::new();
     let mut needs = Vec::new();
@@ -113,6 +123,13 @@ pub fn plan_approval(
                     .map(|(n, _)| *n)
                     .collect();
                 earlier.sort_by_key(|n| order(*n));
+                let mut there = Vec::new();
+                for n in earlier {
+                    if !commits_gone(folder, &all[&n].stack)? {
+                        there.push(n);
+                    }
+                }
+                let earlier = there;
                 if let Some((needed, commit)) =
                     needed_by(folder, &current, &all, &earlier, *number)?
                 {
@@ -671,6 +688,14 @@ struct ReleaseFile {
     fills: Vec<Fill>,
 }
 
+/// Whether a heading below the title holds a year, as `## 2026-12-10` does.
+fn dated_heading(line: &str) -> bool {
+    line.starts_with("##")
+        && line
+            .split(|c: char| !c.is_ascii_digit())
+            .any(|n| n.len() == 4 && (n.starts_with("19") || n.starts_with("20")))
+}
+
 fn unreleased_line(line: &str) -> bool {
     line.starts_with("##") && line.to_lowercase().contains("unreleased")
 }
@@ -947,7 +972,10 @@ pub fn add_to_changelog(text: &str, release: &Release, today: NaiveDate) -> Stri
     } else {
         let newest = lines
             .iter()
-            .position(|l| l.starts_with('#') && !find_versions(l).is_empty());
+            .position(|l| l.starts_with('#') && !find_versions(l).is_empty())
+            // Entries headed by their date alone.
+            .or_else(|| lines.iter().position(|l| dated_heading(l)))
+            .or_else(|| lines.iter().position(|l| l.starts_with("## ")));
         let written = release.heading.trim();
         let fits = written.starts_with('#')
             && !written.contains('\n')
@@ -1281,7 +1309,8 @@ pub fn approve(
     }
 
     let at = |commit: &str| -> Result<(), String> {
-        git::git(&top, &["checkout", "-f", "-q", "--detach", commit]).map_err(said)?;
+        cut_links_out(&top, &[commit])?;
+        git::fill(&top, &["checkout", "-f", "-q", "--detach", commit]).map_err(said)?;
         Ok(())
     };
     at(&current)?;
@@ -1653,6 +1682,17 @@ mod tests {
         );
         let given = add_to_changelog(text, &release(Some("1.1.0"), "## v{version} now"), day());
         assert!(given.contains("\n## v1.1.0 now\n"), "{given}");
+    }
+
+    #[test]
+    fn a_new_entry_goes_above_the_newest_date_when_headings_hold_no_version() {
+        let text = "# Changelog\n\n## About\n\nWords.\n\n## 2026-12-10\n\n- New.\n\n## 2026-11-01\n\n- Old.\n";
+        let added = add_to_changelog(text, &release(None, ""), day());
+        assert!(
+            added.starts_with("# Changelog\n\n## About\n\nWords.\n\n## 2026-12-18\n"),
+            "{added}"
+        );
+        assert!(added.contains("- A thing.\n\n## 2026-12-10\n"), "{added}");
     }
 
     #[test]

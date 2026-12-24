@@ -271,9 +271,26 @@ fn the_window_holds_a_project_from_the_scheduler_while_it_uses_the_copy() {
 
 #[test]
 fn every_agent_is_listed_with_a_reason_when_it_cannot_be_used() {
+    git_fixture::base();
     let agents = agent_views();
     assert!(agents.iter().any(|a| a.id == "claude"));
     assert!(agents.iter().all(|a| !a.tried.is_empty()));
+    // The tests' home is a made-up one, so this is their own agents file.
+    let file = plan2code_app_lib::agents::agents_file().unwrap();
+    assert!(file.starts_with(git_fixture::base()), "{}", file.display());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"schema":1,"agents":[{"id":"nowhere","name":"Nowhere","command":"xsi-test-no-such-agent","args":["{prompt}"]}]}"#,
+    )
+    .unwrap();
+    let agents = agent_views();
+    std::fs::remove_file(&file).unwrap();
+    let missing = agents.iter().find(|a| a.id == "nowhere").expect("listed");
+    assert_eq!(
+        missing.why_not.as_deref(),
+        Some("Not found on this computer.")
+    );
 }
 
 #[test]

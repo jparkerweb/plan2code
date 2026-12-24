@@ -160,6 +160,11 @@ function moreMenu() {
     item("Move the failure log into lessons", () => hooks.sendLearning("move-log")),
     item("Remove all lessons…", () => openRemoveConfirm(), " is-danger")
   );
+  // A redraw keeps the focus on the same item (withFocus finds it by id).
+  [...list.children].forEach((li, i) => {
+    li.id = `learn-more-item-${i + 1}`;
+    li.dataset.keepFocus = "true";
+  });
   list.addEventListener("keydown", (e) => {
     const items = [...list.querySelectorAll("[role=menuitem]")];
     const at = items.indexOf(document.activeElement);

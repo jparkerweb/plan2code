@@ -12,14 +12,16 @@ use serde::{Deserialize, Serialize};
 use crate::git;
 use crate::project_copy::CopyOf;
 use crate::rebuild::{
-    keep_commits, load_runs, order_of, save_run, stack_lock, top_order, Place, RunFile,
+    commits_gone, keep_commits, load_runs, order_of, save_run, stack_lock, top_order, Place,
+    RunFile,
 };
 use crate::run::idea::{
-    load_leftovers, same_text, save_leftovers, EndedIdea, EndedWhy, Leftover, PersonIdeaNote,
+    load_leftovers, same_text, save_leftovers, use_up, EndedIdea, EndedWhy, Leftover,
+    PersonIdeaNote,
 };
 use crate::run::record::RunRecord;
 use crate::run_log::{self, ChangeKind};
-use crate::settings::{project_file, ProjectSettings};
+use crate::settings::{project_file, saving, ProjectSettings};
 use crate::store::{read_json, write_json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,8 +64,11 @@ fn run_of(home: &Path, name: &str, number: u32) -> Result<RunFile, String> {
         .ok_or_else(|| format!("There is no run {number}."))
 }
 
-/// The files a run changes.
+/// The files a run changes; none when its commits are gone.
 fn files_of(folder: &Path, run: &RunFile) -> Result<BTreeSet<String>, String> {
+    if commits_gone(folder, &run.stack)? {
+        return Ok(BTreeSet::new());
+    }
     let out = git::git(
         folder,
         &[
@@ -115,7 +120,15 @@ pub fn reject(
             "Run {number} cannot be rejected: it is not waiting on the XSI branch."
         ));
     }
-    if !run.stack.head.is_empty() {
+    // Gone with a repository cloned again: there is nothing left to keep, and
+    // rejecting is the way out of it.
+    let gone = commits_gone(&copy.folder, &run.stack)?;
+    if gone {
+        run.stack
+            .notes
+            .push("Its commits were no longer in the repository, so none were kept.".into());
+    }
+    if !gone && !run.stack.head.is_empty() {
         let kept = keep_commits(
             &copy.folder,
             &copy.name,
@@ -164,20 +177,24 @@ fn close_idea(home: &Path, name: &str, number: u32, reason: RejectReason) -> Res
     let mut leftovers = load_leftovers(home, name)?;
     let mut added = false;
     match reason {
-        RejectReason::WrongIdea | RejectReason::Skipped => leftovers.end_idea(EndedIdea {
-            idea,
-            why: if reason == RejectReason::WrongIdea {
-                EndedWhy::RejectedWrongIdea
-            } else {
-                EndedWhy::RejectedNoReason
-            },
-            reason: why,
-            run: number,
-            goals: record.settings.goals.clone(),
-            project_commit: record.main_commit.clone().unwrap_or_default(),
-        }),
+        RejectReason::WrongIdea | RejectReason::Skipped => {
+            use_up(home, name, &idea)?;
+            leftovers.end_idea(EndedIdea {
+                idea,
+                why: if reason == RejectReason::WrongIdea {
+                    EndedWhy::RejectedWrongIdea
+                } else {
+                    EndedWhy::RejectedNoReason
+                },
+                reason: why,
+                run: number,
+                goals: record.settings.goals.clone(),
+                project_commit: record.main_commit.clone().unwrap_or_default(),
+            })
+        }
         RejectReason::BadlyBuilt => {
             let file = project_file(home, name);
+            let _held = saving();
             let settings: Option<ProjectSettings> = read_json(&file).map_err(|e| e.to_string())?;
             if let Some(mut settings) = settings {
                 if !settings.ideas.iter().any(|i| same_text(i, &idea)) {
@@ -193,7 +210,7 @@ fn close_idea(home: &Path, name: &str, number: u32, reason: RejectReason) -> Res
                 run: number,
             });
         }
-        RejectReason::NotNow => leftovers.keep_leftover(Leftover {
+        RejectReason::NotNow => leftovers.weigh_again(Leftover {
             idea,
             goal: record.goal.clone().unwrap_or_default(),
             reason: why,
@@ -228,6 +245,7 @@ fn reopen_idea(home: &Path, name: &str, number: u32, done: &Rejection) -> Result
                 .person
                 .retain(|p| !(p.run == number && same_text(&p.idea, &idea)));
             let file = project_file(home, name);
+            let _held = saving();
             let settings: Option<ProjectSettings> = read_json(&file).map_err(|e| e.to_string())?;
             if let Some(mut settings) = settings.filter(|_| done.added_to_list) {
                 settings.ideas.retain(|i| !same_text(i, &idea));
@@ -252,10 +270,17 @@ pub fn put_back(home: &Path, copy: &CopyOf, number: u32, now: DateTime<Utc>) -> 
     if run.stack.place != Place::Rejected {
         return Err(format!("Run {number} is not rejected."));
     }
+    if commits_gone(&copy.folder, &run.stack)? {
+        return Err(format!(
+            "The commits of run {number} are no longer in this repository (was it cloned again?), so it cannot be put back."
+        ));
+    }
     if let Some(done) = run.stack.rejected.take() {
         reopen_idea(home, &copy.name, number, &done)?;
     }
     run.stack.place = Place::Aside;
+    // Rejecting took back an approval: it waits to be judged again.
+    run.stack.approved = false;
     run.stack.order = top_order(&runs) + 1;
     run.stack.aside_little_left = false;
     run.stack.aside_reason = Some(

@@ -5,6 +5,7 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
+use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::Window;
@@ -12,7 +13,8 @@ use crate::door::{Control, ControlStatus};
 use crate::lifecycle::{self, How, Quit};
 use crate::scheduler::Scheduler;
 
-/// The window's event that asks the question.
+/// The window's event that asks the question; `run` in it is false when no run
+/// is going, only something pressed in the window.
 pub const ASK_QUIT: &str = "xsi-ask-quit";
 /// How long agents get to end before XSI quits anyway.
 const END_LIMIT: Duration = Duration::from_secs(20);
@@ -20,15 +22,13 @@ const END_LIMIT: Duration = Duration::from_secs(20);
 /// Quit was pressed: at once when nothing is going, else the question in the
 /// window. `show` brings the window up first.
 pub fn asked(app: &AppHandle, show: impl Fn(&AppHandle)) {
-    let going = app
-        .try_state::<Window>()
-        .and_then(|w| w.scheduler.clone())
-        .is_some_and(|s| s.any_going());
-    match lifecycle::quit(going) {
+    let scheduler = app.try_state::<Window>().and_then(|w| w.scheduler.clone());
+    let going = scheduler.as_ref().is_some_and(|s| s.any_going());
+    match lifecycle::quit(scheduler.is_some_and(|s| s.any_work())) {
         Quit::Now => app.exit(0),
         Quit::Ask => {
             show(app);
-            let _ = app.emit(ASK_QUIT, ());
+            let _ = app.emit(ASK_QUIT, json!({ "run": going }));
         }
     }
 }
@@ -61,20 +61,21 @@ pub fn quit_now(app: &AppHandle, scheduler: Arc<Scheduler>, first: Duration) {
     });
 }
 
-/// Quit once no run is going (after `first` at the soonest), for a scheduler
+/// Quit once no run and nothing of the window is going (after `first` at the soonest), for a scheduler
 /// that already starts no new turn. A `keep-running` before then takes the
 /// door's ask back: XSI stays, unless Quit in the window is waiting too.
 fn quit_when_done(app: &AppHandle, scheduler: Arc<Scheduler>, first: Duration) {
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(first);
-        while scheduler.any_going() {
+        while scheduler.any_work() {
             if !scheduler.is_draining() {
                 return;
             }
             thread::sleep(Duration::from_millis(500));
         }
         if scheduler.is_draining() {
+            scheduler.settle_ended();
             app.exit(0);
         }
     });

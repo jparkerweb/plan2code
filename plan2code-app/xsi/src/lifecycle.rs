@@ -29,7 +29,8 @@ pub enum Answer {
 pub enum Quit {
     /// Nothing is going: quit at once.
     Now,
-    /// A run is going: ask the person first.
+    /// A run, or something pressed in the window, is going: ask the person
+    /// first.
     Ask,
 }
 
@@ -43,8 +44,8 @@ pub enum How {
     Cancel,
 }
 
-pub fn quit(run_going: bool) -> Quit {
-    if run_going {
+pub fn quit(at_work: bool) -> Quit {
+    if at_work {
         Quit::Ask
     } else {
         Quit::Now

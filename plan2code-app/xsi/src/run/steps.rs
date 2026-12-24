@@ -23,7 +23,9 @@ use plan2code_app_lib::loop_driver::Strength;
 use plan2code_app_lib::models::StrengthRow;
 use serde_json::Value;
 
-use super::answers::{self, keep_answers, marks_of, AskPlace, ChallengeRequest, Desk, Group};
+use super::answers::{
+    self, keep_answers, marks_of, AskPlace, ChallengeRequest, Desk, Group, NotAsked,
+};
 use super::idea::{self, check_idea, idea_task, load_leftovers, save_leftovers, Picked};
 use super::prompts::{fill_rules, first_prompt, strength_of, write_rules, FirstPrompt, Models};
 use super::record::{read_needs_version, EndKind, Ending, NeedsVersion, RunRecord, RunSummary};
@@ -34,7 +36,10 @@ use crate::agent_runner::{self, AgentJob, Outcome, RunContext, RunningJob, Timin
 use crate::checks::{self, CheckResult};
 use crate::git;
 use crate::guard;
-use crate::outside;
+use crate::outside::{self, OutsideChange};
+use crate::project_check::BRANCH;
+use crate::project_copy::back_on_branch;
+use crate::rebuild::keep_commits;
 use crate::usage::{self, Usage};
 
 /// The most one step may take; the run's own limit comes from Phase 9.
@@ -230,11 +235,13 @@ impl StepAgent for RunnerSteps {
                 let watch = Arc::clone(&over);
                 let halt = Arc::clone(&self.halt);
                 let limit = job.limit;
-                let began = Instant::now();
-                agent_runner::note_process(&self.run_dir, running.process_id());
+                let mut awake = agent_runner::AwakeTime::start();
+                // Asked now: an agent that ended has no id anymore.
+                let pid = running.process_id();
+                agent_runner::note_process(&self.run_dir, pid);
                 thread::spawn(move || {
                     while !watch.load(Ordering::SeqCst) {
-                        if began.elapsed() >= limit || halt.load(Ordering::SeqCst) {
+                        if awake.look() >= limit || halt.load(Ordering::SeqCst) {
                             stop.store(true, Ordering::SeqCst);
                             return;
                         }
@@ -246,7 +253,7 @@ impl StepAgent for RunnerSteps {
                 }
                 let outcome = agent_runner::wait_for(&running, &self.timing);
                 over.store(true, Ordering::SeqCst);
-                agent_runner::forget_process(&self.run_dir);
+                agent_runner::forget_process(&self.run_dir, pid);
                 StepEnd {
                     outcome,
                     said: running.done_reason(),
@@ -406,6 +413,27 @@ pub fn new_spec_folder(
     }
 }
 
+/// The run's spec folder after a Pathfinder try: the one new folder, else the
+/// one an earlier try of the run `begun`, completed by this one. With both,
+/// the new one counts and the earlier one goes: it is the run's own.
+fn own_spec_folder(
+    copy: &Path,
+    before: &BTreeSet<String>,
+    begun: Option<String>,
+) -> Result<String, Vec<String>> {
+    let after = spec_folders(copy);
+    let Some(begun) = begun.filter(|name| after.contains(name)) else {
+        return new_spec_folder(before, &after);
+    };
+    if after.difference(before).next().is_none() {
+        return Ok(begun);
+    }
+    let new = new_spec_folder(before, &after)?;
+    std::fs::remove_dir_all(copy.join("specs").join(&begun))
+        .map_err(|e| vec![format!("specs/{begun} could not be removed: {e}")])?;
+    Ok(new)
+}
+
 /// No spec folder beyond the ones there after Pathfinder.
 fn no_further_folder(copy: &Path, folders: &BTreeSet<String>) -> Result<(), Vec<String>> {
     let now = spec_folders(copy);
@@ -498,6 +526,14 @@ pub fn check_document(copy: &Path, skills: &Skills, feature: &str) -> Result<usi
             )])
         }
     }
+    count_phases(copy, skills, feature)
+}
+
+/// The number of phases `specs.mjs status` lists, at least one. It asks for
+/// nothing more of the files than that.
+fn count_phases(copy: &Path, skills: &Skills, feature: &str) -> Result<usize, Vec<String>> {
+    let specs = script(skills, "plan2code-2-document", "specs.mjs")?;
+    let spec = format!("specs/{feature}");
     match run_script(&specs, &["status", &spec], copy) {
         Err(e) => Err(vec![e]),
         Ok((0, value)) => {
@@ -537,17 +573,24 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Save `specs/<feature>/`, `specs/_xsi/` and the answers into the run's
-/// `specs/` folder, replacing the earlier copy as a whole: written beside it,
-/// then swapped in.
-pub fn save_spec_copy(run_dir: &Path, copy: &Path, feature: Option<&str>) -> Result<(), String> {
+/// The run's saved spec copy. A swap cut off before its end left only the old
+/// one, which is put back in its place first.
+pub(crate) fn saved_specs(run_dir: &Path) -> Result<PathBuf, String> {
     let kept = run_dir.join("specs");
-    let new = run_dir.join("specs.new");
     let old = run_dir.join("specs.old");
-    // A swap cut off before its end: the old copy is the one to keep.
     if !kept.exists() && old.exists() {
         std::fs::rename(&old, &kept).map_err(|e| e.to_string())?;
     }
+    Ok(kept)
+}
+
+/// Save `specs/<feature>/`, `specs/_xsi/` and the answers into the run's
+/// `specs/` folder, replacing the earlier copy as a whole: written beside it,
+/// then swapped in. A folder the copy no longer has stays as it was last saved.
+pub fn save_spec_copy(run_dir: &Path, copy: &Path, feature: Option<&str>) -> Result<(), String> {
+    let kept = saved_specs(run_dir)?;
+    let new = run_dir.join("specs.new");
+    let old = run_dir.join("specs.old");
     let _ = std::fs::remove_dir_all(&new);
     let _ = std::fs::remove_dir_all(&old);
     std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
@@ -563,6 +606,8 @@ pub fn save_spec_copy(run_dir: &Path, copy: &Path, feature: Option<&str>) -> Res
             copy_tree(&from, &new.join(&folder)).map_err(|e| e.to_string())?;
         } else if archived.is_dir() {
             copy_tree(&archived, &new.join(&folder)).map_err(|e| e.to_string())?;
+        } else if kept.join(&folder).is_dir() {
+            copy_tree(&kept.join(&folder), &new.join(&folder)).map_err(|e| e.to_string())?;
         }
     }
     for name in ["answers.md", "answers.json"] {
@@ -587,7 +632,7 @@ pub fn copy_to_my_project(
     person: &Path,
 ) -> Result<PathBuf, String> {
     let feature = record.feature.as_deref().ok_or("This run made no spec.")?;
-    let from = run_dir.join("specs").join(feature);
+    let from = saved_specs(run_dir)?.join(feature);
     if !from.is_dir() {
         return Err("This run's spec was not saved.".into());
     }
@@ -651,7 +696,8 @@ pub struct Drive<'a> {
     pub desk: Option<(&'a Desk, String)>,
     pub step_limit: Duration,
     pub challenge_limit: Duration,
-    /// The person's folder as the last step left it; the driver sets it.
+    /// The person's folder as the last step left it. Noted at the first step
+    /// when not given; the caller keeps it for the steps after.
     pub outside_seen: Option<outside::Snapshot>,
 }
 
@@ -791,10 +837,34 @@ impl Drive<'_> {
         tried
     }
 
-    /// What every step does right after its agent: commits moved back and
-    /// the person's folder compared.
-    fn after_agent(&mut self, step: Step, start: Option<&str>) -> Result<(), String> {
-        if let (Some(start), Some(now)) = (start, self.head()) {
+    /// What every step does right after its agent: the copy back on its
+    /// branch, commits moved back and the person's folder compared. Why the
+    /// step's work cannot be used, when the agent left the copy on another
+    /// branch: that branch is left as it is, and a new try starts on `XSI`.
+    fn after_agent(&mut self, step: Step, start: Option<&str>) -> Result<Option<String>, String> {
+        let elsewhere = back_on_branch(self.copy).err();
+        if let (Some(why), Some(start)) = (&elsewhere, start) {
+            self.record
+                .notes
+                .push(format!("In the {} step {why}", step.word()));
+            let branch = format!("refs/heads/{BRANCH}");
+            let now = git::text(self.copy, &["rev-parse", "--verify", "-q", &branch])
+                .map_err(|e| e.to_string())?;
+            if now != start {
+                let kept = keep_commits(
+                    self.copy,
+                    &self.record.project,
+                    self.record.number,
+                    "failed",
+                    &now,
+                )?;
+                if !self.record.kept.contains(&kept) {
+                    self.record.kept.push(kept);
+                }
+                git::git(self.copy, &["update-ref", &branch, start, &now])
+                    .map_err(|e| e.to_string())?;
+            }
+        } else if let (Some(start), Some(now)) = (start, self.head()) {
             if now != start {
                 git::git(self.copy, &["reset", "-q", start]).map_err(|e| e.to_string())?;
                 self.record.notes.push(format!(
@@ -803,11 +873,34 @@ impl Drive<'_> {
                 ));
             }
         }
-        // Each step is compared with the folder as the step before left it,
-        // so a change is listed once, under the step it happened in.
+        self.compare_outside(step);
+        Ok(elsewhere)
+    }
+
+    /// List what changed in the person's folder. Each step is compared with
+    /// the folder as the step before left it, so a change is listed once,
+    /// under the step it happened in.
+    pub fn compare_outside(&mut self, step: Step) {
         if let Some(before) = self.outside_seen.take() {
             if let Ok(after) = outside::note(&self.record.settings.folder) {
-                for change in outside::compare(&before, &after) {
+                let mut changes = outside::compare(&before, &after);
+                if changes
+                    .iter()
+                    .any(|c| matches!(c, OutsideChange::RefAdded(_)))
+                {
+                    // A branch Approve made meanwhile is XSI's own work.
+                    let runs = crate::rebuild::load_runs(self.home, &self.record.project);
+                    let own: Vec<String> = runs
+                        .unwrap_or_default()
+                        .into_values()
+                        .flat_map(|run| run.stack.approved_branches)
+                        .map(|branch| format!("refs/heads/{branch}"))
+                        .collect();
+                    changes.retain(
+                        |c| !matches!(c, OutsideChange::RefAdded(name) if own.contains(name)),
+                    );
+                }
+                for change in changes {
                     let line = format!(
                         "During the {} step: {} Was that you?",
                         step.word(),
@@ -822,7 +915,6 @@ impl Drive<'_> {
                 self.outside_seen = Some(before);
             }
         }
-        Ok(())
     }
 
     /// What every step keeps, whatever its check found: the answers joined,
@@ -884,9 +976,12 @@ impl Drive<'_> {
         let end = self.agent.run(&job);
         let quick = began.elapsed().as_secs() < QUICK_EXIT_SECS.unsigned_abs()
             && self.files_seen() == seen_before;
-        self.after_agent(step, start.as_deref())?;
-        if end.outcome != Outcome::Done {
+        let elsewhere = self.after_agent(step, start.as_deref())?;
+        // The files of another branch are not the run's: nothing of them is kept.
+        if elsewhere.is_none() && end.outcome != Outcome::Done {
             self.keep()?;
+        }
+        if end.outcome != Outcome::Done {
             let tried = self.tried(step, &end, quick);
             self.record.finish(
                 self.home,
@@ -903,6 +998,15 @@ impl Drive<'_> {
             }));
         }
         self.record.quick_exits.remove(step.word());
+        if let Some(why) = elsewhere {
+            self.record
+                .finish(self.home, step, &why, false, end.usage.as_ref(), Utc::now())?;
+            return Err(StepError::Failed(Failure {
+                step,
+                tried: Tried::Checks(why),
+                strength,
+            }));
+        }
         let began = Instant::now();
         let checked = check(self);
         self.record
@@ -973,10 +1077,110 @@ impl Drive<'_> {
             return Ok(());
         }
         let feature = self.record.feature.clone().unwrap_or_default();
+        let found = match self.record.marks_found.clone() {
+            // Cut off among its challenges: the same rows again.
+            Some(found) => found,
+            None => match self.look_for_missed_marks(&feature)? {
+                Some(found) => found,
+                None => {
+                    self.record.marks_checked = true;
+                    self.record.marks_check_failed = true;
+                    self.record
+                        .notes
+                        .push("The list of answers was not checked for missed marks: the check gave no answer twice.".into());
+                    self.record.save(self.home)?;
+                    return Ok(());
+                }
+            },
+        };
+        if found.is_empty() {
+            self.record.marks_checked = true;
+            self.record.save(self.home)?;
+            return Ok(());
+        }
+        self.record.marks_found = Some(found.clone());
+        self.record.save(self.home)?;
+        let place = self.ask_place();
+        let mut lines = Vec::new();
+        for (row, mark) in &found {
+            let asked = answers::challenge(
+                &place,
+                ChallengeRequest {
+                    step: row.step.clone(),
+                    question: row.question.clone(),
+                    options: vec![row.answer.clone()],
+                    pick: row.answer.clone(),
+                    reasons: row.why.clone(),
+                    mark: mark.clone(),
+                },
+            );
+            let reply = match asked {
+                Ok(reply) => reply,
+                // Stopped, or at its limit: this challenge and the rest wait
+                // for the run to carry on.
+                Err(NotAsked::Halted) => {
+                    return Err(self
+                        .halted(Step::Marks)
+                        .unwrap_or_else(|| StepError::Xsi("The run was stopped.".into())))
+                }
+                Err(NotAsked::AtLimit(end)) => {
+                    let tried = self.tried(Step::Marks, &end, false);
+                    return Err(StepError::Failed(Failure {
+                        step: Step::Marks,
+                        tried,
+                        strength: self.strength_for(Step::Marks),
+                    }));
+                }
+                Err(NotAsked::Error(why)) => return Err(StepError::Xsi(why)),
+            };
+            lines.push(match &reply.answer {
+                Some(a) => format!(
+                    "- \"{}\" ({}): marked \"{mark}\". Challenge {} ({}): {} Better: {}",
+                    row.question,
+                    row.step,
+                    reply.number,
+                    a.strength.word(),
+                    a.argument,
+                    a.better
+                ),
+                None => format!(
+                    "- \"{}\" ({}): marked \"{mark}\". Challenge {}: not challenged.",
+                    row.question, row.step, reply.number
+                ),
+            });
+        }
+        for (row, mark) in found {
+            self.record.added_marks.insert(row.question, mark);
+        }
+        let task = format!(
+            "XSI found choices in the list of answers that should have been marked, and challenged each one:
+{}
+
+For each challenge that was answered, weigh it and record your decision once with the decide command from the rules. Set the row's Check this cell in ANSWERS.md to its mark, followed by \"challenge <number>\" (or \"not challenged\"). When a decision changes an answer, change the plan draft in specs/{feature}/ to match and keep its status Complete. Change nothing else, and do not run Document.",
+            lines.join("\n")
+        );
+        self.record.marks_task = Some(task.clone());
+        self.record.marks_checked = true;
+        self.record.marks_found = None;
+        self.record.save(self.home)?;
+        let skills = self.skills.clone();
+        let copy = self.copy.to_path_buf();
+        self.step(Step::Marks, task, move |_| {
+            check_plan(&copy, &skills, &feature)
+        })
+    }
+
+    /// The rows whose mark is missing, with the mark each should have. `None`
+    /// when the check gave no answer twice.
+    #[allow(clippy::type_complexity)]
+    fn look_for_missed_marks(
+        &mut self,
+        feature: &str,
+    ) -> Result<Option<Vec<(answers::AnswerRow, String)>>, StepError> {
         let joined = keep_answers(
             &self.run_dir(),
             self.copy,
-            Some(&feature),
+            Some(feature),
             &self.record.added_marks,
         )?;
         let unmarked: Vec<&answers::JoinedRow> = joined
@@ -1000,6 +1204,19 @@ impl Drive<'_> {
                     limit: MARKS_LIMIT,
                 };
                 let end = self.agent.run(&job);
+                // Stopped, or at its limit: the check waits, and runs when the
+                // run carries on.
+                if let Some(halted) = self.halted(Step::Marks) {
+                    return Err(halted);
+                }
+                if matches!(end.outcome, Outcome::AtLimit { .. }) {
+                    let tried = self.tried(Step::Marks, &end, false);
+                    return Err(StepError::Failed(Failure {
+                        step: Step::Marks,
+                        tried,
+                        strength: self.strength_for(Step::Marks),
+                    }));
+                }
                 let named = match (&end.outcome, end.said.as_deref()) {
                     (Outcome::Done, Some(said)) => parse_marks(said, unmarked.len()),
                     _ => None,
@@ -1014,66 +1231,7 @@ impl Drive<'_> {
                 }
             }
         }
-        self.record.marks_checked = true;
-        if !checked {
-            self.record
-                .notes
-                .push("The list of answers was not checked for missed marks: the check gave no answer twice.".into());
-            self.record.save(self.home)?;
-            return Ok(());
-        }
-        if found.is_empty() {
-            self.record.save(self.home)?;
-            return Ok(());
-        }
-        let place = self.ask_place();
-        let mut lines = Vec::new();
-        for (row, mark) in &found {
-            self.record
-                .added_marks
-                .insert(row.question.clone(), mark.clone());
-            let reply = answers::ask(
-                &place,
-                ChallengeRequest {
-                    step: row.step.clone(),
-                    question: row.question.clone(),
-                    options: vec![row.answer.clone()],
-                    pick: row.answer.clone(),
-                    reasons: row.why.clone(),
-                    mark: mark.clone(),
-                },
-            )?;
-            lines.push(match &reply.answer {
-                Some(a) => format!(
-                    "- \"{}\" ({}): marked \"{mark}\". Challenge {} ({}): {} Better: {}",
-                    row.question,
-                    row.step,
-                    reply.number,
-                    a.strength.word(),
-                    a.argument,
-                    a.better
-                ),
-                None => format!(
-                    "- \"{}\" ({}): marked \"{mark}\". Challenge {}: not challenged.",
-                    row.question, row.step, reply.number
-                ),
-            });
-        }
-        self.record.save(self.home)?;
-        let task = format!(
-            "XSI found choices in the list of answers that should have been marked, and challenged each one:
-{}
-
-For each challenge that was answered, weigh it and record your decision once with the decide command from the rules. Set the row's Check this cell in ANSWERS.md to its mark, followed by \"challenge <number>\" (or \"not challenged\"). When a decision changes an answer, change the plan draft in specs/{feature}/ to match and keep its status Complete. Change nothing else, and do not run Document.",
-            lines.join("\n")
-        );
-        self.record.marks_task = Some(task.clone());
-        self.record.save(self.home)?;
-        let skills = self.skills.clone();
-        let copy = self.copy.to_path_buf();
-        self.step(Step::Marks, task, move |_| {
-            check_plan(&copy, &skills, &feature)
-        })
+        Ok(checked.then_some(found))
     }
 
     /// The one cut: the plan is shortened to a first piece worth having by
@@ -1167,7 +1325,9 @@ For each challenge that was answered, weigh it and record your decision once wit
     }
 
     fn drive_steps(&mut self) -> Result<Reached, StepError> {
-        self.outside_seen = outside::note(&self.record.settings.folder).ok();
+        if self.outside_seen.is_none() {
+            self.outside_seen = outside::note(&self.record.settings.folder).ok();
+        }
         let commit = self.head().unwrap_or_default();
 
         // The idea.
@@ -1177,8 +1337,9 @@ For each challenge that was answered, weigh it and record your decision once wit
             let run_dir = self.run_dir();
             let settings = self.record.settings.clone();
             let copy = self.copy.to_path_buf();
+            let (listed, at) = (leftovers.ended, commit.clone());
             let picked = self.step(Step::Idea, task, move |_| {
-                check_idea(&copy, &run_dir, &settings)
+                check_idea(&copy, &run_dir, &settings, &listed, &at)
             })?;
             let file = match &picked {
                 Picked::Idea { file, .. } | Picked::Nothing { file, .. } => file.clone(),
@@ -1211,13 +1372,19 @@ For each challenge that was answered, weigh it and record your decision once wit
             Some(feature) if self.record.done.contains(&Step::Pathfinder) => feature,
             _ => {
                 let folders = spec_folders(self.copy);
+                // The folder an earlier try of this run made and left unfinished.
+                let begun = self.record.feature.clone();
                 let skills = self.skills.clone();
                 let copy = self.copy.to_path_buf();
                 let feature = self.step(
                     Step::Pathfinder,
                     format!("Start from the idea note in {}.", idea::IDEA_MD),
                     move |drive| {
-                        let feature = new_spec_folder(&folders, &spec_folders(&copy))?;
+                        let feature = own_spec_folder(
+                            &copy,
+                            &folders,
+                            begun.filter(|b| folders.contains(b)),
+                        )?;
                         drive.record.feature = Some(feature.clone());
                         check_pathfinder(&copy, &skills, &feature)?;
                         Ok(feature)
@@ -1248,8 +1415,15 @@ For each challenge that was answered, weigh it and record your decision once wit
         self.missed_marks()?;
 
         let mut phases = if self.record.done.contains(&Step::Document) {
-            // Counted again from the saved files.
-            check_document(self.copy, self.skills, &feature).map_err(|problems| {
+            // Counted again from the saved files. Once the build began, its
+            // agents write in them too: words of theirs that Document's check
+            // refuses must not cost the run its finished phases.
+            let count = if self.record.build.base.is_some() {
+                count_phases
+            } else {
+                check_document
+            };
+            count(self.copy, self.skills, &feature).map_err(|problems| {
                 StepError::Failed(Failure {
                     step: Step::Document,
                     tried: Tried::Checks(problems.join(" ")),
@@ -1260,7 +1434,9 @@ For each challenge that was answered, weigh it and record your decision once wit
             self.document(&feature, &known)?
         };
         let limit = self.record.settings.limits.phases as usize;
-        if phases > limit {
+        // The limit is on the plan. A phase an agent added while building must
+        // not shorten a plan that is half built, or end its run as too big.
+        if self.record.build.base.is_none() && phases > limit {
             if self.record.cut {
                 let reason = format!(
                     "After one cut the plan still needs {phases} phases, over the limit of {limit}."
@@ -1284,20 +1460,22 @@ For each challenge that was answered, weigh it and record your decision once wit
         Ok(Reached::Documented { feature, phases })
     }
 
+    /// Let the door answer the run's `ask` and `decide`. It stays open after
+    /// these steps, for the build and Finalize; the run's end closes it.
+    pub fn open_desk(&self) {
+        if let Some((desk, id)) = &self.desk {
+            desk.open(id, self.ask_place());
+        }
+    }
+
     /// Take the run from its goals, or from its last finished step, to
     /// documented phases. An `Err` is XSI's own trouble (a file it could not
     /// write); a step that did not finish is a [`Reached::Failed`].
     pub fn drive(&mut self) -> Result<Reached, String> {
         let rules = fill_rules(&self.agent.tool(), self.models)?;
         write_rules(&self.run_dir(), &rules)?;
-        if let Some((desk, id)) = &self.desk {
-            desk.open(id, self.ask_place());
-        }
-        let reached = self.drive_steps();
-        if let Some((desk, id)) = &self.desk {
-            desk.close(id);
-        }
-        match reached {
+        self.open_desk();
+        match self.drive_steps() {
             Ok(reached) => Ok(reached),
             Err(StepError::Failed(failure)) => Ok(Reached::Failed(failure)),
             Err(StepError::Xsi(why)) => Err(why),
@@ -1551,6 +1729,8 @@ pub fn commit_changes(
             add.push(format!(":(exclude){path}"));
         }
     }
+    // Never onto a branch of the person's.
+    back_on_branch(copy)?;
     git::git(copy, &add).map_err(|e| e.to_string())?;
     let staged = !git::yes(copy, &["diff", "--cached", "--quiet"]).map_err(|e| e.to_string())?;
     if !staged && !allow_empty {
@@ -1743,7 +1923,22 @@ impl Drive<'_> {
                 self.record.begin(self.home, Step::Finalize, Utc::now())?;
                 let start = self.head();
                 let end = self.agent.run(&job);
-                self.after_agent(Step::Finalize, start.as_deref())?;
+                if let Some(why) = self.after_agent(Step::Finalize, start.as_deref())? {
+                    self.record.done.retain(|s| *s != Step::Finalize);
+                    self.record.finish(
+                        self.home,
+                        Step::Finalize,
+                        &why,
+                        false,
+                        end.usage.as_ref(),
+                        Utc::now(),
+                    )?;
+                    return Ok(Err(Failure {
+                        step: Step::Finalize,
+                        tried: Tried::Checks(why),
+                        strength: self.strength_for(Step::Finalize),
+                    }));
+                }
                 self.record.finish(
                     self.home,
                     Step::Finalize,
@@ -1806,7 +2001,12 @@ impl Drive<'_> {
             .into_iter()
             .filter(|c| !c.path.starts_with(&own))
             .collect();
-        let broken = guard::rules(self.copy, &self.record.settings, &changed);
+        let mut broken = guard::rules(self.copy, &self.record.settings, &changed);
+        for one in guard::rules_in_commits(self.copy, &self.record.settings, &base)? {
+            if !broken.contains(&one) {
+                broken.push(one);
+            }
+        }
         if !broken.is_empty() {
             let words: Vec<String> = broken.iter().map(guard::Broken::words).collect();
             // What Finalize left broke a rule: Finalize goes again.
@@ -1951,6 +2151,11 @@ mod tests {
         assert!(run.join("specs/answers.md").is_file());
         // Replaced as a whole: a file gone from the copy is gone here too.
         assert!(!run.join("specs/_xsi/idea.md").exists());
+        // The whole folder gone (its work left the branch): the save stays.
+        std::fs::rename(copy.join("specs/share"), base.join("aside")).unwrap();
+        save_spec_copy(&run, &copy, Some("share")).unwrap();
+        assert!(run.join("specs/share/overview.md").is_file());
+        std::fs::rename(base.join("aside"), copy.join("specs/share")).unwrap();
         assert!(!run.join("specs.new").exists() && !run.join("specs.old").exists());
         // A swap cut off before its end keeps the old copy.
         std::fs::rename(run.join("specs"), run.join("specs.old")).unwrap();

@@ -18,12 +18,15 @@ use serde_json::{Map, Value};
 use crate::checks::{new_failures, run_checks, CheckResult};
 use crate::git::{self, GitError, Options};
 use crate::project_check::BRANCH;
-use crate::project_copy::{ref_part, run_setup, save_unfinished, CopyOf};
+use crate::project_copy::{
+    cut_links_out, drop_stale_lock, place_private_files, ref_part, run_setup, save_unfinished,
+    Cleaned, CopyOf,
+};
 use crate::repair::{
     self, author_of, message_of, repair_folder, FileReport, RepairAgent, RepairJob, RunCommits,
 };
 use crate::settings::ProjectSettings;
-use crate::store::{read_json, write_json, Stored};
+use crate::store::{check_not_lost, read_json, write_json, Stored};
 
 /* ---------------------------------------------------------- the run file */
 
@@ -175,6 +178,9 @@ pub fn load_runs(home: &Path, name: &str) -> Result<BTreeMap<u32, RunFile>, Stri
             read_json::<RunFile>(&run_file(home, name, number)).map_err(|e| e.to_string())?
         {
             runs.insert(number, run);
+        } else {
+            // Without it the next rebuild would take the run off the branch.
+            check_not_lost(&run_file(home, name, number)).map_err(|e| e.to_string())?;
         }
     }
     Ok(runs)
@@ -196,15 +202,21 @@ pub(crate) fn order_of(number: u32, run: &RunFile) -> u64 {
     }
 }
 
-/// A finished run joins the top of the stack.
+/// A finished run joins the top of the stack, once.
 pub fn join_stack(
     home: &Path,
     name: &str,
     number: u32,
     commits: &RunCommits,
 ) -> Result<(), String> {
+    let _held = stack_lock();
     let runs = load_runs(home, name)?;
     let mut run = runs.get(&number).cloned().unwrap_or_default();
+    // Joined before, its end written only now: the person may have judged it
+    // since, and that stands.
+    if !matches!(run.stack.place, Place::Building | Place::Failed) {
+        return Ok(());
+    }
     run.stack.place = Place::OnStack;
     run.stack.order = top_order(&runs) + 1;
     run.stack.base = commits.base.clone();
@@ -241,8 +253,12 @@ pub fn keep_commits(
             }
             continue;
         }
-        if git::git(folder, &["update-ref", &name, head, ""]).is_ok() {
-            return Ok(name);
+        match git::git(folder, &["update-ref", &name, head, ""]) {
+            Ok(_) => return Ok(name),
+            // Taken since the look above: the next name.
+            Err(_)
+                if git::yes(folder, &["rev-parse", "--verify", "-q", &name]).unwrap_or(false) => {}
+            Err(e) => return Err(format!("Run {number}'s commits could not be kept: {e}")),
         }
     }
     Err(format!("{first} and 98 more names are taken."))
@@ -415,6 +431,8 @@ pub struct Planned {
     pub rebuilt: Rebuilt,
     /// `XSI` as it was when the rebuild began.
     pub old: String,
+    /// The runs as the old branch held them.
+    known: Vec<RunCommits>,
 }
 
 fn branch_ref() -> String {
@@ -439,6 +457,11 @@ pub fn prepare(b: &Builder) -> Result<Planned, String> {
     let old = git::text(folder, &["rev-parse", "--verify", "-q", &branch_ref()])
         .map_err(|_| format!("There is no {BRANCH} branch yet: the copy is not made."))?;
     let original = load_runs(b.home, &b.copy.name)?;
+    for number in in_order(&original, Place::OnStack) {
+        if commits_gone(folder, &original[&number].stack)? {
+            return Err(gone_words(number));
+        }
+    }
     let mut repairs: BTreeMap<(String, String, String), Result<repair::Repaired, String>> =
         BTreeMap::new();
     let mut runs = original.clone();
@@ -601,8 +624,11 @@ fn checks_at(b: &Builder, commit: &str) -> Result<CheckResult, String> {
     let path = b.copy.path();
     let label = format!("rebuild-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     save_unfinished(b.copy, &label)?;
-    git::git(&path, &["checkout", "-f", "-q", "--detach", commit]).map_err(said)?;
+    cut_links_out(&path, &[commit])?;
+    git::fill(&path, &["checkout", "-f", "-q", "--detach", commit]).map_err(said)?;
     git::git(&path, &["clean", "-ffdq"]).map_err(said)?;
+    // Main is checked with these files as they are now, so the runs are too.
+    place_private_files(b.copy, &b.project.private_files, &mut Cleaned::default())?;
     run_setup(&path, b.project)?;
     Ok(run_checks(&path, b.project, &rebuild_output(b)))
 }
@@ -669,6 +695,14 @@ fn places_free(b: &Builder, runs: &BTreeMap<u32, RunFile>) -> bool {
     waiting < b.project.limits.waiting_runs as usize
 }
 
+/// An error once the person stopped what this rebuild is for.
+fn not_stopped(b: &Builder) -> Result<(), String> {
+    if b.agent.is_some_and(|agent| agent.stopped()) {
+        return Err("The rebuild was stopped.".into());
+    }
+    Ok(())
+}
+
 /// One pass: every run on the stack in order, then the set-aside runs that
 /// fit again with no agent.
 fn stack(
@@ -691,6 +725,7 @@ fn stack(
         rebuilt: Rebuilt::default(),
     };
     for number in in_order(runs, Place::OnStack) {
+        not_stopped(b)?;
         let commits = runs[&number].stack.commits();
         if runs[&number]
             .stack
@@ -777,6 +812,9 @@ fn stack(
                             limit: b.repair_limit,
                         };
                         let done = repair::repair(&job, agent);
+                        // Stopped by the person: no verdict on the run, so it
+                        // is not set aside and nothing of this rebuild is kept.
+                        not_stopped(b)?;
                         repairs.insert(key, done.clone());
                         done
                     }
@@ -831,6 +869,10 @@ fn stack(
     for number in aside_before {
         if !places_free(b, runs) {
             break;
+        }
+        // With its commits gone it can only stay set aside.
+        if commits_gone(folder, &runs[&number].stack)? {
+            continue;
         }
         let commits = runs[&number].stack.commits();
         let commit = match apply(folder, &current, &commits)? {
@@ -929,7 +971,140 @@ fn finish(
         .into_iter()
         .filter(|n| seen.insert(n.clone()))
         .collect();
-    Ok(Planned { runs, rebuilt, old })
+    let known = original.values().map(|r| r.stack.commits()).collect();
+    Ok(Planned {
+        runs,
+        rebuilt,
+        old,
+        known,
+    })
+}
+
+/// `mains.json`: the main commits the branch was built on, oldest first, so a
+/// rebuild can tell the person's own old commits from work nobody knows.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct BuiltOn {
+    mains: Vec<String>,
+}
+
+impl Stored for BuiltOn {
+    const SCHEMA: u32 = 1;
+}
+
+/// How many mains are kept: only the last ones can still be on the branch.
+const MOST_MAINS: usize = 50;
+
+fn mains_file(home: &Path, name: &str) -> PathBuf {
+    home.join("projects").join(name).join("mains.json")
+}
+
+/// Unread or missing, nothing is known: the worst is a ref too many.
+fn built_on(home: &Path, name: &str) -> Vec<String> {
+    read_json::<BuiltOn>(&mains_file(home, name))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .mains
+}
+
+fn note_built_on(b: &Builder) -> Result<(), String> {
+    let mut mains = built_on(b.home, &b.copy.name);
+    if mains.last() == Some(&b.main) {
+        return Ok(());
+    }
+    mains.retain(|main| *main != b.main);
+    mains.push(b.main.clone());
+    let extra = mains.len().saturating_sub(MOST_MAINS);
+    mains.drain(..extra);
+    write_json(&mains_file(b.home, &b.copy.name), &BuiltOn { mains }).map_err(|e| e.to_string())
+}
+
+/// Whether the repository at `folder` holds `commit`. A git that fails on a
+/// busy computer is asked again.
+pub fn has_commit(folder: &Path, commit: &str) -> bool {
+    let name = format!("{commit}^{{commit}}");
+    git::patiently(|| git::git(folder, &["cat-file", "-e", &name])).is_ok()
+}
+
+/// Whether the repository no longer has one of the run's commits, as after it
+/// was deleted and cloned again. A git that could not answer is an error, not
+/// a yes: commits that are there must still be kept.
+pub fn commits_gone(folder: &Path, stack: &Stack) -> Result<bool, String> {
+    for commit in [&stack.base, &stack.head] {
+        if commit.is_empty() {
+            continue;
+        }
+        let there = git::patiently(|| match git::git(folder, &["cat-file", "-e", commit]) {
+            Ok(_) => Ok(true),
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(false),
+            Err(other) => Err(other),
+        });
+        if !there.map_err(said)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What the person is told of a run on the stack whose commits are gone.
+pub fn gone_words(number: u32) -> String {
+    format!(
+        "The commits of run {number} are no longer in this repository (was it cloned again?), so it cannot go on the {BRANCH} branch. Reject run {number} on its page to go on without it."
+    )
+}
+
+/// Before `XSI` moves from `old` to `new`: commits on it that no run of this
+/// project knows (a project removed and added again, a run's file deleted by
+/// hand) are kept under a ref, unless a branch or a ref of XSI's holds them.
+fn keep_unknown(b: &Builder, old: &str, new: &str, known: &[RunCommits]) -> Result<(), String> {
+    let copy = b.copy;
+    let folder = &copy.folder;
+    let not_xsi = format!("--exclude={BRANCH}");
+    let mut ask = vec![
+        "rev-list",
+        old,
+        "--not",
+        new,
+        &not_xsi,
+        "--branches",
+        "--remotes",
+        "--glob=refs/xsi/*/*",
+    ];
+    // Commits of main the person has rewritten since are theirs to drop.
+    let mains = built_on(b.home, &copy.name);
+    ask.extend(
+        mains
+            .iter()
+            .filter(|main| has_commit(folder, main))
+            .map(String::as_str),
+    );
+    let left = git::text(folder, &ask).map_err(|e| e.to_string())?;
+    let mut left: std::collections::BTreeSet<String> = left.lines().map(str::to_string).collect();
+    for run in known {
+        if left.is_empty() {
+            return Ok(());
+        }
+        if run.base.is_empty() || run.head.is_empty() {
+            continue;
+        }
+        let range = format!("{}..{}", run.base, run.head);
+        for commit in git::text(folder, &["rev-list", &range])
+            .unwrap_or_default()
+            .lines()
+        {
+            left.remove(commit);
+        }
+    }
+    if left.is_empty() {
+        return Ok(());
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let short = old.get(..8).unwrap_or(old);
+    let name = format!("refs/xsi/{}/branch/{stamp}-{short}", ref_part(&copy.name));
+    git::git(folder, &["update-ref", &name, old])
+        .map(|_| ())
+        .map_err(|e| format!("The {BRANCH} branch holds commits XSI does not know, and they could not be kept: {e}"))
 }
 
 /// Move `XSI` to the planned commit, naming its old value, then put the copy
@@ -937,6 +1112,16 @@ fn finish(
 pub fn settle(b: &Builder, planned: Planned) -> Result<Rebuilt, String> {
     let folder = &b.copy.folder;
     let new = &planned.rebuilt.branch_commit;
+    let path = b.copy.path();
+    keep_unknown(b, &planned.old, new, &planned.known)?;
+    note_built_on(b)?;
+    // Saved before the branch moves: the copy's HEAD is on it, so afterward
+    // every file the rebuild changed would look like unfinished work.
+    if path.exists() {
+        drop_stale_lock(b.copy)?;
+        let label = format!("rebuild-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+        save_unfinished(b.copy, &label)?;
+    }
     git::git(
         folder,
         &[
@@ -951,12 +1136,10 @@ pub fn settle(b: &Builder, planned: Planned) -> Result<Rebuilt, String> {
     .map_err(|e| format!("The {BRANCH} branch moved while it was rebuilt: {e}"))?;
     // The branch holds the new commits now.
     let _ = git::git(folder, &["update-ref", "-d", &planned_ref(&b.copy.name)]);
-    let path = b.copy.path();
     if path.exists() {
-        let label = format!("rebuild-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-        save_unfinished(b.copy, &label)?;
-        git::git(&path, &["checkout", "-f", "-q", BRANCH]).map_err(said)?;
-        git::git(&path, &["reset", "-q", "--hard", &branch_ref()]).map_err(said)?;
+        cut_links_out(&path, &[&branch_ref()])?;
+        git::fill(&path, &["checkout", "-f", "-q", BRANCH]).map_err(said)?;
+        git::fill(&path, &["reset", "-q", "--hard", &branch_ref()]).map_err(said)?;
     }
     Ok(planned.rebuilt)
 }
@@ -978,7 +1161,9 @@ pub fn answer_in_main(
         .cloned()
         .ok_or_else(|| format!("There is no run {number}."))?;
     if in_main {
-        keep_run(copy, number, &mut run, "in-main")?;
+        if !commits_gone(&copy.folder, &run.stack)? {
+            keep_run(copy, number, &mut run, "in-main")?;
+        }
         run.stack.place = Place::InMain;
         run.stack.in_main_question = None;
         run.stack
@@ -1001,22 +1186,61 @@ pub fn answer_in_main(
 /// agent repairs it where it clashes, and a repair that leaves little keeps
 /// it on the stack this time, with what was dropped shown first.
 pub fn try_again(b: &Builder, number: u32) -> Result<Rebuilt, String> {
+    let held = stack_lock();
     let runs = load_runs(b.home, &b.copy.name)?;
-    let mut run = runs
+    let before = runs
         .get(&number)
         .cloned()
         .ok_or_else(|| format!("There is no run {number}."))?;
+    let mut run = before.clone();
     if run.stack.place != Place::Aside {
         return Err(format!("Run {number} is not set aside."));
+    }
+    // On the stack it would hold up every rebuild.
+    if commits_gone(&b.copy.folder, &run.stack)? {
+        return Err(format!(
+            "The commits of run {number} are no longer in this repository (was it cloned again?), so it cannot be tried again. You can delete it here."
+        ));
     }
     run.stack.place = Place::OnStack;
     run.stack.order = top_order(&runs) + 1;
     run.stack.keep_even_if_little = true;
     run.stack.aside_reason = None;
     run.stack.aside_little_left = false;
-    run.stack.notes.push("You pressed Try again.".into());
+    run.stack.notes.push(PRESSED_TRY_AGAIN.into());
     save_run(b.home, &b.copy.name, number, &run)?;
-    rebuild(b)
+    drop(held);
+    let rebuilt = rebuild(b);
+    // Stopped, or the agent reached its limit: set aside as it was.
+    if rebuilt.is_err() && not_stopped(b).is_err() {
+        aside_again(b, number, &before.stack)?;
+    }
+    rebuilt
+}
+
+const PRESSED_TRY_AGAIN: &str = "You pressed Try again.";
+
+/// Undo what [`try_again`] wrote, in the file as it is now: a run the person
+/// rejected or approved while the repair went stays as they left it.
+fn aside_again(b: &Builder, number: u32, before: &Stack) -> Result<(), String> {
+    let _held = stack_lock();
+    let Some(mut run) = load_runs(b.home, &b.copy.name)?.remove(&number) else {
+        return Ok(());
+    };
+    let stack = &mut run.stack;
+    let judged = stack.approved != before.approved || stack.rejected.is_some();
+    if stack.place != Place::OnStack || judged {
+        return Ok(());
+    }
+    stack.place = before.place;
+    stack.order = before.order;
+    stack.keep_even_if_little = before.keep_even_if_little;
+    stack.aside_reason = before.aside_reason.clone();
+    stack.aside_little_left = before.aside_little_left;
+    if let Some(at) = stack.notes.iter().rposition(|n| n == PRESSED_TRY_AGAIN) {
+        stack.notes.remove(at);
+    }
+    save_run(b.home, &b.copy.name, number, &run)
 }
 
 #[cfg(test)]

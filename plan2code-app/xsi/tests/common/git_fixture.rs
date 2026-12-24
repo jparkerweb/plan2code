@@ -114,3 +114,25 @@ pub fn server(tag: &str) -> PathBuf {
     git(&dir, &["init", "-q", "--bare"]);
     dir
 }
+
+/// A folder link (a junction) at `at` to the folder `points`: what any program
+/// on Windows may make with no special rights.
+#[cfg(windows)]
+pub fn junction(points: &Path, at: &Path) {
+    use std::os::windows::process::CommandExt;
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let out = Command::new("cmd")
+        .args(["/D", "/C"])
+        .raw_arg(format!(
+            "mklink /J \"{}\" \"{}\"",
+            at.display().to_string().replace('/', "\\"),
+            points.display().to_string().replace('/', "\\")
+        ))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

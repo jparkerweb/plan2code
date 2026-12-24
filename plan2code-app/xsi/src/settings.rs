@@ -3,12 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use plan2code_app_lib::loop_driver::Strength;
 use serde::{Deserialize, Serialize};
 
 use crate::schedule::Schedule;
-use crate::store::{read_json, write_json, StoreError, Stored};
+use crate::store::{check_not_lost, read_json, write_json, StoreError, Stored};
 
 pub const DEFAULT_RUNS_AT_ONCE: u8 = 1;
 pub const MOST_RUNS_AT_ONCE: u8 = 3;
@@ -320,6 +321,13 @@ pub fn save_app(home: &Path, app: &AppSettings) -> Result<(), StoreError> {
     write_json(&app_file(home), app)
 }
 
+/// One change to a `project.json` at a time: held from the read to the write,
+/// so two of them never lose a field.
+pub fn saving() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 pub fn save_project(home: &Path, name: &str, project: &ProjectSettings) -> Result<(), StoreError> {
     write_json(&project_file(home, name), project)
 }
@@ -348,7 +356,7 @@ pub fn load_projects(home: &Path) -> (BTreeMap<String, ProjectSettings>, Vec<Sto
             Ok(Some(project)) => {
                 projects.insert(name, project);
             }
-            Ok(None) => {}
+            Ok(None) => problems.extend(check_not_lost(&project_file(home, &name)).err()),
             Err(problem) => problems.push(problem),
         }
     }

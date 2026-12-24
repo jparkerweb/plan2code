@@ -126,7 +126,7 @@ async function remove(app, name) {
   await app.reload();
   app.confirm(
     `Also delete its saved specs and log (${megabytes(done.keptBytes)})?`,
-    [`${name} was removed. No branch was touched.`, ...(done.saved ? [`Its unfinished work is kept under ${done.saved}.`] : [])],
+    [`${name} was removed. No branch was touched.`, ...(done.keptRuns?.length ? [`The commits of its waiting runs are kept under ${done.keptRuns.join(', ')}.`] : []), ...(done.lostRuns?.length ? [`The commits of ${done.lostRuns.length === 1 ? 'run' : 'runs'} ${done.lostRuns.join(', ')} are no longer in the project, so they could not be kept.`] : []), ...(done.saved ? [`Its unfinished work is kept under ${done.saved}.`] : [])],
     'Yes, delete them',
     () => void app.call(() => app.api.deleteProjectData(name)),
     'No, keep them',
@@ -145,7 +145,7 @@ export function projectSettings(app, project) {
     app.render();
   };
   const flip = (key, id, label) => h('label', {}, h('input', { type: 'checkbox', id, checked: settings[key], onchange: (e) => app.save({ [key]: e.target.checked }, name) }), h('span', {}, label));
-  const ask = () => app.confirm(`Remove ${name} from XSI?`, ['XSI’s copy is removed. No branch is removed.'], 'Remove this project', () => void remove(app, name));
+  const ask = () => app.confirm(`Remove ${name} from XSI?`, ['XSI’s copy is removed. No branch is removed.', ...(project.waiting?.length ? [`Runs waiting for you leave XSI for good, also when you add the project again: ${project.waiting.join('; ')}. Their commits are kept in the project.`] : [])], 'Remove this project', () => void remove(app, name));
   return h(
     'div',
     { className: 'screen', id: 'settings-screen' },

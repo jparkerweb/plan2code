@@ -1148,8 +1148,9 @@ function withFocus(fn) {
   // A Markdown field surfaces as its host: its facade (.field) is what keeps
   // the caret, and what the restore below focuses.
   const box = a && a.field ? a.field : a;
+  // A button keeps its focus only when it asks to (data-keep-focus).
   const keep =
-    a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT") && a.id
+    a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT" || a.dataset?.keepFocus) && a.id
       ? { id: a.id, start: box.selectionStart, end: box.selectionEnd }
       : null;
   const place = mainPlace();

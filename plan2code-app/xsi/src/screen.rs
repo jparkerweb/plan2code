@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Local};
+
 use crate::agent_entry::Trust;
 
 /// Sends bytes to the agent, as if typed.
@@ -176,6 +178,8 @@ struct Inner {
     /// The last bytes of the previous piece, for a query split across two.
     query_carry: Vec<u8>,
     last_output: Instant,
+    /// The clock time of the last output, which waking up does not change.
+    last_shown: DateTime<Local>,
     trust_answered: bool,
 }
 
@@ -220,6 +224,7 @@ impl Screen {
                 utf8_carry: Vec::new(),
                 query_carry: Vec::new(),
                 last_output: Instant::now(),
+                last_shown: Local::now(),
                 trust_answered: false,
             }),
             reply,
@@ -233,6 +238,7 @@ impl Screen {
         let mut inner = lock(&self.inner);
         inner.trust_answered = false;
         inner.last_output = Instant::now();
+        inner.last_shown = Local::now();
         inner.plain.clear();
         inner.spaced.clear();
     }
@@ -244,6 +250,7 @@ impl Screen {
         {
             let mut inner = lock(&self.inner);
             inner.last_output = Instant::now();
+            inner.last_shown = Local::now();
             if let Some(raw) = inner.raw.as_mut() {
                 let _ = raw.write_all(bytes);
             }
@@ -332,9 +339,21 @@ impl Screen {
         lock(&self.inner).spaced.clone()
     }
 
+    /// The computer woke from sleep: the quiet clock starts again.
+    pub fn woke(&self) {
+        lock(&self.inner).last_output = Instant::now();
+    }
+
     /// How long since the agent last showed anything.
     pub fn quiet_for(&self) -> Duration {
         lock(&self.inner).last_output.elapsed()
+    }
+
+    /// When the agent last showed anything. A limit's end is worked out from
+    /// then: read minutes or a night later, "resets 3:45pm" could be past
+    /// already and would be taken for tomorrow.
+    pub fn shown_at(&self) -> DateTime<Local> {
+        lock(&self.inner).last_shown
     }
 
     /// Whether the trust question was answered since the last start.

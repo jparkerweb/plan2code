@@ -43,6 +43,7 @@ label { display: inline-flex; align-items: center; gap: 8px; }
 label.f { display: grid; align-content: start; gap: 4px; font-weight: 600; }
 label.f > * { font-weight: 400; }
 .project { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); text-align: left; overflow-wrap: anywhere; }
+.project > .mut { flex: none; }
 .project:hover { background: var(--panel); }
 [aria-current="page"] { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -69,8 +70,8 @@ pre.msg { max-height: 220px; overflow: auto; }
 .day input:checked + span { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
 .day input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 .warning { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--warn); border-radius: var(--radius-sm); }
-#alerts { position: fixed; right: 16px; bottom: 16px; max-width: 420px; }
-#alerts p { display: flex; gap: 12px; align-items: flex-start; padding: 12px; background: var(--panel); color: var(--warn); border: 1px solid var(--warn); border-radius: var(--radius-sm); white-space: pre-wrap; }
+#alerts { position: fixed; right: 16px; bottom: 16px; max-width: 420px; max-height: 60vh; overflow: auto; }
+#alerts p { overflow-wrap: anywhere; display: flex; gap: 12px; align-items: flex-start; padding: 12px; background: var(--panel); color: var(--warn); border: 1px solid var(--warn); border-radius: var(--radius-sm); white-space: pre-wrap; }
 dialog { color: var(--ink); background: var(--panel); border: 1px solid var(--rule-2); border-radius: var(--radius); padding: 24px; max-width: 440px; }
 dialog[open] { display: grid; gap: 14px; }
 dialog::backdrop { background: var(--scrim); }

@@ -8,6 +8,7 @@ mod git_fixture;
 use std::path::Path;
 
 use git_fixture::{folder, git, write, Repo};
+use plan2code_xsi_lib::commands::suggest_folder;
 use plan2code_xsi_lib::project_copy::{make_copy, worktrees, CopyOf};
 use plan2code_xsi_lib::remove::{note_sign_in_off, remove_copies};
 use plan2code_xsi_lib::settings::{
@@ -111,8 +112,9 @@ fn a_project_whose_folder_is_gone_is_skipped_with_a_line() {
     let kept = Repo::new("remove kept");
     let gone = Repo::new("remove gone");
     let copy = added(&home, "kept", &kept);
-    added(&home, "gone", &gone);
+    let left = added(&home, "gone", &gone);
     std::fs::remove_dir_all(&gone.dir).unwrap();
+    std::fs::remove_dir_all(left.path()).unwrap();
 
     let (went, said) = lines(&home);
     assert!(went, "{said:?}");
@@ -186,4 +188,61 @@ fn no_projects_is_one_line_and_the_sign_in_setting_is_noted_off() {
     let saved = load_app(&home).unwrap();
     assert!(!saved.start_at_sign_in);
     assert!(saved.asked_about_sign_in);
+}
+
+#[test]
+fn a_copy_with_files_whose_project_is_away_counts_as_not_removed() {
+    let home = folder("remove away home");
+    let away = Repo::new("remove away");
+    let copy = added(&home, "away", &away);
+    std::fs::rename(&away.dir, away.dir.with_extension("unplugged")).unwrap();
+    let (went, said) = lines(&home);
+    assert!(!went, "{said:?}");
+    assert!(copy.path().join("README.md").is_file());
+    assert!(said[0].contains("cannot be saved"), "{said:?}");
+}
+
+#[test]
+fn a_damaged_project_file_fails_the_removal_every_time() {
+    let home = folder("remove damaged home");
+    let repo = Repo::new("remove damaged");
+    let copy = added(&home, "damaged", &repo);
+    let file = plan2code_xsi_lib::settings::project_file(&home, "damaged");
+    std::fs::write(file, "{ nope").unwrap();
+    for _ in 0..2 {
+        let (went, said) = lines(&home);
+        assert!(!went, "{said:?}");
+        assert!(copy.path().join("README.md").is_file());
+    }
+}
+
+#[test]
+fn a_copy_no_project_owns_counts_as_not_removed() {
+    let home = folder("remove orphan home");
+    let repo = Repo::new("remove orphan");
+    let copy = added(&home, "orphan", &repo);
+    std::fs::remove_file(plan2code_xsi_lib::settings::project_file(&home, "orphan")).unwrap();
+    let (went, said) = lines(&home);
+    assert!(!went, "{said:?}");
+    assert!(copy.path().join("README.md").is_file());
+    assert!(said[0].contains("belongs to no project"), "{said:?}");
+}
+
+#[test]
+fn a_checkout_for_suggestions_left_by_a_crash_holds_nothing_up() {
+    let home = folder("remove suggest home");
+    let repo = Repo::new("remove suggest");
+    let copy = added(&home, "suggest", &repo);
+    let left = suggest_folder(&copy.copies, "suggest", "suggest-1a2b");
+    repo.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "--detach",
+        &left.to_string_lossy(),
+        "main",
+    ]);
+    assert!(left.join("README.md").is_file());
+    let (went, said) = lines(&home);
+    assert!(went, "{said:?}");
 }

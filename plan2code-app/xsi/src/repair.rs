@@ -15,11 +15,11 @@ use plan2code_app_lib::agents::Agent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent_runner::{self, AgentJob, Outcome, RunContext, Timing};
+use crate::agent_runner::{self, AgentJob, AwakeTime, Outcome, RunContext, Timing};
 use crate::checks::{copy_private_files, Scratch};
 use crate::git::{self, Options};
 use crate::guard;
-use crate::project_copy::{identity, CopyOf};
+use crate::project_copy::{cut_links_out, identity, CopyOf};
 use crate::settings::ProjectSettings;
 
 /// The most agent time one repair may take. The checks come on top.
@@ -72,6 +72,10 @@ pub trait RepairAgent {
     fn signals(&self) -> (String, String);
     /// Run the agent in `folder` with `prompt`; it is ended after `limit`.
     fn run(&self, folder: &Path, prompt: &str, limit: Duration) -> Outcome;
+    /// The person stopped what the repair is for: its outcome says nothing.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 /// The project's own agent, through the agent runner.
@@ -82,21 +86,33 @@ pub struct RunnerAgent {
     pub ctx: RunContext,
     /// The run's folder, for its screens.
     pub run_dir: PathBuf,
+    /// Set to stop: the repair agent going ends at once.
+    pub halt: Arc<AtomicBool>,
 }
 
-/// Run `job` through the agent runner and end it once `limit` has passed.
-pub fn run_limited(job: &AgentJob, ctx: &RunContext, limit: Duration) -> Outcome {
+/// Run `job` through the agent runner and end it once `limit` has passed
+/// (time asleep does not count) or `halt` is set.
+pub fn run_limited(
+    job: &AgentJob,
+    ctx: &RunContext,
+    limit: Duration,
+    halt: &Arc<AtomicBool>,
+) -> Outcome {
     let running = match agent_runner::start(job, ctx) {
         Ok(running) => running,
         Err(why) => return Outcome::Crashed(why),
     };
     let stop = running.stop_handle();
+    // Asked now: an agent that ended has no id anymore.
+    let pid = running.process_id();
+    agent_runner::note_process(&job.run_dir, pid);
     let over = Arc::new(AtomicBool::new(false));
     let watch = Arc::clone(&over);
-    let started = Instant::now();
+    let halt = Arc::clone(halt);
+    let mut awake = AwakeTime::start();
     thread::spawn(move || {
         while !watch.load(Ordering::SeqCst) {
-            if started.elapsed() >= limit {
+            if awake.look() >= limit || halt.load(Ordering::SeqCst) {
                 stop.store(true, Ordering::SeqCst);
                 return;
             }
@@ -105,6 +121,7 @@ pub fn run_limited(job: &AgentJob, ctx: &RunContext, limit: Duration) -> Outcome
     });
     let outcome = agent_runner::wait_for(&running, &Timing::default());
     over.store(true, Ordering::SeqCst);
+    agent_runner::forget_process(&job.run_dir, pid);
     outcome
 }
 
@@ -128,7 +145,57 @@ impl RepairAgent for RunnerAgent {
             run_dir: self.run_dir.clone(),
             step: "repair".into(),
         };
-        run_limited(&job, &self.ctx, limit)
+        run_limited(&job, &self.ctx, limit, &self.halt)
+    }
+
+    fn stopped(&self) -> bool {
+        self.halt.load(Ordering::SeqCst)
+    }
+}
+
+/// A usage limit's words, with when it ends, if the agent said.
+pub type Limit = (String, Option<chrono::DateTime<chrono::Utc>>);
+
+/// An agent for repairs that counts as stopped once it reached its usage
+/// limit: a limit says nothing about the run it was repairing, so the rebuild
+/// ends there with nothing decided, and [`StopsAtLimit::limit`] says why.
+pub struct StopsAtLimit<'a> {
+    agent: &'a dyn RepairAgent,
+    limit: std::sync::Mutex<Option<Limit>>,
+}
+
+impl<'a> StopsAtLimit<'a> {
+    pub fn new(agent: &'a dyn RepairAgent) -> StopsAtLimit<'a> {
+        StopsAtLimit {
+            agent,
+            limit: Default::default(),
+        }
+    }
+
+    /// The limit it reached, if it did.
+    pub fn limit(&self) -> Option<Limit> {
+        self.limit.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+impl RepairAgent for StopsAtLimit<'_> {
+    fn signals(&self) -> (String, String) {
+        self.agent.signals()
+    }
+
+    fn run(&self, folder: &Path, prompt: &str, limit: Duration) -> Outcome {
+        let outcome = self.agent.run(folder, prompt, limit);
+        if let Outcome::AtLimit { message, until } = &outcome {
+            *self.limit.lock().unwrap_or_else(|p| p.into_inner()) = Some((
+                message.clone(),
+                until.map(|u| u.with_timezone(&chrono::Utc)),
+            ));
+        }
+        outcome
+    }
+
+    fn stopped(&self) -> bool {
+        self.limit().is_some() || self.agent.stopped()
     }
 }
 
@@ -331,7 +398,9 @@ pub fn repair(job: &RepairJob, agent: &dyn RepairAgent) -> Result<Repaired, Stri
 
     let started = Instant::now();
     let outcome = agent.run(&path, &prompt(job, &clashes, &agent.signals()), job.limit);
-    if started.elapsed() >= job.limit {
+    let links = cut_links_out(&path, &["HEAD"])?;
+    // Only a repair that was ended: one that finished across a sleep counts.
+    if outcome == Outcome::Stopped && started.elapsed() >= job.limit {
         return Err(format!(
             "The repair took over {} minutes.",
             job.limit.as_secs().div_ceil(60)
@@ -350,6 +419,11 @@ pub fn repair(job: &RepairJob, agent: &dyn RepairAgent) -> Result<Repaired, Stri
         Outcome::Stopped => return Err("The repair was stopped.".into()),
     }
 
+    if let Some(link) = links.first() {
+        return Err(format!(
+            "The repair agent made {link}, a link that points outside the copy."
+        ));
+    }
     let head = git::text(&path, &["rev-parse", "HEAD"]).map_err(said)?;
     if head != job.current {
         return Err("The repair agent moved HEAD, so its repair was not used.".into());

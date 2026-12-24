@@ -367,6 +367,7 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+        crate::git::made_up_settings();
         Command::new("git")
             .arg("-C")
             .arg(dir)

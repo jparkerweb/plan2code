@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use plan2code_app_lib::loop_tools;
 use serde::{Deserialize, Serialize};
 
@@ -330,6 +331,13 @@ pub fn new_failures(
         && candidates
             .iter()
             .all(|name| name != NOT_BUILT && name != command);
+    // A first round that did not run through, or whose output names no check,
+    // says nothing about the checks themselves.
+    let vague = !result.built
+        || result.unfinished
+        || candidates
+            .iter()
+            .any(|name| name == NOT_BUILT || name == command);
     let mut whole_round = candidates;
     if one_by_one {
         // A rerun by itself is trusted only when it shows the check ran: a
@@ -352,11 +360,30 @@ pub fn new_failures(
     }
     if !whole_round.is_empty() {
         let again = run_checks(folder, project, output_file);
-        for name in whole_round {
-            if again.failures.contains(&name) {
-                found.counted.push(name);
+        // Only a round that ran through shows that a check passes now.
+        let ran = again.built && !again.unfinished;
+        for name in &whole_round {
+            if !ran || again.failures.contains(name) {
+                found.counted.push(name.clone());
             } else {
-                found.flaky.push(name);
+                found.flaky.push(name.clone());
+            }
+        }
+        // The checks this round names for the first time failed once so far.
+        let fresh: Vec<String> = again
+            .failures
+            .iter()
+            .filter(|name| !on_main.failures.contains(name) && !whole_round.contains(name))
+            .cloned()
+            .collect();
+        if ran && vague && !fresh.is_empty() {
+            let last = run_checks(folder, project, output_file);
+            for name in fresh {
+                if !last.built || last.unfinished || last.failures.contains(&name) {
+                    found.counted.push(name);
+                } else {
+                    found.flaky.push(name);
+                }
             }
         }
     }
@@ -387,7 +414,54 @@ pub struct MainChecks {
     pub commit: String,
     /// The check command it ran, so a changed command runs again.
     pub command: String,
+    /// What else it ran with ([`made_with`]), so a corrected setup runs again.
+    pub made_with: String,
+    pub checked: Option<DateTime<Utc>>,
     pub result: CheckResult,
+}
+
+/// How long main's round counts when checks failed in it: the reason may be
+/// gone by the next run (a server that was down), and a failure kept here
+/// hides the same one in a run.
+const FAILED_ON_MAIN_COUNTS: Duration = Duration::from_secs(60 * 60);
+
+/// The setup command and the private files as they are now.
+fn made_with(project: &ProjectSettings) -> String {
+    let mut with = if project.setup_none_needed {
+        String::new()
+    } else {
+        project.setup_command.trim().to_string()
+    };
+    for file in &project.private_files {
+        let meta = safe_relative(file)
+            .and_then(|relative| std::fs::metadata(project.folder.join(relative)).ok());
+        let changed = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let size = meta.map_or(0, |m| m.len());
+        with.push_str(&format!("\n{file} {size} {changed}"));
+    }
+    with
+}
+
+impl MainChecks {
+    /// Whether this round says how main does now.
+    fn still_counts(&self, main: &str, command: &str, with: &str) -> bool {
+        let fresh = || {
+            self.checked.is_some_and(|at| {
+                (Utc::now() - at)
+                    .to_std()
+                    .is_ok_and(|age| age < FAILED_ON_MAIN_COUNTS)
+            })
+        };
+        self.commit == main
+            && self.command == command
+            && self.made_with == with
+            && self.result.built
+            && (self.result.failures.is_empty() || fresh())
+    }
 }
 
 impl Stored for MainChecks {
@@ -418,7 +492,7 @@ impl Scratch {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("{} could not be made: {e}", parent.display()))?;
         }
-        git::git(
+        git::fill(
             folder,
             &[
                 "worktree".as_ref(),
@@ -447,24 +521,24 @@ impl Drop for Scratch {
 /// nothing else: never a `git worktree prune`, which would also drop the
 /// person's own worktrees whose folders are away (an unplugged drive).
 fn remove_worktree(folder: &Path, path: &Path) {
-    let remove = || {
-        git::git(
-            folder,
-            &[
-                "worktree".as_ref(),
-                "remove".as_ref(),
-                "--force".as_ref(),
-                "--force".as_ref(),
-                path.as_os_str(),
-            ],
-        )
-    };
-    let _ = remove();
+    // The folder first: `git worktree remove` before Git for Windows 2.54
+    // deletes through a junction in it (a linked package), this never does.
+    let _ = std::fs::remove_dir_all(path);
     if path.exists() {
-        let _ = std::fs::remove_dir_all(path);
-        // git removes the record of a worktree whose folder is gone.
-        let _ = remove();
+        // Something holds a file open: git would follow the links left.
+        return;
     }
+    // git removes the record of a worktree whose folder is gone.
+    let _ = git::git(
+        folder,
+        &[
+            "worktree".as_ref(),
+            "remove".as_ref(),
+            "--force".as_ref(),
+            "--force".as_ref(),
+            path.as_os_str(),
+        ],
+    );
 }
 
 /// Copy the picked private files from the person's folder into `to`, a fresh
@@ -490,15 +564,17 @@ pub fn copy_private_files(from: &Path, to: &Path, files: &[String]) {
     }
 }
 
-/// Save main's round in `checks.json`, unless it did not finish: the next
-/// run then tries main again rather than taking it as not building.
+/// Save main's round in `checks.json`, unless it did not finish or main did
+/// not build: the next run then tries main again, since what stopped it may be
+/// put right by then.
 fn save_on_main(
     file: &Path,
     main: &str,
     command: String,
+    made_with: String,
     result: &CheckResult,
 ) -> Result<(), String> {
-    if result.unfinished {
+    if result.unfinished || !result.built {
         return Ok(());
     }
     write_json(
@@ -506,6 +582,8 @@ fn save_on_main(
         &MainChecks {
             commit: main.to_string(),
             command,
+            made_with,
+            checked: Some(Utc::now()),
             result: result.clone(),
         },
     )
@@ -513,7 +591,8 @@ fn save_on_main(
 }
 
 /// The checks on plain `main`: saved in `checks.json` and used again while
-/// main and the check command stay the same. Run in a short-lived second
+/// main, the check command, the setup command and the private files stay the
+/// same; a round with failures only for an hour. Run in a short-lived second
 /// worktree after the setup command. `Err` when main does not build: the run
 /// ends as Could not start.
 pub fn checks_on_main(
@@ -527,9 +606,10 @@ pub fn checks_on_main(
     let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
     let file = checks_file(home, &copy.name);
     let command = project.check_command.trim().to_string();
+    let with = made_with(project);
     let saved: Option<MainChecks> = read_json(&file).ok().flatten();
     let result = match saved {
-        Some(saved) if saved.commit == main && saved.command == command => saved.result,
+        Some(saved) if saved.still_counts(main, &command, &with) => saved.result,
         _ => {
             let result = if command.is_empty() {
                 CheckResult {
@@ -547,7 +627,7 @@ pub fn checks_on_main(
                     .join("checks-main.txt");
                 run_checks(&scratch.path, project, &output)
             };
-            save_on_main(&file, main, command, &result)?;
+            save_on_main(&file, main, command, with, &result)?;
             result
         }
     };
@@ -577,15 +657,49 @@ mod tests {
         let result = run_checks(&dir.join("not here"), &project, &dir.join("out.txt"));
         assert!(result.unfinished && !result.built, "{result:?}");
         let file = dir.join("checks.json");
-        save_on_main(&file, "abc", "x".into(), &result).unwrap();
+        save_on_main(&file, "abc", "x".into(), String::new(), &result).unwrap();
         assert!(!file.exists(), "an unfinished round is not saved");
         // A round that ran is saved, and says nothing about finishing.
         let ran = run_checks(&dir, &project, &dir.join("out.txt"));
         assert!(ran.passed() && !ran.unfinished, "{ran:?}");
-        save_on_main(&file, "abc", "x".into(), &ran).unwrap();
+        save_on_main(&file, "abc", "x".into(), String::new(), &ran).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains("\"unfinished\""), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_box_no_setup_is_needed_counts_as_a_part_of_the_setup() {
+        let mut project = ProjectSettings {
+            setup_command: "npm ci".into(),
+            setup_none_needed: true,
+            ..ProjectSettings::default()
+        };
+        let ticked = made_with(&project);
+        project.setup_none_needed = false;
+        assert_ne!(made_with(&project), ticked);
+    }
+
+    #[test]
+    fn a_failure_on_main_counts_for_an_hour_only() {
+        let mut round = MainChecks {
+            commit: "abc".into(),
+            command: "x".into(),
+            checked: Some(Utc::now()),
+            result: CheckResult {
+                built: true,
+                failures: vec!["adds".into()],
+                ..CheckResult::default()
+            },
+            ..MainChecks::default()
+        };
+        assert!(round.still_counts("abc", "x", ""));
+        round.checked = Some(Utc::now() - chrono::Duration::hours(2));
+        assert!(!round.still_counts("abc", "x", ""));
+        // Without a failure its age says nothing.
+        round.result.failures.clear();
+        assert!(round.still_counts("abc", "x", ""));
+        assert!(!round.still_counts("abc", "x", "npm ci"));
     }
 
     #[test]

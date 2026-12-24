@@ -34,6 +34,10 @@ All notable changes to Plan2Code will be documented in this file.
 - **Implementation Loop**: warnings that a phase's last extra review round fixed no longer count as left, so a phase whose rounds fixed everything they found goes on, and its report says those fixes had no second review. Before, it stopped with "3 Warning left after the re-check" for warnings already fixed. A finding an earlier round could not fix still stops the phase.
 - **Learning**: the secret check now catches API keys that hold dashes and underscores, and cuts them whole. Before, part of such a key could show, or the key could pass unnoticed.
 - **Init Update**: a line in `AGENTS.md` that starts with inline triple backticks no longer hides the sections after it.
+- **Implementation Loop**: two loops, or a loop and XSI, that save their reports at the same moment no longer get in each other's way. Before, they shared one temporary file, so a save could fail or lose an entry.
+- **Desktop app**: on a Windows computer with a long PATH, programs your agent starts are found again. The app added every saved folder a second time, and past about 8,000 characters Windows finds no program at all.
+- **Web console**: **Suggest for me** and the Learning row's **More** menu keep the keyboard focus when the page updates, so the arrow keys and Enter go on working.
+- **Web console**: the note shown while nothing needs your answer is friendlier, and it goes away while your agent is not running, where before it still said the next question was on its way.
 
 ## v3.4.4 (2026-12-15)
 

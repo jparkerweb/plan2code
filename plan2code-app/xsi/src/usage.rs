@@ -3,15 +3,20 @@
 //! `xsi.mjs save-status`), or its newest session file. XSI never works out a
 //! price: a figure is shown only when the agent gives one.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use plan2code_app_lib::agents::Agent;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent_entry::{unattended_for, UsageSource};
 use crate::agent_runner::AgentJob;
+use crate::run::record::WindowRecord;
+use crate::store::{read_json, write_json, Stored};
 
 /// One usage window, such as five hours or a week.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +42,96 @@ pub struct Usage {
     /// Set when nothing could be read, in words the window can show.
     pub not_known: Option<String>,
 }
+
+/* ------------------------------------------------------ the last reading */
+
+/// A window with no reset time says nothing once it is this old: no run would
+/// start to read it again.
+const NO_RESET_HOURS: i64 = 5;
+
+/// One of an agent's usage windows, and when a step last read it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct LastRead {
+    at: DateTime<Utc>,
+    window: WindowRecord,
+}
+
+/// `usage.json` in XSI's folder: the last reading per agent, by its id. A
+/// limit is the agent's, so every project on it goes by the same one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct LastUsage {
+    agents: BTreeMap<String, Vec<LastRead>>,
+}
+
+impl Stored for LastUsage {
+    const SCHEMA: u32 = 1;
+}
+
+fn last_file(home: &Path) -> PathBuf {
+    home.join("usage.json")
+}
+
+/// Keep what a step read of `agent`'s windows, for the usage rule. A window the
+/// reading leaves out, or has no percentage for, keeps the one before. Best effort: a file that cannot be
+/// written holds no run back and fails no step.
+pub fn remember(home: &Path, agent: &str, usage: &Usage, now: DateTime<Utc>) {
+    static WRITING: Mutex<()> = Mutex::new(());
+    if !usage.windows.iter().any(|w| w.used_percent.is_some()) {
+        return;
+    }
+    let _writing = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut last: LastUsage = read_json(&last_file(home))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let known = last.agents.entry(agent.to_string()).or_default();
+    for read in usage.windows.iter().filter(|w| w.used_percent.is_some()) {
+        known.retain(|k| k.window.name != read.name);
+        known.push(LastRead {
+            at: now,
+            window: WindowRecord {
+                name: read.name.clone(),
+                used_percent: read.used_percent,
+                resets_at: read.resets_at,
+            },
+        });
+    }
+    if let Err(why) = write_json(&last_file(home), &last) {
+        plan2code_app_lib::log::line(&format!("XSI: the usage could not be saved: {why}"));
+    }
+}
+
+/// Each agent's usage as last read, for the line's decision.
+pub fn last_known(home: &Path, now: DateTime<Utc>) -> BTreeMap<String, Usage> {
+    let last: LastUsage = read_json(&last_file(home))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    last.agents
+        .into_iter()
+        .map(|(agent, known)| {
+            let old = |at| now - at > chrono::Duration::hours(NO_RESET_HOURS);
+            let windows = known
+                .into_iter()
+                .filter(|read| read.window.resets_at.is_some() || !old(read.at))
+                .map(|read| Window {
+                    name: read.window.name,
+                    used_percent: read.window.used_percent,
+                    resets_at: read.window.resets_at,
+                })
+                .collect();
+            let usage = Usage {
+                windows,
+                ..Usage::default()
+            };
+            (agent, usage)
+        })
+        .collect()
+}
+
+/* ------------------------------------------------------------ reading it */
 
 fn not_known(words: &str) -> Usage {
     Usage {
@@ -277,6 +372,54 @@ mod tests {
             .find(|e| e["id"] == id)
             .unwrap();
         parse_unattended(&entry["unattended"]).usage.unwrap()
+    }
+
+    #[test]
+    fn the_last_reading_per_agent_is_kept_and_one_with_no_reset_gets_old() {
+        let home = temp_dir("last");
+        let now = Utc::now();
+        let hours = chrono::Duration::hours;
+        let read = |name: &str, used: Option<f64>, resets_at| Usage {
+            windows: vec![Window {
+                name: name.into(),
+                used_percent: used,
+                resets_at,
+            }],
+            ..Usage::default()
+        };
+        assert!(last_known(&home, now).is_empty());
+        let resets = Some(now + hours(48));
+        remember(&home, "one", &read("week", Some(91.0), resets), now);
+        remember(&home, "two", &read("day", Some(80.0), None), now);
+        // Nothing read this time: the reading before stands.
+        remember(&home, "one", &read("week", None, None), now);
+        remember(&home, "one", &Usage::default(), now);
+        let known = last_known(&home, now + hours(1));
+        assert_eq!(known["one"].windows[0].used_percent, Some(91.0));
+        assert_eq!(known["one"].windows[0].resets_at, resets);
+        assert_eq!(known["two"].windows[0].used_percent, Some(80.0));
+        let later = last_known(&home, now + hours(6));
+        assert_eq!(later["one"].windows.len(), 1);
+        // A reading of another window only: the week's last number stays.
+        remember(
+            &home,
+            "one",
+            &read("five hours", Some(12.0), None),
+            now + hours(6),
+        );
+        let both = last_known(&home, now + hours(6));
+        let of = |name: &str| both["one"].windows.iter().find(|w| w.name == name).cloned();
+        assert_eq!(of("week").unwrap().used_percent, Some(91.0));
+        assert_eq!(of("five hours").unwrap().used_percent, Some(12.0));
+        remember(
+            &home,
+            "one",
+            &read("week", Some(3.0), resets),
+            now + hours(7),
+        );
+        let read_again = last_known(&home, now + hours(7));
+        assert_eq!(read_again["one"].windows.len(), 2, "each window once");
+        assert!(later["two"].windows.is_empty(), "no reset time, and old");
     }
 
     #[test]

@@ -45,6 +45,15 @@
             "You've hit your Sonnet limit",
             "You've hit your monthly spend limit",
             "You've hit your org's monthly spend limit",
+            "You've hit your individual spend limit",
+            "You've hit your channel's monthly spend limit",
+            "You've hit your monthly usage limit",
+            "You've hit your org's monthly usage limit",
+            "You've hit your individual usage limit",
+            "You've hit your channel's monthly usage limit",
+            "You've hit your team's shared budget",
+            "spend limit reached · resets",
+            "This request exceeds your group's budget",
             "Usage limit reached · limit resets"
           ],
           "resetPattern": "resets {time}"

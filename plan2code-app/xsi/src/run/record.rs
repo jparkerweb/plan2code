@@ -12,11 +12,12 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::answers::AnswerRow;
 use super::{run_dir, Step};
 use crate::rebuild::{run_file, runs_folder};
 use crate::settings::ProjectSettings;
 use crate::store::{read_json, write_json, Stored};
-use crate::usage::Usage;
+use crate::usage::{self, Usage};
 
 pub use super::ending::EndKind;
 
@@ -69,6 +70,9 @@ pub struct BuildRecord {
     /// The copy's commit when the build began: what the changelog and the
     /// version lines go back to.
     pub base: Option<String>,
+    /// The plan's phases when the build began. Any other was added by an
+    /// agent while building.
+    pub planned: Vec<u32>,
     pub phases: Vec<BuiltPhase>,
     pub first_commit: Option<String>,
     pub last_commit: Option<String>,
@@ -198,6 +202,10 @@ pub struct RunRecord {
     pub added_marks: BTreeMap<String, String>,
     /// The check for missed marks ran (it runs once per run).
     pub marks_checked: bool,
+    /// The rows that check found, until every one is challenged.
+    pub marks_found: Option<Vec<(AnswerRow, String)>>,
+    /// That check gave no answer, so nobody looked for missed marks.
+    pub marks_check_failed: bool,
     /// The task of the short step the check for missed marks led to, so a
     /// new try of it asks no challenge again.
     pub marks_task: Option<String>,
@@ -217,6 +225,10 @@ pub struct RunRecord {
     pub main_note: Option<String>,
     /// The commit of main the run started from.
     pub main_commit: Option<String>,
+    /// How the checks went on that commit when the run was set up. A run that
+    /// carries on uses this: looking again could end it for a passing reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_main: Option<crate::checks::CheckResult>,
     /// Where the `XSI` branch stood when the last finished step or phase
     /// left it: a run that carries on checks it is still there.
     pub branch_at: Option<String>,
@@ -227,14 +239,22 @@ pub struct RunRecord {
     /// model the fresh agent gets.
     pub retry: Option<RetryNote>,
     /// Failed tries per step that count toward its retries (a usage limit is
-    /// not one), by its word.
+    /// not one), by its word; the build's by phase (`build-phase-2`).
     pub failures: BTreeMap<String, u32>,
     /// Quick exits in a row per step, by its word (Task 9.3).
     pub quick_exits: BTreeMap<String, u32>,
     /// Seconds counted toward the run's time limit.
     pub worked_secs: f64,
+    /// Why the run was stopped at once: something of it is on a server. Saved
+    /// before the run is ended, so no later end can call it Finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub got_out: Option<String>,
     /// What the person answered after pressing Stop.
     pub stop_answer: Option<super::ending::StopAnswer>,
+    /// The run ended this way while its work could not leave the branch (its
+    /// project's folder or its copy was away): done before the next rebuild.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_left: Option<EndKind>,
     pub ending: Option<Ending>,
     /// The rest of the file, the branch builder's `stack` among it.
     #[serde(flatten)]
@@ -399,6 +419,7 @@ impl RunRecord {
                 step.word().to_string()
             };
             self.usage.insert(key, UsageRecord::from(usage));
+            usage::remember(home, &self.settings.agent, usage, now);
         }
         if done && !self.done.contains(&step) {
             self.done.push(step);
