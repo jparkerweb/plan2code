@@ -1347,6 +1347,25 @@ test("a verdict's button text never renders blank", () => {
   assert.equal(verdictLabel({}, "approve"), "Looks good, go ahead");
 });
 
+test("validate: a review card marks at most one verdict recommended, and only with true", () => {
+  const verdicts = (marks = {}) =>
+    [
+      { id: "approve", label: "The fixes look right" },
+      { id: "again", label: "Review again" },
+      { id: "changes", label: "I want changes" },
+    ].map((v) => (v.id in marks ? { ...v, recommended: marks[v.id] } : v));
+  const one = (list) => validate({ items: [{ id: "checkfixes", kind: "review", title: "Sign off the fixes", status: "open", doc: "review", verdicts: list }] });
+  assert.deepEqual(one(verdicts({ again: true })), [], "one recommended verdict passes");
+  const two = one(verdicts({ approve: true, again: true }));
+  assert.ok(two.some((p) => p.includes("verdicts") && p.includes("at most one")), two.join(" | "));
+  for (const value of ["yes", false]) {
+    const word = one(verdicts({ approve: value }));
+    assert.ok(word.some((p) => p.includes("verdicts") && p.includes("only value is true")), `${value}: ${word.join(" | ")}`);
+  }
+  const four = [...verdicts({ approve: true }), { id: "fixesonly", label: "Check only the fixes" }];
+  assert.deepEqual(one(four), [], "four verdicts with fixesonly pass");
+});
+
 test("the dashboard matrix lights only the cards a spec state allows", () => {
   const scan = { hasAgents: true };
   const sel = (state) => ({ dir: "specs/x", name: "x", state });

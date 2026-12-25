@@ -291,6 +291,31 @@ test("specs status: a plain `  - Test:` sub-bullet under a task is not counted o
   assert.deepEqual(b.checks, a.checks);
 });
 
+test("specs status: a reviews/ folder of round records leaves the phases, list and check as they were", () => {
+  const plain = cleanSpec(specFixture());
+  const withReviews = cleanSpec(specFixture());
+  const line = "Round 1 · 2026-12-24 · Implement + Review: 0 found (0 Critical, 0 Warning, 0 Suggestion), 0 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n";
+  for (const spec of ["lunch-vote", "clean"]) {
+    write(withReviews, `specs/${spec}/reviews/rounds.md`, line);
+    write(withReviews, `specs/${spec}/reviews/round-01.md`, `${line}\n## Findings\n\nNone.\n`);
+  }
+  for (const spec of ["lunch-vote", "clean"]) {
+    const status = (root) => runScript("plan2code-3-implement", "specs.mjs", ["status", spec, "--root", root]).json;
+    const a = status(plain);
+    const b = status(withReviews);
+    assert.deepEqual(b.phases, a.phases, `${spec}: the same phases`);
+    assert.deepEqual([b.state, b.stateDetail, b.totals, b.checks], [a.state, a.stateDetail, a.totals, a.checks], `${spec}: the same state and checks`);
+  }
+  const check = (root) => runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]).json;
+  assert.deepEqual(check(withReviews).problems, check(plain).problems);
+  const list = (root) => runScript("plan2code-1-plan", "specs.mjs", ["list", "--root", root]).json.specs.map(({ touched, ...s }) => s).sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(list(withReviews), list(plain));
+  const archived = runScript("plan2code-4-finalize", "specs.mjs", ["archive", "lunch-vote", "--root", withReviews]);
+  assert.equal(archived.code, 0, archived.stderr);
+  assert.ok(["reviews/round-01.md", "reviews/rounds.md"].every((f) => archived.json.files.includes(f)), "archive moves the round records with the spec");
+  assert.ok(fs.existsSync(path.join(withReviews, "specs--completed/lunch-vote/reviews/rounds.md")));
+});
+
 test("specs check and status: a `  - Loop: push and check, start app.yml, jobs: app` sub-bullet is not a task and is not flagged", () => {
   // The shape Document writes for a task that must push and get the host's checks green.
   const loopLine = "  - Loop: push and check, start app.yml, jobs: app";
@@ -783,6 +808,20 @@ test("specs check: a well-formed spec passes", () => {
   assert.deepEqual(r.json.problems, []);
 });
 
+test("specs check: an Interruptions test line under a task and a Later slices section pass under format 2", () => {
+  const root = cleanSpec(specFixture());
+  const testLine = '  - Test: A limit or timeout at while a vote is open: waits, sees "Paused: usage limit"';
+  write(root, "specs/clean/phase-2.md", read(root, "specs/clean/phase-2.md").replace("**Task 2.1:** Do 2.1\n", `**Task 2.1:** Do 2.1\n${testLine}\n`));
+  write(root, "specs/clean/overview.md", read(root, "specs/clean/overview.md") + "\n## Success Criteria\n\n- Votes count\n\n## Later slices\n\n- FR-12 to FR-31: results by email\n- NFR-4: a thousand voters\n\n<!-- plan2code-format: 2 -->\n");
+  assert.ok(read(root, "specs/clean/phase-2.md").includes(testLine));
+  const r = runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(r.json.format, 2);
+  assert.deepEqual(r.json.problems, []);
+  const two = runScript("plan2code-3-implement", "specs.mjs", ["status", "clean", "--root", root]).json.phases.find((p) => p.number === 2);
+  assert.equal(two.tasks.total, 1, "the Test line adds no task");
+});
+
 test("specs check: the format rules warn on an unmarked spec and fail one carrying the format marker", () => {
   const root = cleanSpec(specFixture());
   write(
@@ -934,6 +973,58 @@ test("specs check-draft: a missing section, a bad status, no metrics, a loop tok
   const missing = runScript("plan2code-1-plan", "specs.mjs", ["check-draft", "specs/lunch-vote/PLAN-DRAFT-nope.md", "--root", root]);
   assert.equal(missing.code, 3);
   assert.equal(runScript("plan2code-1-plan", "specs.mjs", ["check-draft", "idea-only", "--root", root]).json.error, "no-draft");
+});
+
+const INTERRUPTIONS = (rows, header = "| What interrupts | At which step | Then | What the person sees | Sure? |") =>
+  `### 2.5 Interruptions\n\n${header}\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n\n`;
+const withInterruptions = (draft, rows, header) => draft.replace("## 3. Tech Stack", `${INTERRUPTIONS(rows, header)}## 3. Tech Stack`);
+const ROW_YES = "| A limit or timeout | while a vote is open | waits | \"Paused: usage limit\" | yes |";
+const ROW_YOU = "| Crash | after the vote is saved | carries on: the vote is read again | \"Picked the vote up again\" | you |";
+const ROW_ASK = "| Stop | while counting | ends | \"Stopped\" | ask |";
+
+test("specs check-draft: a present 2.5 Interruptions is shape-checked, an absent one passes", () => {
+  const root = specFixture();
+  const run = (text) => {
+    write(root, "specs/lunch-vote/PLAN-DRAFT-20260801.md", text);
+    return runScript("plan2code-1-plan", "specs.mjs", ["check-draft", "lunch-vote", "--root", root]);
+  };
+  assert.equal(run(COMPLETE_DRAFT).code, 0, "no 2.5 passes");
+  const good = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_YOU]));
+  assert.equal(good.code, 0, good.stdout);
+  assert.deepEqual(good.json.problems, []);
+  const errors = (r) => r.json.problems.filter((p) => p.level === "error");
+  const ask = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_ASK]));
+  assert.equal(ask.code, 4, ask.stdout);
+  assert.deepEqual(errors(ask).map((p) => p.code), ["interruptions-ask"]);
+  assert.match(errors(ask)[0].message, /row 2 still says ask/);
+  const stops = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("| waits |", "| stops |")]));
+  assert.equal(stops.code, 4);
+  assert.deepEqual(errors(stops).map((p) => p.code), ["interruptions-then"]);
+  assert.match(errors(stops)[0].message, /row 1/);
+  const columns = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES], "| What interrupts | At which step | Then | Sure? |"));
+  assert.equal(columns.code, 4);
+  assert.ok(errors(columns).some((p) => p.code === "interruptions-columns"), columns.stdout);
+  const sure = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("| yes |", "| maybe |")]));
+  assert.deepEqual(errors(sure).map((p) => p.code), ["interruptions-sure"]);
+  const empty = run(COMPLETE_DRAFT.replace("## 3. Tech Stack", "### 2.5 Interruptions\n\nNone yet.\n\n## 3. Tech Stack"));
+  assert.deepEqual(errors(empty).map((p) => p.code), ["interruptions-empty"]);
+  const noRows = run(withInterruptions(COMPLETE_DRAFT, []));
+  assert.deepEqual(errors(noRows).map((p) => p.code), ["interruptions-empty"], "a header with no rows is empty too");
+  const piped = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("Paused: usage limit", "Paused \\| usage limit")]));
+  assert.equal(piped.code, 0, `an escaped pipe stays inside its cell: ${piped.stdout}`);
+  const bare = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_ASK.replace(/^\| /, "")]));
+  assert.deepEqual(errors(bare).map((p) => p.code), ["interruptions-ask"], "a row with no leading pipe is still checked");
+  const short = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace("| --- | --- | --- | --- | --- |", "| - | :- | - | -: | - |"));
+  assert.equal(short.code, 0, `a short separator row is no data row: ${short.stdout}`);
+  const prose = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace("### 2.5 Interruptions\n\n", "### 2.5 Interruptions\n\nThen is carries on | waits | ends, and Sure? is yes | you.\n\n").replace("## 3. Tech Stack", "A row reads a | b when it has two cells.\n\n## 3. Tech Stack"));
+  assert.equal(prose.code, 0, `prose with pipes around the table is not the table: ${prose.stdout}`);
+  const under = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace(` | yes |\n\n`, ` | yes |\nNothing else can interrupt a vote.\n\n`));
+  assert.equal(under.code, 0, `a sentence right under the table is no row: ${under.stdout}`);
+  // A draft saved at the Large checkpoint may still hold ask rows.
+  const checkpoint = "# Lunch vote\n\n**Status:** Phase 3 Complete - Resume at Phase 4\n\n## 2. Requirements\n\n" + INTERRUPTIONS([ROW_YES, ROW_ASK]);
+  const saved = run(checkpoint);
+  assert.equal(saved.code, 0, saved.stdout);
+  assert.deepEqual(saved.json.problems, []);
 });
 
 test("specs check-draft: a pathfinder draft at Resume at Phase 4 is checked lightly", () => {

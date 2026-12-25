@@ -330,9 +330,15 @@ test("a stop shows why in a danger strip and what to do next under it, before th
   const finished = await s.page.evaluate(async () => {
     const m = await import(new URL("screens/ending.js", document.baseURI).href);
     const card = m.renderLoopEnd({ kind: "finished", line: "All 1 phases built", phases: [], uncommitted: [], can: ["finalize", "dashboard"], advice: "never shown" });
-    return Boolean(card.querySelector(".loop-why, .loop-advice"));
+    return { extras: Boolean(card.querySelector(".loop-why, .loop-advice")), notProof: card.querySelector(".loop-not-proof")?.textContent ?? null };
   });
-  assert.equal(finished, false, "a finish has no reason to give");
+  assert.equal(finished.extras, false, "a finish has no reason to give");
+  assert.equal(finished.notProof, "A quiet round is not proof: reading does not replace using it.");
+  const stopped = await s.page.evaluate(async (end) => {
+    const m = await import(new URL("screens/ending.js", document.baseURI).href);
+    return m.renderLoopEnd(end).querySelector(".loop-not-proof") === null;
+  }, HARD_STOP);
+  assert.equal(stopped, true, "a stop does not claim a quiet round");
 });
 
 test("a doc blockquote opening with [!CAUTION] or [!TIP] becomes a colored alert box with the marker removed", async (t) => {

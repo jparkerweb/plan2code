@@ -50,7 +50,11 @@ specs.mjs: spec state for the Plan2Code pipeline skills. JSON on stdout.
       Document reads, a ### Phase heading in section 5 and a parseable
       METRICS_JSON comment (warns when no phase names an FR- item); always no
       loop completion token and no bare metric word (Plan's own Confidence
-      header line is allowed; a pathfinder-written draft has none). Exit 4 on
+      header line is allowed; a pathfinder-written draft has none). A
+      present ### 2.5 Interruptions (optional) needs a table with the columns
+      What interrupts | At which step | Then | What the person sees | Sure?,
+      each Then carries on, waits or ends (a note may follow a colon), each
+      Sure? yes, you or ask, and in a Complete draft no row at ask. Exit 4 on
       any error.
 
   node specs.mjs metrics <spec> --step document|finalize [--set key=value ...]
@@ -939,6 +943,37 @@ const DRAFT_SECTIONS = [
   { name: "## 9. Assumptions", re: /^##\s+9\.\s+Assumptions\b/im },
 ];
 
+const INTERRUPTION_COLUMNS = ["what interrupts", "at which step", "then", "what the person sees", "sure?"];
+const INTERRUPTION_THEN_RE = /^(carries on|waits|ends)(:.*)?$/;
+
+/** A present 2.5 Interruptions: its first table's columns, Then and Sure? words; `ask` only in a Complete draft. */
+function checkInterruptions(text, shown, add, complete) {
+  const sec = section(text, /^###\s+2\.5\b/);
+  if (!sec) return;
+  const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => plainText(c).toLowerCase());
+  // The header is the line above the first separator row; the table runs to the first line with no pipe.
+  const separator = (l) => l.includes("|") && /^[\s|:-]*-[\s|:-]*$/.test(l);
+  const start = sec.lines.findIndex((l, i) => l.includes("|") && separator(sec.lines[i + 1] ?? ""));
+  if (start === -1) return add("error", shown, "interruptions-empty", "section 2.5 Interruptions has a heading but no table");
+  let end = start;
+  while (end < sec.lines.length && sec.lines[end].includes("|")) end++;
+  const header = cells(sec.lines[start]);
+  if (header.length !== INTERRUPTION_COLUMNS.length || header.some((c, i) => c !== INTERRUPTION_COLUMNS[i])) {
+    add("error", shown, "interruptions-columns", "section 2.5's table header must be: What interrupts | At which step | Then | What the person sees | Sure?");
+  }
+  const rows = sec.lines.slice(start + 1, end).filter((l) => !separator(l));
+  if (!rows.length) add("error", shown, "interruptions-empty", "section 2.5 Interruptions has a table with no rows: write a row, or leave the section out");
+  rows.forEach((line, i) => {
+    const row = cells(line);
+    const n = i + 1;
+    const then = row[2] ?? "";
+    const sure = row[4] ?? "";
+    if (!INTERRUPTION_THEN_RE.test(then)) add("error", shown, "interruptions-then", `section 2.5 row ${n}: Then is "${then}", not carries on, waits or ends`);
+    if (!["yes", "you", "ask"].includes(sure)) add("error", shown, "interruptions-sure", `section 2.5 row ${n}: Sure? is "${sure}", not yes, you or ask`);
+    else if (sure === "ask" && complete) add("error", shown, "interruptions-ask", `section 2.5 row ${n} still says ask: ask the person, then write you`);
+  });
+}
+
 /** A PLAN-DRAFT path, or a spec whose newest non-archived draft is used. */
 function resolveDraft(root, arg) {
   if (arg && /\.md$/i.test(arg) && !/\/overview\.md$/i.test(arg.replace(/\\/g, "/"))) {
@@ -984,6 +1019,8 @@ async function cmdCheckDraft(args) {
       add("warn", shown, "untraced-requirements", "section 2.1 lists FR- items but no phase in section 5 names one");
     }
   }
+  // Any status: a draft saved at the Large checkpoint may already hold 2.5.
+  checkInterruptions(text, shown, add, value === "Complete");
   // A pathfinder-written draft (no METRICS_JSON yet) carries no confidence
   // line, as pathfinder.mjs lint already holds it to.
   const byPathfinder = /plan2code-0-pathfinder/.test(text) && !/METRICS_JSON/.test(text);

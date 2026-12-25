@@ -114,6 +114,7 @@ Line numbers may only appear as SUPPLEMENTAL context alongside a semantic refere
    - Architecture Pattern and Component Overview (section 4)
    - Risks and Mitigations table (section 6)
    - Success Criteria (plain bullet list, no checkboxes) (section 7)
+   - Later slices (only when the PLAN-DRAFT has the heading): copied as written, after Success Criteria
    - Quick Reference (Key Files, Environment Variables, External Dependencies)
 7. **Write** each `phase-X.md` with detailed tasks — run the complexity check per task; split any that fail, combine adjacent trivial tasks
 8. **Analyze** parallel execution eligibility
@@ -153,7 +154,7 @@ Or if none:
 
 ### Documentation Verification (Step 9)
 
-Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Risks→overview, Criteria→overview, Assumptions→tasks/overview. Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
+Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Interruptions→test lines, Risks→overview, Criteria→overview, Assumptions→tasks/overview. Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
 
 ### Output Structure
 
@@ -177,11 +178,12 @@ Use kebab-case for feature name (e.g., `user-authentication`).
 - "Dedicated phase only": Create final Phase N: Testing
 - "None" or empty: Omit testing tasks
 - `| Approach | Test first |` in 2.4: in every phase, order each task's test before its code and put a plain sub-bullet `  - Test: <where the test drives the behavior>` directly under the task line (no checkbox, so the loop's task count is unchanged), for example ``  - Test: through `POST /votes` ``
+- A PLAN-DRAFT with `2.5 Interruptions`: each row becomes a plain sub-bullet `  - Test: <what interrupts> at <step>: <then>, sees "<what the person sees>"` under the task that builds that step, whatever the approach (no checkbox, so the loop's task count is unchanged). Testing `None`: each row is instead a hands-on check, a task `- [!] **Task X.N:** Check by hand: <the same words>` with `  > BLOCKED: a check only the person can run. User action: run it.` under it, all gathered after the last phase's build tasks (the Implementation Loop refuses a phase that holds a blocked task, so it builds every earlier phase and stops at the last for these checks)
 - **Push and check tasks:** when a task's words ask to push and get the host's checks green, put a plain sub-bullet directly under the task line, `  - Loop: push and check`, adding `, start <workflow file>` when the task names a workflow to start by hand and `, jobs: <name>[, <name>]` when only some jobs must be green (no checkbox, so the loop's task count is unchanged; the desktop app's Implementation Loop does such a task itself when Push and wait for checks is on). Both examples: `  - Loop: push and check` and `  - Loop: push and check, start app.yml, jobs: app`
 
 **Small Projects (1-2 phases):** Combine sections, still create separate overview.md and phase-1.md. Note: "Small project - phases combined"
 
-**Large Projects (6+ phases):** Group under milestones in overview.md, add milestone indicators (e.g., "Phase 3: User Auth [Milestone 1]"). Suggest sub-projects if >8-10 phases.
+**Large Projects (6+ phases):** Group under milestones in overview.md, add milestone indicators (e.g., "Phase 3: User Auth [Milestone 1]").
 
 ## Templates
 
@@ -189,7 +191,7 @@ Use kebab-case for feature name (e.g., `user-authentication`).
 
 Header: Title, Created date, Source (PLAN-DRAFT path), Status on its own line as `**Status:** <value>` (Not Started | In Progress | Complete), then the format marker on its own line, `<!-- plan2code-format: 2 -->` (it makes `specs.mjs check` hold this spec to the current format rules as errors).
 
-Sections, in this order: Summary (from Executive Summary), Phase Checklist, Parallel Execution Groups table (from analysis), Tech Stack table (exact copy from PLAN-DRAFT), Architecture (Pattern + Component Overview table), Risks and Mitigations table, Success Criteria checklist, Quick Reference (Key Files, Environment Variables, External Dependencies), Completion Summary (filled during finalization).
+Sections, in this order: Summary (from Executive Summary), Phase Checklist, Parallel Execution Groups table (from analysis), Tech Stack table (exact copy from PLAN-DRAFT), Architecture (Pattern + Component Overview table), Risks and Mitigations table, Success Criteria checklist, Later slices (only when the PLAN-DRAFT has them), Quick Reference (Key Files, Environment Variables, External Dependencies), Completion Summary (filled during finalization).
 
 ### phase-X.md
 
@@ -220,6 +222,7 @@ Total tasks: Y
 | Tech Stack | X | X | 0 |
 | Architecture | Y | Y | 0 |
 | Risks | X | X | 0 |
+| Interruptions | X | X | 0 |
 | Success Criteria | X | X | 0 |
 
 **Status:** [All covered / X items added]

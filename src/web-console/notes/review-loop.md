@@ -10,6 +10,8 @@ One round of a Review Loop. The app started you with `--round <n>`, `--role <rol
 
 Read the scope file first. For round 1 it names the scope the person picked. For a later round it is the previous round's diff. Review nothing outside it. A file the scope names but that is gone is a finding only if the change deleted it.
 
+When a spec is in scope, write the round record (`references/review-after-fixes.md`, Round records only); Chosen names the loop.
+
 ## Role both
 
 1. Start one fresh read-only reviewer subagent with `reviewer-brief.md` filled in for the scope, whatever the Subagents switch says. It never sees this conversation.

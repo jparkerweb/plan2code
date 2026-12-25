@@ -435,8 +435,9 @@ The *Approve this phase* card carries a **Review the code first** button beside
 the approval. Press it and the same session runs a focused code review of
 exactly the files the phase changed, before you are asked to approve anything.
 The findings come back as a tab, and a *Which to fix* card lists every one with
-its severity: tick the ones to fix (or use the *Critical and warnings* / *All
-of them* quick picks), press Send, and it fixes and re-checks them before the
+its severity: tick the ones to fix (or use the *Critical and warnings (not
+rare)* / *All of them* quick picks), press Send, and it fixes them,
+re-checking the fixes when they were more than a small change, before the
 approval card comes back.
 
 A quick task has no approval step, so its offer sits on the finished screen
@@ -448,12 +449,14 @@ Implement + Review shows neither: it reviews every phase before sign-off
 already.
 
 Where fixes land outside a sign-off (Review, a quick task's review, and the
-final reviews in Finalize and Dead code), a *Check the fixes* card asks whether
-they look right. Its **Review again** button runs a new review round over the
-same files, fixes included: pick what to fix, and the card comes back, with
-anything you left open carried forward. Keep pressing it until a round comes
-back clean or you are happy. In the terminal, `/plan2code-review` takes a reply
-of `review` instead of `approved`.
+final reviews in Finalize and Dead code), a fresh helper re-checks only the
+fixes when they were more than a small change (more than two files, or a
+Critical or Warning). The *Sign off the fixes* card then says what was fixed,
+what the re-check found, and what it recommends: stop, check only the fixes, or
+another round over the areas it names, with the suggested button marked. You
+always decide. **Review again** runs that round, with anything you left open
+carried forward. In the terminal, the replies are `approved`, `review` and, when
+offered, `check fixes`.
 
 ### When a session ends
 
@@ -510,7 +513,7 @@ as your move rather than leaving a stale "starting" line behind.
 The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
 press **Set up Review Loop**. It reviews and fixes a
 finished change in rounds while you are away (round 1 the whole change, each later round only the last
-round's fixes, a fresh reviewer every time), stops on a clean round, the round cap, your stop or a failure,
+round's fixes, a fresh reviewer every time), stops on a round with no Critical or Warning, the round cap, your stop or a failure,
 and ends on its own screen with the report, **Continue**, the Suggestions pick, an optional squash, **PR
 Prep**, **Fix what's left by hand** and **Back to the dashboard**. The desktop app's guide covers it under
 "Review Loop".

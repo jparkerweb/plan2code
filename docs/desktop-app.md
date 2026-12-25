@@ -318,7 +318,7 @@ before it changed, so the work shrinks as it goes. Each round's reviewer is a fr
 code being written. An agent that can start its own reviewer runs the round in one session; any other agent
 gets two, a reviewer and then a separate fixer. Each round fixes Critical and Warning findings, runs the
 tests for what it touched, and is committed (or, with commits off, snapshotted) before the next begins. The
-app, not the agent, decides whether a round was clean: it needs the reviewer's report, tests that ran and
+app, not the agent, decides whether a round left no Critical or Warning: it needs the reviewer's report, tests that ran and
 passed, and no Critical or Warning left.
 
 **The setup.** The fields and their defaults:
@@ -345,10 +345,11 @@ counts on hover, the current step, the time so far and any retries; the Suggesti
 are named as such. **Stop after this round** lets the round finish, be judged and committed; **Stop now**
 ends the agent at once and then asks whether to **Keep** or **Discard** what the unfinished round changed.
 
-**When it ends.** The run stops on a clean round, at the round cap, when you stop it, or on a failure it
+**When it ends.** The run stops on a round with no Critical or Warning, at the round cap, when you stop it, or on a failure it
 cannot repair (a second crash, failing tests, a refused commit). The end screen says which, and **Read the
 full report** shows every round: what it found, fixed and left, its tests and its commit, plus any
-findings still open, including ones an earlier round could not fix. From there:
+findings still open, including ones an earlier round could not fix. A round with nothing serious found is
+not proof: use the change for real before you rely on it. From there:
 
 - **Continue** runs one more round from where it stopped, one at a time past the cap, never above 6 in all.
 - Pick the Suggestions you want applied, and, when every round was committed and nothing else landed on top,

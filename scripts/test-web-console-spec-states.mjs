@@ -606,6 +606,35 @@ test("the scan: a PR-READINESS report changes no spec's state, and alone it stay
   assert.equal(scanOf({ only: REPORT }).only[0], "unrecognized");
 });
 
+test("the scan: a reviews/ folder of round records changes no spec's state or detail, and alone it stays files on disk", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-spec-reviews-"));
+  const ROUNDS = {
+    "reviews/rounds.md": "Round 1 · 2026-12-24 · Review: 2 found (0 Critical, 1 Warning, 1 Suggestion), 1 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n",
+    "reviews/round-01.md": "Round 1 · 2026-12-24 · Review: 2 found (0 Critical, 1 Warning, 1 Suggestion), 1 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n\n## Findings\n",
+  };
+  const put = (name, files) => {
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(root, "specs", name, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+  };
+  const states = ["mapped", "planned", "documented", "building", "built"];
+  const scanOf = () => Object.fromEntries(scanProject(root).specs.map((sp) => [sp.name, [sp.state, sp.detail]]));
+  try {
+    for (const name of states) put(name, FIXTURES[name]);
+    const before = scanOf();
+    assert.deepEqual(Object.keys(before).sort(), [...states].sort());
+    for (const name of states) assert.equal(before[name][0], name, `the ${name} fixture scans as ${name}`);
+    for (const name of states) put(name, ROUNDS);
+    assert.deepEqual(scanOf(), before, "the round records move no state or detail");
+    put("only-reviews", ROUNDS);
+    assert.deepEqual(scanOf()["only-reviews"], ["unrecognized", "no pipeline files yet"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("the scan: saved prototypes are counted in every spec's detail, and alone they stay files on disk", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-spec-prototypes-"));
   const SAVED = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [[`prototypes/screen-${i + 1}.html`, "<!doctype html>\n"], [`prototypes/screen-${i + 1}.md`, "# Screen\n"]]).flat());

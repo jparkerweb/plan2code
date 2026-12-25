@@ -22,6 +22,10 @@ export const WHATS_NEW = Object.freeze([
         title: "Theme drafts as pictures",
         text: "When the Themes skill offers drafts, each shows as a picture tile on one card. Click one and the whole page changes to it at once, so you can compare them before you keep one.",
       },
+      {
+        title: "A review that knows when to stop",
+        text: "After fixes, a fresh helper re-checks them, and the Sign off the fixes card recommends stopping, checking only the fixes or one more round. You always decide.",
+      },
     ],
   },
   {

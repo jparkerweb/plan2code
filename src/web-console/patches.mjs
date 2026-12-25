@@ -1296,6 +1296,12 @@ const VERDICTS_RIGHT = {
     { id: "changes", label: "Request changes" },
   ],
 };
+const VERDICT_RECOMMENDED_RIGHT = {
+  verdicts: [
+    { id: "approve", label: "Approve", recommended: true },
+    { id: "changes", label: "Request changes" },
+  ],
+};
 const TITLE_RIGHT = { title: "Export format" };
 const FINISH_RIGHT = { finish: { headline: "Paused: waiting on you", command: "/plan2code-1-plan" } };
 const HELPER_RIGHT = { helpers: [{ id: "h1", title: "Read the plan", ask: "Summarize the plan", state: "running" }] };
@@ -1396,6 +1402,13 @@ export function validate(state) {
           } else if (typeof v.label !== "string" || !v.label.trim()) {
             problems.push(rule(at, "verdicts", `verdict "${v.id}" needs a "label" (the button text). Verdicts use "label", not "text"`, VERDICTS_RIGHT));
           }
+          if (v && v.recommended != null && v.recommended !== true) {
+            problems.push(rule(at, "verdicts", `verdict "${v.id}" has recommended ${JSON.stringify(v.recommended)}; its only value is true`, VERDICT_RECOMMENDED_RIGHT));
+          }
+        }
+        const recommended = item.verdicts.filter((v) => v && v.recommended);
+        if (recommended.length > 1) {
+          problems.push(rule(at, "verdicts", `${recommended.length} verdicts are marked recommended; at most one`, VERDICT_RECOMMENDED_RIGHT));
         }
       }
     }

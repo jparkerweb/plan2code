@@ -115,9 +115,9 @@ After confirmation, proceed with analysis:
 
 1. Read all provided information; research the domain for standards and unstated needs
 2. Extract explicit functional requirements
-3. Identify implied requirements, edge cases, and failure modes
+3. Identify implied requirements, edge cases, and failure modes; for a feature that keeps work across a stop, a restart or a wait, draft `2.5 Interruptions` (`references/interruptions-and-slices.md`)
 4. Determine non-functional requirements: Performance, Security, Scalability, Maintenance
-5. Ask clarifying questions
+5. Ask clarifying questions, including the table's `ask` rows, up to three at a time
 6. **Testing Preferences (Optional):**
    > "Include testing?
    > 1. **Types**: Unit, Integration, E2E, or None
@@ -141,6 +141,7 @@ After confirmation, proceed with analysis:
    > NFR-1: [req]
    > ...
    > **Testing:** [types, phase testing, full suite, approach, or None; "inferred from the test map" when you chose it]
+   > **Interruptions:** [the 2.5 table; only when it exists]
    >
    > **Confirm:** Complete and accurate? (approved / needs changes)
 
@@ -173,6 +174,8 @@ Both: Create system context diagram if beneficial. Update confidence.
 | **Large** | 6+ phases OR 15+ reqs OR 7+ components OR 4+ integrations | Multi-conversation checkpoint |
 
 Large if ANY threshold met. When in doubt, ask.
+
+Past about 10 phases or 40 requirements, recommend a first slice (`references/interruptions-and-slices.md`), before any checkpoint save.
 
 State assessment and ask user to confirm.
 
@@ -247,7 +250,7 @@ State assessment and ask user to confirm.
 **Phase 7 Outputs:**
 1. Save PLAN-CONVERSATION (see template below) — transcript + decision summary tables
 2. Create PLAN-DRAFT (see template below) using same date
-3. Verify: re-read conversation as source of truth, cross-reference against PLAN-DRAFT sections (Reqs→2.1/2.2, Tech→3, Architecture→4, Risks→6, Assumptions→9, Criteria→7). Add gaps with `<!-- VERIFICATION -->` comments. Output verification summary table.
+3. Verify: re-read conversation as source of truth, cross-reference against PLAN-DRAFT sections (Reqs→2.1/2.2, Tech→3, Architecture→4, Interruptions→2.5, Risks→6, Assumptions→9, Criteria→7). Add gaps with `<!-- VERIFICATION -->` comments. Output verification summary table.
 4. Append `## Planning Metrics` to PLAN-DRAFT with a `<!-- METRICS_JSON {...} -->` HTML comment. The metrics pipeline parses this — use exact format:
 
 ```
@@ -269,10 +272,12 @@ Header: Title, Created date, Status (Draft | Phase 3 Complete - Resume at Phase 
 
 Sections:
 1. **Executive Summary** — 2-3 sentences, then a **Prototypes** line naming each saved `prototypes/<name>.md` as a reference to build from (only when there are any)
-2. **Requirements** — 2.1 Functional (FR-N checklist), 2.2 Non-Functional (NFR-N checklist), 2.3 Out of Scope, 2.4 Testing Strategy table (Types, Phase Testing, Full Suite, Coverage, plus a `| Approach | Test first |` row only when picked; absent means code first). Phase Testing is `Targeted per phase`, `Dedicated phase only` or `None` (an old `Run after each phase` reads as `Targeted per phase`; 'skip testing' writes `None` and `Never`); Full Suite is `Offered at Finalize`, `At Phase N` or `Never`
+2. **Requirements** — 2.1 Functional (FR-N checklist), 2.2 Non-Functional (NFR-N checklist), 2.3 Out of Scope, 2.4 Testing Strategy table (Types, Phase Testing, Full Suite, Coverage, plus a `| Approach | Test first |` row only when picked; absent means code first). Phase Testing is `Targeted per phase`, `Dedicated phase only` or `None` (an old `Run after each phase` reads as `Targeted per phase`; 'skip testing' writes `None` and `Never`); Full Suite is `Offered at Finalize`, `At Phase N` or `Never`; 2.5 Interruptions (only for a feature that keeps work across a stop; columns and words in `references/interruptions-and-slices.md`)
 3. **Tech Stack** — table: Category / Technology / Version / Justification
 4. **Architecture** — 4.1 Pattern (name + rationale), 4.2 System Context Diagram, 4.3 Components table, 4.4 Data Model, 4.5 API Design
 5. **Implementation Phases** — Per phase: Name, Goal, Dependencies, Task checklist (Task N.N)
+
+   `Later slices` (only after a Yes to a first slice): the left-out requirements by number
 6. **Risks and Mitigations** — table: Risk / Likelihood / Impact / Mitigation
 7. **Success Criteria** — checklist
 8. **Open Questions** — remove if none

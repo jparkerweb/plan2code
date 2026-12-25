@@ -29,7 +29,9 @@ Never write a model or vendor name in a brief, a report or a file, and never inv
 | Visual overview: plan or revised plan picture | standard | high |
 | Visual overview: build picture | standard | medium |
 | Review analysis, focused scope | standard | high |
+| The re-check of a review's fixes (review-after-fixes.md) | standard | high |
 | Review analysis, branch or full scope, or touching security, auth or data | strongest | high |
+| Final review of more than about 50 files, one helper or split | strongest | high |
 
 Decide from these signals: how many files the job touches, whether the task spells out the change, whether a design decision is still open, and the review's scope and risk. Never decide from how hard the task feels.
 

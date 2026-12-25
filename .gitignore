@@ -27,7 +27,3 @@ plan2code-app/src-tauri/gen/
 plan2code-app/xsi/gen/
 plan2code-app/ui/vendor/
 plan2code-app/xsi/ui/vendor/
-/xsi-linux-x64/
-/xsi-macos-arm64/
-/xsi-macos-x64/
-/xsi-windows-x64/

@@ -20,6 +20,7 @@ plan2code/
 │   │   ├── helper-strength.md              # How strong a model and how much effort each helper gets (dashboard, for the lesson check only, init, init-update, pathfinder, plan, revise-plan, document, quick-task, implement, implement-review, review, finalize, xray, diagnose, pr-prep, test)
 │   │   ├── lesson-check.md                 # Learning: the lesson checker's brief, four tests, verdicts and reasons, never edits (dashboard, implement, implement-review, review, quick-task, xray, diagnose, test)
 │   │   ├── lessons.md                      # Learning: the fixed words and when a skill runs each `lessons.mjs` command (dashboard, pathfinder, plan, revise-plan, document, implement, implement-review, review, finalize, quick-task, xray, diagnose, pr-prep, test, dead-code, ui-prototype)
+│   │   ├── review-after-fixes.md           # After a review's fixes: the re-check, the recommendation, the sign-off replies (quick-task, implement, implement-review, review, finalize, dead-code)
 │   │   ├── review-in-build.md              # The review a building skill runs on its own work (quick-task, implement, implement-review, review, finalize, dead-code)
 │   │   └── test-runs.md                    # Choosing what tests to run: targeted per task and phase, full suite only where the plan puts it (document, implement, implement-review, quick-task, review, finalize, pr-prep, test, dead-code)
 │   ├── plan2code-review-references/     # Reference files for review skill
@@ -28,11 +29,14 @@ plan2code/
 │   │   ├── false-positives.md              # Known false-positive patterns
 │   │   ├── reviewer-brief.md               # Fill-in brief for the one fresh helper that runs the analysis
 │   │   └── session-end.md                  # Next-step routing at review session end
+│   ├── plan2code-1-plan-references/  # Reference files for plan skill
+│   │   └── interruptions-and-slices.md     # Phase 1's 2.5 Interruptions table and Phase 3's first-slice recommendation
 │   ├── plan2code-init-update-references/ # Reference files for init-update skill
 │   │   ├── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
 │   │   └── memory-sweep.md                 # Step 8: sort the notes agents keep about the project
 │   ├── plan2code-4-finalize-references/ # Reference files for finalize skill
-│   │   └── community-feedback-submission.md # STEP 6.5 payload schema + submission tiers
+│   │   ├── community-feedback-submission.md # STEP 6.5 payload schema + submission tiers
+│   │   └── final-review.md                 # Step 2.5 open checks and split review, Step 6 next slice
 │   ├── plan2code-dead-code-references/ # Reference files for dead-code skill
 │   │   └── caller-search.md                # How to search for a symbol's callers before calling it dead
 │   ├── plan2code-ui-prototype-references/ # Reference files for ui-prototype skill
@@ -187,7 +191,7 @@ Some workflows use companion reference files for depth that does not need to loa
 
 **How the installer handles them:** the directory is copied verbatim to `skills/<skill-name>/references/`, so `Read references/<file>.md` resolves consistently for every agent. There is one output format, with no flat-file sibling directory or path rewrite.
 
-Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7, `memory-sweep` for its Step 8), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
+Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7, `memory-sweep` for its Step 8), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`) and for Step 2.5's open checks and split review and Step 6's next slice (`final-review`), `plan2code-1-plan.md` uses it for the 2.5 Interruptions table and the first-slice recommendation (`interruptions-and-slices`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
 
 ## Shared Console
 

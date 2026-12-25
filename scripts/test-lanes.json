@@ -22,6 +22,7 @@
     "test-line-endings.mjs",
     "test-overview-diagram.mjs",
     "test-publish-install-refs.mjs",
+    "test-review-after-fixes.mjs",
     "test-script-agent-memory.mjs",
     "test-script-changelog.mjs",
     "test-script-changes.mjs",

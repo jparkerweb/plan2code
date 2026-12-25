@@ -37,10 +37,10 @@ export const BUDGETS = {
     "finalize.md": 2000,
     "git.md": 6500,
     "handoff.md": 300,
-    "implement.md": 6416, // raised by the Changes tab's lines only
+    "implement.md": 6419, // raised by the Changes tab's lines, then the "Sign off the fixes" title's 3 bytes only
     "init.md": 300,
     "local-skill.md": 1700, // its written size (1,480 bytes) plus 10 percent, rounded up to the next 100
-    "loop.md": 11857, // raised by the failed report's nextStep line's and the Changes tab line's bytes only
+    "loop.md": 12104, // raised by the failed report's nextStep line's, the Changes tab line's and the single-read and open-checks line's bytes only
     "pathfinder.md": 2622, // raised by the UI prototype line's bytes only
     "plan.md": 1023, // raised by the UI prototype line's bytes only
     "pr-prep.md": 4500,
@@ -55,7 +55,7 @@ export const BUDGETS = {
   },
   // Topic files beside console.mjs, each read once when the console names it.
   topics: {
-    "console-overview.md": 1200, // its written size (1,017 bytes) plus 10 percent, rounded up to the next 100
+    "console-overview.md": 1500, // its written size (1,017 bytes) plus 10 percent, rounded up to the next 100; raised to its current size (1,274 bytes, already over at HEAD) plus 10 percent
   },
   // One printed line each, for a session with one choice card.
   outputs: {

@@ -1984,6 +1984,10 @@ pub fn finish_run(rc: &RoundCtx, reason: StopReason, evidence: Option<String>) {
 const REPORT_DOC: &str = "review-report";
 const PARTIAL_DOC: &str = "review-partial";
 
+/// The refusal to continue a run that stopped on a round with no Critical or Warning.
+const NOTHING_TO_CONTINUE: &str =
+    "This Review Loop ended with no Critical or Warning left: there is nothing to continue.";
+
 /// The most Suggestions and open findings the end screen lists.
 const LIST_LIMIT: usize = 50;
 
@@ -2015,16 +2019,14 @@ pub fn end_line(run: &ReviewRun) -> String {
     let open = run.open_findings().len();
     let line = match &run.stop_reason {
         Some(StopReason::Clean) if open > 0 => format!(
-            "Clean after {ran}, but {} still open.",
+            "No Critical or Warning left after {ran}, but {} still open.",
             count_words(
                 open,
                 "finding an earlier round left unfixed is",
                 "findings earlier rounds left unfixed are"
             )
         ),
-        Some(StopReason::Clean) => {
-            format!("Clean after {ran}: no Critical or Warning findings are left.")
-        }
+        Some(StopReason::Clean) => format!("No Critical or Warning left after {ran}."),
         Some(StopReason::Cap) => format!(
             "Stopped at the round cap after {ran}: {} still open.",
             count_words(open, "finding is", "findings are")
@@ -2662,16 +2664,20 @@ fn notify_round(rc: &RoundCtx, round: u32, outcome: &RoundOutcome, verdict: &Ver
     })
     .flatten();
     if let Some((kind, url, param)) = target {
-        let how = match verdict {
-            Verdict::Clean => "clean".to_string(),
-            Verdict::Findings { critical, warning } => {
-                format!("{critical} Critical, {warning} Warning")
-            }
-            Verdict::Failed(reason) => format!("failed ({reason})"),
-        };
-        let message = format!("Review Loop round {round}: {how}. {}", outcome.summary);
-        send_notice(rc, kind, url, param, message);
+        send_notice(rc, kind, url, param, round_notice(round, outcome, verdict));
     }
+}
+
+/// The per-round notification's text.
+fn round_notice(round: u32, outcome: &RoundOutcome, verdict: &Verdict) -> String {
+    let how = match verdict {
+        Verdict::Clean => "no Critical or Warning".to_string(),
+        Verdict::Findings { critical, warning } => {
+            format!("{critical} Critical, {warning} Warning")
+        }
+        Verdict::Failed(reason) => format!("failed ({reason})"),
+    };
+    format!("Review Loop round {round}: {how}. {}", outcome.summary)
 }
 
 // ------------------------------------------------------- the stop buttons
@@ -2876,9 +2882,7 @@ pub fn continue_run(
         let rounds_run = u32::try_from(run.rounds.len()).unwrap_or(u32::MAX);
         match run.stop_reason {
             Some(StopReason::Clean) | None => {
-                return Err(
-                    "This Review Loop finished clean: there is nothing to continue.".into(),
-                );
+                return Err(NOTHING_TO_CONTINUE.into());
             }
             Some(StopReason::Cap) => {
                 let cap = round_logic::continue_cap(run.cap, rounds_run)
@@ -3054,6 +3058,55 @@ mod tests {
             .unwrap()
             .starts_with("failed in round 2: tests failed"));
         assert_eq!(stop_words(&StopReason::Person, 1, 0), None);
+    }
+
+    #[test]
+    fn a_run_that_stopped_with_no_critical_or_warning_never_says_clean() {
+        let mut run = spec_run(&std::env::temp_dir(), ReviewScope::Branch, None);
+        run.stop_reason = Some(StopReason::Clean);
+        run.rounds.push(RoundRecord {
+            n: 1,
+            verdict: Some(Verdict::Clean),
+            ..RoundRecord::default()
+        });
+        let quiet = end_line(&run);
+        assert_eq!(quiet, "No Critical or Warning left after 1 round.");
+        run.rounds[0].unfixed = vec![Finding {
+            title: "Hard one".to_string(),
+            file: "b.txt".to_string(),
+            line: None,
+        }];
+        run.rounds.push(RoundRecord {
+            n: 2,
+            verdict: Some(Verdict::Clean),
+            ..RoundRecord::default()
+        });
+        let open = end_line(&run);
+        assert_eq!(
+            open,
+            "No Critical or Warning left after 2 rounds, but 1 finding an earlier round left unfixed is still open."
+        );
+        let outcome: RoundOutcome = serde_json::from_value(json!({
+            "round": 2, "role": "both", "result": "passed", "summary": "Round done",
+        }))
+        .unwrap();
+        let notice = round_notice(2, &outcome, &Verdict::Clean);
+        assert_eq!(
+            notice,
+            "Review Loop round 2: no Critical or Warning. Round done"
+        );
+        assert_eq!(
+            NOTHING_TO_CONTINUE,
+            "This Review Loop ended with no Critical or Warning left: there is nothing to continue."
+        );
+        for said in [
+            quiet.as_str(),
+            open.as_str(),
+            notice.as_str(),
+            NOTHING_TO_CONTINUE,
+        ] {
+            assert!(!said.to_lowercase().contains("clean"), "{said}");
+        }
     }
 
     /// A new repository on `main` in a unique temp folder, with a committed

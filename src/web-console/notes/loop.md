@@ -113,6 +113,11 @@ level is fixed, and nothing new was introduced. Count what is left, by level,
 after the re-check. Suggestions left or newly found on the re-check are listed
 but never fail the phase.
 
+Write the round record (`references/review-after-fixes.md`, Round records only);
+Chosen names the loop.
+
+The review keeps one helper: `summary` says it was a single read of N files, and a split review is in Finalize. Tasks marked `[!]` lead `nextStep`: "N checks that need you are still open (ids). A review reads the code; it does not replace them."
+
 ## Triage (`--fix smart`)
 
 Implement + Review only, after the review lists its findings and before the fix

@@ -546,11 +546,11 @@ test("loopEnd: an unknown evidence id, a push in can, and the other bad fields a
   }
 });
 
-const REPORT_DOC = { id: "report", title: "Review Loop report", blocks: [{ id: "b1", md: "# Clean\n\nNo findings." }] };
+const REPORT_DOC = { id: "report", title: "Review Loop report", blocks: [{ id: "b1", md: "# No Critical or Warning left\n\nNo findings." }] };
 const PARTIAL_DOC = { id: "partial-diff", title: "partial.diff", blocks: [{ id: "d1", diff: "partial.diff", text: "diff --git a/x b/x\n" }] };
 const reviewEnd = (extra = {}) => ({
   kind: "review",
-  line: "Clean after 2 rounds",
+  line: "No Critical or Warning left after 2 rounds.",
   reason: "clean",
   report: "report",
   canContinue: false,

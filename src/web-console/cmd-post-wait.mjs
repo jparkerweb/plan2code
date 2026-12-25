@@ -348,7 +348,7 @@ export function refuseReviewAgain(dir, finish, ledgerLines, workflow) {
     rule(
       "",
       "finish.review",
-      'a review already ran in this quick task, so offering it again only loops. Post "Check the fixes" if anything was fixed, then the finish without "review" (building-review.md, "The way back out")',
+      'a review already ran in this quick task, so offering it again only loops. Post "Sign off the fixes" if anything was fixed, then the finish without "review" (building-review.md, "The way back out")',
       { finish: { headline: "The review is done", doc: "review", commit: true, changelog: true, dashboard: true } },
     ),
     3,

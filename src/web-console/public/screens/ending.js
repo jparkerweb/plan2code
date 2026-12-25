@@ -60,7 +60,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
-import { renderReviewLoopEnd } from "../review-loop-end.js";
+import { renderReviewLoopEnd, NOT_PROOF } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -285,6 +285,7 @@ export function renderLoopEnd(end) {
   card.appendChild(el("h2", "loop-end-heading", finished ? "Every phase is built" : reason || end.line));
   // On a stop the full line is the colored reason, and the advice sits under it.
   if ((finished || reason) && end.line) card.appendChild(el("p", finished ? "loop-line" : "callout is-warn loop-line loop-why", end.line));
+  if (finished) card.appendChild(el("p", "loop-line loop-not-proof", NOT_PROOF));
   if (!finished && typeof end.advice === "string" && end.advice) {
     const next = el("p", "callout is-info loop-advice");
     next.appendChild(el("strong", null, "What to do next: "));

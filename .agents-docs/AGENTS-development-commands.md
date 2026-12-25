@@ -17,6 +17,13 @@ node install.js
 # Regenerate skills/ from src/ (non-interactive)
 npm run build:skills
 
+# Build the desktop app or XSI from this checkout (tauri build --no-bundle, as the
+# release does) and place it where the installer would: ~/.plan2code/app/ or
+# ~/.plan2code/xsi/bin/ (scripts/build-local.mjs). A running copy is renamed aside
+# and keeps its old code until it is restarted.
+npm run build:app
+npm run build:xsi
+
 # Try the Activities games from src/: opens the console in the browser, served
 # fresh from disk, so a saved game file shows on the next page reload
 npm run play

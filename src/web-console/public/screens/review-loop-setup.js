@@ -24,7 +24,7 @@ const SCOPES = [
 export const HANDS_OFF_LINE = "Please do not edit this project's files while rounds run: anything changed goes into the round.";
 export const REVIEWER_NOTE = "Each round's reviewer runs fresh, whatever the Subagents switch says; the switch still governs other helpers.";
 export const COMMIT_FIRST_LINE = "Commit my current changes first as Work before Review Loop";
-const CAP_HINT = "Rounds stop sooner on a clean one. You can always add a round later, one at a time, up to 6 in all.";
+const CAP_HINT = "Rounds stop sooner on one with no Critical or Warning. You can always add a round later, one at a time, up to 6 in all.";
 
 /**
  * Open the screen for `spec` (the picker's selected spec object, or null). The
@@ -261,7 +261,7 @@ function drawBody(pane, s) {
   const lines = el("div", "loop-lines");
   for (const text of [
     "The app reviews your change in rounds, each in a fresh agent session. Round 1 looks at everything in scope; each later round looks only at what the round before it changed.",
-    "It stops on a clean round, at the round cap, or when you press a stop button on the banner at the top of the window. It never pushes.",
+    "It stops on a round with no Critical or Warning, at the round cap, or when you press a stop button on the banner at the top of the window. It never pushes.",
   ]) {
     lines.appendChild(el("p", "loop-line", text));
   }

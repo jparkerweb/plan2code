@@ -269,6 +269,7 @@ const SOURCE_PROMPTS = [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'plan2code-review.md', target: 'review.md' },
@@ -344,6 +345,7 @@ const SOURCE_PROMPTS = [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -365,6 +367,7 @@ const SOURCE_PROMPTS = [
       { source: 'plan2code-3-implement.md', target: 'implement.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -387,6 +390,7 @@ const SOURCE_PROMPTS = [
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
@@ -408,6 +412,7 @@ const SOURCE_PROMPTS = [
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'plan2code-review.md', target: 'review.md' },
       { source: 'plan2code-review-references' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -515,6 +520,7 @@ const SOURCE_PROMPTS = [
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
+      { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'plan2code-review.md', target: 'review.md' },
       { source: 'plan2code-review-references' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -5114,4 +5120,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { askYesNo, askXsiWhen, installXsiPiece, offerXsi, mentionXsi, xsiCurrent, xsiCapability, xsiWebviewDirs, uninstallXsiPiece, uninstallXsiAlone, prepareXsiRemoval, stopXsiBeforeChanges, restartXsiIfStopped, parseXsiFlag, installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };
+module.exports = { askYesNo, askXsiWhen, installXsiPiece, offerXsi, mentionXsi, xsiCurrent, xsiCapability, xsiWebviewDirs, uninstallXsiPiece, uninstallXsiAlone, prepareXsiRemoval, stopXsiBeforeChanges, restartXsiIfStopped, parseXsiFlag, installConsoleHooks, uninstallConsoleHooks, consoleHookTargets, CONSOLE_HOOK_DEST, npxSpecPinsCommit, agentLinkSource, skillsCliReachable, printCanonicalError, removeNpxLeftovers, npxCopyRoot, devToolCapabilities, advancedMenu, SKILLS_CLI_VERSION, skillsCli, installCanonicalSkills, sharedConsoleCurrent, removeRetiredSkills, refreshAgentLinks, canonicalSkillsCurrent, expectedSkillNames, installProjectSkills, install, fetchedCommit, releaseRedirectRef, printKeptData, uninstallSkillsPiece, removeSkillsDirectly, removeConsoleFolders, uninstallStatusLine, listKeptData, newUninstallReport, printUninstallReport, UNINSTALL_STEPS, UNINSTALL_PROBES, PIECE_LABELS, createSpinner, printGettingStarted, pathFixLine, fullCommandPath, desktopAppState, detectAgents, agentInstallLine, writeLauncherShim, isOurLauncherShim, LAUNCHER_MARKER, NO_TERMINAL_MESSAGE, appAllowLine, APP_GUIDE_URL, formatBytes, nodeVersionProblem, appWebviewDirs, purgeAppWebview, appRunning, uninstall, uninstallAll, purgeData, installSharedConsole, sweepOldConsoles, consoleHomeDir, CONSOLE_SHARED_DIR, update, installDesktopApp, offerDesktopApp, recordSkipped, appAssetName, checksumFor, placeApp, APP_DEST, UPDATE_STEPS, INSTALL_RECORD, INSTALL_PIECES, readInstallRecord, recordInstalled, forgetInstalled, SOURCE_PROMPTS, generateSkillName };

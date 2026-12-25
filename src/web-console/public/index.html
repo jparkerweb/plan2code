@@ -2538,9 +2538,13 @@
             careful review of exactly the files the phase changed. The findings
             come back in their own tab, and a <strong>Which to fix</strong> card
             lists each one with how serious it is. Tick the ones to fix, or use
-            <strong>Critical and warnings</strong> or <strong>All of
-            them</strong>, and send. Plan2Code fixes and re-checks them, then
-            the approval card comes back.
+            <strong>Critical and warnings (not rare)</strong> or <strong>All of
+            them</strong>, and send. Plan2Code fixes them, and a fresh helper
+            re-checks the fixes when they were more than a small change. The
+            approval card then comes back and says what the re-check found.
+            Where fixes land outside an approval card, as in Review, a
+            <strong>Sign off the fixes</strong> card also says what it
+            recommends next: stop, check only the fixes, or another round.
           </li>
           <li>
             A quick task has no approval card, so its last screen offers
@@ -2763,7 +2767,7 @@
             <desc id="hd-review-loop-desc">
               You answer the setup once. Then, each round, a fresh reviewer reviews
               the change, the findings are fixed and the round is committed. The
-              rounds repeat until one comes back clean or the round cap is reached,
+              rounds repeat until one finds no Critical or Warning or the round cap is reached,
               and a report is written at the end.
             </desc>
             <defs>
@@ -2786,7 +2790,7 @@
             <path class="hd-line" d="M328 42 H346" marker-end="url(#hd-review-loop-arrow)" />
             <path class="hd-line" d="M444 42 H462" marker-end="url(#hd-review-loop-arrow)" />
             <path class="hd-flow" d="M164 16 V8 H396 V16" />
-            <text class="hd-label small" x="280" y="90" text-anchor="middle">once per round, until a clean one</text>
+            <text class="hd-label small" x="280" y="90" text-anchor="middle">once per round, until none are left</text>
           </svg>
           <figcaption>Commit is on only when you leave it on in the setup.</figcaption>
         </figure>
@@ -2814,7 +2818,7 @@
           </li>
           <li>
             The <strong>round cap</strong> (1 to 6) is the most rounds it runs.
-            It stops sooner on a clean round.
+            It stops sooner on a round with no Critical or Warning.
           </li>
           <li>
             Suggestions are listed in the report for you to pick, unless you turn
@@ -2842,13 +2846,15 @@
         </ul>
         <h4>The end screen</h4>
         <p>
-          It says why the loop ended (clean, the round cap, you, or a failure) and
+          It says why the loop ended (no Critical or Warning left, the round cap, you, or a failure) and
           <strong>Read the full report</strong> opens what each round found and
           fixed. Before you sign off you can add another round, up to 6 in all
           (<strong>Run one more round</strong> after the round cap,
           <strong>Continue</strong> after another stop), tick Suggestions to apply in one last pass, and squash
           the round commits into one. After sign-off it offers PR Prep, a Quick
           task for the Critical and Warning findings still open, or the dashboard.
+          A round with nothing serious found is not proof: use the change for
+          real before you rely on it.
         </p>
       </section>
 

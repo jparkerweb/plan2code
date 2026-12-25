@@ -1472,19 +1472,23 @@ function buildReview(card, item, staged) {
     { id: "changes", label: "I want changes" },
   ];
   const row = el("div", "btn-row");
+  const marked = verdicts.some((v) => v.recommended === true);
   for (const v of verdicts) {
     const on = staged && staged.verdict === v.id;
     // A picked danger verdict stays red (filled), so choosing "Abort" never
     // reads like choosing the safe default. An unpicked approve or yes (Build
     // it, Archive it) is outlined in the accent, so the main way forward
-    // stands out.
-    const forward = v.id === "approve" || v.id === "yes";
+    // stands out; on a card with a recommended verdict, only that one is.
+    const forward = marked ? v.recommended === true : v.id === "approve" || v.id === "yes";
     const b = el(
       "button",
       "btn" + (on ? (v.danger ? " danger is-on" : " primary") : v.danger ? " danger" : forward ? " is-approve" : ""),
       verdictText(v)
     );
     b.type = "button";
+    // The same mark the option cards use; inside the button, so a screen
+    // reader hears "Suggested" in its name.
+    if (v.recommended === true) b.appendChild(el("span", "pill is-accent is-caps suggested", "Suggested"));
     // A toggle: a screen reader hears which verdict is picked, not only sees
     // it in the fill. Set on the row at once, ahead of the redraw the stage
     // sets off, so the state never lags the click.
