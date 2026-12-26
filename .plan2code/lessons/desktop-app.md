@@ -25,6 +25,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/src-tauri/src/round_logic.rs, plan2code-app/src-tauri/src/phase_rounds.rs
 - Noted: 2026-12-18, diagnose
 
+### A test that plants a marker in a file XSI stores must keep it valid JSON: write_json (src/store.rs) moves an unparseable file aside as .broken and refuses to write.
+- Kind: how-it-works
+- About: plan2code-app/xsi/src/store.rs
+- Why: A test that wrote plain text into a stored file saw the next save refused and the file moved aside.
+- Noted: 2026-12-25, implement-review
+
 ### An extra review round in a loop phase reaches the driver through loop_driver::note_page: a Review page goes to rec.round_wait, because rec.sid still holds the phase's own session.
 - Kind: how-it-works
 - About: plan2code-app/src-tauri/src/loop_driver.rs
@@ -95,6 +101,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/Cargo.lock
 - Why: The pin looks accidental in the lock file, so a routine update would move versions the app is locked to.
 - Noted: 2026-12-17, implement-review
+
+### LNK1104 on a test program under plan2code-app/target means another cargo test run, often another session's, still has it open: wait for that run to end, then build again.
+- Kind: command
+- About: plan2code-app/xsi/tests
+- Noted: 2026-12-26, quick-task
 
 ### Match an agent's trust question (trust.sees in agents.json) on words that stay the same everywhere: Claude Code says 'this repository' in a git worktree such as XSI's copy and 'this folder' elsewhere.
 - Kind: how-it-works

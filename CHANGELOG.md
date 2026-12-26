@@ -4,7 +4,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
-## v3.5.0 (2026-12-18)
+## v3.5.0 (2026-12-26)
 
 ### Highlights
 
@@ -15,6 +15,9 @@ All notable changes to Plan2Code will be documented in this file.
 ### ✨ Added
 
 - **XSI (experimental)**: an optional second program. Each run takes one idea that serves your goals from plan to a reviewed change on the project's `XSI` branch, which you approve or reject. It never pushes by itself and never writes to main. The installer asks about it, with No as the default. See `docs/xsi.md`.
+- **XSI**: a finished run now ends by drawing its idea as an infographic, one big picture with very few words, in the way that suits the idea. **See the infographic** on the Judge page opens it over the whole window, so you know what the idea was before you read anything.
+- **XSI**: the Judge page now says in plain words what is different and where to look, groups the changed files by area, and keeps **Your judgment** beside them. **Try it** makes a throwaway copy of the project at that run, sets it up and opens the folder, so you can use the change before you decide.
+- **XSI**: the Run going tab shows where a run stands, with a progress bar and the time each step took. **Suggest goals** and **Suggest ideas** now give ten at a time across different kinds of change, or on a theme you type.
 - **Themes**: drafts now show on one question card, one to a row with a large picture of each, along with **My current theme** and **Write new drafts**. Picking a picture previews that theme on the whole page at once, where before you had to send a choice and wait to see each draft.
 - **Themes**: four new built-in themes, fifty-two in all: Harbor Day, Moonlit Apothecary, South Beach and Sunset Limited. They sit right after Fjord in the list, and each brings its own locked highlight color.
 - **Quick Task**: when a plan changes something you can see, the Build this plan? card now offers **Prototype it first**. It draws a prototype with you in the same session, saves it to `specs/<name>/prototypes/` and builds from it, so the result holds no surprises; once built, the folder can be archived.

@@ -15,10 +15,10 @@ Each `.rs` file opens with a `//!` comment that says what it does; read it befor
 |------|-----------------|
 | Entry and window | `main.rs` (tray, single instance, start at sign-in, notifications, `--hidden`, `--remove-copies`, and `--add-project` / `--run` for trials and tests), `lib.rs`, `commands.rs` (what the window calls), `actions.rs` (what a press does), `views.rs` (read-only data for the pages), `lifecycle.rs`, `quitting.rs` (closing hides; only Quit ends), `notify.rs` |
 | Settings and state | `store.rs` (safe JSON writes, `schema` numbers, a broken file moved aside), `settings.rs`, `schedule.rs`, `line.rs` + `line/tests.rs` (which run may start; `decide` is pure), `scheduler.rs` (ticks once a minute and after each event, one thread per run), `clock.rs` |
-| Projects and git | `git.rs` (the only place XSI calls git: time limit, never prompts), `project_check.rs`, `project_copy.rs` (the lasting worktree), `main_branch.rs`, `rebuild.rs` (makes `XSI` again before each run), `repair.rs`, `approve.rs`, `reject.rs`, `send.rs` (push and pull request, on a press), `remove.rs`, `outside.rs` (what changed in the person's own folder) |
+| Projects and git | `git.rs` (the only place XSI calls git: time limit, never prompts), `project_check.rs`, `project_copy.rs` (the lasting worktree), `try_copy.rs` (the throwaway copy a person tries before judging a run), `main_branch.rs`, `rebuild.rs` (makes `XSI` again before each run), `repair.rs`, `approve.rs`, `reject.rs`, `send.rs` (push and pull request, on a press), `remove.rs`, `outside.rs` (what changed in the person's own folder) |
 | Agents and safety | `agent_entry.rs`, `agent_runner.rs` (one agent per step in a hidden terminal), `agent_test.rs`, `screen.rs`, `usage.rs`, `safe_env.rs` (every push address rewritten to one that goes nowhere), `guard.rs`, `checks.rs`, `door.rs` |
 | Release | `update.rs` (no run starts while XSI and the skills differ in version) |
-| `src/run/` | `mod.rs`, `prompts.rs` (the rules file and first prompts), `steps.rs` (the step driver; a step is done only when the agent said done and Plan2Code's own script check passes), `idea.rs`, `answers.rs` (challenger and answers), `loop_host.rs`, `retry.rs`, `ending.rs` (the only way a run ends, seven `EndKind`s), `record.rs` (`run.json`); `../run_log.rs` is the log |
+| `src/run/` | `mod.rs`, `prompts.rs` (the rules file and first prompts), `steps.rs` (the step driver; a step is done only when the agent said done and Plan2Code's own script check passes), `idea.rs`, `infographic.rs` (the picture of the idea, see below), `answers.rs` (challenger and answers), `loop_host.rs`, `retry.rs`, `ending.rs` (the only way a run ends, seven `EndKind`s), `record.rs` (`run.json`); `../run_log.rs` is the log |
 
 Outside `src/`:
 
@@ -36,9 +36,12 @@ Outside `src/`:
 - **A run whose end cannot be written** is ended by `end_again` or, before any rebuild, by `take_left_work_off`: Finished when its last commit is there, unless something got out (`got_out` in `run.json`, saved first). A late end never moves the branch once a later run was built on it (`later_run_built`) and never undoes what the person decided (`join_stack` joins once).
 - **Commits no run knows** (a project removed and added again) are kept under `refs/xsi/<project>/branch/` before `XSI` moves (`keep_unknown`); mains it was built on (`mains.json`) are the person's own and do not count.
 - **A damaged file** stays an error until it is dealt with (`check_not_lost`): only its first reader would hear of it otherwise.
+- **The infographic** (`infographic.rs`) is drawn in `scheduler.rs` after the last commit and before the run ends, once: `infographic` in `run.json` says it was tried, so a run that carries on after Stop, Quit or a kill draws only when that is not there. It never fails a run, and it does not wait out a usage limit. The agent works in the run's `drawing/` (its own git repository), and its time is a `StepTry` of Finalize pushed directly, not through `begin`, which would count another try. `problems()` refuses a page that would show with parts missing; what makes it safe is the frame (`sandbox="allow-same-origin"` with no scripts, under the window's CSP). Same origin only lets the page hear Esc inside the frame: never add `allow-scripts` beside it.
 - **Main's checks** (`checks.rs` `MainChecks`): `checks.json` holds what they were made with (`made_with`). A failure counts for an hour, and a main that did not build is not saved. A run keeps its own result (`on_main` in `run.json`) and does not look again when it carries on: a setup that fails for a passing reason would end it partway.
 - **"Is it there?" before a delete** is asked with `ls-tree`, never `cat-file -e`: `git::yes` reads a failed call as "no", and a file nobody could look up would be removed.
 - **Slow git calls**: one that fills a whole folder goes through `git::fill` (`FILL_LIMIT`, 30 minutes); the rest keep the normal limit.
+- **A try copy** (`try_copy.rs`) is a detached worktree at the run's `stack.head`, never XSI's lasting copy and never a branch, and nothing done in it is read back. It is removed at the command layer when the run is approved or rejected, on Remove copy, and by the sweep on start; a folder in use is reported, not forced.
+- **The running step is announced when it changes** (`LineBook::set_step`, written only on a change; `watch_runs` in `main.rs` sends `xsi-changed` right then), so the Run going tab never shows a step that is over; the record keeps `bar_high` so the bar never drops.
 - **Work pressed in the window** counts like a run for Quit and for an update: wrap a slow press in `Scheduler::working` (a `Hold` has it built in).
 
 ## Files on disk (`~/.plan2code/xsi/`)
@@ -52,12 +55,13 @@ Outside `src/`:
 | `agent-tests.json`, `update.json`, `update.log` | short agent test results per version; the daily release check; Update's output |
 | `bin/` | the program (the only folder install, update and removal of the program touch) |
 | `tools/` | `xsi.mjs`, `theme.mjs` |
-| `copies/<project>/` | the lasting worktree (the copies folder can be moved); short-lived `.approve/`, `.approve-repair/`, `.repair/`, `.checks/` worktrees sit beside it |
+| `copies/<project>/` | the lasting worktree (the copies folder can be moved); short-lived `.approve/`, `.approve-repair/`, `.repair/`, `.checks/` worktrees sit beside it, and `.try/<project>-run-<n>/` is a try copy that lives until its run is judged |
 | `checks/`, `probes/` | the guard's per-run check files; throwaway folders for the agent test, suggestions, approval and the usage-limit probe |
 | `projects/<name>/project.json` | the project's settings |
 | `projects/<name>/log.json`, `leftovers.json`, `checks.json` | the log; ideas kept and ideas that ended; the last checks on plain main |
 | `projects/<name>/runs/numbers.json` | run numbering |
-| `projects/<name>/runs/<number>/` | `run.json`, `rules.md`, `prompts/<step>.md` (a first prompt over `PROMPT_LIMIT`, too long for a command line; a read-only agent's goes in `specs/_xsi/` of the folder it works in, while it runs), `answers.md` and `answers.json`, `challenges/<n>.json`, `specs/` (copy after each step), `screens/<step>.raw`, `usage/`, check outputs |
+| `projects/<name>/runs/<number>/try.json` | where the run's try copy stands (`path`, `head`, `state`, `setupCommand`, `includes`, `started`), while one exists |
+| `projects/<name>/runs/<number>/` | `run.json`, `rules.md`, `prompts/<step>.md` (a first prompt over `PROMPT_LIMIT`, too long for a command line; a read-only agent's goes in `specs/_xsi/` of the folder it works in, while it runs), `answers.md` and `answers.json`, `challenges/<n>.json`, `specs/` (copy after each step), `infographic.html`, `drawing/` (while it is drawn), `screens/<step>.raw`, `usage/`, check outputs |
 
 Outside that folder: the `XSI` branch and `xsi-*` approval branches in the project, `refs/xsi/` (commits of rejected, set-aside and failed runs, unfinished work, `server-main`), and the system's start-at-sign-in entry. Cleanup in the console keeps `xsi` (`KEPT_PLAN2CODE_ENTRIES` in `sessions.mjs`).
 

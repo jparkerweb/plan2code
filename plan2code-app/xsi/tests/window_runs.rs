@@ -20,9 +20,14 @@ use plan2code_xsi_lib::line::{LineBook, PauseLength};
 use plan2code_xsi_lib::project_copy::{make_copy, worktrees, CopyOf};
 use plan2code_xsi_lib::rebuild::{join_stack, load_runs, save_run, Place};
 use plan2code_xsi_lib::repair::RunCommits;
+use plan2code_xsi_lib::run::answers::{AnswerRow, Group, JoinedRow};
 use plan2code_xsi_lib::run::ending::EndKind;
 use plan2code_xsi_lib::run::idea::{save_leftovers, Leftover, Leftovers};
-use plan2code_xsi_lib::run::record::{Ending, RunRecord, RunSummary};
+use plan2code_xsi_lib::run::infographic::{Drawing, INFOGRAPHIC_FILE};
+use plan2code_xsi_lib::run::record::{
+    Ending, FileGroup, RunRecord, RunSummary, StepTry, WarningRow,
+};
+use plan2code_xsi_lib::run::{run_dir, Step};
 use plan2code_xsi_lib::run_log;
 use plan2code_xsi_lib::scheduler::{RealAgents, Scheduler, Shared};
 use plan2code_xsi_lib::settings::{
@@ -77,6 +82,8 @@ impl Project {
             home: home.clone(),
             door: Some(Arc::clone(&scheduler.shared.door)),
             scheduler: Some(scheduler),
+            suggesting: Default::default(),
+            trying: Default::default(),
         };
         Project {
             window,
@@ -90,9 +97,23 @@ impl Project {
 
     /// A finished run on top of `XSI` that changes `file`.
     fn run(&self, number: u32, file: &str, text: &str) {
+        self.run_with(
+            number,
+            &[(file, text)],
+            RunSummary {
+                summary: format!("What run {number} did."),
+                ..RunSummary::default()
+            },
+        );
+    }
+
+    /// A finished run that changes several files and wrote `summary`.
+    fn run_with(&self, number: u32, files: &[(&str, &str)], summary: RunSummary) {
         let path = self.copy.path();
         let base = git(&path, &["rev-parse", "HEAD"]);
-        write(&path, file, text);
+        for (file, text) in files {
+            write(&path, file, text);
+        }
         let head = commit_all(&path, &format!("Run {number}"));
         join_stack(
             &self.home,
@@ -111,10 +132,7 @@ impl Project {
             settings: self.settings.clone(),
             idea: Some(format!("Idea {number}")),
             goal: Some("Faster".into()),
-            summary: Some(RunSummary {
-                summary: format!("What run {number} did."),
-                ..RunSummary::default()
-            }),
+            summary: Some(summary),
             started: Some(Utc::now()),
             ended: Some(Utc::now()),
             ending: Some(Ending {
@@ -126,6 +144,14 @@ impl Project {
         };
         record.save(&self.home).unwrap();
         run_log::note_run(&self.home, &record).unwrap();
+    }
+
+    fn edit_record(&self, number: u32, change: impl FnOnce(&mut RunRecord)) {
+        let mut record = RunRecord::load(&self.home, &self.name, number)
+            .unwrap()
+            .unwrap();
+        change(&mut record);
+        record.save(&self.home).unwrap();
     }
 
     fn place(&self, number: u32) -> Place {
@@ -191,6 +217,230 @@ fn the_judging_page_lists_the_run_and_its_changes() {
     assert!(diff.contains("+hello"), "{diff}");
     let plan = approval_plan(&project.window, &project.name, &[1]).unwrap();
     assert!(plan["branch"].as_str().unwrap().starts_with("xsi-1-idea-1"));
+}
+
+#[test]
+fn the_judging_page_says_whether_the_run_has_an_infographic() {
+    let project = Project::new("judge infographic");
+    project.run(1, "a.txt", "one\nchanged\n");
+    let (window, name) = (&project.window, &project.name);
+    // A run from before there were any: no button, and no note about it.
+    let page = views::judge(window, name, 1).unwrap();
+    assert_eq!(page["infographic"], false);
+    assert!(!page["notes"].to_string().contains("infographic"));
+    assert!(views::infographic(window, name, 1).is_err());
+
+    // Not drawn: the page says why.
+    project.edit_record(1, |r| {
+        r.infographic = Some(Drawing {
+            drawn: false,
+            why: "it took too long.".into(),
+        })
+    });
+    let page = views::judge(window, name, 1).unwrap();
+    assert_eq!(page["infographic"], false);
+    assert!(page["notes"].to_string().contains("it took too long."));
+
+    let file = run_dir(&project.home, name, 1).join(INFOGRAPHIC_FILE);
+    std::fs::write(&file, "<html>picture</html>").unwrap();
+    project.edit_record(1, |r| {
+        r.infographic = Some(Drawing {
+            drawn: true,
+            why: String::new(),
+        })
+    });
+    assert_eq!(views::judge(window, name, 1).unwrap()["infographic"], true);
+    assert_eq!(
+        views::infographic(window, name, 1).unwrap(),
+        "<html>picture</html>"
+    );
+}
+
+fn group(name: &str, files: &[&str]) -> FileGroup {
+    FileGroup {
+        name: name.into(),
+        line: format!("{name} changed."),
+        files: files.iter().map(|f| f.to_string()).collect(),
+    }
+}
+
+fn names(page: &serde_json::Value) -> Vec<String> {
+    page["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn files_of(page: &serde_json::Value, group: usize) -> Vec<String> {
+    page["groups"][group]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn an_old_summary_still_shows_with_the_files_split_by_xsi() {
+    let project = Project::new("judge old summary");
+    project.run_with(
+        1,
+        &[
+            ("src/app.rs", "fn main() {}\n"),
+            ("tests/app.rs", "// test\n"),
+            ("docs/guide.md", "# Guide\n"),
+            ("Makefile", "all:\n"),
+        ],
+        RunSummary {
+            summary: "What run 1 did.".into(),
+            ..RunSummary::default()
+        },
+    );
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["account"]["missing"], true);
+    assert_eq!(page["summary"], "What run 1 did.");
+    assert_eq!(page["groupsBy"], "xsi");
+    assert_eq!(names(&page), ["Tests", "Docs", "Code", "The rest"]);
+    assert_eq!(files_of(&page, 0), ["tests/app.rs"]);
+    assert_eq!(files_of(&page, 1), ["docs/guide.md"]);
+    assert_eq!(files_of(&page, 2), ["src/app.rs"]);
+    assert_eq!(files_of(&page, 3), ["Makefile"]);
+    assert!(page["flag"].is_null());
+    assert!(page["builtOn"].is_null());
+    assert_eq!(page["waitingCount"], 0);
+    assert!(page["nextRun"].is_null());
+    assert!(page["otherRuns"].is_array());
+}
+
+#[test]
+fn groups_are_checked_against_the_real_changed_files() {
+    let project = Project::new("judge groups");
+    project.run_with(
+        1,
+        &[("one.rs", "1\n"), ("two.rs", "2\n"), ("three.rs", "3\n")],
+        RunSummary {
+            summary: "What run 1 did.".into(),
+            different: "It is different.".into(),
+            where_to_look: "Look here.".into(),
+            groups: vec![
+                group("First", &["one.rs", "not-changed.rs", "one.rs"]),
+                group("Second", &["not-changed.rs"]),
+                group("Third", &["one.rs", "two.rs"]),
+            ],
+            ..RunSummary::default()
+        },
+    );
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["account"]["missing"], false);
+    assert_eq!(page["account"]["different"], "It is different.");
+    assert_eq!(page["account"]["whereToLook"], "Look here.");
+    assert_eq!(page["groupsBy"], "run");
+    // The group left empty is gone, a file already placed stays where it was
+    // first placed, and the file in no group lands under Other files.
+    assert_eq!(names(&page), ["First", "Third", "Other files"]);
+    assert_eq!(files_of(&page, 0), ["one.rs"]);
+    assert_eq!(files_of(&page, 1), ["two.rs"]);
+    assert_eq!(files_of(&page, 2), ["three.rs"]);
+    assert_eq!(
+        page["groups"][2]["line"],
+        "Files the run changed without placing them in a group."
+    );
+}
+
+#[test]
+fn groups_without_an_account_still_read_as_the_runs() {
+    let project = Project::new("judge groups only");
+    project.run_with(
+        1,
+        &[("one.rs", "1\n")],
+        RunSummary {
+            summary: "What run 1 did.".into(),
+            groups: vec![group("Only", &["one.rs"])],
+            ..RunSummary::default()
+        },
+    );
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["account"]["missing"], true);
+    assert_eq!(page["groupsBy"], "run");
+    assert_eq!(names(&page), ["Only"]);
+}
+
+#[test]
+fn the_flag_counts_doubts_and_ignores_routine_choices() {
+    let project = Project::new("judge flag");
+    project.run(1, "a.txt", "one\nchanged\n");
+    let row = |group: Group| JoinedRow {
+        row: AnswerRow {
+            step: "plan".into(),
+            question: "Which?".into(),
+            answer: "This".into(),
+            ..AnswerRow::default()
+        },
+        mark: String::new(),
+        added_by_xsi: false,
+        new_package: false,
+        challenge: None,
+        not_challenged: false,
+        group,
+    };
+    let save = |rows: Vec<JoinedRow>| {
+        let record = RunRecord::load(&project.home, &project.name, 1)
+            .unwrap()
+            .unwrap();
+        std::fs::write(
+            record.dir(&project.home).join("answers.json"),
+            serde_json::to_string(&rows).unwrap(),
+        )
+        .unwrap();
+    };
+    save(vec![row(Group::Routine), row(Group::Routine)]);
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert!(page["flag"].is_null(), "{}", page["flag"]);
+
+    save(vec![
+        row(Group::Routine),
+        row(Group::Choice),
+        row(Group::Marked),
+    ]);
+    project.edit_record(1, |r| {
+        r.build.warnings.push(WarningRow {
+            phase: 2,
+            text: "Check this.".into(),
+        })
+    });
+    let page = views::judge(&project.window, &project.name, 1).unwrap();
+    assert_eq!(page["flag"]["choices"], 2);
+    assert_eq!(page["flag"]["warnings"], 1);
+    assert_eq!(page["flag"]["unsure"], 0);
+    assert_eq!(page["flag"]["words"], "2 choices to check, 1 warning");
+}
+
+#[test]
+fn a_run_stacked_on_waiting_runs_says_so_and_names_the_next() {
+    let project = Project::new("judge stacked");
+    project.run(1, "one.txt", "1\n");
+    project.run(2, "two.txt", "2\n");
+    project.run(3, "three.txt", "3\n");
+    let third = views::judge(&project.window, &project.name, 3).unwrap();
+    assert_eq!(third["builtOn"]["runs"], serde_json::json!([1, 2]));
+    assert_eq!(
+        third["builtOn"]["words"],
+        "Built on runs 1 and 2, which also wait. Try it includes them."
+    );
+    assert_eq!(third["waitingCount"], 2);
+    assert_eq!(third["nextRun"], 1);
+    let second = views::judge(&project.window, &project.name, 2).unwrap();
+    assert_eq!(
+        second["builtOn"]["words"],
+        "Built on run 1, which also waits. Try it includes it."
+    );
+    assert_eq!(second["waitingCount"], 2);
+    assert_eq!(second["nextRun"], 3);
+    let first = views::judge(&project.window, &project.name, 1).unwrap();
+    assert!(first["builtOn"].is_null());
+    assert_eq!(first["nextRun"], 2);
 }
 
 #[test]
@@ -714,4 +964,317 @@ fn a_project_cloned_again_can_be_removed_with_a_waiting_run() {
     assert_eq!(removed["lostRuns"][0], 1);
     assert_eq!(removed["keptRuns"].as_array().unwrap().len(), 0);
     assert!(load_projects(&project.home).0.is_empty());
+}
+
+/* ------------------------------------------------------- the Run going view */
+
+/// Start a run of the project on the line, as a Run now press that starts
+/// does, with its run number and step written.
+fn start_on_line(project: &Project, number: u32, step: &str) -> Arc<LineBook> {
+    use plan2code_xsi_lib::line::{Settings, World};
+    use std::collections::{BTreeMap, BTreeSet};
+    let scheduler = project.window.scheduler.clone().unwrap();
+    let line = Arc::clone(&scheduler.shared.line);
+    let (projects, _) = load_projects(&project.home);
+    let app = load_app(&project.home).unwrap();
+    assert_eq!(
+        run_now(&project.window, &project.name, false).unwrap()["result"],
+        "inLine"
+    );
+    let decision = line
+        .next(
+            Settings {
+                app: &app,
+                projects: &projects,
+            },
+            World {
+                usage: &BTreeMap::new(),
+                waiting_runs: &BTreeMap::new(),
+                held_projects: &BTreeSet::new(),
+                window_projects: &BTreeSet::new(),
+            },
+        )
+        .unwrap();
+    assert_eq!(decision.start.len(), 1);
+    line.set_step(&project.name, number, step).unwrap();
+    line
+}
+
+/// A run record of the project, saved, at `step` with `done` finished.
+fn going_record(project: &Project, number: u32, step: Step, done: &[Step]) -> RunRecord {
+    let now = Utc::now();
+    let mut record = RunRecord {
+        number,
+        project: project.name.clone(),
+        settings: project.settings.clone(),
+        idea: Some("Share notes".into()),
+        started: Some(now - chrono::Duration::seconds(300)),
+        ..RunRecord::default()
+    };
+    let mut at = now - chrono::Duration::seconds(240);
+    for s in done.iter().chain([&step]) {
+        record.tries.insert(s.word().into(), 1);
+        record.steps.push(StepTry {
+            step: Some(*s),
+            started: Some(at),
+            ended: (s != &step).then(|| at + chrono::Duration::seconds(30)),
+            ..StepTry::default()
+        });
+        at += chrono::Duration::seconds(30);
+    }
+    record.step = Some(step);
+    record.done = done.to_vec();
+    record.save(&project.home).unwrap();
+    record
+}
+
+fn row<'a>(view: &'a serde_json::Value, word: &str) -> &'a serde_json::Value {
+    view["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["word"] == word)
+        .unwrap_or_else(|| panic!("no {word} row in {view}"))
+}
+
+#[test]
+fn run_view_gives_the_numbers_of_a_run_going() {
+    let project = Project::new("run view going");
+    assert!(
+        views::run_view(&project.window, &project.name)
+            .unwrap()
+            .is_null(),
+        "a project that never had a run"
+    );
+    going_record(&project, 1, Step::Pathfinder, &[Step::Idea]);
+    start_on_line(&project, 1, "pathfinder");
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["stepNumber"], 3);
+    assert_eq!(view["stepTotal"], 8);
+    assert_eq!(view["summaryLine"], "Step 3 of 8 · Pathfinder");
+    assert_eq!(view["phaseTotal"], 0);
+    assert_eq!(view["bar"], 2.0 / 8.0);
+    assert!(view["held"].is_null() && view["ended"].is_null());
+    for key in ["usedSecs", "limitSecs"] {
+        assert!(view.get(key).is_some(), "{key}");
+    }
+    // The keys only the old page read are gone.
+    for key in ["tries", "waiting", "waitingWords"] {
+        assert!(view.get(key).is_none(), "{key}");
+    }
+    let steps = view["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["word"], "setup");
+    assert_eq!(steps[0]["label"], "Setting up");
+    assert_eq!(steps[0]["state"], "done");
+    assert_eq!(steps[0]["secs"], 60);
+    let idea = row(&view, "idea");
+    assert_eq!(idea["state"], "done");
+    assert_eq!(idea["secs"], 30);
+    assert_eq!(idea["tries"], 1);
+    assert_eq!(
+        idea["about"],
+        "Chooses one improvement that serves your goals."
+    );
+    assert_eq!(idea["numbered"], true);
+    assert!(idea["why"].is_null());
+    let going = row(&view, "pathfinder");
+    assert_eq!(going["state"], "current");
+    assert!(going["secs"].as_u64().unwrap() >= 210, "{going}");
+    assert_eq!(row(&view, "plan")["state"], "todo");
+    assert!(
+        !steps.iter().any(|s| s["word"] == "marks"),
+        "Marks shows only once it happened"
+    );
+
+    // The Overview row carries the same summary and bar.
+    let overview = views::overview(&project.window).unwrap();
+    let listed = &overview["projects"][0];
+    assert_eq!(listed["summaryLine"], "Step 3 of 8 · Pathfinder");
+    assert_eq!(listed["bar"], 2.0 / 8.0);
+    assert_eq!(listed["step"], "Pathfinder");
+}
+
+#[test]
+fn the_bar_never_drops_when_a_phase_is_added_mid_build() {
+    let project = Project::new("run view bar");
+    let mut record = going_record(
+        &project,
+        1,
+        Step::Build,
+        &[Step::Idea, Step::Pathfinder, Step::Plan, Step::Document],
+    );
+    let spec = project.copy.path().join("specs").join("share");
+    for n in 1..=4 {
+        write(&spec, &format!("phase-{n}.md"), "# Phase\n");
+    }
+    record.feature = Some("share".into());
+    record.build.planned = vec![1, 2, 3, 4];
+    record.build.phases = vec![Default::default(), Default::default()];
+    // The run raised the bar as the second phase was recorded.
+    let raised = record.bar_value("build", 4);
+    record.raise_bar(raised);
+    record.save(&project.home).unwrap();
+    start_on_line(&project, 1, "build");
+    let first = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(first["summaryLine"], "Step 6 of 8 · Build, phase 3 of 4");
+    assert_eq!(first["phasesDone"], 2);
+    assert_eq!(first["phaseTotal"], 4);
+    // An agent adds a phase while building.
+    write(&spec, "phase-5.md", "# Phase\n");
+    let second = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(second["summaryLine"], "Step 6 of 8 · Build, phase 3 of 5");
+    assert!(
+        second["bar"].as_f64().unwrap() >= first["bar"].as_f64().unwrap(),
+        "{} then {}",
+        first["bar"],
+        second["bar"]
+    );
+    let overview = views::overview(&project.window).unwrap();
+    assert_eq!(
+        overview["projects"][0]["summaryLine"],
+        second["summaryLine"]
+    );
+}
+
+#[test]
+fn a_held_run_says_why_for_each_kind() {
+    let project = Project::new("run view held");
+    going_record(&project, 1, Step::Plan, &[Step::Idea, Step::Pathfinder]);
+    let line = start_on_line(&project, 1, "plan");
+
+    // Stopped: the person pressed Stop and the run waits for their answer.
+    line.note_stop(&project.name, None).unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["held"]["kind"], "stopped");
+    assert_eq!(view["held"]["canDo"], "answer");
+    assert_eq!(row(&view, "plan")["state"], "paused");
+    line.wait_to_carry_on(&project.name, None, true).unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["held"]["kind"], "stopped");
+    assert_eq!(view["held"]["words"], "You stopped this run.");
+    assert_eq!(view["held"]["canDo"], "answer");
+
+    // Waiting: it gave up its place and carries on by itself.
+    line.carry_on(&project.name).unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["held"]["kind"], "waiting");
+    assert!(view["held"]["canDo"].is_null());
+    assert!(
+        view["held"]["words"].as_str().unwrap().starts_with("It "),
+        "{view}"
+    );
+
+    // At the agent's usage limit.
+    line.limit_reached(
+        "claude",
+        Some(Utc::now() + chrono::Duration::hours(2)),
+        "Limit reached.",
+    )
+    .unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["held"]["kind"], "limit");
+    let words = view["held"]["words"].as_str().unwrap();
+    assert!(
+        words.contains("usage limit") && words.contains("Limit reached."),
+        "{words}"
+    );
+    assert!(view["held"]["canDo"].is_null());
+    assert_eq!(row(&view, "plan")["state"], "paused");
+}
+
+#[test]
+fn the_last_ended_run_shows_for_each_ending() {
+    let project = Project::new("run view ended");
+    // A finished run waiting to be judged.
+    project.run(1, "a.txt", "one\nchanged\n");
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["ended"]["kind"], "finished");
+    assert_eq!(view["ended"]["button"], "judge");
+    assert_eq!(view["ended"]["quiet"], false);
+    assert_eq!(view["ended"]["words"], "Finished: Every step finished.");
+    assert_eq!(view["bar"], 1.0);
+    assert!(view["held"].is_null());
+
+    let mut number = 1;
+    for kind in EndKind::ALL.into_iter().filter(|k| *k != EndKind::Finished) {
+        number += 1;
+        let mut record = going_record(&project, number, Step::Pathfinder, &[Step::Idea]);
+        record.ending = Some(Ending {
+            kind,
+            reason: "It went wrong here. More detail follows.".into(),
+            step: Some(Step::Pathfinder),
+        });
+        record.ended = Some(Utc::now());
+        record.save(&project.home).unwrap();
+        let view = views::run_view(&project.window, &project.name).unwrap();
+        assert_eq!(view["run"], number, "{kind:?}");
+        let ended = &view["ended"];
+        assert_eq!(
+            ended["words"],
+            format!("{}: It went wrong here. More detail follows.", kind.words())
+        );
+        let broke = matches!(
+            kind,
+            EndKind::CouldNotStart | EndKind::BrokePartway | EndKind::CutOff
+        );
+        if broke {
+            assert_eq!(ended["button"], "why", "{kind:?}");
+        } else {
+            assert!(ended["button"].is_null(), "{kind:?}");
+        }
+        assert_eq!(ended["quiet"], !broke, "{kind:?}");
+        assert_eq!(row(&view, "setup")["state"], "done");
+        assert_eq!(row(&view, "idea")["state"], "done");
+        let at = row(&view, "pathfinder");
+        if broke {
+            assert_eq!(at["state"], "broke", "{kind:?}");
+            assert_eq!(at["why"], "It went wrong here.");
+        } else {
+            assert_eq!(at["state"], "notReached", "{kind:?}");
+            assert!(at["why"].is_null());
+        }
+        for later in ["plan", "document", "build", "checks", "finalize"] {
+            assert_eq!(row(&view, later)["state"], "notReached", "{kind:?} {later}");
+        }
+        assert!(view["held"].is_null());
+        assert_eq!(view["summaryLine"], "Step 3 of 8 · Pathfinder");
+    }
+
+    // A run that could not start breaks at setting up.
+    number += 1;
+    let record = RunRecord {
+        number,
+        project: project.name.clone(),
+        settings: project.settings.clone(),
+        started: Some(Utc::now()),
+        ended: Some(Utc::now()),
+        ending: Some(Ending {
+            kind: EndKind::CouldNotStart,
+            reason: "The setup command failed.".into(),
+            step: None,
+        }),
+        ..RunRecord::default()
+    };
+    record.save(&project.home).unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(row(&view, "setup")["state"], "broke");
+    assert_eq!(row(&view, "setup")["why"], "The setup command failed.");
+    assert_eq!(row(&view, "idea")["state"], "notReached");
+
+    // A run.json saved before the bar was kept still reads.
+    let file = record.file(&project.home);
+    let mut old: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("barHigh").is_some());
+    std::fs::write(&file, old.to_string()).unwrap();
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["run"], number);
+    assert_eq!(view["bar"], 0.0);
+
+    // A new run going is shown in its place.
+    going_record(&project, number + 1, Step::Idea, &[]);
+    start_on_line(&project, number + 1, "idea");
+    let view = views::run_view(&project.window, &project.name).unwrap();
+    assert_eq!(view["run"], number + 1);
+    assert!(view["ended"].is_null());
 }

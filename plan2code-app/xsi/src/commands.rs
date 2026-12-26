@@ -2,9 +2,11 @@
 //! that returns data or one plain error sentence. The pages keep no state of
 //! their own besides what is being typed: every change is saved at once.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
@@ -14,6 +16,7 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::agent_entry::{can_use, unattended_for};
 use crate::agent_runner::RunContext;
@@ -42,6 +45,10 @@ pub struct Window {
     pub home: PathBuf,
     pub door: Option<Arc<Door>>,
     pub scheduler: Option<Arc<Scheduler>>,
+    /// The suggestion requests going, by project: set to cancel one.
+    pub suggesting: Mutex<BTreeMap<String, Arc<AtomicBool>>>,
+    /// The try copies setting up, by project and run: set to cancel one.
+    pub trying: Mutex<BTreeMap<(String, u32), Arc<AtomicBool>>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -606,20 +613,203 @@ pub fn suggest_folder(copies: &Path, name: &str, key: &str) -> PathBuf {
     copies.join(".suggest").join(format!("{name}-{key}"))
 }
 
-/// Ask a read-only agent for goals or ideas. Nothing is saved here. It reads
-/// a short-lived checkout of the branch of its own, so it can be asked at any
-/// time, a run going or not.
-pub fn suggestions(window: &Window, name: &str, what: Suggest) -> Result<Vec<Suggestion>, String> {
+/// A going suggestion request in the window's map, taken out again when it
+/// ends, whichever way it ends.
+struct Suggesting<'a> {
+    window: &'a Window,
+    name: String,
+    flag: Arc<AtomicBool>,
+}
+
+impl<'a> Suggesting<'a> {
+    fn start(window: &'a Window, name: &str) -> Suggesting<'a> {
+        let flag = Arc::new(AtomicBool::new(false));
+        lock_map(window).insert(name.to_string(), Arc::clone(&flag));
+        Suggesting {
+            window,
+            name: name.to_string(),
+            flag,
+        }
+    }
+}
+
+impl Drop for Suggesting<'_> {
+    fn drop(&mut self) {
+        let mut going = lock_map(self.window);
+        if going
+            .get(&self.name)
+            .is_some_and(|f| Arc::ptr_eq(f, &self.flag))
+        {
+            going.remove(&self.name);
+        }
+    }
+}
+
+fn lock_map(window: &Window) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<AtomicBool>>> {
+    window.suggesting.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/* -------------------------------------------------------- the try copy */
+
+/// Opens a folder for the person: the opener plugin in the program, a stand-in
+/// in tests.
+pub type OpenFolder<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+fn lock_trying(
+    window: &Window,
+) -> std::sync::MutexGuard<'_, BTreeMap<(String, u32), Arc<AtomicBool>>> {
+    window.trying.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// A setup going for one run, taken out of the map when it ends.
+struct Trying<'a> {
+    window: &'a Window,
+    key: (String, u32),
+    flag: Arc<AtomicBool>,
+}
+
+impl Drop for Trying<'_> {
+    fn drop(&mut self) {
+        let mut going = lock_trying(self.window);
+        if going
+            .get(&self.key)
+            .is_some_and(|f| Arc::ptr_eq(f, &self.flag))
+        {
+            going.remove(&self.key);
+        }
+    }
+}
+
+/// Make the throwaway copy of a waiting run, set it up and open it; a copy
+/// already made is only opened. `changed` tells the window to read again.
+/// `null` when the setup was canceled.
+pub fn try_run(
+    window: &Window,
+    name: &str,
+    run: u32,
+    open: OpenFolder,
+    changed: &dyn Fn(),
+) -> Result<Value, String> {
+    let project = crate::views::project_of(&window.home, name)?;
+    crate::try_copy::waiting_run(&window.home, name, run)?;
+    let _working = window.scheduler.as_ref().map(|s| s.working(name));
+    let key = (name.to_string(), run);
+    let trying = {
+        let mut going = lock_trying(window);
+        if going.contains_key(&key) {
+            return Ok(crate::views::try_copy_view(&window.home, name, run));
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        going.insert(key.clone(), Arc::clone(&flag));
+        Trying { window, key, flag }
+    };
+    if let Some(record) = crate::try_copy::load(&window.home, name, run)? {
+        let made = matches!(
+            record.state,
+            crate::try_copy::TryState::Ready | crate::try_copy::TryState::SetupFailed
+        );
+        if made && record.path.is_dir() {
+            open_try(window, name, run, open)?;
+            return Ok(crate::views::try_copy_view(&window.home, name, run));
+        }
+    }
+    let mut record = crate::try_copy::make(&window.home, name, &project, run)?;
+    changed();
+    let command = project.setup_command.trim();
+    record.state = if project.setup_none_needed || command.is_empty() {
+        crate::try_copy::TryState::Ready
+    } else {
+        match project_copy::try_setup_stoppable(&record.path, command, &trying.flag) {
+            Ok(_) => crate::try_copy::TryState::Ready,
+            Err(project_copy::SetupStopped::Failed(_)) => crate::try_copy::TryState::SetupFailed,
+            Err(project_copy::SetupStopped::Stopped) => {
+                if let Some(left) = crate::try_copy::remove(&window.home, name, &project, run)? {
+                    return Err(crate::try_copy::cannot_remove_words(run, &left));
+                }
+                return Ok(Value::Null);
+            }
+        }
+    };
+    crate::try_copy::save(&window.home, name, run, &record)?;
+    drop(trying);
+    let opened = open_try(window, name, run, open);
+    changed();
+    opened?;
+    Ok(crate::views::try_copy_view(&window.home, name, run))
+}
+
+/// Cancel the setup going for a run; a copy left setting up with none going
+/// is removed. The judge view's `tryCopy` after it.
+pub fn cancel_try(window: &Window, name: &str, run: u32) -> Result<Value, String> {
+    let project = crate::views::project_of(&window.home, name)?;
+    crate::try_copy::waiting_run(&window.home, name, run)?;
+    let going = lock_trying(window).get(&(name.to_string(), run)).cloned();
+    if let Some(flag) = going {
+        flag.store(true, Ordering::SeqCst);
+    } else if crate::try_copy::load(&window.home, name, run)?
+        .is_some_and(|r| r.state == crate::try_copy::TryState::SettingUp)
+    {
+        crate::try_copy::remove(&window.home, name, &project, run)?;
+    }
+    Ok(crate::views::try_copy_view(&window.home, name, run))
+}
+
+/// Open the copy of a run, only at the folder XSI names for it.
+pub fn open_try(window: &Window, name: &str, run: u32, open: OpenFolder) -> Result<(), String> {
+    crate::views::project_of(&window.home, name)?;
+    let record = crate::try_copy::load(&window.home, name, run)?
+        .ok_or_else(|| format!("There is no copy of run {run} to open."))?;
+    let copies = load_app(&window.home)?.copies_folder(&window.home);
+    let path = crate::try_copy::try_folder(&copies, name, run);
+    if record.path != path || !path.is_dir() {
+        return Err(format!("There is no copy of run {run} to open."));
+    }
+    open(&path)
+}
+
+/// Remove the copy of a waiting run. The judge view's `tryCopy` after it.
+pub fn remove_try(window: &Window, name: &str, run: u32) -> Result<Value, String> {
+    let project = crate::views::project_of(&window.home, name)?;
+    crate::try_copy::waiting_run(&window.home, name, run)?;
+    if lock_trying(window).contains_key(&(name.to_string(), run)) {
+        return Err(format!(
+            "The copy of run {run} is still setting up. Cancel it first."
+        ));
+    }
+    crate::try_copy::remove(&window.home, name, &project, run)?;
+    Ok(crate::views::try_copy_view(&window.home, name, run))
+}
+
+/// Ask a read-only agent for goals or ideas, never repeating what was
+/// `shown` and steered by the person's `hint` when there is one. Nothing is
+/// saved here. It reads a short-lived checkout of the branch of its own, so it
+/// can be asked at any time, a run going or not.
+pub fn suggestions(
+    window: &Window,
+    name: &str,
+    what: Suggest,
+    shown: &[Suggestion],
+    hint: &str,
+) -> Result<Vec<Suggestion>, String> {
     let project = load_project(&window.home, name)?;
     let agent = picked(&project)?;
     let _working = window.scheduler.as_ref().map(|s| s.working(name));
     let entry = Entry::open(window, "suggest")?;
+    let going = Suggesting::start(window, name);
     let copies = load_app(&window.home)?.copies_folder(&window.home);
     let path = suggest_folder(&copies, name, &entry.ctx.run);
     let commit = format!("refs/heads/{}", project.main_branch);
     let scratch = Scratch::new(&project.folder, &path, &commit)?;
-    let steps = RunnerSteps::new(agent, entry.ctx.clone(), entry.dir.clone());
-    idea::suggest(what, &project, &steps, &scratch.path)
+    let mut steps = RunnerSteps::new(agent, entry.ctx.clone(), entry.dir.clone());
+    steps.halt = Arc::clone(&going.flag);
+    idea::suggest(what, &project, shown, hint, &steps, &scratch.path)
+}
+
+/// Stop the suggestion request going for a project, when there is one.
+pub fn cancel_suggestions(window: &Window, name: &str) {
+    if let Some(flag) = lock_map(window).get(name) {
+        flag.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Try one of the project's commands in the copy. The check commands run after
@@ -838,6 +1028,64 @@ mod invoked {
     #[tauri::command(async)]
     pub fn judge(window: State<Window>, name: String, run: u32) -> Result<Value, String> {
         views::judge(&window, &name, run)
+    }
+
+    #[tauri::command(async)]
+    pub fn infographic(window: State<Window>, name: String, run: u32) -> Result<String, String> {
+        views::infographic(&window, &name, run)
+    }
+
+    /// Opens a folder from Rust with the opener plugin: the page has no
+    /// opener permission.
+    fn opener(app: &AppHandle) -> impl Fn(&Path) -> Result<(), String> + '_ {
+        move |path: &Path| {
+            app.opener()
+                .open_path(path.display().to_string(), None::<&str>)
+                .map_err(|e| format!("The folder could not be opened: {e}"))
+        }
+    }
+
+    #[tauri::command(async)]
+    pub fn try_run(
+        app: AppHandle,
+        window: State<Window>,
+        name: String,
+        run: u32,
+    ) -> Result<Value, String> {
+        let changed = || {
+            let _ = app.emit(CHANGED, ());
+        };
+        super::try_run(&window, &name, run, &opener(&app), &changed)
+    }
+
+    #[tauri::command(async)]
+    pub fn cancel_try(
+        app: AppHandle,
+        window: State<Window>,
+        name: String,
+        run: u32,
+    ) -> Result<Value, String> {
+        done(&app, super::cancel_try(&window, &name, run))
+    }
+
+    #[tauri::command(async)]
+    pub fn open_try(
+        app: AppHandle,
+        window: State<Window>,
+        name: String,
+        run: u32,
+    ) -> Result<(), String> {
+        super::open_try(&window, &name, run, &opener(&app))
+    }
+
+    #[tauri::command(async)]
+    pub fn remove_try(
+        app: AppHandle,
+        window: State<Window>,
+        name: String,
+        run: u32,
+    ) -> Result<Value, String> {
+        done(&app, super::remove_try(&window, &name, run))
     }
 
     #[tauri::command(async)]
@@ -1171,12 +1419,21 @@ mod invoked {
         window: State<Window>,
         name: String,
         what: String,
-    ) -> Result<Vec<Suggestion>, String> {
+        shown: Vec<Suggestion>,
+        hint: Option<String>,
+    ) -> Result<Value, String> {
         let what = match what.as_str() {
             "goals" => Suggest::Goals,
             _ => Suggest::Ideas,
         };
-        suggestions(&window, &name, what)
+        let found = suggestions(&window, &name, what, &shown, hint.as_deref().unwrap_or(""))?;
+        Ok(json!({ "suggestions": found, "asked": idea::SUGGEST_COUNT }))
+    }
+
+    #[tauri::command(async)]
+    pub fn cancel_suggest(window: State<Window>, name: String) -> Result<(), String> {
+        cancel_suggestions(&window, &name);
+        Ok(())
     }
 
     #[tauri::command(async)]
@@ -1284,6 +1541,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         invoked::set_on,
         invoked::test_agent,
         invoked::suggest,
+        invoked::cancel_suggest,
         invoked::try_project_command,
         invoked::version_suggestions,
         invoked::pick_folder,
@@ -1302,6 +1560,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         invoked::carry_on,
         invoked::screen,
         invoked::judge,
+        invoked::infographic,
+        invoked::try_run,
+        invoked::cancel_try,
+        invoked::open_try,
+        invoked::remove_try,
         invoked::changes,
         invoked::file_diff,
         invoked::approval_plan,

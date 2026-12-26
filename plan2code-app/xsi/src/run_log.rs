@@ -213,6 +213,10 @@ fn total_figure(steps: &[StepTime]) -> Option<Figure> {
 /// Which step a `usage` key of the record belongs to: `plan`, `plan-2`,
 /// `build-phase-3`.
 fn step_of_key(key: &str) -> &str {
+    // Drawn at the end of Finalize, and counted with it.
+    if key.starts_with("infographic") {
+        return "finalize";
+    }
     if let Some(rest) = key.strip_prefix("build-phase-") {
         if rest.chars().all(|c| c.is_ascii_digit()) {
             return "build";

@@ -14,6 +14,7 @@ use plan2code_xsi_lib::remove::{note_sign_in_off, remove_copies};
 use plan2code_xsi_lib::settings::{
     app_file, load_app, save_app, save_project, AppSettings, ProjectSettings,
 };
+use plan2code_xsi_lib::try_copy::{self, TryRecord, TryState};
 
 /// Add `repo` to XSI in `home` as `name`, its copy made.
 fn added(home: &Path, name: &str, repo: &Repo) -> CopyOf {
@@ -245,4 +246,40 @@ fn a_checkout_for_suggestions_left_by_a_crash_holds_nothing_up() {
     assert!(left.join("README.md").is_file());
     let (went, said) = lines(&home);
     assert!(went, "{said:?}");
+}
+
+#[test]
+fn a_try_copy_goes_before_the_projects_own_copy() {
+    let home = folder("remove try home");
+    let repo = Repo::new("remove try");
+    let copy = added(&home, "proj", &repo);
+    let copies = load_app(&home).unwrap().copies_folder(&home);
+    let path = try_copy::try_folder(&copies, "proj", 3);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&[
+        "worktree",
+        "add",
+        "--detach",
+        &path.display().to_string(),
+        &head,
+    ]);
+    let record = TryRecord {
+        path: path.clone(),
+        head,
+        state: TryState::Ready,
+        setup_command: String::new(),
+        includes: vec![],
+        started: chrono::Utc::now(),
+    };
+    try_copy::save(&home, "proj", 3, &record).unwrap();
+    assert_eq!(worktrees(&repo.dir).len(), 3);
+
+    let (went, said) = lines(&home);
+    assert!(went, "{said:?}");
+    assert!(!path.exists());
+    assert!(!try_copy::try_file(&home, "proj", 3).exists());
+    assert!(!copy.path().exists());
+    assert_eq!(worktrees(&repo.dir).len(), 1);
+    assert!(said.contains(&"proj: removed the try copy of run 3.".to_string()));
 }

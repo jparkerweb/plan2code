@@ -324,7 +324,13 @@ fn watch_runs(app: AppHandle, home: PathBuf) -> impl Fn(&Scheduler) -> bool {
     let watcher = Mutex::new(Watcher::new(&home));
     move |scheduler| {
         let line = scheduler.shared.line.state();
-        let now = format!("{:?}{:?}{:?}", line.running, line.carrying, line.presses);
+        let now = format!(
+            "{:?}{:?}{:?}{}",
+            line.running,
+            line.carrying,
+            line.presses,
+            scheduler.moved()
+        );
         let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
         if *last != now {
             *last = now;
@@ -521,6 +527,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(commands::handler())
         .setup(move |app| {
             app.manage(Presence::default());
@@ -547,10 +554,18 @@ fn main() {
                 Some(home) => {
                     after_update(app, &home);
                     watch_releases(app.handle().clone(), home.clone(), scheduler.clone());
+                    let swept = home.clone();
+                    std::thread::spawn(move || {
+                        for line in plan2code_xsi_lib::try_copy::sweep(&swept) {
+                            log::line(&format!("XSI: {line}"));
+                        }
+                    });
                     app.manage(commands::Window {
                         home,
                         door,
                         scheduler,
+                        suggesting: Default::default(),
+                        trying: Default::default(),
                     });
                 }
                 None => log::line("XSI: its folder is not known, so the window can do nothing."),

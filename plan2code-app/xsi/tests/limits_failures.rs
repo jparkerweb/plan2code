@@ -302,6 +302,9 @@ fn write_finalize(folder: &Path) {
 
 /* -------------------------------------------------------- the pretend */
 
+/// The infographic the pretend agent draws.
+const PICTURE: &str = "<!doctype html><html><head><title>Share</title></head><body><h1>Share a note</h1><svg viewBox=\"0 0 9 9\"><circle r=\"4\"/></svg></body></html>";
+
 /// What the pretend agent does for one start in place of its usual work.
 type Act = Arc<dyn Fn(&StepJob, &Pretend) -> StepEnd + Send + Sync>;
 /// What the pretend build does for a phase in place of its usual work.
@@ -475,6 +478,10 @@ impl Pretend {
             }
             "finalize" => {
                 write_finalize(f);
+                done()
+            }
+            "infographic" => {
+                write(f, "infographic.html", PICTURE);
                 done()
             }
             other => StepEnd::of(Outcome::Crashed(format!(
@@ -893,7 +900,8 @@ fn a_whole_run_finishes_from_the_idea_to_its_log_entry() {
             "plan",
             "marks-check-1",
             "document",
-            "finalize"
+            "finalize",
+            "infographic"
         ]
     );
     let line = s.shared.line.state();
@@ -902,6 +910,130 @@ fn a_whole_run_finishes_from_the_idea_to_its_log_entry() {
         "{line:?}"
     );
     assert!(record.worked_secs >= 0.0);
+}
+
+/// Where the run's infographic is kept.
+fn picture(w: &World) -> PathBuf {
+    w.record("p", 1).dir(&w.home).join("infographic.html")
+}
+
+/// What the run's record says of its infographic: drawn, or why not.
+fn why_no_picture(w: &World) -> String {
+    let drawing = w.record("p", 1).infographic.expect("it was tried");
+    assert!(!drawing.drawn && !picture(w).exists());
+    drawing.why
+}
+
+#[test]
+fn a_finished_run_keeps_its_infographic_drawn_after_the_last_commit() {
+    let w = World::new("infographic");
+    let person = w.person.dir.clone();
+    w.pretend.on(
+        "infographic",
+        Arc::new(move |job: &StepJob, pretend: &Pretend| {
+            // The last commit is made, and the agent is not in the project.
+            assert_eq!(git(&person, &["log", "-1", "--format=%s", "XSI"]), PICK);
+            assert!(!job.folder.join("src").exists() && !job.folder.join("specs").exists());
+            pretend.usual(job)
+        }),
+    );
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert_eq!(std::fs::read_to_string(picture(&w)).unwrap(), PICTURE);
+    assert!(w.record("p", 1).infographic.unwrap().drawn);
+    assert_eq!(w.on_branch(), finished_branch());
+    let prompts = w.pretend.prompts.lock().unwrap();
+    let prompt = &prompts["infographic"];
+    assert!(prompt.contains(PICK) && prompt.contains("Notes can now be shared by a link."));
+    // One try of Finalize still reads as one.
+    assert_eq!(w.record("p", 1).tries_of(Step::Finalize), 1);
+}
+
+#[test]
+fn an_infographic_that_fails_never_costs_the_run() {
+    let limit: Act = Arc::new(|_, _| {
+        StepEnd::of(Outcome::AtLimit {
+            message: "limit reached".into(),
+            until: None,
+        })
+    });
+    let crash: Act = Arc::new(|_, _| StepEnd::of(Outcome::Crashed("it fell over".into())));
+    // Ended by XSI at the drawing's own time limit, with nobody at Stop.
+    let slow: Act = Arc::new(|_, _| StepEnd::of(Outcome::Stopped));
+    for (act, words) in [
+        (limit, "usage limit"),
+        (crash, "it fell over"),
+        (slow, "too long"),
+    ] {
+        let w = World::new("infographic fails");
+        w.pretend.on("infographic", act);
+        let s = w.start();
+        w.run_now(&s, "p");
+        assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+        assert_eq!(w.on_branch(), finished_branch());
+        let why = why_no_picture(&w);
+        assert!(why.contains(words), "{why}");
+        assert_eq!(w.pretend.count("infographic"), 1);
+    }
+}
+
+#[test]
+fn an_infographic_with_a_script_is_asked_for_once_more() {
+    let bad: Act = Arc::new(|job: &StepJob, _: &Pretend| {
+        let page = PICTURE.replace("</body>", "<script>1</script></body>");
+        write(&job.folder, "infographic.html", &page);
+        done()
+    });
+    // Put right the second time.
+    let w = World::new("infographic fixed");
+    w.pretend.on("infographic", Arc::clone(&bad));
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(std::fs::read_to_string(picture(&w)).unwrap(), PICTURE);
+    assert!(w.pretend.prompts.lock().unwrap()["infographic-2"].contains("script"));
+
+    // Never put right: none is kept, and the run is finished.
+    let w = World::new("infographic refused");
+    w.pretend.on("infographic", Arc::clone(&bad));
+    w.pretend.on("infographic-2", bad);
+    let s = w.start();
+    w.run_now(&s, "p");
+    assert_eq!(w.ending(1).0, EndKind::Finished);
+    assert!(why_no_picture(&w).contains("script"));
+    assert_eq!(w.pretend.count("infographic"), 2);
+}
+
+#[test]
+fn stopped_while_drawing_the_run_carries_on_at_the_infographic() {
+    let w = World::new("stop infographic");
+    w.pretend.on("infographic", until_stopped());
+    let s = w.start();
+    s.run_now("p", true).unwrap();
+    s.tick().unwrap();
+    wait_until("the drawing", || w.pretend.count("infographic") == 1);
+    assert!(s.stop("p").unwrap());
+    idle(&s);
+    s.answer_stop("p", Some(StopAnswer::CarryOnLater)).unwrap();
+    let record = w.record("p", 1);
+    assert!(record.ending.is_none() && record.infographic.is_none());
+
+    w.pretend.acts.lock().unwrap().remove("infographic");
+    s.carry_on_now("p").unwrap();
+    w.settle(&s);
+    assert_eq!(w.ending(1).0, EndKind::Finished, "{:?}", w.ending(1));
+    assert!(picture(&w).is_file());
+    assert_eq!(w.pretend.count("finalize"), 1);
+    assert_eq!(w.on_branch(), finished_branch());
+}
+
+#[test]
+fn killed_while_drawing_the_run_carries_on_at_the_infographic() {
+    let w = killed_at("infographic");
+    assert_eq!(w.pretend.count("finalize"), 1);
+    assert_eq!(w.pretend.count("infographic"), 2);
+    assert!(picture(&w).is_file());
+    assert_eq!(w.on_branch(), finished_branch());
 }
 
 #[test]

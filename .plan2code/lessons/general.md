@@ -6,6 +6,12 @@
 - Why: A running loop's mark files would have been offered by Cleanup after an hour, and removing a held mark lets XSI start beside the loop.
 - Noted: 2026-12-19, implement-review
 
+### A hands-on check in a spec is a task marked [!] with a BLOCKED line and a User action: Finalize's task audit and a review's Stop wording read only that form.
+- Kind: how-it-works
+- About: src/plan2code-2-document.md, src/shared-references/review-after-fixes.md
+- Why: A check written as an Acceptance Criteria bullet is never counted or named, and the Implementation Loop refuses a phase holding a [!] task, so Document puts them after the last phase's build tasks.
+- Noted: 2026-12-24, implement-review
+
 ### A new scripts/test-*.mjs file goes in one list of scripts/test-lanes.json and in package.json's test script (a game test in test:games), or check-test-lanes.mjs or test-skill-scripts.mjs fails.
 - Kind: correction
 - About: package.json
@@ -57,6 +63,11 @@
 - Kind: how-it-works
 - About: src/plan2code-init-update-scripts/agent-memory.mjs
 - Noted: 2026-12-23, review
+
+### Run scripts/check-app-lock.mjs as --before <committed lock in a temp file> --after plan2code-app/Cargo.lock: with no arguments it prints only its usage.
+- Kind: command
+- About: scripts/check-app-lock.mjs
+- Noted: 2026-12-25, implement-review
 
 ### The US English test reads only files git tracks (git ls-files), so check a new, unadded file for spelling by hand.
 - Kind: how-it-works

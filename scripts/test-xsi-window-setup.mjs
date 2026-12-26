@@ -131,11 +131,18 @@ function standIn(setup) {
       world.tests[id] = world.failTest ? { passed: false, reason: "Claude Code is signed out.", version: "1", at: "x" } : { passed: true, reason: null, version: "1", at: "x" };
       return view(name);
     },
-    suggest: ({ what }) => {
-      if (world.failSuggest) throw "Claude Code is signed out.";
-      return what === "goals"
-        ? [{ text: "Say which step comes next", why: "The order is explained three times" }, { text: "Make themes easier to share", why: "Few people find it" }]
-        : [{ text: "Name the file an import failed on", why: "Serves: clearer errors" }];
+    suggest: ({ what, shown }) => {
+      if (world.failSuggest) throw typeof world.failSuggest === "string" ? world.failSuggest : "Claude Code is signed out.";
+      if (world.hold) return new Promise((resolve, reject) => (world.pending = { resolve, reject }));
+      const out = world.next ?? (what === "goals"
+        ? [{ text: "Say which step comes next", why: "The order is explained three times", kind: "Docs" }, { text: "Make themes easier to share", why: "Few people find it", kind: "Features" }, { text: "Tidy the old notes", why: "Nobody reads them", kind: "" }]
+        : [{ text: "Name the file an import failed on", why: "Serves: clearer errors", kind: "Fixes" }]);
+      world.next = undefined;
+      return { suggestions: out, asked: 10 };
+    },
+    cancel_suggest: () => {
+      world.pending?.reject("Canceled");
+      world.pending = null;
     },
     try_project_command: ({ which }) => ({ ok: which !== "single", words: which === "single" ? "It failed: no such test" : "Worked in 4 seconds." }),
     pick_in_project: ({ folders }) => (folders ? ["src/secret/"] : [".env"]),
@@ -349,7 +356,7 @@ test("only ticked suggestions are added, closing saves nothing, a failure shows 
   await page.click("#more-goals");
   await page.locator("#tick-goals-1").waitFor();
   assert.equal(await page.isChecked("#tick-goals-0"), true, "asking for more keeps the ticks");
-  assert.equal(await page.locator("#tick-goals-2").count(), 0, "and repeats nothing ticked");
+  assert.equal(await page.locator("#tick-goals-3").count(), 0, "and repeats nothing ticked");
   // Pressed twice while the save is slow: added once.
   await page.evaluate(() => {
     const { core } = window.__TAURI__;
@@ -369,7 +376,135 @@ test("only ticked suggestions are added, closing saves nothing, a failure shows 
 
   await page.evaluate(() => (window.world.failSuggest = true));
   await page.click("#suggest-ideas");
-  await page.getByText("No ideas came back: Claude Code is signed out. What you wrote is saved.").waitFor();
+  await page.getByText("No suggestions came back. What you wrote is saved.").waitFor();
+  await page.getByText("Claude Code is signed out.").waitFor();
+  await page.close();
+});
+
+for (const key of ["goals", "ideas"]) {
+  const row = (n) => ({ text: `${key} suggestion ${n}`, why: `reason ${n}`, kind: n === 7 ? "" : ["Docs", "Tests", "Looks"][n % 3] });
+  test(`suggestions for ${key}: labels, the count line, more, working, cancel and an empty answer`, { skip }, async () => {
+    const { page } = await open();
+    await addProject(page);
+    await page.click("#step-1");
+    await page.selectOption("#agent", "claude");
+    await page.click("#step-2");
+    const calls = () => page.evaluate(() => window.world.calls.filter(([c]) => c === "suggest").map(([, a]) => a));
+
+    // Labels, an unlabeled row last, and the count line for seven of ten.
+    await page.evaluate((rows) => (window.world.next = rows), [1, 2, 3, 4, 5, 6, 7].map(row));
+    await page.click(`#suggest-${key}`);
+    await page.locator(`#tick-${key}-6`).waitFor();
+    assert.equal(await page.locator(`#tray-${key} .tag`).count(), 6);
+    assert.equal(await page.locator(`#tray-${key} label`).last().locator(".tag").count(), 0, "the unlabeled row is last");
+    assert.equal(await page.locator(`#tray-${key} label`).first().locator(".tag").innerText(), "Tests");
+    assert.equal(await page.locator(`#count-${key}`).innerText(), "7 suggestions came back, not 10.");
+
+    // More: everything shown so far goes along, and only new rows are added.
+    await page.check(`#tick-${key}-0`);
+    await page.evaluate((rows) => (window.world.next = rows), [{ ...row(1) }, { text: `${key} brand new`, why: "fresh", kind: "Speed" }]);
+    await page.click(`#more-${key}`);
+    await page.locator(`#tick-${key}-1`).waitFor();
+    const sent = (await calls()).at(-1);
+    assert.deepEqual(sent.shown.map((s) => s.text), [1, 2, 3, 4, 5, 6, 7].map((n) => row(n).text));
+    assert.deepEqual(sent.shown[0], { text: row(1).text, kind: row(1).kind });
+    assert.equal(await page.locator(`#tray-${key} label`).count(), 2, "the ticked row stays, the repeat is not added twice");
+    assert.equal(await page.locator(`#tray-${key} label`).nth(1).innerText().then((t) => t.includes("brand new")), true);
+    assert.equal(await page.locator(`#count-${key}`).innerText(), "2 suggestions came back, not 10.");
+
+    // Nothing new on a later press: the list stays.
+    await page.evaluate(() => (window.world.next = []));
+    await page.click(`#more-${key}`);
+    await page.locator(`#note-${key}`).waitFor();
+    assert.equal(await page.locator(`#note-${key}`).innerText(), "Nothing new came back.");
+    assert.equal(await page.locator(`#tray-${key} label`).count(), 2);
+
+    // Working: spinner, time and Cancel; Cancel restores the tray.
+    await page.evaluate(() => (window.world.hold = true));
+    await page.click(`#more-${key}`);
+    await page.locator(`#cancel-${key}`).waitFor();
+    assert.equal(await page.locator(`.tray[role=status] .spin`).count(), 1);
+    assert.equal(await page.locator(`#wait-time-${key}`).innerText(), "0 s");
+    await page.waitForFunction((id) => document.getElementById(id)?.textContent !== "0 s", `wait-time-${key}`);
+    await page.click(`#cancel-${key}`);
+    await page.locator(`#tray-${key}`).waitFor();
+    assert.equal(await page.locator(`#tray-${key} label`).count(), 2, "the earlier list is back");
+    assert.equal(await page.locator(".msg.bad").count(), 0, "no error shown");
+    assert.equal(await page.evaluate(() => window.world.calls.filter(([c]) => c === "cancel_suggest").length), 1);
+    assert.deepEqual(await page.evaluate(() => window.world.calls.find(([c]) => c === "cancel_suggest")[1]), { name: "kiln" });
+
+    // Canceled on the first press: back to the closed state.
+    await page.click(`#close-${key}`);
+    await page.click(`#suggest-${key}`);
+    await page.locator(`#cancel-${key}`).waitFor();
+    await page.click(`#cancel-${key}`);
+    await page.locator(`#suggest-${key}`).waitFor();
+    assert.equal(await page.locator(`#tray-${key}`).count(), 0);
+
+    // Nothing came back on a first press.
+    await page.evaluate(() => {
+      window.world.hold = false;
+      window.world.next = [];
+    });
+    await page.click(`#suggest-${key}`);
+    await page.getByText("No suggestions came back. What you wrote is saved.").waitFor();
+    assert.equal(await page.locator(`#suggest-${key}`).innerText(), "Try again");
+    await page.evaluate(() => (window.world.next = undefined));
+    await page.click(`#suggest-${key}`);
+    await page.locator(`#tick-${key}-0`).waitFor();
+    // Closing forgets what was shown.
+    await page.click(`#close-${key}`);
+    await page.click(`#suggest-${key}`);
+    await page.locator(`#tick-${key}-0`).waitFor();
+    assert.deepEqual((await calls()).at(-1).shown, []);
+    await page.close();
+  });
+}
+
+test("a hint goes along with each ask, stays between rounds, and belongs to its own column", { skip }, async () => {
+  const { page } = await open();
+  await addProject(page);
+  await page.click("#step-2");
+  assert.equal(await page.isDisabled("#hint-goals", { timeout: 5000 }), true, "no agent picked yet");
+  await page.click("#step-1");
+  await page.selectOption("#agent", "claude");
+  await page.click("#step-2");
+  const hints = () => page.evaluate(() => window.world.calls.filter(([c]) => c === "suggest").map(([, a]) => [a.what, a.hint]));
+
+  // Left empty, it asks as before.
+  await page.click("#suggest-goals");
+  await page.locator("#tray-goals").waitFor();
+  assert.deepEqual(await hints(), [["goals", ""]]);
+
+  // Typed beside Suggest more, Enter asks again and the box keeps the words.
+  await page.fill("#hint-goals", "  screen readers ");
+  await page.press("#hint-goals", "Enter");
+  await page.waitForFunction(() => window.world.calls.filter(([c]) => c === "suggest").length === 2);
+  await page.locator("#tray-goals").waitFor();
+  assert.deepEqual((await hints()).at(-1), ["goals", "screen readers"]);
+  assert.equal((await page.inputValue("#hint-goals")).trim(), "screen readers");
+
+  // Escape while typing a hint keeps the suggestions and their ticks.
+  await page.check("#tick-goals-0");
+  await page.press("#hint-goals", "Escape");
+  assert.equal(await page.locator("#tray-goals").count(), 1, "the tray stays open");
+  assert.equal(await page.isChecked("#tick-goals-0"), true);
+
+  // Closing the tray keeps it; the other column has its own.
+  await page.click("#close-goals");
+  await page.locator("#suggest-goals").waitFor();
+  assert.equal((await page.inputValue("#hint-goals")).trim(), "screen readers");
+  assert.equal(await page.inputValue("#hint-ideas"), "");
+  await page.click("#suggest-ideas");
+  await page.locator("#tray-ideas").waitFor();
+  assert.deepEqual((await hints()).at(-1), ["ideas", ""]);
+
+  // It is there for Try again too, and is never saved with the project.
+  await page.evaluate(() => (window.world.failSuggest = true));
+  await page.click("#suggest-goals");
+  await page.getByText("No suggestions came back. What you wrote is saved.").waitFor();
+  assert.equal((await page.inputValue("#hint-goals")).trim(), "screen readers");
+  assert.equal(JSON.stringify(await settings(page)).includes("screen readers"), false);
   await page.close();
 });
 

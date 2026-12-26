@@ -6,6 +6,7 @@
 pub mod answers;
 pub mod ending;
 pub mod idea;
+pub mod infographic;
 pub mod loop_host;
 pub mod prompts;
 pub mod record;

@@ -6,7 +6,7 @@
 #[path = "common/git_fixture.rs"]
 mod git_fixture;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -17,14 +17,18 @@ use plan2code_app_lib::agents::{Agent, CustomAgent};
 use plan2code_app_lib::models::StrengthRow;
 use plan2code_xsi_lib::agent_entry::Unattended;
 use plan2code_xsi_lib::agent_runner::{Outcome, RunContext, RunningJob, Timing};
+use plan2code_xsi_lib::clock::{Clock, SystemClock};
 use plan2code_xsi_lib::door::{install_tool, Door};
+use plan2code_xsi_lib::line::{LineBook, Settings, World as LineWorld};
 use plan2code_xsi_lib::run::answers::{self, Challenges, Desk, Group, JoinedRow, Verdict, Weight};
 use plan2code_xsi_lib::run::idea::{self, load_leftovers, IdeaFile, NOTE_HEADINGS};
 use plan2code_xsi_lib::run::prompts::{resolve_models, Models, RULES_FILE};
 use plan2code_xsi_lib::run::record::{EndKind, RunRecord};
-use plan2code_xsi_lib::run::steps::{Drive, Reached, RunnerSteps, StepAgent, StepEnd, StepJob};
+use plan2code_xsi_lib::run::steps::{
+    Announce, Drive, Reached, RunnerSteps, StepAgent, StepEnd, StepJob,
+};
 use plan2code_xsi_lib::run::{Skills, Step};
-use plan2code_xsi_lib::settings::{Limits, ProjectSettings};
+use plan2code_xsi_lib::settings::{AppSettings, Limits, ProjectSettings};
 use serde_json::json;
 
 const FEATURE: &str = "share-notes";
@@ -501,6 +505,11 @@ impl Run {
     }
 
     fn drive(&self) -> (RunRecord, Reached) {
+        self.drive_announcing(None)
+    }
+
+    /// `drive`, telling `announce` each step as it begins.
+    fn drive_announcing(&self, announce: Option<Announce>) -> (RunRecord, Reached) {
         let mut record =
             RunRecord::start(&self.home, "p", &self.settings, chrono::Utc::now()).unwrap();
         let skills = skills();
@@ -516,6 +525,7 @@ impl Run {
             step_limit: Duration::from_secs(60),
             challenge_limit: Duration::from_secs(30),
             outside_seen: None,
+            announce,
         };
         let reached = drive.drive().unwrap();
         let back = RunRecord::load(&self.home, "p", record.number)
@@ -649,6 +659,83 @@ fn a_full_pass_from_idea_to_documented_phases() {
     assert_eq!(leftovers.leftovers[0].idea, "Export notes to CSV");
     assert!(leftovers.person[0].reason.starts_with("serves no goal yet"));
     assert_eq!(record.settings.ideas, r.settings.ideas);
+}
+
+#[test]
+fn each_step_is_written_to_the_line_the_moment_it_begins() {
+    let r = Run::new("announced");
+    // A line with this project's run going, as the scheduler leaves it.
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let line = Arc::new(LineBook::open(&r.home, clock).unwrap());
+    let app = AppSettings::default();
+    let projects: BTreeMap<String, ProjectSettings> = [(
+        "p".to_string(),
+        ProjectSettings {
+            on: true,
+            ..r.settings.clone()
+        },
+    )]
+    .into();
+    let (usage, waiting) = (BTreeMap::new(), BTreeMap::new());
+    let (held, window) = (BTreeSet::new(), BTreeSet::new());
+    let world = || LineWorld {
+        usage: &usage,
+        waiting_runs: &waiting,
+        held_projects: &held,
+        window_projects: &window,
+    };
+    let settings = || Settings {
+        app: &app,
+        projects: &projects,
+    };
+    line.press_run_now("p", true, settings(), world()).unwrap();
+    assert_eq!(line.next(settings(), world()).unwrap().start.len(), 1);
+    line.set_step("p", 1, "setup").unwrap();
+
+    // What the agent sees on the line while its step goes, with no
+    // scheduler pass in between.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let step_on_line = {
+        let line = Arc::clone(&line);
+        move || line.state().running[0].step.clone()
+    };
+    for (name, write_step) in [
+        ("plan", write_plan as fn(&Path)),
+        ("document", |f: &Path| write_document(f, 2)),
+    ] {
+        let (seen, step_on_line) = (Arc::clone(&seen), step_on_line.clone());
+        r.agent.on(
+            name,
+            Arc::new(move |job, _| {
+                seen.lock()
+                    .unwrap()
+                    .push(format!("{} on the line", step_on_line()));
+                write_step(&job.folder);
+                done()
+            }),
+        );
+    }
+    let words = Arc::new(Mutex::new(Vec::<String>::new()));
+    let announce: Announce = {
+        let (line, words) = (Arc::clone(&line), Arc::clone(&words));
+        Arc::new(move |word: &str| {
+            line.set_step("p", 1, word).unwrap();
+            words.lock().unwrap().push(word.to_string());
+        })
+    };
+    let (record, reached) = r.drive_announcing(Some(announce));
+    assert!(matches!(reached, Reached::Documented { .. }), "{reached:?}");
+    assert_eq!(record.number, 1);
+    assert_eq!(
+        *words.lock().unwrap(),
+        ["idea", "pathfinder", "plan", "document"]
+    );
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["plan on the line", "document on the line"]
+    );
+    assert_eq!(line.state().running[0].step, "document");
+    assert_eq!(line.state().running[0].run, Some(1));
 }
 
 #[test]
@@ -1558,7 +1645,15 @@ fn the_runner_answers_through_a_helpers_own_door_entry() {
         goals: vec!["Share notes".into()],
         ..ProjectSettings::default()
     };
-    let found = idea::suggest_goals(&project, steps.as_ref(), &repo.dir).unwrap();
+    let found = idea::suggest(
+        idea::Suggest::Goals,
+        &project,
+        &[],
+        "",
+        steps.as_ref(),
+        &repo.dir,
+    )
+    .unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].text, "Make sharing easy");
     assert!(!home.join("projects").exists());
@@ -1605,4 +1700,173 @@ fn the_rules_name_no_agent_and_no_model_of_their_own() {
         plan2code_xsi_lib::run::prompts::fill_rules(Path::new("/x/xsi.mjs"), &models).unwrap();
     assert!(!text.contains("{{"));
     assert!(!text.to_lowercase().contains("pretend agent"));
+}
+
+/* ------------------------------------------------------ the suggestions */
+
+/// A pretend agent that ends the suggestion helper as told.
+struct Saying {
+    end: Outcome,
+    said: Option<String>,
+    halted: bool,
+    prompts: Mutex<Vec<String>>,
+}
+
+impl Saying {
+    fn done(said: &str) -> Saying {
+        Saying {
+            end: Outcome::Done,
+            said: Some(said.into()),
+            halted: false,
+            prompts: Mutex::default(),
+        }
+    }
+}
+
+impl StepAgent for Saying {
+    fn tool(&self) -> PathBuf {
+        PathBuf::from("/x/xsi.mjs")
+    }
+
+    fn halted(&self) -> bool {
+        self.halted
+    }
+
+    fn run(&self, job: &StepJob) -> StepEnd {
+        self.prompts.lock().unwrap().push(job.prompt.clone());
+        assert!(job.read_only && job.helper);
+        StepEnd {
+            outcome: self.end.clone(),
+            said: self.said.clone(),
+            usage: None,
+            last_words: None,
+        }
+    }
+}
+
+fn answer_of(count: usize) -> String {
+    let kinds = ["Features", "Fixes", "Speed", "Tests", "Looks"];
+    (1..=count)
+        .map(|n| {
+            format!(
+                "SUGGEST: Suggestion {n} KIND: {} WHY: because {n}. ",
+                kinds[n % kinds.len()]
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn ten_suggestions_come_back_with_kinds_and_fewer_come_back_as_they_are() {
+    let project = ProjectSettings::default();
+    let folder = Path::new(".");
+    let ten = Saying::done(&answer_of(12));
+    let found = idea::suggest(idea::Suggest::Ideas, &project, &[], "", &ten, folder).unwrap();
+    assert_eq!(found.len(), 10);
+    assert!(found
+        .iter()
+        .all(|s| !s.kind.is_empty() && !s.why.is_empty()));
+    let prompt = ten.prompts.lock().unwrap()[0].clone();
+    assert!(prompt.contains("suggest 10 ideas"), "{prompt}");
+
+    let seven = Saying::done(&answer_of(7));
+    let found = idea::suggest(idea::Suggest::Goals, &project, &[], "", &seven, folder).unwrap();
+    assert_eq!(found.len(), 7);
+}
+
+#[test]
+fn a_hint_reaches_the_agent() {
+    let project = ProjectSettings::default();
+    let said = Saying::done(&answer_of(2));
+    let folder = Path::new(".");
+    idea::suggest(idea::Suggest::Goals, &project, &[], "speed", &said, folder).unwrap();
+    let prompt = said.prompts.lock().unwrap()[0].clone();
+    assert!(prompt.contains("\"speed\""), "{prompt}");
+}
+
+#[test]
+fn an_answer_with_no_suggestion_in_it_is_an_error() {
+    let project = ProjectSettings::default();
+    let said = Saying::done("I found nothing to suggest.");
+    let error = idea::suggest(
+        idea::Suggest::Goals,
+        &project,
+        &[],
+        "",
+        &said,
+        Path::new("."),
+    )
+    .unwrap_err();
+    assert_eq!(error, "The suggestions could not be read.");
+}
+
+#[test]
+fn a_helper_that_is_stopped_returns_canceled() {
+    let project = ProjectSettings::default();
+    let stopped = Saying {
+        end: Outcome::Stopped,
+        said: None,
+        halted: true,
+        prompts: Mutex::default(),
+    };
+    let error = idea::suggest(
+        idea::Suggest::Goals,
+        &project,
+        &[],
+        "",
+        &stopped,
+        Path::new("."),
+    )
+    .unwrap_err();
+    assert_eq!(error, "Canceled");
+    // A time-out is not a cancel.
+    let late = Saying {
+        halted: false,
+        ..Saying {
+            end: Outcome::Stopped,
+            said: None,
+            halted: false,
+            prompts: Mutex::default(),
+        }
+    };
+    let error = idea::suggest(
+        idea::Suggest::Goals,
+        &project,
+        &[],
+        "",
+        &late,
+        Path::new("."),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("No suggestions came back"), "{error}");
+}
+
+#[test]
+fn a_second_ask_sends_what_was_shown_and_gets_none_of_it_again() {
+    let project = ProjectSettings::default();
+    let folder = Path::new(".");
+    let first = Saying::done(&answer_of(6));
+    let shown = idea::suggest(idea::Suggest::Goals, &project, &[], "", &first, folder).unwrap();
+    assert_eq!(shown.len(), 6);
+
+    // The agent repeats three of them and adds two.
+    let second = Saying::done(&format!(
+        "{}SUGGEST: Brand new KIND: Docs WHY: x SUGGEST: Another KIND: Safety WHY: y",
+        answer_of(3)
+    ));
+    let more = idea::suggest(idea::Suggest::Goals, &project, &shown, "", &second, folder).unwrap();
+    let texts: Vec<&str> = more.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(texts, vec!["Brand new", "Another"]);
+    let prompt = second.prompts.lock().unwrap()[0].clone();
+    assert!(
+        prompt.contains(
+            "- Suggestion 1
+"
+        ),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Kinds already shown, prefer the others:"),
+        "{prompt}"
+    );
 }

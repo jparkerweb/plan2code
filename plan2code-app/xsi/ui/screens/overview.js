@@ -77,7 +77,7 @@ async function runNow(app, name, yes) {
 
 function row(app, p) {
   const draft = app.draft(p.name);
-  const facts = [p.run != null && `Run ${p.run}`, p.step, p.place != null && `Number ${p.place} in line`, p.nextTurn && `Next turn: ${p.nextTurn}`].filter(Boolean);
+  const facts = [p.run != null && `Run ${p.run}`, p.summaryLine ?? p.step, p.place != null && `Number ${p.place} in line`, p.nextTurn && `Next turn: ${p.nextTurn}`].filter(Boolean);
   const takeBack = async () => {
     draft.runWords = null;
     await then(app, () => app.api.takeBack(p.name));
@@ -104,6 +104,7 @@ function row(app, p) {
       ),
     ),
     facts.length > 0 && h('p', { className: 'sm mut' }, facts.join(' · ')),
+    p.summaryLine && p.bar != null && h('div', { className: 'progress', id: `bar-${p.name}`, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(p.bar * 100), 'aria-label': p.summaryLine }, h('span', { style: `width:${p.bar * 100}%` })),
     p.why.length > 0 && h('ul', { className: 'why', 'aria-label': `Why ${p.name} waits` }, p.why.map((words) => h('li', {}, words))),
     p.skipped.map((words) => h('p', { className: 'sm mut' }, words)),
     p.agentLimit && h('p', { className: 'msg bad' }, p.agentLimit),

@@ -315,6 +315,26 @@ mod tests {
     }
 
     #[test]
+    fn the_finalize_task_asks_for_the_account_and_groups_and_names_no_agent() {
+        let task = crate::run::steps::finalize_task("share");
+        let lower = task.to_lowercase();
+        for name in AGENT_NAMES {
+            assert!(!lower.contains(name), "the finalize task names {name}");
+        }
+        for key in [
+            "\"different\"",
+            "\"whereToLook\"",
+            "\"groups\"",
+            "\"summary\"",
+            "\"versionPlaces\"",
+        ] {
+            assert!(task.contains(key), "the finalize task lacks {key}");
+        }
+        assert!(task.contains("at most 8 groups"));
+        assert!(!task.contains("{{") && !task.contains("}}"));
+    }
+
+    #[test]
     fn the_rules_are_written_to_the_run_folder() {
         let dir = std::env::temp_dir().join(format!("xsi rules {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

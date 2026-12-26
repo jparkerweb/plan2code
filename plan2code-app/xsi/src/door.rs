@@ -25,6 +25,8 @@ const MAX_HEAD: usize = 16 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest reason a `done` or `failed` keeps.
 const MAX_REASON: usize = 2000;
+/// A suggestion answer holds ten suggestions with a reason each.
+const MAX_SUGGEST_REASON: usize = 4000;
 /// The header that carries the key.
 pub const KEY_HEADER: &str = "x-xsi-key";
 
@@ -348,13 +350,18 @@ impl Shared {
             return (400, Value::Null);
         }
         if let (Call::Done | Call::Failed, Caller::Agent(run)) = (call, &caller) {
+            let most = if run.starts_with("suggest-") {
+                MAX_SUGGEST_REASON
+            } else {
+                MAX_REASON
+            };
             let reason: String = body
                 .get("reason")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .trim()
                 .chars()
-                .take(MAX_REASON)
+                .take(most)
                 .collect();
             let signal = if call == Call::Done {
                 Signal::Done(reason)
@@ -610,6 +617,26 @@ mod tests {
             200
         );
         assert_eq!(door.take_signal("2"), Some(Signal::Failed("no".into())));
+    }
+
+    #[test]
+    fn a_suggestion_answer_may_be_longer_than_any_other() {
+        let door = Door::start().unwrap();
+        let long = format!(r#"{{"reason":"{}"}}"#, "x".repeat(5000));
+        let suggest = door.open_run("suggest-abc");
+        assert_eq!(send(&door, "/done", Some(&suggest.agent), &long, "").0, 200);
+        let Some(Signal::Done(kept)) = door.take_signal("suggest-abc") else {
+            panic!("no signal");
+        };
+        assert_eq!(kept.len(), 4000);
+        for id in ["test-abc", "run-1"] {
+            let other = door.open_run(id);
+            assert_eq!(send(&door, "/done", Some(&other.agent), &long, "").0, 200);
+            let Some(Signal::Done(kept)) = door.take_signal(id) else {
+                panic!("no signal");
+            };
+            assert_eq!(kept.len(), 2000, "{id}");
+        }
     }
 
     #[test]

@@ -384,6 +384,7 @@ impl Scene {
                 built: true,
                 ..CheckResult::default()
             },
+            announce: None,
             options: BuildOptions {
                 limits: Some(Limits {
                     watch_every: Duration::from_millis(50),
@@ -907,6 +908,7 @@ fn drive<'a>(scene: &'a mut Scene, agent: Arc<Steps>) -> Drive<'a> {
         step_limit: Duration::from_secs(60),
         challenge_limit: Duration::from_secs(30),
         outside_seen: None,
+        announce: None,
     }
 }
 
@@ -1148,6 +1150,43 @@ fn good_summary() -> Value {
         "breaks": false,
         "versionPlaces": [{ "file": "docs/sharing.md", "place": "the first line", "what": "since version" }]
     })
+}
+
+#[test]
+fn the_summary_keeps_the_account_and_groups_and_an_old_one_still_finishes() {
+    let _one = serial();
+    let mut scene = Scene::new("finalize account", 2, true);
+    built(&mut scene);
+    let mut full = good_summary();
+    full["different"] = json!("Notes can be shared by a link.");
+    full["whereToLook"] = json!("Open a note and press Share.");
+    full["groups"] = json!([
+        { "name": "Sharing", "line": "Links open a note. Nothing else.", "files": ["docs/sharing.md", " "] },
+        { "name": "", "line": "No name.", "files": ["x.rs"] }
+    ]);
+    let steps = Steps::new(scene.ctx.tool.clone());
+    steps.on("finalize", finalize_act(full));
+    let summary = drive(&mut scene, Arc::clone(&steps))
+        .finalize()
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.different, "Notes can be shared by a link.");
+    assert_eq!(summary.where_to_look, "Open a note and press Share.");
+    assert_eq!(summary.groups.len(), 1);
+    assert_eq!(summary.groups[0].line, "Links open a note.");
+    assert_eq!(summary.groups[0].files, vec!["docs/sharing.md".to_string()]);
+    let kept = scene.record.summary.clone().unwrap();
+    assert_eq!(kept.groups, summary.groups);
+
+    let mut old = Scene::new("finalize old shape", 2, true);
+    built(&mut old);
+    let steps = Steps::new(old.ctx.tool.clone());
+    steps.on("finalize", finalize_act(good_summary()));
+    let summary = drive(&mut old, Arc::clone(&steps))
+        .finalize()
+        .unwrap()
+        .unwrap();
+    assert!(summary.different.is_empty() && summary.groups.is_empty());
 }
 
 #[test]

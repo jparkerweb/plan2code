@@ -780,6 +780,7 @@ Write {IDEA_MD}, the note Pathfinder starts from, with these parts in this order
 pub struct Suggestion {
     pub text: String,
     pub why: String,
+    pub kind: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -788,8 +789,39 @@ pub enum Suggest {
     Ideas,
 }
 
-/// The read-only agent's prompt for suggestions.
-pub fn suggest_prompt(what: Suggest, project: &ProjectSettings, done: &str) -> String {
+/// The kinds a suggestion is spread across.
+pub const KINDS: [&str; 8] = [
+    "Features", "Fixes", "Speed", "Tests", "Looks", "Docs", "Safety", "Cleanup",
+];
+/// How many suggestions one press asks for.
+pub const SUGGEST_COUNT: usize = 10;
+/// The longest hint kept, in characters. The window's box stops there too.
+pub const MAX_HINT: usize = 200;
+/// The longest kind label kept.
+const MAX_KIND: usize = 24;
+
+/// A hint as the prompt carries it: one line, no quotes or control characters
+/// that would end it early, and cut to its longest.
+fn clean_hint(hint: &str) -> String {
+    let plain: String = hint
+        .chars()
+        .map(|c| if c.is_control() || c == '"' { ' ' } else { c })
+        .collect();
+    let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = line.chars().take(MAX_HINT).collect();
+    cut.trim_end().to_string()
+}
+
+/// The read-only agent's prompt for suggestions. A `hint` is the theme every
+/// suggestion follows, in place of the spread across kinds; empty, the prompt
+/// says nothing of it.
+pub fn suggest_prompt(
+    what: Suggest,
+    project: &ProjectSettings,
+    shown: &[Suggestion],
+    hint: &str,
+    done: &str,
+) -> String {
     let (thing, about) = match what {
         Suggest::Goals => (
             "goals",
@@ -800,13 +832,58 @@ pub fn suggest_prompt(what: Suggest, project: &ProjectSettings, done: &str) -> S
             "An idea is one thing to build that serves one of the goals. Suggest ideas that someone would notice and whose result can be checked, none already listed, and none from GitHub issues or any other outside list.",
         ),
     };
+    let hint = clean_hint(hint);
+    let spread = if hint.is_empty() {
+        "spread across at least four of these kinds"
+    } else {
+        "each of one of these kinds"
+    };
     let mut out = format!(
-        "Read the project in this folder and suggest up to five {thing} for it, each with a reason. Only read: do not change any file.\n\n{about}\n\n"
+        "Read the project in this folder and suggest {SUGGEST_COUNT} {thing} for it, {spread}: {}. If none of the eight fits, name a kind of your own. Give each one a short sentence of reason. Only read: do not change any file.
+
+{about}
+
+",
+        KINDS.join(", ")
     );
+    if !hint.is_empty() {
+        out.push_str(&format!(
+            "The person gave this hint for what to suggest: \"{hint}\". Take it as the theme, read broadly, and make every suggestion fit it. It only steers what you suggest: everything else asked here still holds.\n\n"
+        ));
+    }
     list(&mut out, "The goals:", &project.goals);
     list(&mut out, "The ideas already listed:", &project.ideas);
+    if !shown.is_empty() {
+        let texts: Vec<String> = shown.iter().map(|s| s.text.clone()).collect();
+        list(
+            &mut out,
+            "Already suggested, do not suggest these again:",
+            &texts,
+        );
+        let mut kinds: Vec<String> = Vec::new();
+        for kind in shown
+            .iter()
+            .map(|s| s.kind.trim())
+            .filter(|k| !k.is_empty())
+        {
+            if !kinds.iter().any(|k| k.eq_ignore_ascii_case(kind)) {
+                kinds.push(kind.to_string());
+            }
+        }
+        if !kinds.is_empty() && hint.is_empty() {
+            out.push_str(&format!(
+                "Kinds already shown, prefer the others: {}
+
+",
+                kinds.join(", ")
+            ));
+        }
+    }
     out.push_str(&format!(
-        "Answer by running this command by itself, once, as the last thing you do, with your answer as its reason:\n{done}\nThe reason holds each suggestion as SUGGEST: <the {}> WHY: <the reason>, one after another. {}\n",
+        "Answer by running this command by itself, once, as the last thing you do, with your answer as its reason:
+{done}
+The reason holds each suggestion as SUGGEST: <the {}> KIND: <one of the eight, or a name of your own> WHY: <one short sentence>, one after another. {}
+",
         match what {
             Suggest::Goals => "goal",
             Suggest::Ideas => "idea",
@@ -816,19 +893,35 @@ pub fn suggest_prompt(what: Suggest, project: &ProjectSettings, done: &str) -> S
     out
 }
 
-/// The suggestions in an answer, at most five.
-pub fn parse_suggestions(text: &str) -> Option<Vec<Suggestion>> {
-    let parts = super::labeled_parts(text, &["suggest", "why"]);
-    if parts.is_empty() {
+/// The suggestions in an answer, at most ten: those with a kind first, in
+/// the order given, then those without. A repeat of one already shown, or of
+/// an earlier one in the answer, is dropped.
+pub fn parse_suggestions(text: &str, shown: &[Suggestion]) -> Option<Vec<Suggestion>> {
+    let parts = super::labeled_parts(text, &["suggest", "kind", "why"]);
+    if !parts.iter().any(|p| p.label == "suggest") {
         return None;
     }
     let mut found: Vec<Suggestion> = Vec::new();
     for part in parts {
         match part.label.as_str() {
-            "suggest" if !part.value.is_empty() => found.push(Suggestion {
-                text: part.value,
-                why: String::new(),
-            }),
+            "suggest" if !part.value.is_empty() => {
+                let repeat = shown
+                    .iter()
+                    .chain(found.iter())
+                    .any(|s| same_text(&s.text, &part.value));
+                if !repeat {
+                    found.push(Suggestion {
+                        text: part.value,
+                        ..Suggestion::default()
+                    });
+                }
+            }
+            "kind" => {
+                if let Some(last) = found.last_mut().filter(|l| l.kind.is_empty()) {
+                    last.kind = part.value.chars().take(MAX_KIND).collect::<String>();
+                    last.kind = last.kind.trim().to_string();
+                }
+            }
             "why" => {
                 if let Some(last) = found.last_mut().filter(|l| l.why.is_empty()) {
                     last.why = part.value;
@@ -837,8 +930,11 @@ pub fn parse_suggestions(text: &str) -> Option<Vec<Suggestion>> {
             _ => {}
         }
     }
-    found.truncate(5);
-    Some(found)
+    let (mut labeled, plain): (Vec<_>, Vec<_>) =
+        found.into_iter().partition(|s| !s.kind.is_empty());
+    labeled.extend(plain);
+    labeled.truncate(SUGGEST_COUNT);
+    Some(labeled)
 }
 
 /// Ask a read-only agent for suggestions. Nothing is saved: the person ticks
@@ -846,6 +942,8 @@ pub fn parse_suggestions(text: &str) -> Option<Vec<Suggestion>> {
 pub fn suggest(
     what: Suggest,
     project: &ProjectSettings,
+    shown: &[Suggestion],
+    hint: &str,
     agent: &dyn StepAgent,
     folder: &Path,
 ) -> Result<Vec<Suggestion>, String> {
@@ -856,7 +954,7 @@ pub fn suggest(
             Suggest::Goals => "suggest-goals".into(),
             Suggest::Ideas => "suggest-ideas".into(),
         },
-        prompt: suggest_prompt(what, project, &done),
+        prompt: suggest_prompt(what, project, shown, hint, &done),
         folder: folder.to_path_buf(),
         read_only: true,
         helper: true,
@@ -868,27 +966,12 @@ pub fn suggest(
         Outcome::Done => end
             .said
             .as_deref()
-            .and_then(parse_suggestions)
+            .and_then(|said| parse_suggestions(said, shown))
             .ok_or_else(|| "The suggestions could not be read.".to_string()),
         Outcome::Failed(why) => Err(why),
+        Outcome::Stopped if agent.halted() => Err("Canceled".to_string()),
         other => Err(format!("No suggestions came back: {other:?}")),
     }
-}
-
-pub fn suggest_goals(
-    project: &ProjectSettings,
-    agent: &dyn StepAgent,
-    folder: &Path,
-) -> Result<Vec<Suggestion>, String> {
-    suggest(Suggest::Goals, project, agent, folder)
-}
-
-pub fn suggest_ideas(
-    project: &ProjectSettings,
-    agent: &dyn StepAgent,
-    folder: &Path,
-) -> Result<Vec<Suggestion>, String> {
-    suggest(Suggest::Ideas, project, agent, folder)
 }
 
 /// Where the idea step writes, in the copy.
@@ -1185,18 +1268,140 @@ mod tests {
         assert!(!task.to_lowercase().contains("github issues are"));
     }
 
+    fn sg(text: &str, kind: &str) -> Suggestion {
+        Suggestion {
+            text: text.into(),
+            kind: kind.into(),
+            ..Suggestion::default()
+        }
+    }
+
     #[test]
     fn suggestions_are_read_from_the_answer() {
+        let mut answer = String::new();
+        for n in 1..=12 {
+            answer.push_str(&format!("SUGGEST: Idea {n} KIND: Tests WHY: reason {n} "));
+        }
+        let found = parse_suggestions(&answer, &[]).unwrap();
+        assert_eq!(found.len(), SUGGEST_COUNT);
+        assert_eq!(found[0].text, "Idea 1");
+        assert_eq!(found[0].kind, "Tests");
+        assert_eq!(found[0].why, "reason 1");
+
+        // A missing kind stays empty and sorts last, whatever its place.
         let found = parse_suggestions(
-            "SUGGEST: A WHY: x SUGGEST: WHY: y SUGGEST: B WHY: z SUGGEST: C SUGGEST: D SUGGEST: E SUGGEST: F",
+            "SUGGEST: A WHY: x SUGGEST: B KIND: Docs WHY: y SUGGEST: C KIND: Speed",
+            &[],
         )
         .unwrap();
-        assert_eq!(found.len(), 5);
-        assert_eq!(found[0].text, "A");
-        assert_eq!(found[0].why, "x");
-        assert_eq!(found[1].text, "B");
-        assert_eq!(found[1].why, "z");
-        assert_eq!(found[2].why, "");
-        assert!(parse_suggestions("nothing").is_none());
+        let order: Vec<(&str, &str)> = found
+            .iter()
+            .map(|s| (s.text.as_str(), s.kind.as_str()))
+            .collect();
+        assert_eq!(order, vec![("B", "Docs"), ("C", "Speed"), ("A", "")]);
+
+        // A repeat of what was shown, or of an earlier one, is dropped.
+        let found = parse_suggestions(
+            "SUGGEST: Old one. KIND: Fixes SUGGEST: New KIND: Fixes SUGGEST: new KIND: Looks",
+            &[sg("old one", "Fixes")],
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "New");
+
+        // A long kind is cut.
+        let long = "K".repeat(40);
+        let found = parse_suggestions(&format!("SUGGEST: A KIND: {long} WHY: x"), &[]).unwrap();
+        assert_eq!(found[0].kind.chars().count(), 24);
+
+        assert!(parse_suggestions("nothing", &[]).is_none());
+    }
+
+    #[test]
+    fn the_suggest_prompt_asks_for_ten_and_lists_what_was_shown() {
+        let project = ProjectSettings::default();
+        let first = suggest_prompt(Suggest::Goals, &project, &[], "", "DONE");
+        for part in [
+            "suggest 10 goals",
+            "at least four of these kinds",
+            "Features, Fixes, Speed, Tests, Looks, Docs, Safety, Cleanup",
+            "a kind of your own",
+            "KIND: <one of the eight, or a name of your own> WHY: <one short sentence>",
+            "Only read: do not change any file.",
+        ] {
+            assert!(
+                first.contains(part),
+                "the prompt lacks {part}:
+{first}"
+            );
+        }
+        assert!(!first.contains("Already suggested"));
+        assert!(!first.contains("Kinds already shown"));
+
+        let shown = [sg("Make setup quicker", "Speed"), sg("No kind here", "")];
+        let again = suggest_prompt(Suggest::Ideas, &project, &shown, "", "DONE");
+        assert!(again.contains(
+            "Already suggested, do not suggest these again:
+- Make setup quicker
+- No kind here"
+        ));
+        assert!(again.contains("Kinds already shown, prefer the others: Speed"));
+    }
+
+    #[test]
+    fn a_hint_steers_the_suggest_prompt_and_an_empty_one_changes_nothing() {
+        let project = ProjectSettings::default();
+        let shown = [sg("Make setup quicker", "Speed")];
+        for what in [Suggest::Goals, Suggest::Ideas] {
+            let plain = suggest_prompt(what, &project, &shown, "", "DONE");
+            assert!(!plain.contains("hint"), "{plain}");
+            assert_eq!(
+                plain,
+                suggest_prompt(what, &project, &shown, " \n ", "DONE")
+            );
+
+            let hinted = suggest_prompt(what, &project, &shown, "  screen\n readers ", "DONE");
+            assert!(
+                hinted.contains("this hint for what to suggest: \"screen readers\""),
+                "{hinted}"
+            );
+            // Quotes in a hint cannot end its quoted place early.
+            let quoted = suggest_prompt(what, &project, &shown, "\"dark\" mode", "DONE");
+            assert!(quoted.contains("suggest: \"dark mode\"."), "{quoted}");
+            // The spread across kinds would work against a narrow hint.
+            assert!(!hinted.contains("at least four of these kinds"));
+            assert!(!hinted.contains("prefer the others"));
+            assert!(hinted.contains("Features, Fixes, Speed"));
+            assert!(hinted.contains("- Make setup quicker"));
+        }
+        let long = suggest_prompt(Suggest::Goals, &project, &[], &"é".repeat(500), "DONE");
+        assert_eq!(long.matches('é').count(), MAX_HINT);
+    }
+
+    #[test]
+    fn the_suggest_prompt_names_no_agent() {
+        const AGENT_NAMES: [&str; 12] = [
+            "claude",
+            "codex",
+            "devin",
+            "copilot",
+            "opencode",
+            "gemini",
+            "cursor",
+            "opus",
+            "sonnet",
+            "haiku",
+            "gpt",
+            "anthropic",
+        ];
+        let project = ProjectSettings::default();
+        let shown = [sg("A", "Speed")];
+        for what in [Suggest::Goals, Suggest::Ideas] {
+            let text =
+                suggest_prompt(what, &project, &shown, "speed", "node tool done").to_lowercase();
+            for name in AGENT_NAMES {
+                assert!(!text.contains(name), "the prompt names {name}");
+            }
+        }
     }
 }

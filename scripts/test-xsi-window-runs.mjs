@@ -46,7 +46,7 @@ before(async () => {
     const file = served(name);
     const plain = name === "vendor/xterm.js" && !fs.existsSync(file);
     if (name.includes("..") || (!plain && !fs.existsSync(file))) return res.writeHead(404).end();
-    const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'";
+    const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
     res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "content-security-policy": policy });
     res.end(plain ? PLAIN_TERMINAL : fs.readFileSync(file));
   });
@@ -84,14 +84,30 @@ function standIn(setup) {
       challenge: group === "overruled" ? { strength: "strong", argument: "AGAINST it", better: "BETTER way", decision: "kept", reason: "REASON kept" } : null,
     })),
     notes: ["NOTE list not checked"], outside: ["OUTSIDE file.txt"], stillToAdd: ["STILL changelog"], footer: "FOOTER 12 min", otherRuns: [{ run: 12, idea: "Older idea" }],
+    account: { different: "DIFFERENT words", whereToLook: "WHERE words", missing: false },
+    groups: [{ name: "Errors", line: "Names the file in each message.", files: ["src/<img src=x>.js"] }], groupsBy: "run",
+    flag: { choices: 4, warnings: 1, unsure: 1, words: "4 choices to check, 1 warning, 1 thing the agent was not sure about" },
+    builtOn: null, tryCopy: null, waitingCount: 0, nextRun: null, infographic: false,
   };
-  const runView = {
-    project: "kiln", run: 15, idea: "Export themes", goal: "Sharing", usedSecs: 4500, limitSecs: 21600, tries: 2, waiting: null, waitingWords: null,
-    steps: [
-      { word: "plan", label: "Plan", state: "done", note: null, hasScreen: true },
-      { word: "build", label: "Build", state: "current", note: "2 of 4 phases built", hasScreen: true },
-      { word: "review", label: "Review", state: "todo", note: null, hasScreen: false },
-    ],
+  const judged = () => ({ ...judge, ...world.judgeMore });
+  const step = (word, label, state, more = {}) => ({ word, label, state, hasScreen: !["todo", "notReached"].includes(state), secs: 120, tries: 1, about: `About ${label}.`, numbered: true, why: null, ...more });
+  const base = { project: "kiln", run: 15, idea: "Export themes", goal: "Sharing", usedSecs: 4500, limitSecs: 21600, stepTotal: 8, phasesDone: 0, phaseTotal: 0, held: null, ended: null };
+  const early = [step("setup", "Setting up", "done", { secs: 50 }), step("idea", "Picking an idea", "done", { secs: 300 })];
+  const running = { ...base, stepNumber: 3, bar: 0.25, summaryLine: "Step 3 of 8 · Pathfinder", steps: [...early, step("pathfinder", "Pathfinder", "current", { secs: 401 }), step("plan", "Plan", "todo"), step("build", "Build", "todo")] };
+  const building = { ...base, stepNumber: 6, bar: 0.6875, phasesDone: 2, phaseTotal: 4, summaryLine: "Step 6 of 8 · Build, phase 3 of 4", steps: [...early, step("plan", "Plan", "done", { secs: 90 }), step("build", "Build", "current", { secs: 1102 }), step("checks", "Checks", "todo")] };
+  const second = { ...running, stepNumber: 4, summaryLine: "Step 4 of 8 · Plan, 2nd try", steps: [...early, step("pathfinder", "Pathfinder", "done"), step("plan", "Plan", "current", { tries: 2, secs: 129 }), step("build", "Build", "todo")] };
+  const paused = (held) => ({ ...building, held, steps: building.steps.map((s) => (s.state === "current" ? { ...s, state: "paused" } : s)) });
+  const ended = (words, button, quiet, kind, steps) => ({ ...building, bar: kind === "finished" ? 1 : 0.75, ended: { kind, words, button, quiet }, steps });
+  const views = {
+    running,
+    building,
+    second,
+    stopped: paused({ kind: "stopped", words: "You stopped this run during Build.", canDo: "answer" }),
+    later: paused({ kind: "stopped", words: "Stopped: it carries on when you ask.", canDo: "carryOn" }),
+    limit: paused({ kind: "limit", words: "Waiting: your agent reached its usage limit. It carries on at 4:00 PM.", canDo: null }),
+    finished: ended("Finished.", "judge", false, "finished", [...early, step("build", "Build", "done"), step("finalize", "Finalize", "done")]),
+    broke: ended("Broke partway: the checks still failed.", "why", false, "broke-partway", [...early, step("build", "Build", "done"), step("checks", "Checks", "broke", { why: "2 tests still failed.", tries: 3 }), step("finalize", "Finalize", "notReached")]),
+    quiet: ended("Found no idea worth doing.", null, true, "nothing-worth-doing", [early[0], step("idea", "Picking an idea", "notReached"), step("plan", "Plan", "notReached")]),
   };
   const log = {
     usual: "A run here usually takes 40 to 60 minutes.",
@@ -127,17 +143,30 @@ function standIn(setup) {
       Object.assign(world.overview.projects[0], { press: false, state: "On", place: null, why: [] });
       return true;
     },
-    run_view: () => (world.stopped ? { ...runView, waiting: "answer", waitingWords: "Stopped." } : runView),
+    run_view: () => (world.stopped ? views.stopped : views[world.moment ?? "building"]),
     screen: ({ from }) => {
       const bytes = from ? [] : [...new TextEncoder().encode("hello from the agent")];
       return { bytes, next: from + bytes.length, live: true };
     },
     stop_run: () => (world.stopped = true),
     answer_stop: () => null,
-    judge: () => (world.judged ? { ...judge, waiting: false, canReject: !world.inMain, status: "Approved." } : { ...judge, otherRuns: world.otherRuns ?? judge.otherRuns, outside: world.outside ?? judge.outside }),
+    carry_on: () => null,
+    judge: () => (world.ended ? { ...judged(), waiting: false, canReject: false, status: "Rejected.", tryCopy: null } : world.judged ? { ...judged(), waiting: false, canReject: !world.inMain, status: "Approved.", tryCopy: null } : { ...judged(), otherRuns: world.otherRuns ?? judge.otherRuns, outside: world.outside ?? judge.outside }),
+    try_run: () => {
+      const copy = { path: "C:/copies/kiln-run-14", head: "abc", state: world.trySetup ? "settingUp" : "ready", setupCommand: "npm ci", includes: [], started: "", secs: 72 };
+      world.judgeMore = { ...world.judgeMore, tryCopy: copy };
+      return copy;
+    },
+    cancel_try: () => (world.judgeMore = { ...world.judgeMore, tryCopy: null }).tryCopy,
+    open_try: () => null,
+    remove_try: () => (world.judgeMore = { ...world.judgeMore, tryCopy: null }).tryCopy,
     changes: () => {
       if (world.changesFail) throw world.changesFail;
       return [{ path: "src/<img src=x>.js", status: "modified", added: 1, removed: 1 }];
+    },
+    infographic: () => {
+      if (world.pictureFails) throw world.pictureFails;
+      return world.picture;
     },
     file_diff: () => "diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1 +1 @@\n-old line\n+new line\n",
     approval_plan: ({ runs }) => ({ runs, branch: "XSI-approved", needs: world.needsRun && !runs.includes(world.needsRun) ? [{ run: 14, needs: [world.needsRun] }] : [], mainNote: null }),
@@ -149,7 +178,10 @@ function standIn(setup) {
     },
     push_branch: () => "Everything up-to-date",
     newer_runs: () => [15, 16],
-    reject_run: () => null,
+    reject_run: () => {
+      if (world.rejectEnds) world.ended = true;
+      return null;
+    },
     answer_in_main: () => null,
     kept: () => kept.filter((r) => !world.gone?.includes(r.run)),
     delete_kept: ({ runs }) => (world.gone = runs),
@@ -263,33 +295,168 @@ test("Run now asks one question naming the reasons, and can be taken back", { sk
   await done(page, errors);
 });
 
-test("a run going shows its screen to read only, and Stop asks; closing means Not now", { skip }, async () => {
-  const { page, errors } = await open();
-  await page.evaluate(() => Object.assign(window.world.overview.projects[0], { state: "Running", run: 15 }));
+/** The Run going page for one moment of a run. */
+async function going(moment, more = {}) {
+  const opened = await open({ moment, ...more });
+  await opened.page.evaluate(() => Object.assign(window.world.overview.projects[0], { state: "Running", run: 15, summaryLine: "Step 6 of 8 · Build, phase 3 of 4", bar: 0.6875 }));
+  await changed(opened.page);
+  await opened.page.click("#watch-kiln");
+  await opened.page.locator("#run-screen #used").waitFor();
+  return opened;
+}
+const text = (page, selector) => page.evaluate((s) => document.querySelector(s)?.textContent.replace(/\s+/g, " ").trim(), selector);
+
+test("a run going shows the summary line, the bar, the fold and the large entry", { skip }, async () => {
+  const { page, errors } = await going("running");
+  assert.equal(await text(page, "#summary-line"), "Step 3 of 8 · Pathfinder");
+  assert.equal(await text(page, "#used"), "1 h 15 min used of 6 h");
+  assert.equal(await page.getAttribute("#run-bar", "aria-valuenow"), "25");
+  assert.match(await text(page, "#finished > summary"), /2 steps finished/);
+  assert.equal(await page.evaluate(() => document.getElementById("finished").open), false, "closed while the run goes");
+  assert.equal(await page.locator("#now .spin").count(), 1);
+  assert.equal(await page.getAttribute("#now", "aria-current"), "step");
+  assert.match(await text(page, "#now"), /Pathfinder.*6 min 41 s.*About Pathfinder\./);
+  assert.match(await text(page, "#to-come"), /Still to come.*Plan.*About Plan\..*Build/);
+  assert.equal(await page.locator("#to-come button").count(), 0, "no Show screen for a step to come");
+  assert.equal(await page.locator("#tries").count(), 0);
+  assert.doesNotMatch(await text(page, "#run-screen"), /\btr(y|ies)\b/i, "nothing about tries with one try");
+  await done(page, errors);
+});
+
+test("the going step's timer counts up in the page without a redraw", { skip }, async () => {
+  const { page, errors } = await going("running");
+  assert.equal(await text(page, "#now-time"), "6 min 41 s");
+  const reads = () => page.evaluate(() => window.world.calls.filter(([c]) => c === "run_view").length);
+  const before = await reads();
+  await page.waitForFunction(() => document.getElementById("now-time").textContent !== "6 min 41 s", null, { timeout: 4000 });
+  assert.equal(await reads(), before);
+  await done(page, errors);
+});
+
+test("Build mid-phase lists its phases", { skip }, async () => {
+  const { page, errors } = await going("building");
+  assert.equal(await text(page, "#summary-line"), "Step 6 of 8 · Build, phase 3 of 4");
+  assert.equal(await page.getAttribute("#run-bar", "aria-valuenow"), "69");
+  const phases = await page.locator("#phases li").evaluateAll((li) => li.map((e) => [e.textContent.trim(), !!e.querySelector(".mark.done"), !!e.querySelector(".spin")]));
+  assert.deepEqual(phases, [["Phase 1", true, false], ["Phase 2", true, false], ["Phase 3", false, true], ["Phase 4", false, false]]);
+  await done(page, errors);
+});
+
+test("a second try shows its count and plain line, and one try shows none", { skip }, async () => {
+  const { page, errors } = await going("second");
+  assert.match(await text(page, "#tries"), /^Try 2 A try is one go at a step\./);
+  assert.equal(await text(page, "#summary-line"), "Step 4 of 8 · Plan, 2nd try");
+  await done(page, errors);
+});
+
+test("a run you stopped asks its three answers, or offers Carry on", { skip }, async () => {
+  const { page, errors } = await going("stopped");
+  assert.equal(await page.getAttribute("#held", "role"), "status");
+  assert.match(await text(page, "#held"), /You stopped this run during Build\./);
+  assert.equal(await page.locator("#held .answers button").count(), 3);
+  assert.equal(await page.locator("#now .spin").count(), 0);
+  assert.equal(await page.locator("#now > p .mark.paused").count(), 1);
+  assert.equal(await page.locator("#now-time.counting").count(), 0, "no running timer");
+  assert.equal(await page.locator("#stop-run").count(), 0);
+  assert.equal(await text(page, "#used"), "1 h 15 min used of 6 h");
+  assert.equal(await page.locator("#run-bar").count(), 1);
+  await page.click("#held #answer-wrong-idea");
+  assert.deepEqual(await calls(page, "answer_stop"), [{ name: "kiln", answer: "wrong-idea" }]);
+  await done(page, errors);
+  const later = await going("later");
+  assert.match(await text(later.page, "#held"), /carries on when you ask/);
+  assert.equal(await later.page.locator("#held .answers").count(), 0);
+  await later.page.click("#carry-on");
+  assert.equal((await calls(later.page, "carry_on")).length, 1);
+  await done(later.page, later.errors);
+});
+
+test("a usage limit says when it carries on by itself, with no button", { skip }, async () => {
+  const { page, errors } = await going("limit");
+  assert.match(await text(page, "#held"), /usage limit.*4:00 PM/);
+  assert.equal(await page.locator("#held button").count(), 0);
+  assert.equal(await page.locator("#stop-run").count(), 1, "the run can still be stopped");
+  await done(page, errors);
+});
+
+test("a run ready to judge has a green banner and Judge it opens the judging page", { skip }, async () => {
+  const { page, errors } = await going("finished");
+  assert.match(await page.getAttribute("#ended", "class"), /banner good/);
+  assert.equal(await page.evaluate(() => document.getElementById("finished").open), true, "the fold is open");
+  await page.click("#finished > summary");
   await changed(page);
-  await page.click("#watch-kiln");
-  await page.getByText("2 of 4 phases built").waitFor();
-  await page.getByText("1 h 15 min used of 6 h 0 min. Tries of this step: 2.").waitFor();
+  assert.equal(await page.evaluate(() => document.getElementById("finished").open), false, "a fold the person closed stays closed after a reload");
+  await page.click("#finished > summary");
+  assert.equal(await page.locator("#stop-run").count(), 0);
+  assert.equal(await page.locator("#now").count(), 0);
+  assert.equal(await page.locator("#ended button").count(), 1);
+  await page.click("#judge-it");
+  await page.locator("#judge-screen").waitFor();
+  assert.deepEqual((await calls(page, "judge")).map((c) => c.run), [15]);
+  await done(page, errors);
+});
+
+test("a run that did not work out shows the cross, its line and what was not reached", { skip }, async () => {
+  const { page, errors } = await going("broke");
+  assert.match(await page.getAttribute("#ended", "class"), /banner bad/);
+  assert.match(await text(page, "#broke"), /Checks.*2 tests still failed\./);
+  assert.equal(await page.locator("#broke .mark.broke").count(), 1);
+  assert.equal(await page.locator("#broke #screen-checks").count(), 1);
+  assert.match(await text(page, "#not-reached"), /Finalize.*not reached/);
+  assert.equal(await page.locator("#not-reached button").count(), 0);
+  await page.click("#see-why");
+  await page.locator("#log-screen").waitFor();
+  await done(page, errors);
+});
+
+test("a quiet ending has no warning color and no button", { skip }, async () => {
+  const { page, errors } = await going("quiet");
+  assert.match(await page.getAttribute("#ended", "class"), /\bquiet\b/);
+  assert.doesNotMatch(await page.getAttribute("#ended", "class"), /bad|good/);
+  assert.equal(await page.locator("#ended button").count(), 0);
+  assert.equal(await page.locator("#stop-run").count(), 0);
+  await done(page, errors);
+});
+
+test("Show screen opens in a dialog, read only, closes three ways, and survives a reload", { skip }, async () => {
+  const { page, errors } = await going("building");
+  assert.equal(await page.locator("#screen-checks").count(), 0, "a step that has not started has no button");
   await page.click("#screen-build");
-  await page.waitForFunction(() => document.querySelector(".term")?.textContent.replace(/\s/g, " ").includes("hello from the agent"));
+  await page.locator("#dialog[open].wide").waitFor();
+  assert.equal(await page.locator("#viewer").count(), 0, "no card on the page");
+  await page.waitForFunction(() => document.querySelector("#dialog .term")?.textContent.replace(/\s/g, " ").includes("hello from the agent"));
+  assert.match(await text(page, "#dialog-title"), /The agent’s screen: Build/);
   const before = await page.evaluate(() => window.world.calls.filter(([c]) => c !== "screen").length);
-  await page.click(".term");
+  await page.click("#dialog .term");
   await page.keyboard.type("rm -rf");
   await changed(page);
-  assert.equal(await page.locator(".term").count(), 1, "the screen stays across a reload");
-  await page.focus(".term");
+  assert.equal(await page.locator("#dialog .term").count(), 1, "the screen stays across a reload");
+  assert.match(await page.evaluate(() => document.querySelector("#dialog .term").textContent.replace(/\s/g, " ")), /hello from the agent/);
+  await page.focus("#dialog .term");
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => !!document.activeElement.closest(".term")), false, "Tab leaves it");
   const sent = await page.evaluate((n) => window.world.calls.filter(([c]) => c !== "screen").slice(n).map(([c]) => c), before);
   assert.deepEqual(sent.filter((c) => !["state", "overview", "run_view"].includes(c)), []);
 
-  // A second step's screen takes the first one's place.
+  await page.click("#dialog-close");
+  await page.locator("#dialog[open]").waitFor({ state: "detached" });
+  await page.waitForFunction(() => !document.querySelector(".term"));
+  await page.click("#finished > summary");
   await page.click("#screen-plan");
-  await page.waitForFunction(() => {
-    const term = document.querySelector(".term");
-    return term?.getAttribute("aria-label").includes("Plan") && term.textContent.includes("hello");
-  });
+  await page.waitForFunction(() => document.querySelector("#dialog .term")?.getAttribute("aria-label").includes("Plan"));
+  await page.keyboard.press("Escape");
+  await page.locator("#dialog[open]").waitFor({ state: "detached" });
+  await page.click("#screen-build");
+  await page.locator("#dialog[open].wide").waitFor();
+  await page.waitForFunction(() => document.getElementById("dialog").getAnimations().every((a) => a.playState !== "running"));
+  await page.mouse.click(3, 3);
+  await page.locator("#dialog[open]").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => window.world.calls.filter(([c]) => c === "answer_stop").length), 0, "closing it sends nothing to the run");
+  await done(page, errors);
+});
 
+test("Stop asks, and closing the question means Not now", { skip }, async () => {
+  const { page, errors } = await going("building");
   await page.click("#stop-run");
   assert.equal(await page.textContent("#dialog #answer-not-now"), "Not now (also if you close this)");
   await page.keyboard.press("Escape");
@@ -298,15 +465,42 @@ test("a run going shows its screen to read only, and Stop asks; closing means No
   await done(page, errors);
 });
 
-test("the judging page shows doubts first, files last, and Approve stays in view", { skip }, async () => {
+test("the Overview row shows the summary line and bar, and a run going is re-read every 5 seconds", { skip }, async () => {
+  const { page, errors } = await open({ moment: "building" });
+  await page.evaluate(() => Object.assign(window.world.overview.projects[0], { state: "Running", run: 15, step: "Build", summaryLine: "Step 6 of 8 · Build, phase 3 of 4", bar: 0.6875 }));
+  await changed(page);
+  assert.match(await text(page, "#row-kiln"), /Run 15 · Step 6 of 8 · Build, phase 3 of 4/);
+  assert.equal(await page.getAttribute("#bar-kiln", "aria-valuenow"), "69");
+  await page.evaluate(() => Object.assign(window.world.overview.projects[0], { summaryLine: null }));
+  await changed(page);
+  assert.equal(await page.locator("#bar-kiln").count(), 0, "a row without one is unchanged");
+  await page.evaluate(() => Object.assign(window.world.overview.projects[0], { summaryLine: "Step 7 of 8 · Checks", bar: 0.75 }));
+  await changed(page);
+
+  const count = (command) => page.evaluate((c) => window.world.calls.filter(([name]) => name === c).length, command);
+  const first = await count("overview");
+  await page.waitForFunction((n) => window.world.calls.filter(([c]) => c === "overview").length > n, first, { timeout: 8000 });
+  await page.click("#watch-kiln");
+  await page.locator("#run-screen #used").waitFor();
+  const seen = await count("run_view");
+  await page.waitForFunction((n) => window.world.calls.filter(([c]) => c === "run_view").length > n, seen, { timeout: 8000 });
+  await page.click("#nav-steps");
+  await page.waitForTimeout(300);
+  const after = await count("overview");
+  await page.waitForTimeout(5600);
+  assert.equal(await count("overview"), after, "it stops when the page is left");
+  await done(page, errors);
+});
+
+test("the judging page reads account, files, then Check this, and Approve stays in view", { skip }, async () => {
   const { page, errors } = await judging();
-  const text = await page.evaluate(() => document.getElementById("judge-screen").textContent);
-  const order = ["Errors now name the <b>file</b>.", "Clearer errors", "changed since it was built", "DROPPED line", "WARNING left", "UNSURE line", "Q overruled", "AGAINST it", "Q notChallenged", "Q marked", "Q choice", "Q routine", "NOTE list", "Was that you?", "OUTSIDE file.txt", "STILL changelog", "Changed files (1)", "FOOTER 12 min"];
+  const text = await page.evaluate(() => document.getElementById("reading").textContent);
+  const order = ["Name the failed file", "changed since it was built", "DIFFERENT words", "WHERE words", "Goal: Clearer errors", "Changed files, by area", "Names the file in each message.", "Check this", "DROPPED line", "WARNING left", "UNSURE line", "Q overruled", "AGAINST it", "Q notChallenged", "Q marked", "Q choice", "Q routine", "NOTE list", "Was that you?", "OUTSIDE file.txt", "STILL changelog", "FOOTER 12 min"];
   const at = order.map((words) => text.indexOf(words));
   assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), JSON.stringify(at));
   assert.equal(await page.isVisible("text=Q routine"), false, "routine choices are folded");
+  assert.equal(await page.locator("#rail #approve").count(), 1);
 
-  await page.click("#files-14 > summary");
   await page.click("#file-14-0 > summary");
   await page.getByText("new line").waitFor();
   await changed(page);
@@ -319,6 +513,228 @@ test("the judging page shows doubts first, files last, and Approve stays in view
       assert.ok(box.y > 0 && box.y + box.height <= 700, `${id} in view at ${to}: ${box.y}`);
     }
   }
+  await done(page, errors);
+});
+
+const NO_DOUBTS = { flag: null, choices: [], warnings: [], dropped: [], unsure: [] };
+const COPY = { path: "C:/copies/kiln-run-14", head: "abc", setupCommand: "npm ci", includes: [], started: "", secs: 72 };
+
+test("no doubts: the account and goal, Nothing in the rail, no Check this card", { skip }, async () => {
+  const { page, errors } = await judging({ judgeMore: NO_DOUBTS });
+  const reading = await text(page, "#reading");
+  for (const words of ["What is different", "DIFFERENT words", "Where to look", "WHERE words", "Goal: Clearer errors"]) assert.ok(reading.includes(words), words);
+  assert.match(await text(page, "#rail-flag"), /Nothing/);
+  assert.equal(await page.locator("#check-this").count(), 0);
+  assert.equal(await page.locator("#to-check-this").count(), 0);
+  await done(page, errors);
+});
+
+test("choices and warnings: the flag lands on Check this and its heading has focus", { skip }, async () => {
+  const { page, errors } = await judging();
+  assert.match(await text(page, "#to-check-this"), /4 choices to check, 1 warning/);
+  await page.click("#to-check-this");
+  await page.waitForFunction(() => document.activeElement?.id === "check-this-title");
+  const box = await page.locator("#check-this-title").boundingBox();
+  assert.ok(box.y >= 0 && box.y < 700, `in view: ${box.y}`);
+  assert.equal(await page.isVisible("text=Q routine"), false, "routine choices stay folded");
+  await done(page, errors);
+});
+
+test("no plain account shows the agent's summary and says so", { skip }, async () => {
+  const { page, errors } = await judging({ judgeMore: { account: { different: "", whereToLook: "", missing: true }, summary: "Errors now name the <b>file</b>." } });
+  assert.match(await text(page, "#account-missing"), /wrote no plain account/);
+  assert.ok((await text(page, "#what")).includes("Errors now name the <b>file</b>."));
+  assert.equal(await page.locator("#different, #where").count(), 0);
+  assert.equal(await page.locator("#main b").count(), 0);
+  await done(page, errors);
+});
+
+test("no file groups: XSI's split says so, and Other files is drawn like a group", { skip }, async () => {
+  const path = "src/<img src=x>.js";
+  const { page, errors } = await judging({ judgeMore: { groupsBy: "xsi", groups: [{ name: "Code", line: "", files: [path] }] } });
+  assert.match(await text(page, "#groups-by-xsi"), /did not group its files/);
+  assert.match(await text(page, "#groups"), /Code/);
+  await page.evaluate((p) => { window.world.judgeMore = { groupsBy: "run", groups: [{ name: "Errors", line: "L", files: [p] }, { name: "Other files", line: "Not placed.", files: ["README.md"] }] }; }, path);
+  await changed(page);
+  await page.waitForFunction(() => document.getElementById("groups-by-xsi") === null);
+  assert.match(await text(page, "#groups"), /Other files/);
+  await done(page, errors);
+});
+
+const PICTURE = (outside) => `<!doctype html><html><head><style>h1 { color: rgb(1, 2, 3); }</style></head><body><h1 id="told">The idea, told</h1><svg viewBox="0 0 9 9"><circle r="4"/></svg>
+<script>document.getElementById("told").textContent = "SCRIPT RAN";</script><img src="x" onerror="document.getElementById('told').textContent = 'HANDLER RAN'"><img src="${outside}/a.png"><style>body { background: url(${outside}/b.png); }</style></body></html>`;
+
+test("the infographic opens over the whole window, locked, and closes with Close or Esc", { skip }, async () => {
+  const reached = [];
+  const outside = http.createServer((req, res) => {
+    reached.push(req.url);
+    res.end();
+  });
+  await new Promise((up) => outside.listen(0, "127.0.0.1", up));
+  const { page, errors } = await judging({ judgeMore: { infographic: true }, picture: PICTURE(`http://127.0.0.1:${outside.address().port}`) });
+  const [idea, button] = await Promise.all([page.locator("#idea").boundingBox(), page.locator("#see-infographic").boundingBox()]);
+  assert.ok(button.y >= idea.y + idea.height, "the button is under the idea");
+  assert.equal((await calls(page, "infographic")).length, 0, "read only when it is opened");
+
+  await page.click("#see-infographic");
+  const told = page.frameLocator("#infographic iframe").locator("#told");
+  await told.waitFor();
+  assert.equal(await told.textContent(), "The idea, told", "nothing in it runs");
+  assert.equal(await told.evaluate((e) => getComputedStyle(e).color), "rgb(1, 2, 3)", "its own styles count");
+  assert.deepEqual(await calls(page, "infographic"), [{ name: "kiln", run: 14 }]);
+  const box = await page.locator("#dialog").boundingBox();
+  assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 1280, 700]);
+  const frame = await page.locator("#infographic iframe").boundingBox();
+  assert.ok(frame.width >= 1270 && frame.height >= 600, JSON.stringify(frame));
+
+  // Reading the run again leaves it up.
+  await changed(page);
+  await told.waitFor();
+  await page.click("#dialog-close");
+  await page.waitForFunction(() => !document.getElementById("dialog").open && document.activeElement?.id === "see-infographic");
+
+  // Esc closes it, also once the picture itself was clicked.
+  for (const inside of [false, true]) {
+    await page.click("#see-infographic");
+    await told.waitFor();
+    if (inside) await told.click();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("dialog").open);
+  }
+  // The next question is its usual size again.
+  await page.click("#reject");
+  await page.locator("#reject-cancel").waitFor();
+  assert.ok((await page.locator("#dialog").boundingBox()).width < 600);
+  await page.click("#reject-cancel");
+  outside.close();
+  assert.deepEqual(reached, [], "nothing is loaded from outside");
+  await done(page, errors);
+});
+
+test("no infographic means no button, and one that cannot be read says so", { skip }, async () => {
+  const none = await judging();
+  assert.equal(await none.page.locator("#see-infographic").count(), 0);
+  await done(none.page, none.errors);
+
+  const { page, errors } = await judging({ judgeMore: { infographic: true }, pictureFails: "The infographic of run 14 could not be read." });
+  await page.click("#see-infographic");
+  await page.locator("#alerts p").waitFor();
+  assert.match(await page.textContent("#alerts"), /could not be read/);
+  assert.equal(await page.evaluate(() => document.getElementById("dialog").open), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a file's diff is read only when its fold is first opened", { skip }, async () => {
+  const { page, errors } = await judging();
+  assert.deepEqual(await calls(page, "file_diff"), []);
+  await page.click("#file-14-0 > summary");
+  await page.getByText("new line").waitFor();
+  await page.click("#file-14-0 > summary");
+  await page.click("#file-14-0 > summary");
+  await changed(page);
+  await page.getByText("new line").waitFor();
+  assert.equal((await calls(page, "file_diff")).length, 1);
+  await done(page, errors);
+});
+
+test("the rail stays in view at 1280 and sits above the reading at 700", { skip }, async () => {
+  const { page, errors } = await judging({ judgeMore: { notes: Array.from({ length: 40 }, (_, i) => `NOTE ${i}`) } });
+  await page.evaluate(() => (document.getElementById("main").scrollTop = 100000));
+  assert.ok(await page.evaluate(() => document.getElementById("main").scrollTop > 0), "the reading scrolled");
+  const rail = await page.locator("#rail").boundingBox();
+  assert.ok(rail.y >= 0 && rail.y + rail.height <= 700, `rail in view: ${rail.y}`);
+  await page.setViewportSize({ width: 700, height: 700 });
+  await page.evaluate(() => (document.getElementById("main").scrollTop = 0));
+  const [narrow, reading] = [await page.locator("#rail").boundingBox(), await page.locator("#reading").boundingBox()];
+  assert.ok(narrow.y + narrow.height <= reading.y + 1, `${narrow.y} above ${reading.y}`);
+  await done(page, errors);
+});
+
+test("Try it makes the copy, and its path, Copy path, Open folder and Remove copy work", { skip }, async () => {
+  const { page, errors } = await judging();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => (window.copied = t) }, configurable: true }));
+  await page.click("#try-it");
+  await page.locator("#try-path").waitFor();
+  assert.deepEqual(await calls(page, "try_run"), [{ name: "kiln", run: 14 }]);
+  assert.equal(await text(page, "#try-path"), "C:/copies/kiln-run-14");
+  assert.match(await text(page, "#never-kept"), /never kept/);
+  await page.click("#copy-path");
+  await page.getByText("Copied", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.copied), "C:/copies/kiln-run-14");
+  await page.click("#open-folder");
+  await page.waitForFunction(() => window.world.calls.some(([c]) => c === "open_try"));
+  await page.click("#remove-copy");
+  await page.locator("#try-it").waitFor();
+  assert.equal((await calls(page, "remove_try")).length, 1);
+  await done(page, errors);
+});
+
+test("a copy being set up shows the time passed and Cancel; the other states say what happened", { skip }, async () => {
+  const { page, errors } = await judging({ judgeMore: { tryCopy: { ...COPY, state: "settingUp" } } });
+  assert.equal(await text(page, "#try-time"), "1 min 12 s");
+  await page.waitForFunction(() => document.getElementById("try-time").textContent !== "1 min 12 s", null, { timeout: 4000 });
+  await page.click("#cancel-try");
+  await page.locator("#try-it").waitFor();
+  assert.equal((await calls(page, "cancel_try")).length, 1);
+  const show = async (state) => {
+    await page.evaluate(([c, s]) => { window.world.judgeMore = { tryCopy: { ...c, state: s } }; }, [COPY, state]);
+    await changed(page);
+  };
+  await show("setupFailed");
+  await page.locator("#setup-command").waitFor();
+  assert.equal(await text(page, "#setup-command"), "npm ci");
+  assert.equal(await page.locator("#copy-path").count(), 1);
+  await show("cannotRemove");
+  await page.locator("#cannot-remove").waitFor();
+  assert.equal(await text(page, "#remove-copy"), "Try again");
+  await done(page, errors);
+});
+
+test("a run stacked on earlier runs says so, and more runs waiting link to the next", { skip }, async () => {
+  const words = "Built on runs 12 and 13, which also wait. Try it includes them.";
+  const { page, errors } = await judging({ judgeMore: { builtOn: { runs: [12, 13], words }, waitingCount: 2, nextRun: 15 } });
+  assert.equal(await text(page, "#built-on"), words);
+  assert.equal(await text(page, "#more-wait"), "2 more runs wait");
+  await page.evaluate(() => { window.world.judgeMore.waitingCount = 1; });
+  await changed(page);
+  await page.waitForFunction(() => document.getElementById("more-wait")?.textContent === "1 more run waits");
+  await page.click("#more-wait");
+  await page.waitForFunction(() => document.getElementById("page-title").textContent === "Run 15 of kiln");
+  await done(page, errors);
+});
+
+test("after Reject the tab moves to the next run that waits, or shows nothing waits", { skip }, async () => {
+  const { page, errors } = await judging({ rejectEnds: true, judgeMore: { waitingCount: 1, nextRun: 15 } });
+  await page.click("#reject");
+  await page.click("#reject-not-now");
+  await page.waitForFunction(() => document.getElementById("page-title").textContent === "Run 15 of kiln");
+  await done(page, errors);
+  const none = await judging({ rejectEnds: true });
+  await none.page.click("#reject");
+  await none.page.click("#reject-not-now");
+  await none.page.waitForFunction(() => document.getElementById("status")?.textContent === "Rejected.");
+  assert.equal(await none.page.locator("#approve").count(), 0);
+  assert.equal(await none.page.locator("#back-to-project").count(), 1);
+  assert.match(await text(none.page, "#rail-decide"), /Decided/);
+  await done(none.page, none.errors);
+});
+
+test("an approved run shows the green banner, Decided and the copy-removed line", { skip }, async () => {
+  const { page, errors } = await judging({ judgeMore: { tryCopy: { ...COPY, state: "ready" } } });
+  await page.click("#approve");
+  await page.waitForFunction(() => document.getElementById("approve-go")?.disabled === false);
+  await page.click("#approve-go");
+  await page.getByText("Approved on the branch XSI-approved").waitFor();
+  await page.click("#approve-close");
+  await page.locator("#approved-banner").waitFor();
+  assert.match(await text(page, "#approved-banner"), /XSI-approved/);
+  assert.equal(await text(page, "#reject"), "Reject after all");
+  assert.match(await text(page, "#rail-decide"), /Decided/);
+  assert.match(await text(page, "#copy-removed"), /removed/);
+  assert.equal(await page.locator("#approve, #try-it").count(), 0);
+  await page.click("#show-approved");
+  await page.getByText("Approved on the branch XSI-approved").waitFor();
   await done(page, errors);
 });
 
@@ -680,3 +1096,54 @@ for (const mode of ["light", "dark"]) {
     await done(page, errors);
   });
 }
+
+test("the one dialog closes on a click outside only when asked, and Esc closes both", { skip }, async () => {
+  const { page, errors } = await open();
+  const ask = (options) =>
+    page.evaluate(async (opts) => {
+      const { app } = await import("/app.js");
+      window.dismissed ??= 0;
+      app.ask(
+        () => [document.createTextNode("A question")],
+        () => void (window.dismissed += 1),
+        opts,
+      );
+    }, options);
+  const clickOutside = async () => {
+    const box = await page.locator("#dialog").boundingBox();
+    await page.mouse.click(box.x - 10, box.y - 10);
+  };
+  const inside = async () => {
+    const box = await page.locator("#dialog").boundingBox();
+    await page.mouse.click(box.x + 4, box.y + 4);
+  };
+
+  await ask({ closeOutside: true, wide: true });
+  await page.locator("#dialog[open].wide").waitFor();
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+  await inside();
+  assert.equal(await page.locator("#dialog[open]").count(), 1, "a click on its own padding keeps it open");
+  await clickOutside();
+  await page.waitForFunction(() => window.dismissed === 1);
+  assert.equal(await page.evaluate(() => window.dismissed), 1, "dismiss ran once");
+  assert.equal(await page.evaluate(() => document.getElementById("dialog").classList.contains("wide")), false, "wide went with it");
+
+  await ask({});
+  await page.locator("#dialog[open]").waitFor();
+  assert.equal(await page.evaluate(() => document.getElementById("dialog").classList.contains("wide")), false);
+  await clickOutside();
+  assert.equal(await page.locator("#dialog[open]").count(), 1, "without closeOutside the click does nothing");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.dismissed === 2);
+
+  await ask({ closeOutside: true, wide: true });
+  await page.locator("#dialog[open].wide").waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.dismissed === 3);
+  assert.equal(await page.evaluate(() => window.dismissed), 3, "Esc ran dismiss for both");
+
+  await ask({ wide: true });
+  await page.evaluate(async () => (await import("/app.js")).app.close());
+  assert.equal(await page.evaluate(() => document.getElementById("dialog").classList.contains("wide")), false, "app.close() drops wide");
+  await done(page, errors);
+});

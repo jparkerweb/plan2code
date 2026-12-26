@@ -21,6 +21,30 @@ use crate::usage::{self, Usage};
 
 pub use super::ending::EndKind;
 
+/// The steps every run has, counted in the progress bar.
+pub const STEP_TOTAL: u32 = 8;
+/// Those steps, in order. `marks` and `cut` happen only sometimes and are never
+/// counted.
+pub const NUMBERED: [&str; 8] = [
+    "setup",
+    "idea",
+    "pathfinder",
+    "plan",
+    "document",
+    "build",
+    "checks",
+    "finalize",
+];
+
+/// The place of a step among [`NUMBERED`], 1 to 8; `None` for `marks`, `cut`
+/// and anything else.
+pub fn step_number(word: &str) -> Option<u32> {
+    NUMBERED
+        .iter()
+        .position(|w| *w == word)
+        .map(|i| i as u32 + 1)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ending {
@@ -89,6 +113,15 @@ pub struct BuildRecord {
     pub final_commit: Option<String>,
 }
 
+/// Changed files of one area, with one plain line on what changed there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FileGroup {
+    pub name: String,
+    pub line: String,
+    pub files: Vec<String>,
+}
+
 /// The agent's own words on the run, from `specs/_xsi/summary.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -100,6 +133,12 @@ pub struct RunSummary {
     /// Whether something breaks for existing users, and how.
     pub breaks: bool,
     pub breaks_how: String,
+    /// What is different for someone using the project now.
+    pub different: String,
+    /// Where a person should look first to judge the change.
+    pub where_to_look: String,
+    /// The changed files, grouped by area.
+    pub groups: Vec<FileGroup>,
 }
 
 /// A usage window as it was read after a step.
@@ -221,6 +260,9 @@ pub struct RunRecord {
     pub build: BuildRecord,
     /// The agent's own summary of the run, from Finalize (Task 8.8).
     pub summary: Option<RunSummary>,
+    /// How drawing the run's infographic went, once it was tried.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub infographic: Option<super::infographic::Drawing>,
     /// Why this computer's main was used, when it was: the run's note.
     pub main_note: Option<String>,
     /// The commit of main the run started from.
@@ -256,6 +298,9 @@ pub struct RunRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_left: Option<EndKind>,
     pub ending: Option<Ending>,
+    /// The highest value the progress bar has shown, 0 to 1, so it never moves
+    /// backward when a phase is added.
+    pub bar_high: f64,
     /// The rest of the file, the branch builder's `stack` among it.
     #[serde(flatten)]
     pub rest: Map<String, Value>,
@@ -367,6 +412,50 @@ impl RunRecord {
         self.tries.get(step.word()).copied().unwrap_or(0)
     }
 
+    /// Seconds `step` has taken so far, over all its tries: a try still open
+    /// counts up to `now`, and time spent waiting is left out. Never below 0.
+    pub fn step_secs(&self, step: Step, now: DateTime<Utc>) -> f64 {
+        self.steps
+            .iter()
+            .filter(|t| t.step == Some(step))
+            .filter_map(|t| {
+                let started = t.started?;
+                let ended = t.ended.unwrap_or(now);
+                let secs = (ended - started).num_milliseconds() as f64 / 1000.0;
+                Some((secs - t.waiting_secs).max(0.0))
+            })
+            .sum::<f64>()
+            .max(0.0)
+    }
+
+    /// The progress bar's value while `current` is the step going, 0 to 1: the
+    /// finished numbered steps over 8, plus, in Build, the phases built of
+    /// one step's share. Marks and Cut hold the bar's place.
+    pub fn bar_value(&self, current: &str, phase_total: usize) -> f64 {
+        let share = 1.0 / STEP_TOTAL as f64;
+        let setup_done = self.step.is_some() || !self.done.is_empty();
+        let finished = NUMBERED
+            .iter()
+            .filter(|word| match **word {
+                "setup" => setup_done,
+                word => self.done.iter().any(|s| s.word() == word),
+            })
+            .count();
+        let mut value = finished as f64 * share;
+        if current == "build" && phase_total > 0 && !self.done.contains(&Step::Build) {
+            let built = self.build.phases.len().min(phase_total);
+            value += built as f64 / phase_total as f64 * share;
+        }
+        value.clamp(0.0, 1.0)
+    }
+
+    /// Keep the larger of the highest value shown and `value`, and return it.
+    /// Not saved.
+    pub fn raise_bar(&mut self, value: f64) -> f64 {
+        self.bar_high = self.bar_high.max(value.clamp(0.0, 1.0));
+        self.bar_high
+    }
+
     /// Mark `step` as going: one more try, its start time. Saved.
     pub fn begin(&mut self, home: &Path, step: Step, now: DateTime<Utc>) -> Result<u32, String> {
         let tries = self.tries.entry(step.word().to_string()).or_insert(0);
@@ -380,6 +469,8 @@ impl RunRecord {
             outcome: String::new(),
             ..StepTry::default()
         });
+        let total = self.build.planned.len().max(self.build.phases.len());
+        self.raise_bar(self.bar_value(step.word(), total));
         self.save(home)?;
         Ok(tries)
     }
@@ -480,6 +571,20 @@ mod tests {
     }
 
     #[test]
+    fn a_summary_with_the_four_old_keys_reads_with_the_new_parts_empty() {
+        let old =
+            r#"{"summary":"It did a thing.","changelog":["One."],"breaks":false,"breaksHow":""}"#;
+        let read: RunSummary = serde_json::from_str(old).unwrap();
+        assert_eq!(read.summary, "It did a thing.");
+        assert!(read.different.is_empty() && read.where_to_look.is_empty());
+        assert!(read.groups.is_empty());
+        let new = r#"{"summary":"S.","whereToLook":"Open it.","groups":[{"name":"Code","line":"Changed.","files":["a.rs"]}]}"#;
+        let read: RunSummary = serde_json::from_str(new).unwrap();
+        assert_eq!(read.where_to_look, "Open it.");
+        assert_eq!(read.groups[0].files, vec!["a.rs".to_string()]);
+    }
+
+    #[test]
     fn numbers_count_up_and_are_never_used_twice() {
         let home = home("numbers");
         assert_eq!(next_number(&home, "p").unwrap(), 1);
@@ -567,5 +672,103 @@ mod tests {
         std::fs::write(copy.join("specs/_xsi/needs-version.json"), "not json").unwrap();
         assert!(read_needs_version(&copy).is_empty());
         let _ = std::fs::remove_dir_all(&copy);
+    }
+
+    #[test]
+    fn step_time_adds_its_tries_and_leaves_out_waiting() {
+        let at = |secs: i64| DateTime::<Utc>::from_timestamp(1_800_000_000 + secs, 0).unwrap();
+        let try_of = |step, from, to: Option<i64>, waiting| StepTry {
+            step: Some(step),
+            started: Some(at(from)),
+            ended: to.map(at),
+            waiting_secs: waiting,
+            ..StepTry::default()
+        };
+        let record = RunRecord {
+            steps: vec![
+                try_of(Step::Plan, 0, Some(100), 0.0),
+                try_of(Step::Idea, 100, Some(160), 20.0),
+                try_of(Step::Plan, 200, None, 0.0),
+            ],
+            ..RunRecord::default()
+        };
+        // 100 seconds closed, plus the open try up to now.
+        assert_eq!(record.step_secs(Step::Plan, at(250)), 150.0);
+        // Waiting time is left out.
+        assert_eq!(record.step_secs(Step::Idea, at(250)), 40.0);
+        assert_eq!(record.step_secs(Step::Build, at(250)), 0.0);
+        // Waiting longer than the try never goes below 0.
+        let long_wait = RunRecord {
+            steps: vec![try_of(Step::Idea, 0, Some(10), 50.0)],
+            ..RunRecord::default()
+        };
+        assert_eq!(long_wait.step_secs(Step::Idea, at(20)), 0.0);
+    }
+
+    #[test]
+    fn the_bar_counts_steps_then_phases_and_never_moves_backward() {
+        assert_eq!(STEP_TOTAL as usize, NUMBERED.len());
+        assert_eq!(step_number("setup"), Some(1));
+        assert_eq!(step_number("finalize"), Some(8));
+        assert_eq!(step_number("marks"), None);
+        assert_eq!(step_number("cut"), None);
+        assert_eq!(step_number("repair"), None);
+
+        // Before anything began, nothing is finished.
+        let mut record = RunRecord::default();
+        assert_eq!(record.bar_value("setup", 0), 0.0);
+        // Steps only before a plan exists: setup and idea done, Pathfinder going.
+        record.step = Some(Step::Pathfinder);
+        record.done = vec![Step::Idea];
+        assert_eq!(record.bar_value("pathfinder", 0), 2.0 / 8.0);
+
+        // Build with 2 of 4 phases built.
+        record.done = vec![Step::Idea, Step::Pathfinder, Step::Plan, Step::Document];
+        record.step = Some(Step::Build);
+        record.build.phases = vec![BuiltPhase::default(), BuiltPhase::default()];
+        let mid = record.bar_value("build", 4);
+        assert_eq!(mid, 5.0 / 8.0 + 0.5 / 8.0);
+        assert_eq!(record.raise_bar(mid), mid);
+
+        // A phase added (2 of 5) computes lower; the raised bar keeps its place.
+        let lower = record.bar_value("build", 5);
+        assert!(lower < mid);
+        assert_eq!(record.raise_bar(lower), mid);
+        assert_eq!(record.bar_high, mid);
+
+        // Marks and Cut hold the bar at the finished steps alone.
+        let mut planning = RunRecord {
+            step: Some(Step::Marks),
+            done: vec![Step::Idea, Step::Pathfinder, Step::Plan],
+            ..RunRecord::default()
+        };
+        assert_eq!(planning.bar_value("marks", 0), 4.0 / 8.0);
+        planning.step = Some(Step::Cut);
+        planning.done.push(Step::Marks);
+        assert_eq!(planning.bar_value("cut", 3), 4.0 / 8.0);
+
+        // Every step done fills it.
+        let all = RunRecord {
+            step: Some(Step::Finalize),
+            done: vec![
+                Step::Idea,
+                Step::Pathfinder,
+                Step::Plan,
+                Step::Document,
+                Step::Build,
+                Step::Checks,
+                Step::Finalize,
+            ],
+            ..RunRecord::default()
+        };
+        assert_eq!(all.bar_value("finalize", 4), 1.0);
+    }
+
+    #[test]
+    fn an_old_record_without_the_bar_still_reads() {
+        let old: RunRecord = serde_json::from_str(r#"{"number":3,"project":"p"}"#).unwrap();
+        assert_eq!(old.bar_high, 0.0);
+        let text = serde_json::to_string(&RunRecord::default()).unwrap();
+        assert!(text.contains("\"barHigh\""), "{text}");
     }
 }

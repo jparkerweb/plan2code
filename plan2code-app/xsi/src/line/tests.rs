@@ -541,6 +541,34 @@ fn run_now_is_refused_during_a_run_with_its_step_and_start() {
 }
 
 #[test]
+fn set_step_writes_only_on_a_change() {
+    let rig = Rig::new("set-step", &["a"]);
+    rig.press("a", false);
+    rig.next();
+    rig.book.set_step("a", 4, "plan").unwrap();
+    let file = line_file(&rig.home);
+    // A marker after the file's text shows whether it is written again.
+    let marked = format!(
+        "{}
+
+
+",
+        std::fs::read_to_string(&file).unwrap()
+    );
+    std::fs::write(&file, &marked).unwrap();
+    rig.book.set_step("a", 4, "plan").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), marked);
+    // A different step is written.
+    rig.book.set_step("a", 4, "document").unwrap();
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains("\"document\"") && written != marked,
+        "{written}"
+    );
+    assert_eq!(rig.book.state().running[0].step, "document");
+}
+
+#[test]
 fn every_reason_has_plain_words() {
     let now = local(18, 9, 0);
     let at = local(19, 10, 0).with_timezone(&Utc);

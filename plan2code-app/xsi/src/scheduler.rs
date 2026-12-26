@@ -39,6 +39,7 @@ use crate::rebuild::{self, keep_commits, Builder};
 use crate::repair::{RepairAgent, RunnerAgent, StopsAtLimit, REPAIR_LIMIT};
 use crate::run::answers::Desk;
 use crate::run::ending::{self, EndKind, EndPlace, StopAnswer};
+use crate::run::infographic::Drawing;
 use crate::run::loop_host::{BuildOptions, BuildResult, BuildRun};
 use crate::run::prompts::{fill_rules, resolve_models, write_rules, Models};
 use crate::run::record::{Ending, RetryNote, RunRecord};
@@ -46,7 +47,7 @@ use crate::run::retry::{
     next_try, put_aside, Next, Tried, WorkClock, AFTER_LIMIT_MINUTES, LIMIT_CHECK_HOURS,
     MOST_WAITING_HOURS,
 };
-use crate::run::steps::{Drive, Failure, Reached, RunnerSteps, StepAgent, STEP_LIMIT};
+use crate::run::steps::{Announce, Drive, Failure, Reached, RunnerSteps, StepAgent, STEP_LIMIT};
 use crate::run::{Skills, Step};
 use crate::settings::{
     load_app, load_projects, project_name, save_project, ProjectSettings, Strengths,
@@ -341,6 +342,10 @@ pub struct RunJob {
     pub shared: Arc<Shared>,
     pub project: String,
     pub halt: Arc<Halt>,
+    /// Wakes the scheduler's look.
+    pub poke: Sender<()>,
+    /// Counts each step or built phase announced, for the window.
+    pub moved: Arc<AtomicU64>,
 }
 
 /// The work clock while a run's steps go: it looks every tick and saves, and
@@ -431,6 +436,21 @@ fn door_id(project: &str, number: u32) -> String {
 }
 
 impl RunJob {
+    /// What the step driver and the build tell when a step begins or a phase
+    /// is built: the line's step is written, the count of moves goes up and
+    /// the scheduler looks.
+    fn announcer(&self, number: u32) -> Announce {
+        let line = Arc::clone(&self.shared.line);
+        let project = self.project.clone();
+        let moved = Arc::clone(&self.moved);
+        let poke = self.poke.clone();
+        Arc::new(move |word: &str| {
+            let _ = line.set_step(&project, number, word);
+            moved.fetch_add(1, Ordering::SeqCst);
+            let _ = poke.send(());
+        })
+    }
+
     fn now(&self) -> DateTime<Utc> {
         self.shared.clock.now().with_timezone(&Utc)
     }
@@ -879,6 +899,7 @@ impl RunJob {
             );
             let mut options = self.shared.build.clone();
             options.halt = Some(self.halt.flag());
+            let announce = self.announcer(going.record.number);
             let result = {
                 let mut run = BuildRun {
                     home,
@@ -890,6 +911,7 @@ impl RunJob {
                     quick_check: quick_check.to_string(),
                     main_checks: going.on_main.clone(),
                     options,
+                    announce: Some(announce),
                 };
                 self.shared.agents.build(&mut run, from)
             };
@@ -979,6 +1001,30 @@ impl RunJob {
                 break;
             }
         }
+        // The run is safe on its branch: the picture of its idea comes last.
+        if going.record.infographic.is_none() {
+            let drawn = {
+                let mut drive = self.drive(going, step_agent, models, &id);
+                let drawn = drive.draw_infographic();
+                let seen = drive.outside_seen.take();
+                going.outside_seen = seen;
+                drawn
+            };
+            let why = match self.halt.why() {
+                // Out of time, a run whose work is done is still finished.
+                Some(HaltWhy::TimeUp) => drawn
+                    .is_err()
+                    .then(|| "the run's time limit ran out.".to_string()),
+                // It is drawn when the run carries on.
+                Some(_) if drawn.is_err() => return self.halted(going),
+                _ => drawn.err(),
+            };
+            going.record.infographic = Some(Drawing {
+                drawn: why.is_none(),
+                why: why.unwrap_or_default(),
+            });
+            going.record.save(&self.shared.home)?;
+        }
         if let Some(outcome) = self.got_out(going)? {
             return Ok(outcome);
         }
@@ -992,6 +1038,7 @@ impl RunJob {
         models: &'a Models,
         id: &str,
     ) -> Drive<'a> {
+        let announce = self.announcer(going.record.number);
         Drive {
             home: &self.shared.home,
             record: &mut going.record,
@@ -1003,6 +1050,7 @@ impl RunJob {
             step_limit: self.shared.timing.step_limit,
             challenge_limit: self.shared.timing.challenge_limit,
             outside_seen: going.outside_seen.take(),
+            announce: Some(announce),
         }
     }
 
@@ -1217,6 +1265,9 @@ pub struct Scheduler {
     threads: Mutex<BTreeMap<String, Thread>>,
     poke: Sender<()>,
     poked: Mutex<Receiver<()>>,
+    /// Steps and built phases the runs announced, counted: the window is told
+    /// when it moves.
+    moved: Arc<AtomicU64>,
     /// Projects whose copy the window is using (a test, a try, suggestions):
     /// no run starts in them meanwhile.
     busy: Mutex<BTreeSet<String>>,
@@ -1291,6 +1342,7 @@ impl Scheduler {
             threads: Mutex::new(BTreeMap::new()),
             poke,
             poked: Mutex::new(poked),
+            moved: Arc::default(),
             busy: Mutex::new(BTreeSet::new()),
             window_work: Mutex::default(),
             draining: AtomicBool::new(false),
@@ -1562,6 +1614,11 @@ impl Scheduler {
     }
 
     /// Something happened: look again now.
+    /// How many steps and built phases the runs have announced so far.
+    pub fn moved(&self) -> u64 {
+        self.moved.load(Ordering::SeqCst)
+    }
+
     pub fn poke(&self) {
         let _ = self.poke.send(());
     }
@@ -1651,6 +1708,8 @@ impl Scheduler {
             shared: Arc::clone(&self.shared),
             project: project.to_string(),
             halt: Arc::clone(&halt),
+            poke: self.poke.clone(),
+            moved: Arc::clone(&self.moved),
         };
         let poke = self.poke.clone();
         let handle = thread::spawn(move || {

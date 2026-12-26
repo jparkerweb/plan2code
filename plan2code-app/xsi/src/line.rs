@@ -1026,8 +1026,19 @@ impl LineBook {
         })
     }
 
+    /// Write the running step of `project`. Nothing is written when the
+    /// running entry already holds that run and step.
     pub fn set_step(&self, project: &str, run: u32, step: &str) -> Result<(), StoreError> {
-        self.change(|state| {
+        let mut held = self.held();
+        let unchanged = held
+            .state
+            .running
+            .iter()
+            .any(|r| r.project == project && r.run == Some(run) && r.step == step);
+        if unchanged {
+            return Ok(());
+        }
+        self.change_held(&mut held, |state| {
             if let Some(running) = state.running.iter_mut().find(|r| r.project == project) {
                 running.run = Some(run);
                 running.step = step.to_string();

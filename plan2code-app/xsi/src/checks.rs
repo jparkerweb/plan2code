@@ -520,7 +520,7 @@ impl Drop for Scratch {
 /// Remove the short-lived worktree at `path` and git's record of it, and
 /// nothing else: never a `git worktree prune`, which would also drop the
 /// person's own worktrees whose folders are away (an unplugged drive).
-fn remove_worktree(folder: &Path, path: &Path) {
+pub(crate) fn remove_worktree(folder: &Path, path: &Path) {
     // The folder first: `git worktree remove` before Git for Windows 2.54
     // deletes through a junction in it (a linked package), this never does.
     let _ = std::fs::remove_dir_all(path);

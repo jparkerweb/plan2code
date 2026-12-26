@@ -6,8 +6,10 @@
 use std::path::Path;
 
 use crate::project_copy::{holds_files, remove_copy_saving_as, CopyOf};
-use crate::settings::{app_file, load_app, load_projects};
+use crate::rebuild::runs_folder;
+use crate::settings::{app_file, load_app, load_projects, ProjectSettings};
 use crate::store::check_not_lost;
+use crate::try_copy;
 
 /// Remove every project's copy, one line per project and action through
 /// `say`. True when every copy went; a project folder that is gone is
@@ -81,6 +83,10 @@ pub fn remove_copies(home: &Path, mut say: impl FnMut(&str)) -> bool {
             ));
             continue;
         }
+        // Its try copies first: worktrees of the same repository.
+        if !remove_try_copies(home, name, project, &mut say) {
+            all_went = false;
+        }
         let had_copy = copy.path().exists();
         match remove_copy_saving_as(&copy, &label) {
             Ok(removed) => {
@@ -98,6 +104,40 @@ pub fn remove_copies(home: &Path, mut say: impl FnMut(&str)) -> bool {
             }
             Err(why) => {
                 say(&format!("{name}: the copy was not removed: {why}"));
+                all_went = false;
+            }
+        }
+    }
+    all_went
+}
+
+/// Remove every try copy of the project, a line each. True when all went.
+fn remove_try_copies(
+    home: &Path,
+    name: &str,
+    project: &ProjectSettings,
+    say: &mut impl FnMut(&str),
+) -> bool {
+    let mut all_went = true;
+    let runs = std::fs::read_dir(runs_folder(home, name));
+    for entry in runs.into_iter().flatten().flatten() {
+        let Ok(run) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        if !try_copy::try_file(home, name, run).exists() {
+            continue;
+        }
+        match try_copy::remove(home, name, project, run) {
+            Ok(None) => say(&format!("{name}: removed the try copy of run {run}.")),
+            Ok(Some(record)) => {
+                say(&format!(
+                    "{name}: {}",
+                    try_copy::cannot_remove_words(run, &record)
+                ));
+                all_went = false;
+            }
+            Err(why) => {
+                say(&format!("{name}: {why}"));
                 all_went = false;
             }
         }

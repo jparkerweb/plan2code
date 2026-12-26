@@ -137,8 +137,24 @@ A new project is off until you turn it on. Every change on these pages is saved 
 - **Your ideas** (optional) are single things to build. An idea is used up once a run builds it.
   Without ideas, the agent finds its own from your goals.
 
-**Suggest goals** and **Suggest ideas** ask the agent to read the project. Tick the ones you want,
-then press **Add ticked goals** or **Add ticked ideas**.
+**Suggest goals** and **Suggest ideas** ask the agent to read the project for ten, spread across
+at least four different kinds of change (**Features**, **Fixes**, **Speed**, **Tests**, **Looks**,
+**Docs**, **Safety** and **Cleanup**, or a kind the agent names). Each suggestion has a label for its
+kind and one short reason. While the agent reads, the tray shows the time passed and a
+**Cancel** button; Cancel puts back what was on screen. Tick the ones you want, then press **Add
+ticked goals** or **Add ticked ideas**.
+
+To steer the suggestions, type a **hint** in the box beside the button: a word or a short phrase,
+such as "accessibility" or "easier for newcomers". The agent takes it as the theme for all ten, so
+they are no longer spread across different kinds. The box is optional, each column has its own, and it
+is also there beside **Suggest more** and **Try again**, so you can change direction between rounds.
+The hint stays until you clear it or close XSI, and is never saved with the project.
+
+**Suggest more** adds ten that repeat nothing you were shown before, and what you ticked stays
+ticked. When fewer than ten come back, a line says how many (for example "7 suggestions came back,
+not 10"); with nothing new it says "Nothing new came back." With nothing at all, the tray says "No
+suggestions came back. What you wrote is saved." and offers **Try again**. Closing the tray saves
+nothing and forgets what was shown.
 
 Each run compares your ideas with the agent's own, three to five in all, and builds one. Yours go
 first when two are close. If none is good enough, the run stops.
@@ -177,9 +193,26 @@ The **Overview** page lists **What needs you** and one row per project, with **R
 switch and, during a run, **See the run**. **Run now** puts a run in line without waiting for the
 schedule; **Take it back** removes it if it has not started.
 
-The run page shows the steps: Picking an idea, Pathfinder, Plan, Document, Build, Checks, Finalize
-(with **Checking the choices** and **Cutting the plan** when they happen), the time used and the tries
-of the current step. **Show the agent's screen** lets you watch; you cannot type into it.
+The **Run going** tab is made for checking in now and then. From the top:
+
+- **The summary line and the bar:** for example "Step 6 of 8 · Build, phase 3 of 4", with a thin bar
+  under it. The bar never moves backward, also when a phase is added.
+- **Finished steps** are folded into one line ("4 steps finished", with the time they took). Open it
+  to see each step and its time.
+- **The step going on** is the large entry, with the time it has taken so far and, in Build, its
+  phases. A second go at a step shows **Try 2** and a plain line saying that an earlier try did not
+  finish, so the step started again. The step is written down the moment it changes, so the tab never
+  shows a step that is already over.
+- **Still to come** lists the steps not reached yet.
+- **Show screen** opens the agent's screen in a window over the page. It is read only: you cannot type
+  into it. Close it with its button, a click outside it or Esc.
+
+A run that is held back shows a banner: a run you stopped (with the three answers below, or with
+**Carry on** once you chose **Carry on later**), or an agent at its usage limit, which says when the
+run carries on by itself and has no button. A run that ended shows a
+banner too: **Judge it** when it is ready for you, or the reason when it did not work out, with what
+was not reached. A quiet ending (nothing worth doing) has no warning color. The tab keeps the last
+ended run on screen until the next run starts. The Overview row shows the same summary line and bar.
 
 **Stop** stops the run and asks what to do:
 
@@ -193,22 +226,68 @@ Changes you make to a project during a run count from the next run. Schedule cha
 ## Judge a run
 
 A finished run waits for you. Open it with **Judge it** on the Overview, or **Judge run N** at the top
-of the project. The page puts the doubts first. Read from the top:
+of the project.
 
-1. **What changed:** the idea, the agent's summary, the goal it serves and how the run ended.
-2. A notice **This run changed since it was built**, if XSI had to move or repair it.
-3. **Dropped by a repair**, **Warnings left over** and **Not sure about**, when there are any.
-4. **Check this:** the choices the agent made for you. Each shows the question, what was **Chosen**,
-   why, and often the argument **Against it** from a second, read-only agent. The labels:
+The page is a reading column on the left and **Your judgment** beside it (above it on a narrow
+window). In the reading column:
+
+1. The idea, with **See the infographic** under it (below), and a notice **This run changed since it
+   was built**, if XSI had to move or repair it.
+2. **What changed:** a plain account in two parts, **What is different** and **Where to look**, and
+   the goal the idea serves. When the agent wrote no plain account, the page shows the agent's own
+   summary and says so.
+3. **Changed files, by area:** the files in groups, each with one plain line. Open a file to read its
+   diff, which XSI loads when you first open the file. When the agent did not group its files, they
+   are split by kind and the page says so.
+4. **Check this:** first **Dropped by a repair**, **Warnings left over** and **Not sure about**, when
+   there are any, then the choices the agent made for you. Each shows the question, what was
+   **Chosen**, why, and often the argument **Against it** from a second, read-only agent. The labels:
    **Overruled** (the agent kept its pick against a strong argument), **Not challenged**, **Marked**
    (it changes what people see, is hard to undo, or was a guess), and **Choice**. Obvious ones are
    folded under **Routine choices**.
 5. **Notes**, including **Something changed in your own folder. Was that you?** XSI lists such
    changes and never undoes them. If it was not you, look into it before you approve anything.
 6. **Approve will still add:** the version and changelog, which are not in the run yet.
-7. **Changed files:** open each file to read its diff.
 
-To try the change yourself, approve it and check out the new branch. Nothing is merged by approving.
+**Your judgment** has three steps:
+
+1. **Anything flagged?** A button that takes you to **Check this**, or "Nothing. No choice stands out
+   and no warning is left."
+2. **See it for yourself:** **Try it** (below).
+3. **Decide:** **Approve** and **Reject**. When more runs wait, a link such as "2 more runs wait" opens
+   the next one. After you approve or reject, the tab moves to the next run that waits.
+
+### See the infographic
+
+As the last thing a run does, after its last commit, the agent draws one illustrated page that shows
+what the idea was: one big picture with very few words. It picks what suits the idea, such as a scene,
+a before and after, or a journey, so every one looks different. **See the infographic** opens it over
+the whole window. **Close** or Esc brings you back.
+
+- It is drawn in a folder of its own, from the run's summary and plan, with the strength you set for
+  Finalize. It never touches your project, and its usage counts with Finalize.
+- XSI checks the page before it keeps it: no scripts, no links, nothing loaded from the internet, at
+  most 512 KB. The agent gets one chance to put a page right. XSI shows it in a locked frame.
+- A drawing that fails, takes over 15 minutes or meets a usage limit does not hold up the run. The run
+  finishes without the button, and **Notes** says why. Runs that finished before XSI drew
+  infographics have no button.
+
+### Try it
+
+**Try it** makes a throwaway copy of the project as this run built it, sets it up with the project's
+setup command and opens the folder. While it sets up, the tab shows the time passed and a **Cancel**
+button. Then it shows the path with **Copy path**, **Open folder** and **Remove copy**. When the setup
+did not finish, the folder is still open and the page says to run the setup there yourself to see why.
+
+- If earlier runs also wait, the run is built on them, and the page says so ("Built on runs 12 and 13,
+  which also wait. Try it includes them."). The copy includes them.
+- **Changes you make in the copy are never kept.** It is not your project, and it is not a branch.
+  XSI does not start the project for you: you start it yourself, in that folder.
+- The copy is removed when you approve or reject the run, or when you press **Remove copy**. A folder
+  that is in use cannot be removed: the page says so, and you can try again. Copies left over from an
+  earlier session are removed when XSI starts.
+
+Nothing is merged by approving.
 
 ### Approve
 
@@ -321,10 +400,12 @@ XSI's program, settings, logs and runs are under `~/.plan2code/xsi/` (on Windows
 | `app.json` | XSI's own settings |
 | `line.json` | Turns waiting, pauses, agent limits |
 | `copies/<project>/` | XSI's copy of each project (you can [move these](#moving-the-copies)) |
+| `copies/.try/<project>-run-<number>/` | The throwaway copy that **Try it** makes, until the run is judged |
 | `projects/<project>/project.json` | That project's settings |
 | `projects/<project>/log.json` | Its log |
 | `projects/<project>/leftovers.json` | Ideas kept for later, and ideas that ended |
 | `projects/<project>/runs/<number>/` | Each run: record, answers, saved specs, agent screens |
+| `projects/<project>/runs/<number>/try.json` | Where its try copy stands, while one exists |
 | `update.log` | What the last update from the window said |
 
 Outside that folder, your system keeps the start-at-sign-in entry and the window's web data, and the

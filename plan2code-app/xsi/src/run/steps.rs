@@ -28,7 +28,9 @@ use super::answers::{
 };
 use super::idea::{self, check_idea, idea_task, load_leftovers, save_leftovers, Picked};
 use super::prompts::{fill_rules, first_prompt, strength_of, write_rules, FirstPrompt, Models};
-use super::record::{read_needs_version, EndKind, Ending, NeedsVersion, RunRecord, RunSummary};
+use super::record::{
+    read_needs_version, EndKind, Ending, FileGroup, NeedsVersion, RunRecord, RunSummary,
+};
 use super::retry::{Tried, QUICK_EXIT_SECS};
 use super::{Skills, Step, XSI_SPEC_DIR};
 use crate::agent_entry::Unattended;
@@ -55,6 +57,8 @@ pub const SUMMARY_JSON: &str = "specs/_xsi/summary.json";
 /// The most sentences the summary and each changelog bullet may hold.
 pub const SUMMARY_SENTENCES: usize = 3;
 pub const CHANGELOG_BULLETS: usize = 3;
+/// The most file groups the summary may hold.
+pub const SUMMARY_GROUPS: usize = 8;
 
 /* ------------------------------------------------------- the agent seam */
 
@@ -683,6 +687,10 @@ pub enum Reached {
     Failed(Failure),
 }
 
+/// Told a step's word the moment it begins (and the build's each time a phase
+/// is built), so the line and the window follow at once.
+pub type Announce = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Everything one run needs to go from goals to documented phases.
 pub struct Drive<'a> {
     pub home: &'a Path,
@@ -699,10 +707,13 @@ pub struct Drive<'a> {
     /// The person's folder as the last step left it. Noted at the first step
     /// when not given; the caller keeps it for the steps after.
     pub outside_seen: Option<outside::Snapshot>,
+    /// Told the step's word the moment a step begins, so the line and the
+    /// window follow at once.
+    pub announce: Option<Announce>,
 }
 
 /// Why a step did not finish, in words for the run.
-fn outcome_words(outcome: &Outcome) -> String {
+pub(super) fn outcome_words(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Done => "done".into(),
         Outcome::Failed(why) => format!("the agent gave up: {why}"),
@@ -726,6 +737,13 @@ impl From<String> for StepError {
 }
 
 impl Drive<'_> {
+    /// Tell the caller `step` began.
+    fn tell_step(&self, step: Step) {
+        if let Some(announce) = &self.announce {
+            announce(step.word());
+        }
+    }
+
     fn run_dir(&self) -> PathBuf {
         self.record.dir(self.home)
     }
@@ -944,6 +962,7 @@ impl Drive<'_> {
             return Err(halted);
         }
         let tries = self.record.begin(self.home, step, Utc::now())?;
+        self.tell_step(step);
         self.step_begun(step, tries, task, check)
     }
 
@@ -1530,6 +1549,9 @@ pub struct SummaryFile {
     pub breaks: bool,
     pub breaks_how: String,
     pub version_places: Vec<NeedsVersion>,
+    pub different: String,
+    pub where_to_look: String,
+    pub groups: Vec<FileGroup>,
 }
 
 /// The summary file, or what is wrong with it.
@@ -1563,11 +1585,37 @@ pub fn read_summary(copy: &Path) -> Result<SummaryFile, String> {
     if file.breaks && file.breaks_how.trim().is_empty() {
         problems.push("it says something breaks but not what".to_string());
     }
+    for (key, text) in [
+        ("different", &file.different),
+        ("whereToLook", &file.where_to_look),
+    ] {
+        let count = sentences(text).len();
+        if count > SUMMARY_SENTENCES {
+            problems.push(format!(
+                "its {key} has {count} sentences, at most {SUMMARY_SENTENCES} are wanted"
+            ));
+        }
+    }
+    if file.groups.len() > SUMMARY_GROUPS {
+        problems.push(format!(
+            "it has {} file groups, at most {SUMMARY_GROUPS} are wanted",
+            file.groups.len()
+        ));
+    }
     if problems.is_empty() {
         Ok(file)
     } else {
         Err(format!("In {SUMMARY_JSON}, {}.", problems.join("; ")))
     }
+}
+
+/// The first `SUMMARY_SENTENCES` sentences of `text`, joined.
+fn cut_sentences(text: &str) -> String {
+    sentences(text)
+        .into_iter()
+        .take(SUMMARY_SENTENCES)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The summary cut to size: the first sentences of each text.
@@ -1594,6 +1642,27 @@ pub fn cut_summary(file: &SummaryFile, fallback: &str) -> RunSummary {
             .take(SUMMARY_SENTENCES)
             .collect::<Vec<_>>()
             .join(" "),
+        different: cut_sentences(&file.different),
+        where_to_look: cut_sentences(&file.where_to_look),
+        groups: file
+            .groups
+            .iter()
+            .filter_map(|g| {
+                let files: Vec<String> = g
+                    .files
+                    .iter()
+                    .map(|f| f.trim().to_string())
+                    .filter(|f| !f.is_empty())
+                    .collect();
+                let name: String = g.name.trim().chars().take(40).collect();
+                (!name.is_empty() && !files.is_empty()).then(|| FileGroup {
+                    name,
+                    line: sentences(&g.line).into_iter().next().unwrap_or_default(),
+                    files,
+                })
+            })
+            .take(SUMMARY_GROUPS)
+            .collect(),
     }
 }
 
@@ -1648,6 +1717,9 @@ pub fn finalize_task(feature: &str) -> String {
          - \"summary\": two or three sentences on what changed, in plain words that make sense by themselves to someone who never saw this run;\n\
          - \"changelog\": up to three one-sentence bullets for the people who use the project;\n\
          - \"breaks\": true when something breaks for existing users, with \"breaksHow\" saying what;\n\
+         - \"different\": one to three sentences on what is different for someone using the project now, in plain words;\n\
+         - \"whereToLook\": one to three sentences on where a person should look first to judge the change (a screen, a command, a file);\n\
+         - \"groups\": the files this run changed, grouped by area, as [{{ \"name\": \"<a short name for the area>\", \"line\": \"<one plain sentence on what changed there>\", \"files\": [\"<path from the project's root>\"] }}], every changed file in exactly one group, at most {SUMMARY_GROUPS} groups;\n\
          - \"versionPlaces\": the places that need the coming version, as {{ \"file\", \"place\", \"what\" }}, like needs-version.json.\n\
          Write no version number and no changelog entry anywhere else."
     )
@@ -1782,6 +1854,7 @@ impl Drive<'_> {
             return Ok(Err(failure));
         }
         let tries = self.record.begin(self.home, Step::Checks, Utc::now())?;
+        self.tell_step(Step::Checks);
         let result = self.timed_checks(Step::Checks, "checks-after-build");
         let began = Instant::now();
         let found = checks::new_failures(
@@ -1921,6 +1994,7 @@ impl Drive<'_> {
                 // A second try of the step, kept like any other: its time,
                 // its usage, and a commit it made moved back.
                 self.record.begin(self.home, Step::Finalize, Utc::now())?;
+                self.tell_step(Step::Finalize);
                 let start = self.head();
                 let end = self.agent.run(&job);
                 if let Some(why) = self.after_agent(Step::Finalize, start.as_deref())? {
@@ -2106,6 +2180,71 @@ mod tests {
         let (code, value) = run_script(&quick, &[], &dir).unwrap();
         assert_eq!(code, 4);
         assert_eq!(value["ok"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn summary_in(tag: &str, json: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xsi summary {tag} {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("specs/_xsi")).unwrap();
+        std::fs::write(dir.join(SUMMARY_JSON), json).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_old_summary_passes_and_cuts_to_empty_new_parts() {
+        let dir = summary_in(
+            "old",
+            r#"{"summary":"It did a thing.","changelog":["One."]}"#,
+        );
+        let file = read_summary(&dir).unwrap();
+        let cut = cut_summary(&file, "fallback");
+        assert_eq!(cut.summary, "It did a thing.");
+        assert!(cut.different.is_empty() && cut.where_to_look.is_empty());
+        assert!(cut.groups.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_full_summary_is_carried_over_and_an_empty_group_is_dropped() {
+        let dir = summary_in(
+            "full",
+            r#"{"summary":"S.","different":"It is faster. Really. Yes. No.","whereToLook":"Open the tab.",
+               "groups":[{"name":" Code ","line":"Changed it. More.","files":["a.rs"," ","b.rs"]},
+                         {"name":"","line":"x","files":["c.rs"]},
+                         {"name":"Docs","line":"x","files":[]}]}"#,
+        );
+        // More than three sentences is reported once; the file is then put right.
+        let problem = read_summary(&dir).unwrap_err();
+        assert!(
+            problem.contains("its different has 4 sentences"),
+            "{problem}"
+        );
+        std::fs::write(
+            dir.join(SUMMARY_JSON),
+            r#"{"summary":"S.","different":"It is faster.","whereToLook":"Open the tab.",
+               "groups":[{"name":" Code ","line":"Changed it. More.","files":["a.rs"," ","b.rs"]},
+                         {"name":"","line":"x","files":["c.rs"]},
+                         {"name":"Docs","line":"x","files":[]}]}"#,
+        )
+        .unwrap();
+        let cut = cut_summary(&read_summary(&dir).unwrap(), "fallback");
+        assert_eq!(cut.different, "It is faster.");
+        assert_eq!(cut.where_to_look, "Open the tab.");
+        assert_eq!(cut.groups.len(), 1);
+        assert_eq!(cut.groups[0].name, "Code");
+        assert_eq!(cut.groups[0].line, "Changed it.");
+        assert_eq!(cut.groups[0].files, vec!["a.rs", "b.rs"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn more_than_eight_groups_are_reported() {
+        let group = r#"{"name":"G","line":"x.","files":["a"]}"#;
+        let json = format!(r#"{{"summary":"S.","groups":[{}]}}"#, [group; 9].join(","));
+        let dir = summary_in("many", &json);
+        let problem = read_summary(&dir).unwrap_err();
+        assert!(problem.contains("it has 9 file groups"), "{problem}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

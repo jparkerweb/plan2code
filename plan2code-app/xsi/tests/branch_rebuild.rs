@@ -383,6 +383,43 @@ fn main_moving_in_a_file_a_run_also_changes_moves_the_run_as_one_commit() {
 }
 
 #[test]
+fn a_waiting_run_moved_by_a_rebuild_keeps_its_commits_reachable() {
+    let p = Project::new("reachable");
+    p.run(1, &[&[("a.txt", &a_with(0, "ONE"))]]);
+    p.run(
+        2,
+        &[&[(
+            "c.txt", "sea
+",
+        )]],
+    );
+    p.on_main(&[("a.txt", &a_with(6, "SEVEN"))], "Main moves on");
+
+    rebuild::rebuild(&p.builder(None)).unwrap();
+    // Only what a ref holds survives git's cleaning.
+    p.repo.git(&[
+        "reflog",
+        "expire",
+        "--expire=now",
+        "--expire-unreachable=now",
+        "--all",
+    ]);
+    p.repo.git(&["gc", "--quiet", "--prune=now"]);
+    let runs = load_runs(&p.home, "proj").unwrap();
+    for number in [1, 2] {
+        let stack = &runs[&number].stack;
+        assert_eq!(stack.place, Place::OnStack);
+        for commit in [&stack.base, &stack.head] {
+            let there = p
+                .repo
+                .git(&["cat-file", "-t", &format!("{commit}^{{commit}}")]);
+            assert_eq!(there, "commit", "run {number}: {commit}");
+        }
+        assert!(!rebuild::commits_gone(&p.repo.dir, stack).unwrap());
+    }
+}
+
+#[test]
 fn a_rebuild_saves_only_work_that_really_was_unfinished() {
     let w = Project::new("unfinished");
     w.run(1, &[&[("b.txt", "bee one\n")]]);

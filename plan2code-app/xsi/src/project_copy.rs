@@ -6,7 +6,12 @@
 //! git's own records of the worktree, the branch and `refs/xsi/`.
 
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use plan2code_app_lib::loop_tools;
@@ -1426,17 +1431,134 @@ pub fn try_setup(folder: &Path, command: &str) -> Result<Duration, String> {
     if run.ok {
         Ok(started.elapsed())
     } else {
-        let lines: Vec<&str> = run.output.lines().collect();
-        let tail = lines[lines.len().saturating_sub(SETUP_LINES)..].join("\n");
-        Err(if tail.trim().is_empty() {
-            match run.code {
-                Some(code) => format!("It ended with code {code} and printed nothing."),
-                None => "It did not start, or was ended.".into(),
-            }
-        } else {
-            tail
-        })
+        Err(last_lines(&run.output, run.code))
     }
+}
+
+/// A failed setup's last [`SETUP_LINES`] lines, or why it printed none.
+fn last_lines(output: &str, code: Option<i32>) -> String {
+    let lines: Vec<&str> = output.lines().collect();
+    let tail = lines[lines.len().saturating_sub(SETUP_LINES)..].join("\n");
+    if tail.trim().is_empty() {
+        match code {
+            Some(code) => format!("It ended with code {code} and printed nothing."),
+            None => "It did not start, or was ended.".into(),
+        }
+    } else {
+        tail
+    }
+}
+
+/// Why a stoppable setup did not finish.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupStopped {
+    /// `stop` was set: the command and everything it started were ended.
+    Stopped,
+    /// It failed or ran past [`SETUP_LIMIT`]: its last lines.
+    Failed(String),
+}
+
+/// How often a stoppable setup looks at its stop flag.
+const SETUP_POLL: Duration = Duration::from_millis(200);
+
+/// [`try_setup`] that ends the command, with every process it started, once
+/// `stop` is set. Started through the platform shell as the app's quick check
+/// is; the app library offers no run with a stop flag, so the process code is
+/// here.
+pub fn try_setup_stoppable(
+    folder: &Path,
+    command: &str,
+    stop: &AtomicBool,
+) -> Result<Duration, SetupStopped> {
+    let mut cmd;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd = Command::new("cmd");
+        // Raw, so a quoted argument reaches cmd.exe as typed.
+        cmd.arg("/C").raw_arg(command);
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    {
+        // Its own process group, so a stop ends every process it started.
+        use std::os::unix::process::CommandExt;
+        cmd = Command::new("sh");
+        cmd.args(["-c", command]);
+        cmd.process_group(0);
+    }
+    cmd.current_dir(folder)
+        .env("PATH", plan2code_app_lib::node_check::resolved_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let started = Instant::now();
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| SetupStopped::Failed(format!("It did not start: {e}")))?;
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let readers = [
+        child.stdout.take().map(|p| read_into(p, &output)),
+        child.stderr.take().map(|p| read_into(p, &output)),
+    ];
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if stop.load(Ordering::SeqCst) => {
+                git::end_tree(&mut child);
+                return Err(SetupStopped::Stopped);
+            }
+            Ok(None) if started.elapsed() >= SETUP_LIMIT => {
+                git::end_tree(&mut child);
+                break None;
+            }
+            Ok(None) => thread::sleep(SETUP_POLL),
+            Err(_) => break None,
+        }
+    };
+    // A process the command left running can hold the pipes open: wait a
+    // short grace, then take what was read.
+    let grace = Instant::now() + Duration::from_secs(3);
+    for reader in readers.into_iter().flatten() {
+        while !reader.is_finished() && Instant::now() < grace {
+            thread::sleep(Duration::from_millis(25));
+        }
+    }
+    if status.is_some_and(|s| s.success()) {
+        return Ok(started.elapsed());
+    }
+    let bytes = output.lock().map(|b| b.clone()).unwrap_or_default();
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if status.is_none() && started.elapsed() >= SETUP_LIMIT {
+        text.push_str("\n(stopped after 30 minutes)");
+    }
+    Err(SetupStopped::Failed(last_lines(
+        &text,
+        status.and_then(|s| s.code()),
+    )))
+}
+
+/// Read `pipe` into `sink` on its own thread, keeping only the tail.
+fn read_into<R: Read + Send + 'static>(
+    mut pipe: R,
+    sink: &Arc<Mutex<Vec<u8>>>,
+) -> thread::JoinHandle<()> {
+    let sink = Arc::clone(sink);
+    thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if let Ok(mut all) = sink.lock() {
+                        all.extend_from_slice(&chunk[..n]);
+                        let extra = all.len().saturating_sub(64 * 1024);
+                        all.drain(..extra);
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// The project's confirmed setup command, run in the copy before every run. A
@@ -1817,5 +1939,49 @@ mod tests {
             ..project
         };
         assert_eq!(run_setup(&dir, &none), Ok(()));
+    }
+
+    #[test]
+    fn a_stoppable_setup_ends_with_everything_it_started() {
+        let dir = temp_dir("setup-stop");
+        // A process of its own that would write the marker after 3 seconds,
+        // then a long wait.
+        let command = if cfg!(windows) {
+            "start /b cmd /c \"ping -n 4 127.0.0.1 >nul & echo late> marker.txt\" & ping -n 30 127.0.0.1 >nul"
+        } else {
+            "(sleep 3; echo late > marker.txt) & sleep 30"
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let setter = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(500));
+            flag.store(true, Ordering::SeqCst);
+            Instant::now()
+        });
+        let result = try_setup_stoppable(&dir, command, &stop);
+        let set_at = setter.join().unwrap();
+        assert_eq!(result, Err(SetupStopped::Stopped));
+        assert!(set_at.elapsed() < Duration::from_secs(2), "stopped late");
+        thread::sleep(Duration::from_secs(4));
+        assert!(
+            !dir.join("marker.txt").exists(),
+            "a process it started kept running"
+        );
+    }
+
+    #[test]
+    fn a_stoppable_setup_reports_its_time_or_its_last_lines() {
+        let dir = temp_dir("setup-stoppable");
+        let stop = AtomicBool::new(false);
+        assert!(try_setup_stoppable(&dir, "echo fine", &stop).is_ok());
+        let command = if cfg!(windows) {
+            "echo one && echo two && exit 3"
+        } else {
+            "echo one; echo two; exit 3"
+        };
+        match try_setup_stoppable(&dir, command, &stop) {
+            Err(SetupStopped::Failed(tail)) => assert!(tail.contains("two"), "{tail}"),
+            other => panic!("{other:?}"),
+        }
     }
 }

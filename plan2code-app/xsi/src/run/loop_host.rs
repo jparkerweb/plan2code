@@ -345,6 +345,9 @@ pub struct BuildRun<'a> {
     /// The checks on plain main (Phase 6).
     pub main_checks: CheckResult,
     pub options: BuildOptions,
+    /// Told `build` the moment the step begins and each time a phase is
+    /// recorded as built, so the line and the window follow at once.
+    pub announce: Option<super::steps::Announce>,
 }
 
 /// How a build ended.
@@ -549,6 +552,7 @@ impl BuildRun<'_> {
         {
             return BuildResult::could_not_start(from_phase, "run.json could not be saved.".into());
         }
+        self.tell_build();
         let result = self.build_whole(&spec, from_phase);
         let (words, done) = match &result {
             BuildResult::Finished { .. } => ("done".to_string(), true),
@@ -1076,6 +1080,10 @@ impl BuildRun<'_> {
                 phase: n,
                 commit: Some(commit.to_string()),
             });
+            let build = &self.record.build;
+            let total = build.planned.len().max(build.phases.len());
+            let value = self.record.bar_value(Step::Build.word(), total);
+            self.record.raise_bar(value);
         }
         if !self.record.commits.iter().any(|c| c == commit) {
             self.record.commits.push(commit.to_string());
@@ -1097,7 +1105,15 @@ impl BuildRun<'_> {
             ));
         }
         let _ = self.record.save(self.home);
+        self.tell_build();
         true
+    }
+
+    /// Tell the caller the build moved: it began, or a phase was built.
+    fn tell_build(&self) {
+        if let Some(announce) = &self.announce {
+            announce(Step::Build.word());
+        }
     }
 
     /// Whether `commit` is on the run's branch. A git that fails (a computer

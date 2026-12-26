@@ -26,6 +26,8 @@ fn window(home: &Path) -> Window {
         home: home.to_path_buf(),
         door: None,
         scheduler: None,
+        suggesting: Default::default(),
+        trying: Default::default(),
     }
 }
 
@@ -255,6 +257,8 @@ fn the_window_holds_a_project_from_the_scheduler_while_it_uses_the_copy() {
         home: home.clone(),
         door: None,
         scheduler: Some(scheduler),
+        suggesting: Default::default(),
+        trying: Default::default(),
     };
     let none = try_command(&window, &name, "setup", "").unwrap_err();
     assert_eq!(none, "Type the command first.");

@@ -28,6 +28,8 @@ auto-launch = "=0.6.1"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-notification = "=2.8.1"
+# Opens a try copy's folder from Rust; the app ships the same one.
+tauri-plugin-opener = "2.7"
 # Set times on chosen days; used from Phase 4.
 croner = "=5.0.2"
 chrono = { version = "0.4", features = ["serde"] }

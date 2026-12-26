@@ -2,12 +2,12 @@
 // for questions. What a screen shows comes from the program; the page keeps
 // only drafts and what is busy.
 import { api } from './api.js';
-import { h, morph } from './dom.js';
+import { h, morph, dialogHead } from './dom.js';
 import { addScreen } from './screens/add.js';
 import { stepsScreen } from './screens/steps.js';
 import { settingsDialog, signInDialog, projectSettings } from './screens/settings.js';
 import { overviewScreen } from './screens/overview.js';
-import { runScreen } from './screens/run.js';
+import { runScreen, syncClock } from './screens/run.js';
 import { judgeScreen } from './screens/judge.js';
 import { keptScreen } from './screens/kept.js';
 import { logScreen } from './screens/log.js';
@@ -49,6 +49,9 @@ const app = {
   panel: null,
   /** The agent's screen being shown. */
   viewer: null,
+  /** The interval counting the going step's timer, and the one re-reading a run that goes. */
+  clock: null,
+  rereading: null,
   /** Elements drawn once, put into their data-keep slots after each draw. */
   nodes: new Map(),
   /** What is busy, failed or typed, per project; never saved. */
@@ -132,7 +135,7 @@ const app = {
     const mine = ++fetched;
     let view;
     try {
-      view = { key, data: await fetch() };
+      view = { key, data: await fetch(), at: Date.now() };
     } catch (words) {
       view = { key, error: String(words) };
     }
@@ -157,10 +160,18 @@ const app = {
     app.go(name ? 'steps' : 'add', name);
   },
   /** Ask in the dialog. `draw` is drawn again with the page; `dismiss` runs when it is closed without an answer. */
-  ask(draw, dismiss) {
+  ask(draw, dismiss, options = {}) {
     const dialog = document.getElementById('dialog');
     app.panel = { draw, dismiss };
     dialog.oncancel = null;
+    dialog.classList.toggle('wide', !!options.wide);
+    dialog.classList.toggle('full', !!options.full);
+    // A click on the dialog element itself, outside its box, landed on the backdrop.
+    const outside = ({ target, clientX: x, clientY: y }) => {
+      const box = dialog.getBoundingClientRect();
+      return target === dialog && (x < box.left || x > box.right || y < box.top || y > box.bottom);
+    };
+    dialog.onclick = options.closeOutside ? (event) => outside(event) && dialog.close() : null;
     document.body.append(alerts);
     dialog.replaceChildren();
     paint();
@@ -170,7 +181,10 @@ const app = {
   paint: () => paint(),
   close() {
     app.panel = null;
-    document.getElementById('dialog').close();
+    const dialog = document.getElementById('dialog');
+    dialog.classList.remove('wide', 'full');
+    dialog.onclick = null;
+    dialog.close();
     placeAlerts();
   },
   /** A yes or no question. The keyboard starts on No. */
@@ -180,7 +194,7 @@ const app = {
       act();
     };
     app.ask(() => [
-      h('h2', { id: 'dialog-title' }, title),
+      dialogHead(title),
       lines.map((words) => h('p', {}, words)),
       h(
         'div',
@@ -207,6 +221,29 @@ function paint() {
   const body = h('div', { id: 'panel', className: 'stack' }, app.panel.draw());
   if (dialog.firstElementChild?.id === 'panel') morph(dialog.firstElementChild, body);
   else dialog.replaceChildren(body);
+  fillSlots(dialog);
+}
+
+/** Put what was drawn once (the terminal) into the empty slots of `root`. */
+function fillSlots(root) {
+  for (const slot of root.querySelectorAll('[data-keep]')) {
+    const kept = !slot.firstChild && app.nodes.get(slot.dataset.keep);
+    if (!kept) continue;
+    slot.append(kept.node);
+    kept.attached?.();
+  }
+}
+
+/** A run that goes is read again every 5 seconds, a safety net beside xsi-changed. One timer at most. */
+function syncRereading() {
+  const view = app.shown().data;
+  const going = app.page === 'run' ? !!view && !view.ended : app.page === 'overview' && !!app.overview?.projects.some((p) => p.state === 'Running');
+  if (!going) {
+    clearInterval(app.rereading);
+    app.rereading = null;
+  } else if (!app.rereading) {
+    app.rereading = setInterval(() => void app.reload(), 5000);
+  }
 }
 let saves = Promise.resolve();
 let pending = 0;
@@ -321,18 +358,15 @@ function render() {
   morph(document.getElementById('side'), side());
   morph(document.getElementById('main'), main);
   paint();
-  for (const slot of document.querySelectorAll('#main [data-keep]')) {
-    const kept = !slot.firstChild && app.nodes.get(slot.dataset.keep);
-    if (!kept) continue;
-    slot.append(kept.node);
-    kept.attached?.();
-  }
+  fillSlots(document.getElementById('main'));
   // A part that moved was made again: the focus goes to its new element.
   const again = id && document.activeElement !== held && document.getElementById(id);
   if (again) {
     again.focus();
     if (typeof selectionStart === 'number') again.setSelectionRange(selectionStart, selectionEnd);
   }
+  syncClock(app);
+  syncRereading();
 }
 
 async function lookAtTheme() {
@@ -364,6 +398,7 @@ function askQuit({ run = true } = {}) {
 document.getElementById('dialog').addEventListener('close', (event) => {
   // Another question may already have taken its place; an answer leaves no panel.
   if (event.target.open) return;
+  event.target.classList.remove('wide', 'full');
   placeAlerts();
   const { panel } = app;
   app.panel = null;
@@ -383,3 +418,4 @@ api.agents().then((agents) => {
   app.agents = agents;
   render();
 }, app.error);
+export { app };

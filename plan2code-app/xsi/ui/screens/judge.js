@@ -1,6 +1,8 @@
-// The judging page, doubts first: nothing to worry about sits below the changed
-// files, and Approve and Reject stay in view.
-import { h } from '../dom.js';
+// The judging page: a reading column (the plain account, the changed files by
+// area, what to check) and a rail that stays in view and walks three steps:
+// anything flagged, see it for yourself, decide.
+import { h, dialogHead } from '../dom.js';
+import { clock } from './run.js';
 
 const TAGS = { overruled: 'Overruled', notChallenged: 'Not challenged', marked: 'Marked', choice: 'Choice', routine: 'Routine' };
 const REASONS = [
@@ -9,11 +11,14 @@ const REASONS = [
   ['not-now', 'Not now (kept with the leftovers)'],
   ['skipped', 'Reject without a reason (never tried again)'],
 ];
+const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 /** What the page remembers of one run while the window is open. */
 const memory = (app, name, run) => (app.draft(name)[`run-${run}`] ??= { ticked: new Set(), diffs: {}, version: '' });
 
 const list = (title, items) => items.length > 0 && h('section', { className: 'card stack tight' }, h('h2', {}, title), h('ul', {}, items.map((words) => h('li', { className: 'item' }, h('div', {}, words)))));
+const part = (title, items) => items.length > 0 && h('div', { className: 'stack tight' }, h('h3', { className: 'label' }, title), h('ul', {}, items.map((words) => h('li', { className: 'item' }, h('div', {}, words)))));
+const counts = (added, removed) => h('span', { className: 'num' }, h('span', { className: 'a' }, `+${added}`), ' ', h('span', { className: 'r' }, `\u2212${removed}`));
 
 function choice(c) {
   const { challenge } = c;
@@ -42,15 +47,20 @@ function choice(c) {
   );
 }
 
-function checkThis(choices) {
-  if (!choices.length) return null;
+/** Everything that wants a second look; drawn only for a run with doubts or routine choices. */
+function checkThis(data) {
+  const { choices } = data;
+  if (!data.flag && !choices.length) return null;
   const open = choices.filter((c) => c.group !== 'routine');
   const routine = choices.filter((c) => c.group === 'routine');
   return h(
     'section',
     { className: 'card stack tight', id: 'check-this' },
-    h('h2', {}, 'Check this'),
-    open.length === 0 && h('p', { className: 'mut' }, 'No choice stands out.'),
+    h('h2', { id: 'check-this-title', tabindex: -1 }, 'Check this'),
+    !data.flag && open.length === 0 && h('p', { className: 'mut' }, 'No choice stands out.'),
+    part('Dropped by a repair', data.dropped),
+    part('Warnings left over', data.warnings.map((w) => `${w.phase}: ${w.text}`)),
+    part('Not sure about', data.unsure),
     h('ul', {}, open.map(choice)),
     routine.length > 0 && h('details', { id: 'routine' }, h('summary', {}, `Routine choices (${routine.length})`), h('ul', {}, routine.map(choice))),
   );
@@ -77,24 +87,63 @@ async function readDiff(app, name, run, file, key) {
   app.render();
 }
 
-function files(app, name, data) {
+function fileFold(app, name, run, file, n) {
+  const key = `diff|${name}|${run}|${file.path}|${file.added}|${file.removed}`;
+  return h(
+    'li',
+    {},
+    h(
+      'details',
+      { id: `file-${run}-${n}`, className: 'file', ontoggle: (e) => e.target.open && !app.nodes.has(key) && readDiff(app, name, run, file, key) },
+      h('summary', {}, h('span', { className: 'path' }, file.path), h('span', { className: 'sm mut' }, ` ${file.status} `), counts(file.added, file.removed)),
+      app.nodes.has(key) ? h('div', { 'data-keep': key }) : memory(app, name, run).diffs[key] && h('p', { className: 'msg mut' }, 'Reading the changes…'),
+    ),
+  );
+}
+
+/** The groups the run wrote (or XSI's split by kind), each with its files; a diff is read when its fold is first opened. */
+function groups(app, name, data) {
   const { run } = data;
   if (data.filesError) return h('p', { className: 'msg bad', id: 'files-error' }, data.filesError);
-  return h(
-    'details',
-    { id: `files-${run}`, className: 'card files' },
-    h('summary', {}, `Changed files (${data.files.length})`),
-    data.files.map((file, i) => {
-      const key = `diff|${name}|${run}|${file.path}|${file.added}|${file.removed}`;
-      const drawn = app.nodes.has(key);
-      return h(
-        'details',
-        { id: `file-${run}-${i}`, ontoggle: (e) => e.target.open && !app.nodes.has(key) && readDiff(app, name, run, file, key) },
-        h('summary', {}, h('span', { className: 'path' }, file.path), h('span', { className: 'sm mut' }, ` ${file.status}, +${file.added} -${file.removed}`)),
-        drawn ? h('div', { 'data-keep': key }) : memory(app, name, run).diffs[key] && h('p', { className: 'msg mut' }, 'Reading the changes…'),
-      );
-    }),
-  );
+  const byPath = new Map(data.files.map((f) => [f.path, f]));
+  const found = (path) => byPath.get(path) ?? { path, status: '', added: 0, removed: 0 };
+  let n = 0;
+  return [
+    data.groupsBy === 'xsi' && data.groups.length > 0 && h('p', { className: 'msg mut', id: 'groups-by-xsi' }, 'This run did not group its files, so they are split by kind.'),
+    h(
+      'div',
+      { id: 'groups' },
+      data.groups.map((group, i) => {
+        const all = group.files.map(found);
+        return h(
+          'details',
+          { className: 'grp', id: `group-${i}`, open: i === 0 },
+          h(
+            'summary',
+            {},
+            h('span', { className: 'grp-name' }, group.name),
+            h('span', { className: 'grp-count num' }, `${files(all.length)} `, counts(all.reduce((s, f) => s + f.added, 0), all.reduce((s, f) => s + f.removed, 0))),
+            group.line && h('span', { className: 'grp-line' }, group.line),
+          ),
+          h('ul', { className: 'grp-files' }, all.map((file) => fileFold(app, name, run, file, n++))),
+        );
+      }),
+    ),
+  ];
+}
+
+/* ------------------------------------------------------- the infographic */
+
+/** The page the agent drew, over the whole window, in a frame where nothing runs and nothing is loaded. */
+async function seeInfographic(app, name, run) {
+  const page = await app.call(() => app.api.infographic(name, run));
+  if (!page || app.page !== 'judge' || app.current !== name || app.run !== run) return;
+  const key = `infographic|${name}|${run}`;
+  // Same origin without scripts: this page can hear Esc in it, and it can do nothing.
+  const frame = h('iframe', { sandbox: 'allow-same-origin', srcdoc: page, title: `Infographic of run ${run}` });
+  frame.addEventListener('load', () => frame.contentDocument?.addEventListener('keydown', (event) => event.key === 'Escape' && app.close()));
+  app.nodes.set(key, { node: frame });
+  app.ask(() => [dialogHead(`Run ${run} of ${name}`, () => app.close()), h('div', { id: 'infographic', 'data-keep': key })], undefined, { full: true });
 }
 
 /* ------------------------------------------------------------- approving */
@@ -103,6 +152,12 @@ function files(app, name, data) {
 const tickOf = (other) => (other.approved ? `again-${other.run}` : other.run);
 // Only runs that still wait: one judged since it was ticked has no box to untick.
 const runsOf = (data, mine) => [data.run, ...data.otherRuns.filter((other) => mine.ticked.has(tickOf(other))).map((other) => other.run)].sort((a, b) => a - b);
+
+/** After a judgment the tab moves to the next run that waits, if there is one. */
+function afterJudgment(app, name, run) {
+  const next = app.shown().data?.nextRun;
+  if (next != null && app.page === 'judge' && app.current === name && app.run === run) app.go('judge', name, next);
+}
 
 /** The plan at once, then the agent's suggestion, which takes a while. */
 async function prepare(app, name, data) {
@@ -162,11 +217,11 @@ async function send(app, mine, work) {
   app.paint();
 }
 
-function approved(app, name, mine) {
+function approved(app, name, run, mine) {
   const { done } = mine;
   const press = (id, label, work) => h('button', { type: 'button', id, className: 'btn', disabled: !!mine.sending, onclick: () => send(app, mine, work) }, label);
   return [
-    h('p', { className: 'msg good', role: 'status' }, `Approved on the branch ${done.branch}${done.version ? `, version ${done.version}` : ''}.`),
+    h('div', { className: 'banner good', role: 'status' }, h('p', { className: 'banner-title' }, `Approved on the branch ${done.branch}${done.version ? `, version ${done.version}` : ''}.`)),
     done.places.length > 0 && h('ul', { id: 'places' }, done.places.map((p) => h('li', { className: 'sm' }, `${p.file}: ${p.what}`))),
     done.unfilled.map((words) => h('p', { className: 'msg bad' }, words)),
     h(
@@ -174,7 +229,19 @@ function approved(app, name, mine) {
       { className: 'row' },
       done.canPush && press('push', 'Push it', () => app.api.pushBranch(name, done.branch)),
       done.canPullRequest && press('pull-request', 'Open a pull request', () => app.api.openPullRequest(name, done.branch)),
-      h('button', { type: 'button', id: 'approve-close', className: 'btn', onclick: () => app.close() }, 'Close'),
+      h(
+        'button',
+        {
+          type: 'button',
+          id: 'approve-close',
+          className: 'btn',
+          onclick: () => {
+            app.close();
+            afterJudgment(app, name, run);
+          },
+        },
+        'Close',
+      ),
     ),
     mine.said && h('p', { className: 'msg', role: 'status' }, mine.said),
   ];
@@ -224,7 +291,10 @@ function approveForm(app, name, data, mine) {
 
 function openPanel(app, name, data) {
   const mine = memory(app, name, data.run);
-  app.ask(() => [h('h2', { id: 'dialog-title' }, `Approve run ${data.run} of ${name}`), mine.done ? approved(app, name, mine) : approveForm(app, name, data, mine)]);
+  app.ask(
+    () => [dialogHead(`Approve run ${data.run} of ${name}`), mine.done ? approved(app, name, data.run, mine) : approveForm(app, name, data, mine)],
+    () => mine.done && afterJudgment(app, name, data.run),
+  );
 }
 
 /* ------------------------------------------------------------- rejecting */
@@ -240,10 +310,11 @@ async function reject(app, name, run, approved) {
       Object.assign(memory(app, name, run), { done: null, outcome: null, said: null, plan: null, suggestion: null, askedFor: null });
     });
     await app.reload();
+    afterJudgment(app, name, run);
   };
   const names = newer.length === 1 ? `Run ${newer[0]} is newer and touches the same files.` : `Runs ${newer.join(', ')} are newer and touch the same files.`;
   app.ask(() => [
-    h('h2', { id: 'dialog-title' }, `Reject run ${run} of ${name}`),
+    dialogHead(`Reject run ${run} of ${name}`),
     newer.length > 0 && h('p', { className: 'why', id: 'newer' }, names),
     approved && h('p', { id: 'approved-branch' }, 'It is approved already. The branch it was approved onto stays as it is.'),
     REASONS.map(([reason, label]) => h('button', { type: 'button', id: `reject-${reason}`, className: 'btn', onclick: () => answer(reason) }, label)),
@@ -251,48 +322,210 @@ async function reject(app, name, run, approved) {
   ]);
 }
 
-/* -------------------------------------------------------------- the page */
+/* ---------------------------------------------------------- the try copy */
 
-function bar(app, name, data) {
+async function tryIt(app, name, run) {
+  const mine = memory(app, name, run);
+  if (mine.trying) return;
+  Object.assign(mine, { trying: true, tryAt: Date.now() });
+  app.render();
+  await app.call(() => app.api.tryRun(name, run));
+  mine.trying = false;
+  await app.reload();
+}
+
+async function act(app, work) {
+  await app.call(work);
+  await app.reload();
+}
+
+async function copyPath(app, mine, path) {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch (words) {
+    return app.error(words);
+  }
+  mine.copied = true;
+  app.render();
+  setTimeout(() => {
+    mine.copied = false;
+    app.render();
+  }, 3000);
+}
+
+function copyControls(app, name, run, copy, mine) {
+  return [
+    h(
+      'div',
+      { className: 'try-path' },
+      h('span', { id: 'try-path', className: 'path' }, copy.path),
+      h('button', { type: 'button', id: 'copy-path', className: 'btn', onclick: () => copyPath(app, mine, copy.path) }, 'Copy path'),
+      h('button', { type: 'button', id: 'open-folder', className: 'btn', onclick: () => void app.call(() => app.api.openTry(name, run)) }, 'Open folder'),
+      h('button', { type: 'button', id: 'remove-copy', className: 'btn quiet', onclick: () => act(app, () => app.api.removeTry(name, run)) }, 'Remove copy'),
+    ),
+    h('p', { id: 'copied', className: 'sm', role: 'status' }, mine.copied ? 'Copied' : ''),
+  ];
+}
+
+function trying(app, name, data, mine) {
+  const { run } = data;
+  const copy = data.tryCopy;
+  const state = copy?.state ?? (mine.trying ? 'settingUp' : null);
+  if (state === 'settingUp') {
+    const at = copy ? (app.shown().at ?? Date.now()) : mine.tryAt;
+    const secs = copy?.secs ?? 0;
+    return [
+      h(
+        'div',
+        { className: 'try-row' },
+        h('span', { className: 'spin', 'aria-hidden': 'true' }),
+        h('strong', {}, 'Setting up the copy…'),
+        h('span', { id: 'try-time', className: 'sm mut counting', 'data-secs': secs, 'data-at': at }, clock(secs + (Date.now() - at) / 1000)),
+        h('button', { type: 'button', id: 'cancel-try', className: 'btn', onclick: () => act(app, () => app.api.cancelTry(name, run)) }, 'Cancel'),
+      ),
+      copy?.setupCommand && h('p', { className: 'sm mut' }, 'Running ', h('span', { className: 'path' }, copy.setupCommand), '. The folder opens when it is done.'),
+    ];
+  }
+  if (state === 'ready' || state === 'setupFailed') {
+    return [
+      h('p', {}, h('strong', {}, state === 'ready' ? 'The copy is ready to try' : 'Setup did not finish')),
+      state === 'setupFailed' && h('p', { id: 'setup-failed', className: 'sm' }, 'The folder is open, but the setup did not finish. Run it there yourself to see why.'),
+      state === 'setupFailed' && copy.setupCommand && h('p', { id: 'setup-command', className: 'path' }, copy.setupCommand),
+      copyControls(app, name, run, copy, mine),
+      h('p', { id: 'never-kept', className: 'sm mut' }, state === 'ready' ? 'Changes you make in this copy are never kept. It is removed when you approve or reject the run.' : 'Changes you make in this copy are never kept.'),
+    ];
+  }
+  if (state === 'cannotRemove') {
+    return [
+      h('p', { id: 'cannot-remove', className: 'sm' }, 'The folder is in use and could not be removed.'),
+      h('div', { className: 'try-path' }, h('span', { id: 'try-path', className: 'path' }, copy.path), h('button', { type: 'button', id: 'remove-copy', className: 'btn', onclick: () => act(app, () => app.api.removeTry(name, run)) }, 'Try again')),
+    ];
+  }
+  return h(
+    'div',
+    { className: 'try-row' },
+    h('button', { type: 'button', id: 'try-it', className: 'btn', onclick: () => tryIt(app, name, run) }, 'Try it'),
+    h('span', { className: 'sm mut' }, 'Makes a throwaway copy of the project at this run, sets it up and opens the folder.'),
+  );
+}
+
+/* -------------------------------------------------------------- the rail */
+
+function toCheckThis() {
+  const card = document.getElementById('check-this');
+  if (!card) return;
+  card.scrollIntoView({ block: 'start' });
+  document.getElementById('check-this-title').focus();
+}
+
+function rail(app, name, data, isApproved) {
   const mine = memory(app, name, data.run);
   const open = () => {
     openPanel(app, name, data);
     if (!mine.done && !mine.busy) void prepare(app, name, data);
   };
-  const rejecting = data.canReject && h('button', { type: 'button', id: 'reject', className: 'btn', onclick: () => reject(app, name, data.run, !data.waiting) }, 'Reject');
+  const rejecting = (id = 'reject', label = 'Reject') => h('button', { type: 'button', id, className: 'btn', onclick: () => reject(app, name, data.run, !data.waiting) }, label);
+  const flagged = data.flag
+    ? h('a', { href: '#check-this', id: 'to-check-this', className: 'btn flag', onclick: (e) => (e.preventDefault(), toCheckThis()) }, data.flag.words, ' ', h('u', {}, 'See them'))
+    : h('p', {}, 'Nothing. No choice stands out and no warning is left.');
+  const waiting = data.waiting && !isApproved;
   return h(
-    'div',
-    { className: 'bar', role: 'group', 'aria-label': 'Your judgment' },
-    data.waiting
-      ? [
-          h('button', { type: 'button', id: 'approve', className: 'btn pri', onclick: open }, 'Approve'),
-          rejecting,
-        ]
-      : [
-          h('p', { role: 'status', id: 'status' }, data.status),
-          mine.done && h('button', { type: 'button', id: 'show-approved', className: 'btn', onclick: () => openPanel(app, name, data) }, 'Show what was approved'),
-          rejecting,
+    'aside',
+    { className: 'rail', id: 'rail', 'aria-labelledby': 'rail-title' },
+    h('h2', { id: 'rail-title' }, 'Your judgment'),
+    h(
+      'ol',
+      { className: 'rail-steps' },
+      h('li', { id: 'rail-flag', className: 'rail-step' }, h('h3', { className: 'label' }, '1. Anything flagged?'), flagged),
+      h(
+        'li',
+        { id: 'rail-try', className: 'rail-step' },
+        h('h3', { className: 'label' }, '2. See it for yourself'),
+        data.builtOn && h('p', { id: 'built-on', className: 'sm' }, data.builtOn.words),
+        isApproved
+          ? h('p', { id: 'copy-removed', className: 'sm mut' }, 'The copy made for trying was removed when you approved.')
+          : data.waiting
+            ? trying(app, name, data, mine)
+            : h('p', { className: 'sm mut' }, 'Trying it is for a run that waits for your judgment.'),
+      ),
+      h(
+        'li',
+        { id: 'rail-decide', className: 'rail-step' },
+        h('h3', { className: 'label' }, waiting ? '3. Decide' : '3. Decided'),
+        waiting && [
+          h('div', { className: 'stack tight' }, h('button', { type: 'button', id: 'approve', className: 'btn pri', onclick: open }, 'Approve'), h('p', { className: 'sm mut' }, 'Approve puts the change on a new branch in your project.')),
+          data.canReject && h('div', { className: 'stack tight' }, rejecting(), h('p', { className: 'sm mut' }, 'Reject asks why, so XSI learns from it.')),
+          data.waitingCount > 0 &&
+            data.nextRun != null &&
+            h('button', { type: 'button', id: 'more-wait', className: 'link', onclick: () => app.go('judge', name, data.nextRun) }, `${data.waitingCount} more ${data.waitingCount === 1 ? 'run waits' : 'runs wait'}`),
         ],
+        !waiting && [
+          isApproved ? h('p', {}, 'This run is approved and not in main yet.') : h('p', { role: 'status', id: 'status' }, data.status),
+          h('button', { type: 'button', id: 'back-to-project', className: 'btn', onclick: () => app.open(name) }, `Back to ${name}`),
+        ],
+      ),
+    ),
   );
 }
 
-function body(app, name, data) {
+/* ----------------------------------------------------------- the reading */
+
+function banner(app, name, data) {
+  const mine = memory(app, name, data.run);
+  const { done } = mine;
+  return h(
+    'div',
+    { className: 'banner good', id: 'approved-banner' },
+    h(
+      'div',
+      { className: 'stack tight' },
+      h('p', { className: 'banner-title', role: 'status', id: 'status' }, data.status || 'Approved.'),
+      done && h('p', { className: 'sm' }, `It is on the branch ${done.branch}${done.version ? `, as version ${done.version}` : ''}. Nothing was merged for you.`),
+    ),
+    h(
+      'div',
+      { className: 'row' },
+      done && h('button', { type: 'button', id: 'show-approved', className: 'btn', onclick: () => openPanel(app, name, data) }, 'Show what was approved'),
+      data.canReject && h('button', { type: 'button', id: 'reject', className: 'btn', onclick: () => reject(app, name, data.run, !data.waiting) }, 'Reject after all'),
+    ),
+  );
+}
+
+function account(data) {
+  const { account: words } = data;
+  return h(
+    'section',
+    { className: 'card stack', id: 'what' },
+    h('h2', {}, 'What changed'),
+    words.missing
+      ? [h('p', { className: 'sm mut', id: 'account-missing' }, 'This run wrote no plain account. Below is the agent’s own summary.'), h('p', {}, data.summary ?? 'The run wrote no summary.')]
+      : [
+          h('div', { className: 'stack tight', id: 'different' }, h('h3', { className: 'label' }, 'What is different'), h('p', {}, words.different)),
+          h('div', { className: 'stack tight', id: 'where' }, h('h3', { className: 'label' }, 'Where to look'), h('p', {}, words.whereToLook)),
+        ],
+    data.goal && h('p', { className: 'sm mut', id: 'goal' }, `Goal: ${data.goal}`),
+    data.ending && h('p', { className: 'sm' }, data.ending),
+  );
+}
+
+function reading(app, name, data, isApproved) {
   const notes = data.notes.length > 0 || data.outside.length > 0;
-  return [
+  const total = data.files.length;
+  return h(
+    'div',
+    { className: 'reading', id: 'reading' },
+    data.idea && h('p', { id: 'idea' }, h('strong', {}, 'The idea: '), data.idea),
+    data.infographic && h('div', {}, h('button', { type: 'button', id: 'see-infographic', className: 'btn', onclick: () => seeInfographic(app, name, data.run) }, 'See the infographic')),
+    isApproved && banner(app, name, data),
+    data.changedSinceBuilt && h('p', { className: 'warning', id: 'changed-mark' }, 'This run changed since it was built.'),
+    account(data),
     h(
       'section',
-      { className: 'card stack tight', id: 'what' },
-      h('h2', {}, 'What changed'),
-      data.idea && h('p', {}, data.idea),
-      h('p', {}, data.summary ?? 'The run wrote no summary.'),
-      data.goal && h('p', { className: 'sm mut' }, `It serves the goal: ${data.goal}`),
-      data.ending && h('p', { className: 'sm' }, data.ending),
+      { className: 'card stack tight files', id: 'files' },
+      h('div', { className: 'top' }, h('h2', {}, 'Changed files, by area'), !data.filesError && h('span', { className: 'sm mut num' }, `${files(total)} `, counts(data.files.reduce((s, f) => s + f.added, 0), data.files.reduce((s, f) => s + f.removed, 0)))),
+      groups(app, name, data),
     ),
-    data.changedSinceBuilt && h('p', { className: 'warning', id: 'changed-mark' }, 'This run changed since it was built.'),
-    list('Dropped by a repair', data.dropped),
-    list('Warnings left over', data.warnings.map((w) => `${w.phase}: ${w.text}`)),
-    list('Not sure about', data.unsure),
-    checkThis(data.choices),
+    checkThis(data),
     notes &&
       h(
         'section',
@@ -302,21 +535,20 @@ function body(app, name, data) {
         data.outside.length > 0 && [h('p', {}, h('strong', {}, 'Something changed in your own folder. Was that you?')), outside(data.outside)],
       ),
     list('Approve will still add', data.stillToAdd),
-    files(app, name, data),
     h('p', { className: 'sm mut', id: 'footer' }, data.footer),
-    bar(app, name, data),
-  ];
+  );
 }
 
 export function judgeScreen(app, project) {
   const { name } = project;
   const { data, error } = app.shown();
+  const isApproved = !!data && ((!data.waiting && data.canReject) || !!memory(app, name, data.run).done);
   return h(
     'div',
     { className: 'screen', id: 'judge-screen' },
     h('h1', { id: 'page-title', tabindex: -1 }, `Run ${app.run} of ${name}`),
     error && h('p', { className: 'msg bad' }, error),
     !data && !error && h('p', { className: 'mut' }, 'Reading the run…'),
-    data && body(app, name, data),
+    data && h('div', { className: 'judge-cols' }, reading(app, name, data, isApproved), rail(app, name, data, isApproved)),
   );
 }

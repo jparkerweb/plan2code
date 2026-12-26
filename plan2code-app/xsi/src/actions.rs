@@ -25,7 +25,7 @@ use crate::run::steps::copy_to_my_project;
 use crate::scheduler::{Scheduler, Working};
 use crate::settings::{self, load_app, AppSettings, ProjectSettings};
 use crate::views::{project_of, record_of, sending};
-use crate::{agent_entry, git, run_log, send};
+use crate::{agent_entry, git, run_log, send, try_copy};
 
 fn scheduler(window: &Window) -> Result<&Arc<Scheduler>, String> {
     window
@@ -245,6 +245,7 @@ pub fn approve_runs(window: &Window, name: &str, ask: ApproveAsk) -> Result<Valu
     Ok(match approve::approve(&approver, &plan, &release) {
         Ok(done) => {
             let (can_push, can_pull_request) = sending(&project);
+            let left = remove_tries(window, name, &project, &plan.runs);
             json!({
                 "ok": true,
                 "branch": done.branch,
@@ -253,6 +254,7 @@ pub fn approve_runs(window: &Window, name: &str, ask: ApproveAsk) -> Result<Valu
                 "unfilled": done.unfilled,
                 "canPush": can_push,
                 "canPullRequest": can_pull_request,
+                "tryCopiesLeft": left,
             })
         }
         Err(not) => json!({ "ok": false, "why": not.why, "offerAfterRun": not.offer_after_run }),
@@ -287,8 +289,32 @@ pub fn reject_run(window: &Window, name: &str, run: u32, reason: &str) -> Result
         _ => return Err("There is no such reason.".into()),
     };
     let _working = working(window, name);
-    let (_, copy) = project_copy_of(window, name)?;
-    reject::reject(&window.home, &copy, run, reason, Utc::now())
+    let (project, copy) = project_copy_of(window, name)?;
+    reject::reject(&window.home, &copy, run, reason, Utc::now())?;
+    remove_tries(window, name, &project, &[run]);
+    Ok(())
+}
+
+/// Remove the try copies of judged runs. Never fatal: the judgment stands, a
+/// copy that cannot go keeps its record as `cannotRemove`, and the words for
+/// it are logged and handed back.
+fn remove_tries(
+    window: &Window,
+    name: &str,
+    project: &ProjectSettings,
+    runs: &[u32],
+) -> Vec<String> {
+    let mut left = Vec::new();
+    for &run in runs {
+        let words = match try_copy::remove(&window.home, name, project, run) {
+            Ok(None) => continue,
+            Ok(Some(record)) => try_copy::cannot_remove_words(run, &record),
+            Err(why) => why,
+        };
+        plan2code_app_lib::log::line(&format!("XSI: {words}"));
+        left.push(words);
+    }
+    left
 }
 
 pub fn answer_in_main(window: &Window, name: &str, run: u32, in_main: bool) -> Result<(), String> {
@@ -328,8 +354,15 @@ pub fn try_again(window: &Window, name: &str, run: u32) -> Result<(), String> {
 }
 
 pub fn put_back(window: &Window, name: &str, run: u32) -> Result<(), String> {
-    let (_, copy) = project_copy_of(window, name)?;
-    reject::put_back(&window.home, &copy, run, Utc::now())
+    let (project, copy) = project_copy_of(window, name)?;
+    reject::put_back(&window.home, &copy, run, Utc::now())?;
+    // The next Try it makes a fresh copy at the run's new head.
+    if !remove_tries(window, name, &project, &[run]).is_empty() {
+        if let Err(why) = try_copy::forget(&window.home, name, run) {
+            plan2code_app_lib::log::line(&format!("XSI: {why}"));
+        }
+    }
+    Ok(())
 }
 
 /// Delete the files of kept runs. Their log entries stay. A run that waits for

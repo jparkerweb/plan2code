@@ -414,7 +414,8 @@ impl Pumped {
     }
 }
 
-fn end_tree(child: &mut std::process::Child) {
+/// End `child` with every process it started.
+pub(crate) fn end_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -32,6 +32,7 @@ pub mod screen;
 pub mod send;
 pub mod settings;
 pub mod store;
+pub mod try_copy;
 pub mod update;
 pub mod usage;
 pub mod views;

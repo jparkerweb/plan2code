@@ -25,6 +25,11 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
+/** The one head of a dialog; with `onClose` it also holds a Close button. */
+export function dialogHead(title, onClose) {
+  return h('div', { className: 'top' }, h('h2', { id: 'dialog-title' }, title), onClose && h('button', { type: 'button', id: 'dialog-close', className: 'btn quiet', onclick: onClose }, 'Close'));
+}
+
 export function morph(old, next) {
   if (old.nodeName !== next.nodeName || (old.id || '') !== (next.id || '') || old.type !== next.type) {
     old.replaceWith(next);
@@ -39,7 +44,7 @@ export function morph(old, next) {
   // Whether a fold is open is the person's choice, not the screen's.
   const kept = old.nodeName === 'DETAILS' ? 'open' : null;
   for (const { name } of [...old.attributes]) if (name !== kept && !next.hasAttribute(name)) old.removeAttribute(name);
-  for (const { name, value } of [...next.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  for (const { name, value } of [...next.attributes]) if (name !== kept && old.getAttribute(name) !== value) old.setAttribute(name, value);
   for (const handler of HANDLERS) old[handler] = next[handler];
   const before = [...old.childNodes];
   const after = [...next.childNodes];
