@@ -77,6 +77,7 @@ import { previewWanted,
   commitOffer,
   changelogOffer,
   continueOffer,
+  nextSliceOffer,
   continueReply,
   pendingNote,
   reviewOffer,
@@ -1403,6 +1404,15 @@ test("Continue here is offered for a skill command, with the spec it names, and 
   assert.equal(offer("/not-a-plan2code-skill"), null);
   assert.equal(offer(""), null);
   assert.equal(continueOffer(null), null);
+});
+
+test("Plan the next slice is offered for a finish that carries the folder, and never for a pause", () => {
+  const offer = nextSliceOffer({ headline: "Done", nextSlice: "specs/canvas-slice-2" });
+  assert.deepEqual(offer, { skill: "plan2code-1-plan", workflow: "plan", spec: "specs/canvas-slice-2" });
+  assert.equal(continueReply(offer), "Start Plan (/plan2code-1-plan) for specs/canvas-slice-2, right here in this session.");
+  assert.equal(nextSliceOffer({ headline: "Paused at Step 2", nextSlice: "specs/canvas-slice-2" }), null);
+  assert.equal(nextSliceOffer({ headline: "Done" }), null);
+  assert.equal(nextSliceOffer(null), null);
 });
 
 test("the Continue here reply names the skill and its spec like a dashboard launch, in plain words", () => {

@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { checkHelpers } from "./public/subagents.js";
 import { subjectProblem } from "./public/git-board.js";
+import { isDeletableSpecDir } from "./public/answers.js";
 import { nowIso, SCHEMA } from "./files.mjs";
 import { TASK_LINE_RE } from "./spec-files.mjs";
 import { OVERVIEW_NAME_RE } from "./sessions.mjs";
@@ -1565,6 +1566,16 @@ export function validate(state) {
         problems.push(rule("", "finish.changelog", "must be true or false (or left out: no changelog button)", { finish: { changelog: true } }));
       } else if (fin.changelog === true && !/^\s*paused\b/i.test(String(fin.headline || "")) && !["quick-task", "finalize"].includes(state.workflow)) {
         problems.push(rule("", "finish.changelog", "is only for a finished quick-task or finalize", { finish: { changelog: null } }));
+      }
+      // The folder of the next slice, which the page starts Plan on. Shape only:
+      // validate() reads no files.
+      if (fin.nextSlice != null) {
+        const right = { finish: { nextSlice: "specs/canvas-slice-2" } };
+        if (!isDeletableSpecDir(fin.nextSlice) || /[<>]/.test(fin.nextSlice)) {
+          problems.push(rule("", "finish.nextSlice", "must be one folder directly under specs/, with no placeholder (or left out: no next slice)", right));
+        } else if (state.workflow !== "finalize" || /^\s*paused\b/i.test(String(fin.headline || ""))) {
+          problems.push(rule("", "finish.nextSlice", "is only for a finished finalize, never a pause", { finish: { nextSlice: null } }));
+        }
       }
       // The review offer on a finished build: true, or an object carrying the
       // button's heading. The heading is read by the person, so it faces the

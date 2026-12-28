@@ -1613,6 +1613,18 @@ test("finish.changelog is accepted on quick-task and finalize, and refused on im
   assert.deepEqual(problems("implement", true, "Paused at Phase 2"), []);
 });
 
+test("finish.nextSlice is accepted on a finished finalize, and refused elsewhere or in a wrong shape", () => {
+  const problems = (workflow, nextSlice, headline = "Done") => validate({ workflow, items: [], finish: { headline, nextSlice } }).join();
+  assert.equal(problems("finalize", "specs/canvas-slice-2"), "");
+  for (const workflow of ["quick-task", "implement", "plan"]) {
+    assert.match(problems(workflow, "specs/canvas-slice-2"), /only for a finished finalize/, workflow);
+  }
+  assert.match(problems("finalize", "specs/canvas-slice-2", "Paused at the last check"), /only for a finished finalize/);
+  for (const wrong of ["specs/<name>", "specs/canvas/deeper", "canvas-slice-2", "specs/..", "specs--completed/canvas", "", 2, true]) {
+    assert.match(problems("finalize", wrong), /finish\.nextSlice: must be one folder directly under specs\/.*Like this: .*specs\/canvas-slice-2/, String(wrong));
+  }
+});
+
 // A quick task once re-posted its finish with Review it now after every
 // review, so each press started the same review again.
 test("a quick-task finish offering the review again after one ran in that launch is refused", () => {

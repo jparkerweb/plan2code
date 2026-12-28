@@ -633,6 +633,8 @@ export function finishPaused(fin) {
 // the page can render the backticked command as code; joined with a space they
 // read as one sentence.
 export const ALL_DONE_LEAD = "All done, nothing left to run.";
+// In place of the lead when a next slice waits: there is something left to run.
+export const SLICE_DONE_LEAD = "This slice is finished.";
 export const ALL_DONE_REST = "To start something else, run `/plan2code` in a new conversation to open the dashboard.";
 // The same line for the desktop app: there is no separate "new conversation"
 // to paste this into, only the one terminal panel the agent already runs in.
@@ -846,6 +848,16 @@ export function continueOffer(fin) {
   if (!entry || entry.workflow === "dashboard") return null;
   const match = /(?:^|[\s"'])(specs\/[A-Za-z0-9][A-Za-z0-9._-]*)(?=[/\s"']|$)/.exec(String(fin.command));
   return { skill: entry.skill, workflow: entry.workflow, spec: match ? match[1] : undefined };
+}
+
+/**
+ * The next slice a finished finalize leaves behind (`finish.nextSlice`, the
+ * folder `next-slice` wrote), as a launch of Plan shaped like continueOffer()'s,
+ * or null. A pause offers nothing.
+ */
+export function nextSliceOffer(fin) {
+  if (!fin || finishPaused(fin) || !fin.nextSlice) return null;
+  return { skill: "plan2code-1-plan", workflow: "plan", spec: fin.nextSlice };
 }
 
 /** What Continue here reaches the agent as: a launch's sentence, naming the skill. */
