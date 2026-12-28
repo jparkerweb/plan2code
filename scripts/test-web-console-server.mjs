@@ -2397,6 +2397,30 @@ test("interface refuses an unknown or missing value, and reads a damaged file as
   }
 });
 
+// What a person sees break: the box is ticked, and Finalize asks anyway.
+test("prefs says whether the rating question is hidden: only a saved true hides it, and it writes nothing", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-prefs-"));
+  const looksFile = path.join(home, "looks.json");
+  const prefs = () => cli(["prefs"], { expectFail: true, env: { PLAN2CODE_CONSOLE_HOME: home } });
+  try {
+    const fresh = prefs();
+    assert.equal(fresh.status, 0);
+    assert.deepEqual(fresh.json, { hideRating: false }, "nothing saved: ask");
+    assert.equal(fs.existsSync(looksFile), false);
+    fs.writeFileSync(looksFile, JSON.stringify({ looks: { hideRating: true, theme: "dark" } }));
+    assert.deepEqual(prefs().json, { hideRating: true });
+    for (const body of ["{not json", "[]", "null", JSON.stringify({ looks: null }), JSON.stringify({ looks: { hideRating: "yes" } }), JSON.stringify({ looks: { hideRating: false } })]) {
+      fs.writeFileSync(looksFile, body);
+      const res = prefs();
+      assert.equal(res.status, 0, body);
+      assert.deepEqual(res.json, { hideRating: false }, body);
+      assert.equal(fs.readFileSync(looksFile, "utf8"), body, "the file is left as it was");
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // The rule lives in the interface command, so no skill may go back to asking
 // up front or spell out its own version of the rule.
 test("every skill but the dashboard picks its interface through the interface command", () => {

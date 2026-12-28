@@ -3017,14 +3017,15 @@
           </li>
           <li>
             Long unchanged stretches are folded: show 20 more lines above or
-            below, or all of them. A very long file draws its first 2,000 lines,
-            and <strong>Show more</strong> adds the next ones.
+            below, or all of them. About 2,000 lines are drawn at first (folded
+            ones do not count), and <strong>Show more</strong> adds the next ones.
           </li>
           <li>
             <strong>Ignore whitespace</strong>, <strong>Wrap long
             lines</strong> and <strong>One column</strong> are remembered;
-            <strong>Show whole file</strong> opens every fold. A narrow window
-            always shows one column.
+            <strong>Show whole file</strong> opens every fold; a jump to a change
+            very far away folds the lines between again. A narrow window always
+            shows one column.
           </li>
           <li>
             <strong>Include in the commit</strong> is the same tick as the one in
@@ -3982,7 +3983,8 @@
         <ul>
           <li>
             <strong>Appearance</strong>: Mode, Card width, Highlight color,
-            Theme, Moving art, Role and Intro.
+            Theme, Moving art, Role, Feedback (hide Finalize's
+            <strong>Rate this run</strong> question) and Intro.
           </li>
           <li>
             <strong>Agents &amp; models</strong>: the agents you can start and
@@ -4037,6 +4039,15 @@
             <strong>Not set / none of these</strong> (the default). It puts the
             starter templates and Ask starter questions most useful to you first,
             and never changes the questions a skill asks.
+          </li>
+          <li>
+            <strong>Feedback</strong>: <strong>Hide the "Rate this run"
+            question</strong> (off by default) makes Finalize skip that question,
+            on this page and in the terminal.
+          </li>
+          <li>
+            <strong>Intro</strong>: <strong>Skip the wake-up intro</strong> (off
+            by default) opens the dashboard without waking Planny first.
           </li>
         </ul>
         <h4>Agents &amp; models</h4>
@@ -4546,6 +4557,11 @@
                 <legend>Role</legend>
                 <select id="looks-role" aria-label="Role"></select>
                 <p class="help">Only puts the starter templates most useful to you first.</p>
+              </fieldset>
+              <fieldset data-section="feedback" class="modal-ranges">
+                <legend>Feedback</legend>
+                <label><input type="checkbox" id="looks-hide-rating" /> <span>Hide the "Rate this run" question</span></label>
+                <p class="help">Finalize asks if you want to rate the run before it archives the spec. Tick this to skip that question every time.</p>
               </fieldset>
               <fieldset data-section="intro" class="modal-ranges">
                 <legend>Intro</legend>

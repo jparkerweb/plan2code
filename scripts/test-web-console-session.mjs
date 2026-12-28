@@ -903,7 +903,7 @@ test("prefs: four tabs in order, each section in exactly one", () => {
   for (const t of PREFS_TABS) assert.ok(t.hint, `${t.id} has a hint`);
   const sections = PREFS_TABS.flatMap((t) => t.sections);
   assert.equal(new Set(sections).size, sections.length, "no section sits in two tabs");
-  assert.deepEqual(PREFS_TABS[0].sections, ["mode", "width", "accent", "theme", "role", "intro"], "Appearance in its order");
+  assert.deepEqual(PREFS_TABS[0].sections, ["mode", "width", "accent", "theme", "role", "feedback", "intro"], "Appearance in its order");
 });
 
 test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
@@ -912,7 +912,7 @@ test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
 });
 
 test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other two", () => {
-  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "skipIntro"]);
+  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "hideRating", "skipIntro"]);
   const sounds = prefsResetScope("sounds");
   assert.deepEqual(sounds, ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"]);
   for (const key of [...prefsResetScope("appearance"), ...sounds]) {

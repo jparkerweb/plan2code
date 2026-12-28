@@ -248,6 +248,8 @@ Do NOT make documentation changes without user approval.
 
 **Objective:** Collect optional feedback before archival.
 
+First run `node "<D>/console.mjs" prefs` (<D>: references/web-console/ beside this SKILL.md). `hideRating: true` (the person hid this question in User Preferences): ask nothing, say nothing about it, and go to Step 6 as on a no. Anything else, a failure included: ask.
+
 Ask this one question on its own, before any of the others: "Would you like to rate this run? (yes / no thank you)" On no, skip to Step 6 and ask nothing more about feedback.
 
 If yes, collect:

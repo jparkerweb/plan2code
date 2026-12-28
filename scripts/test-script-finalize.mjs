@@ -195,3 +195,18 @@ test("Step 5 asks one question first, with a No thank you, on the page and in th
   assert.ok(step.indexOf("on its own") < step.indexOf("**Rating**"), "the opening question comes before the rating");
   assert.match(step, /On no, skip to Step 6 and ask nothing more/, "no ends the questions in the terminal");
 });
+
+// What a person sees break: they ticked Hide the "Rate this run" question in
+// User Preferences, and Finalize asks it anyway.
+test("Step 5 looks up the hidden-rating setting before it asks, on the page and in the terminal", () => {
+  const notes = fs.readFileSync(path.join(ROOT, "src/web-console/notes/finalize.md"), "utf8");
+  const row = notes.split("\n").find((line) => line.startsWith("| 5, Feedback"));
+  assert.match(row, /`hideRating`/, "the notes name the setting");
+  assert.ok(row.indexOf("hideRating") < row.indexOf('"Rate this run"'), "the setting comes before the card");
+
+  const prompt = fs.readFileSync(path.join(ROOT, "src/plan2code-4-finalize.md"), "utf8");
+  const step = prompt.slice(prompt.indexOf("### STEP 5:"), prompt.indexOf("### STEP 6:"));
+  assert.match(step, /console\.mjs" prefs`/, "the prompt runs the lookup");
+  assert.match(step, /`hideRating: true`[^\n]*Step 6/, "hidden goes to Step 6");
+  assert.ok(step.indexOf("hideRating") < step.indexOf("Would you like to rate this run?"), "the lookup comes before the question");
+});

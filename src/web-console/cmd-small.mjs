@@ -1,9 +1,9 @@
-// Plan2Code Web Console - the small commands: keep, forget, delete-spec, handoff, delete-handoff, status, stop and interface.
+// Plan2Code Web Console - the small commands: keep, forget, delete-spec, handoff, delete-handoff, status, stop, interface and prefs.
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { HERE, HOME_DIR, INTERFACE_FILE, INTERFACES, SESSIONS_DIR, appendEvent, ensureDir, nowIso, readJson, savedInterface, updateState, writeJsonAtomic } from "./files.mjs";
+import { HERE, HOME_DIR, INTERFACE_FILE, INTERFACES, SESSIONS_DIR, appendEvent, ensureDir, hidesRating, nowIso, readJson, savedInterface, updateState, writeJsonAtomic } from "./files.mjs";
 import { SERVER_MAX_LIFE_MS, attachmentName, healthOk, listHandles, pidAlive, projectRoot, repoRoots, resultWaiting, sessionDir } from "./sessions.mjs";
 import { removeSpec } from "./scan.mjs";
 import { isOpen, rule } from "./patches.mjs";
@@ -371,4 +371,12 @@ export function cmdInterface() {
   ensureDir(HOME_DIR);
   writeJsonAtomic(INTERFACE_FILE, { interface: args.set, at: nowIso() });
   print({ ok: true, interface: args.set });
+}
+
+/* ---------------------------------------------------------------- prefs */
+
+// The saved preferences a skill has to follow, read only. The page is the one
+// place they change.
+export function cmdPrefs() {
+  print({ hideRating: hidesRating() });
 }

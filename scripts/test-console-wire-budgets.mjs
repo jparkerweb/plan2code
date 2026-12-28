@@ -34,7 +34,7 @@ export const BUDGETS = {
     "deps.md": 9000, // raised by the pin, newer-Node, baseline and full-suite lines, then the fix card and the install card (8823 bytes)
     "diagnose.md": 2840, // raised by the lessons card line's bytes only
     "document.md": 400,
-    "finalize.md": 2075, // raised from 2000 by the nextSlice line's bytes only, after a trim
+    "finalize.md": 2124, // raised from 2000 by the nextSlice line's, then the hideRating line's bytes only, after a trim
     "git.md": 6500,
     "handoff.md": 300,
     "implement.md": 6419, // raised by the Changes tab's lines, then the "Sign off the fixes" title's 3 bytes only
