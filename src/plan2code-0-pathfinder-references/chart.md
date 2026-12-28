@@ -74,6 +74,8 @@ Deliver it as a multi-select (`multi` on the web console) of 3–5 features a re
 
 *Fishing for:* the first `## Out of scope` bullets — the ticked features become them. This probe does more work than any other. If nothing is ticked, push once: a destination nobody has excluded anything from has not been thought about. The preset is the push.
 
+*Started from a `NEXT-SLICE-*.md` or an old `later-slices.md`?* A ticked feature from that file is put off, not dropped: ask which it is when unclear. Put off goes in `## Ground rules` as "Left for later again: <group>, <numbers>", so it comes back after this slice; only what the person drops for good becomes an `## Out of scope` bullet.
+
 **Probe 4 — the smallest arrival**
 
 > "What is the smallest version that would still count? If only that existed, would you call it done or would you feel cheated?"

@@ -30,7 +30,7 @@ plan2code/
 │   │   ├── reviewer-brief.md               # Fill-in brief for the one fresh helper that runs the analysis
 │   │   └── session-end.md                  # Next-step routing at review session end
 │   ├── plan2code-1-plan-references/  # Reference files for plan skill
-│   │   └── interruptions-and-slices.md     # Phase 1's 2.5 Interruptions table and Phase 3's first-slice recommendation
+│   │   └── interruptions-and-slices.md     # Phase 1's 2.5 Interruptions table, Phase 3's first-slice recommendation, and starting from a next slice
 │   ├── plan2code-init-update-references/ # Reference files for init-update skill
 │   │   ├── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
 │   │   └── memory-sweep.md                 # Step 8: sort the notes agents keep about the project

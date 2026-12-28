@@ -373,6 +373,7 @@ If user says "abort", "cancel", or similar:
 | Incomplete tasks | User chooses: complete, partial, or abandon |
 | Missing spec files | Ask for all phase-X.md files |
 | Doc updates rejected | Skip updates, note in summary |
+| Stopped after the archive: the named spec is only in `specs--completed/` | Do not archive again. With a `Later slices` list, a `NEXT-SLICE-*.md` or an old `later-slices.md` there, follow `references/final-review.md` → After a slice (`specs.mjs next-slice specs--completed/<feature>`), then Step 7 |
 
 ## Learning Capture
 

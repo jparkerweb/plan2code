@@ -322,11 +322,13 @@ test("Finalize runs the script whatever the archive answer was, and never writes
     const text = skill("plan2code-4-finalize", ...file);
     assert.ok(!text.includes("<feature>-next"), `${file.at(-1)} still names <feature>-next`);
   }
-  says(skill("plan2code-4-finalize"), "After a slice", "NEXT-SLICE-*.md");
+  says(skill("plan2code-4-finalize"), "After a slice", "NEXT-SLICE-*.md", "Stopped after the archive", "next-slice specs--completed/<feature>");
 });
 
 test("Document, Pathfinder and the dashboard name what an earlier slice left", () => {
   says(skill("plan2code-2-document"), COMES_BACK, "A requirement on the `Later slices` list is not a gap", "leave out only that part");
-  says(skill("plan2code-0-pathfinder"), "`NEXT-SLICE-*.md`", "`later-slices.md`", "keep their numbers", "copy the full wording from the PLAN-DRAFT");
+  says(skill("plan2code-0-pathfinder"), "`NEXT-SLICE-*.md`", "`later-slices.md`", "with or without a map", "keep their numbers", "copy the full wording from the PLAN-DRAFT");
+  says(skill("plan2code-0-pathfinder", "references", "handoff.md"), "`NEXT-SLICE-*.md`", "keep their numbers and wording", "next free number of the whole plan", "`### Later slices` after section 5", "Left for later again", "also written in full in section 2 when it is new");
+  says(skill("plan2code-0-pathfinder", "references", "chart.md"), "Left for later again: <group>, <numbers>");
   says(skill("plan2code"), "\"Next slice ready\"", "`details` names the groups that are left", "NEXT-SLICE-<date>.md");
 });
