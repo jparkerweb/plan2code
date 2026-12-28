@@ -32,6 +32,7 @@
     "test-script-finalize.mjs",
     "test-script-git.mjs",
     "test-script-lessons.mjs",
+    "test-script-next-slice.mjs",
     "test-script-overview.mjs",
     "test-script-pathfinder.mjs",
     "test-script-pr-prep.mjs",

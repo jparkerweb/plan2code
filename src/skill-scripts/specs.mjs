@@ -5,16 +5,16 @@
 // review, handoff) all need the same filesystem facts: which specs exist, what
 // a spec's PLAN-DRAFT says, which phases are open, how many tasks are done.
 // Those have one correct answer, so this script computes them instead of each
-// prompt re-deriving them by hand. It also performs the two mechanical writes
-// (a Phase Checklist marker, a task the user confirmed, the archive move),
-// with --dry-run.
+// prompt re-deriving them by hand. It also performs the mechanical writes
+// (a Phase Checklist marker, a task the user confirmed, the archive move, the
+// next slice's brief), with --dry-run.
 //
 // Shell listing only matters to people: specs/ is gitignored, so editor search
 // tools skip it. This script reads the disk directly and does not care.
 
 import fs from "node:fs";
 import path from "node:path";
-import { EXIT, fail, out, parseArgs, run, readText, isDir, rel, eol, consoleModule, isoDate, LOOP_TOKENS, scrapeHits } from "./common.mjs";
+import { EXIT, fail, out, parseArgs, run, readText, isDir, rel, eol, consoleModule, isoDate, compactDate, LOOP_TOKENS, scrapeHits } from "./common.mjs";
 
 const USAGE = `
 specs.mjs: spec state for the Plan2Code pipeline skills. JSON on stdout.
@@ -90,6 +90,18 @@ specs.mjs: spec state for the Plan2Code pipeline skills. JSON on stdout.
       move has to copy, the source is removed only after every file name
       and size at the target matches it.
 
+  node specs.mjs next-slice <spec> [--name <folder>] [--dry-run]
+      Write what a finished slice left for later as the next slice's brief:
+      specs/<feature>-slice-<N>/NEXT-SLICE-<YYYYMMDD>.md, with the full wording
+      of every requirement on the Later slices list in overview.md (else the
+      newest PLAN-DRAFT). <spec> may be archived. Prints folder, from, groups,
+      missing (ids whose wording was not found), mentionedOnly (ids only the
+      prose around the list names), startedFrom (the slice this one came from)
+      and written, or already when the brief was made before. No list: groups
+      is empty and nothing is written. A folder taken by something else is
+      refused (exit 5); --name picks another. --dry-run writes nothing and adds
+      the brief as text and whether the folder is taken.
+
 Markers: [ ] pending · [/] in progress · [x] complete · [!] blocked · [?] assumed.
 Exit: 0 ok · 2 bad arguments · 3 spec not found · 4 cannot parse / check
 failed · 5 refused.
@@ -108,7 +120,8 @@ function realOrResolved(p) {
 const samePath = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 // Read-only commands (status, metrics) accept an archived spec, because
-// Finalize reads its own spec after Step 6 moved it. Writes never do.
+// Finalize reads its own spec after Step 6 moved it, and so does next-slice, which
+// only reads it and writes a new folder under specs/. Writes to a spec never do.
 function resolveSpec(root, arg, { allowArchived = false } = {}) {
   if (!arg) fail(EXIT.USAGE, "missing-spec", "Name the spec: specs/<name>, <name>, or its overview.md path.", "Run `specs.mjs list` to see the active specs.");
   let p = arg.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -140,7 +153,7 @@ function resolveSpec(root, arg, { allowArchived = false } = {}) {
 // script and the dashboard read a spec, and name its state, the same way.
 // run() binds them once before any command, so the synchronous readers below
 // keep using them as plain module bindings.
-let MARKERS, TASK_RE, CHECKBOX_RE, STATUS_RE, statusOf, pickPhaseFiles, deriveSpecState, BLOCK_REASON_RE;
+let MARKERS, TASK_RE, CHECKBOX_RE, STATUS_RE, statusOf, pickPhaseFiles, deriveSpecState, BLOCK_REASON_RE, fencedLines, laterSlices, requirementIds;
 
 /** A spec folder's phase files by number (Map, with `extra`), as the dashboard picks them. */
 function phaseFiles(dir) {
@@ -819,6 +832,219 @@ async function cmdArchive(args) {
   });
 }
 
+/* ------------------------------------------------------------ next slice */
+
+const REQUIREMENT_RE = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)?(\[.\][ \t]+)?(\*\*)?(N?FR-\d+(?:\.\d+)*[A-Za-z]?)(?!\w)(.*)$/;
+// What follows the id when the line is about several ("FR-1 to FR-3", "**FR-1**, **FR-2** and").
+const MORE_IDS_RE = /^[\s*,/&\-\u2013\u2014]*(?:(?:and|or|to|through)\b[\s*]*)?N?FR-\d/;
+
+/** One line read as the start of a requirement, `{ id, indent, boxed, text }`, or null (`loose`: only its box says so). */
+function requirementStart(line) {
+  const m = line.match(REQUIREMENT_RE);
+  if (!m || MORE_IDS_RE.test(m[6])) return null;
+  const [, indent, , box, bold, id, rest] = m;
+  const found = (text) => ({ id, indent: indent.length, boxed: !!box, text });
+  if (bold) {
+    const close = rest.indexOf("**");
+    if (close === -1) return null;
+    const inner = rest.slice(0, close);
+    const after = rest.slice(close + 2);
+    // **FR-1:** text, **FR-1** text, **FR-1**: text
+    if (/^[:.]?\s*$/.test(inner)) return /^(?:$|[\s:])/.test(after) ? found(after.replace(/^:?\s*/, "")) : null;
+    // **FR-9 Testing defaults.** text: the name stays, in bold as it was.
+    return /^[\s:.]/.test(inner) ? found(`**${inner.replace(/^[:.]?\s*/, "")}**${after}`) : null;
+  }
+  // FR-1: text, "- [ ] FR-4 text" (the box marks it as a requirement), and
+  // FR-7 Stilt Boots: text (a short capitalized name, not a sentence).
+  if (rest.startsWith(":")) return found(rest.replace(/^:\s*/, ""));
+  if (box && /^\s+\S/.test(rest)) return { ...found(rest.trimStart()), loose: true };
+  return /^\s+[A-Z0-9][^\s:.;!?]*(?:\s+[^\s:.;!?]+){0,7}:\s/.test(rest) ? found(rest.trimStart()) : null;
+}
+
+/**
+ * Every requirement's full wording by id, from a PLAN-DRAFT's functional and
+ * non-functional sections (the whole Requirements section when it has neither)
+ * or a NEXT-SLICE brief's groups. The text is copied as written, its indented
+ * lines with it; only the list marker and the id are left off. The first line
+ * for an id wins.
+ */
+function requirementWording(text) {
+  const left = section(text, /^#{1,6}\s+What is left\b/i);
+  const parts = left
+    ? [left]
+    : [/^#{1,6}\s+(?:2\.1\b|(?:\d[\d.]*\s+)?Functional\b)/i, /^#{1,6}\s+(?:2\.2\b|(?:\d[\d.]*\s+)?Non-?functional\b)/i].map((re) => section(text, re)).filter(Boolean);
+  if (!parts.length) parts.push(section(text, /^#{1,6}\s+(?:\d[\d.]*\s+)?Requirements\b/i) || { lines: [] });
+  const wording = new Map();
+  for (const { lines } of parts) {
+    const fenced = fencedLines(lines);
+    let own = null;
+    let blanks = [];
+    const close = () => {
+      const full = own ? own.lines.join("\n").trimEnd() : "";
+      if (full.trim() && !wording.has(own.id)) wording.set(own.id, full);
+      own = null;
+      blanks = [];
+    };
+    lines.forEach((line, i) => {
+      const start = fenced[i] ? null : requirementStart(line);
+      // A brief's own requirement lines are boxed at the margin; a group's
+      // text above them may name an id in any other form. In a plan, a line
+      // nested under a requirement is part of it unless it has its own box.
+      if (start && (left ? start.boxed && !start.indent : !own || (start.boxed && !start.loose) || start.indent <= own.indent)) {
+        close();
+        own = { id: start.id, indent: start.indent, lines: [start.text] };
+        return;
+      }
+      if (!own) return;
+      if (!line.trim()) {
+        blanks.push(line);
+        return;
+      }
+      const nested = line.match(/^\s*/)[0].length > own.indent;
+      // A wrapped line at the margin, directly under the text, is still its text.
+      const wrapped = !blanks.length && !fenced[i] && !/^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|[|>]|<!--)/.test(line);
+      if (nested || wrapped) {
+        own.lines.push(...blanks, line);
+        blanks = [];
+      } else close();
+    });
+    close();
+  }
+  return wording;
+}
+
+const FROM_RE = /^\*\*From:\*\*[ \t]*(.+?)[ \t]*$/m;
+
+/** The newest file in dir whose name matches, or null. */
+const newest = (dir, re) => fs.readdirSync(dir).filter((n) => re.test(n)).sort().at(-1) || null;
+
+/** A folder's newest NEXT-SLICE brief, `{ text, from }`, or null. */
+function nextSliceBrief(dir) {
+  const file = isDir(dir) ? newest(dir, /^NEXT-SLICE-.*\.md$/i) : null;
+  if (!file) return null;
+  const text = readText(path.join(dir, file)) || "";
+  const from = text.match(FROM_RE);
+  return { text, from: from ? from[1] : null };
+}
+
+function sliceName(name) {
+  const m = name.match(/^(.+)-(?:slice-(\d+)|next)$/);
+  const base = m ? m[1] : name;
+  return { base, next: `${base}-slice-${m && m[2] ? Number(m[2]) + 1 : 2}` };
+}
+
+/** The brief's text, in the order the dashboard and Plan read it. */
+function briefText({ spec, feature, draft, slices, wording, missing }) {
+  const conversation = newest(spec.dir, /^PLAN-CONVERSATION-.*\.md$/i);
+  const map = fs.existsSync(path.join(spec.dir, "pathfinder", "map.md")) ? "pathfinder/map.md" : null;
+  // A divider or a comment around the list is not a note.
+  const says = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, "").trim();
+  const notes = [slices.intro, slices.outro].filter(says);
+  const blocks = [
+    `# Next slice of ${feature}`,
+    `**Status:** Ready\n**From:** ${spec.name}\n**Finished:** ${isoDate()}`,
+    "## Where the earlier work is",
+    [
+      `- The finished slice's folder: \`specs/${spec.name}/\`, or \`specs--completed/${spec.name}/\` once it is archived (look in both). The files below and the links in the groups start from that folder.`,
+      ...(draft ? [`- Plan: \`${draft}\``] : []),
+      ...(conversation ? [`- Conversation log: \`${conversation}\``] : []),
+      ...(map ? [`- Pathfinder map: \`${map}\``] : []),
+    ].join("\n"),
+    ...(notes.length ? ["## Notes from the plan", ...notes] : []),
+    "## What is left",
+  ];
+  for (const g of slices.groups) {
+    blocks.push(`### ${g.name}`, g.text);
+    const found = g.ids.filter((id) => wording.has(id)).map((id) => `- [ ] **${id}:** ${wording.get(id)}`);
+    if (found.length) blocks.push(found.join("\n"));
+  }
+  if (missing.length) {
+    blocks.push("## Wording not found", "The plan leaves these for later too, but their full wording could not be read from it.", missing.map((m) => `- ${m.id} (${m.group})`).join("\n"));
+  }
+  return `${blocks.join("\n\n")}\n`;
+}
+
+// The one name the brief has before it is renamed into place. A folder holding
+// nothing else is what a run that was killed part-way left, so it counts as free.
+const SLICE_TEMP = ".next-slice.tmp";
+const holdsNothing = (dir) => isDir(dir) && fs.readdirSync(dir).every((n) => n === SLICE_TEMP);
+
+/**
+ * Write the brief in one step: a temporary file, then a rename. A failure
+ * removes only what this run made. PLAN2CODE_NEXT_SLICE_FAULT is a test seam:
+ * any value fails the write with the temporary file half written.
+ */
+function writeBrief(dir, file, text, rerun) {
+  const temp = path.join(dir, SLICE_TEMP);
+  // The slice's own folder, then specs/ when it is missing too (its spec is archived).
+  const made = [dir, path.dirname(dir)].filter((d) => !fs.existsSync(d));
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (process.env.PLAN2CODE_NEXT_SLICE_FAULT) {
+      fs.writeFileSync(temp, text.slice(0, text.length / 2));
+      throw Object.assign(new Error("write failed (PLAN2CODE_NEXT_SLICE_FAULT)"), { code: "ENOSPC" });
+    }
+    fs.writeFileSync(temp, text);
+    fs.renameSync(temp, path.join(dir, file));
+  } catch (err) {
+    try {
+      fs.rmSync(temp, { force: true });
+      for (const d of made) fs.rmdirSync(d);
+    } catch {}
+    fail(EXIT.INVALID, "write-failed", `Could not write the next slice's folder specs/${path.basename(dir)}/ (${err.code || err.message}).`, `Clear what stopped it (disk space, permissions), then run \`${rerun}\` again.`);
+  }
+}
+
+async function cmdNextSlice(args) {
+  const root = path.resolve(args.root || ".");
+  const spec = resolveSpec(root, args._[1], { allowArchived: true });
+  if (args.name !== undefined && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) {
+    fail(EXIT.USAGE, "bad-name", `--name ${args.name} is not one kebab-case folder name.`, "Use lowercase letters, numbers and single hyphens, such as --name canvas-keeping.");
+  }
+  const draft = planDrafts(spec.dir).filter((d) => !d.archived).at(-1);
+  const draftText = (draft && readText(path.join(spec.dir, draft.file))) || "";
+  const started = nextSliceBrief(spec.dir);
+  const startedFrom = started ? started.from : null;
+  const slices = laterSlices(readText(path.join(spec.dir, "overview.md"))) || laterSlices(draftText);
+  if (!slices) {
+    out({ ok: true, from: spec.name, groups: [], startedFrom });
+    return;
+  }
+
+  const wording = new Map([...(started ? requirementWording(started.text) : []), ...requirementWording(draftText)]);
+  const grouped = new Set(slices.groups.flatMap((g) => g.ids));
+  const missing = slices.groups.flatMap((g) => g.ids.filter((id) => !wording.has(id)).map((id) => ({ id, group: g.name })));
+  const { base, next } = sliceName(spec.name);
+  const name = args.name || next;
+  const report = {
+    ok: true,
+    folder: `specs/${name}`,
+    from: spec.name,
+    groups: slices.groups.map((g) => ({ name: g.name, ids: g.ids })),
+    missing,
+    mentionedOnly: requirementIds(`${slices.intro}\n${slices.outro}`).filter((id) => !grouped.has(id)),
+    startedFrom,
+  };
+  const text = briefText({ spec, feature: base, draft: draft && draft.file, slices, wording, missing });
+  const held = ["specs", "specs--completed"].map((home) => `${home}/${name}`).filter((p) => fs.existsSync(path.join(root, p)) && !holdsNothing(path.join(root, p)));
+  if (args["dry-run"]) {
+    out({ ...report, dryRun: true, taken: held.length > 0, text });
+    return;
+  }
+  const same = held.find((p) => (nextSliceBrief(path.join(root, p)) || {}).from === spec.name);
+  if (same) {
+    out({ ...report, folder: same, already: same });
+    return;
+  }
+  const command = `specs.mjs next-slice ${spec.rel}`;
+  if (held.length) {
+    fail(EXIT.REFUSED, "target-exists", `${held[0]}/ already exists and is not the next slice of ${spec.name}; nothing was written.`, `Ask the user for another folder name, then run \`${command} --name <folder>\`.`, { folder: held[0] });
+  }
+  const file = `NEXT-SLICE-${compactDate()}.md`;
+  writeBrief(path.join(root, "specs", name), file, text, `${command}${args.name ? ` --name ${args.name}` : ""}`);
+  out({ ...report, written: `specs/${name}/${file}` });
+}
+
 /* ---------------------------------------------------------------- checks */
 
 // METRICS_JSON comments are the one place a metric word may sit beside a number.
@@ -1029,10 +1255,10 @@ async function cmdCheckDraft(args) {
 }
 
 run(USAGE, async (argv) => {
-  const args = parseArgs(argv, { booleans: ["dry-run"], values: ["root", "step", "phase", "to", "task"], lists: ["set"] });
+  const args = parseArgs(argv, { booleans: ["dry-run"], values: ["root", "step", "phase", "to", "task", "name"], lists: ["set"] });
   const cmd = args._[0];
-  ({ MARKERS, TASK_ID_RE: TASK_RE, CHECKBOX_RE, STATUS_RE, statusOf, pickPhaseFiles, deriveSpecState, BLOCK_REASON_RE } = await consoleModule("spec-files.mjs"));
-  const commands = { list: cmdList, status: cmdStatus, metrics: cmdMetrics, mark: cmdMark, tick: cmdTick, archive: cmdArchive, check: cmdCheck, "check-draft": cmdCheckDraft };
-  if (!commands[cmd]) fail(EXIT.USAGE, "unknown-command", cmd ? `Unknown command "${cmd}".` : "No command given.", "Commands: list, status, check, check-draft, metrics, mark, tick, archive. Run with --help.");
+  ({ MARKERS, TASK_ID_RE: TASK_RE, CHECKBOX_RE, STATUS_RE, statusOf, pickPhaseFiles, deriveSpecState, BLOCK_REASON_RE, fencedLines, laterSlices, requirementIds } = await consoleModule("spec-files.mjs"));
+  const commands = { list: cmdList, status: cmdStatus, metrics: cmdMetrics, mark: cmdMark, tick: cmdTick, archive: cmdArchive, check: cmdCheck, "check-draft": cmdCheckDraft, "next-slice": cmdNextSlice };
+  if (!commands[cmd]) fail(EXIT.USAGE, "unknown-command", cmd ? `Unknown command "${cmd}".` : "No command given.", "Commands: list, status, check, check-draft, metrics, mark, tick, archive, next-slice. Run with --help.");
   await commands[cmd](args);
 });

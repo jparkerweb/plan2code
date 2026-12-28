@@ -183,3 +183,147 @@ export function deriveSpecState({ overview = null, phases = [] } = {}) {
   const count = phases.length;
   return { ...base, state: "documented", detail: `${count} phase${count === 1 ? "" : "s"}, ${sum.total || "?"} tasks ready` };
 }
+
+/* ---------------------------------------------------------- later slices */
+
+// A Markdown link's target, one level of parentheses inside it allowed.
+const LINK_TARGET_RE = /\]\((?:[^()]|\([^()]*\))*\)/g;
+
+// One requirement id, or a range of one prefix: "FR-2 to FR-9", "FR-2 to 9",
+// "FR-2 through FR-9", "FR-2-FR-9" (a hyphen, en dash or em dash). A bare end
+// after a dash needs the dash tight, so "FR-2 - 9 cards" is one id. A
+// sub-numbered id (FR-2.1, FR-2a) is an id of its own, never FR-2.
+const ID_NUMBER = String.raw`\d+(?:\.\d+)*[A-Za-z]?(?!\w)`;
+const ID_RANGE_RE = new RegExp(
+  String.raw`\b(N?FR)-(${ID_NUMBER}|\d+)(?:(?:\s+(?:to|through)\s+|\s*[-\u2013\u2014]\s*)\1-(${ID_NUMBER})|(?:\s+(?:to|through)\s+|[-\u2013\u2014])(${ID_NUMBER})|[-\u2013\u2014]([A-Za-z])(?!\w))?`,
+  "g"
+);
+const MAX_ID_RANGE = 200;
+
+/** The numbers strictly between a range's two ends; none when it runs backward or is too long. */
+function numbersBetween(first, last) {
+  const span = (from, to, name) => (to > from && to - from < MAX_ID_RANGE ? Array.from({ length: to - from - 1 }, (_, i) => name(from + 1 + i)) : []);
+  const cut = (n) => n.match(/^(.*?)(\d+|[A-Za-z])$/).slice(1);
+  const [stem, end] = cut(last);
+  const letters = /\D/.test(end);
+  // "2.1 to 2.4" and "2a to 2d" share a stem; "2 to 2.4" and "2 to 2d" start just before its first.
+  const [own, start] = stem && stem.replace(/\.$/, "") === first ? [stem, letters ? (end < "a" ? "@" : "`") : "0"] : cut(first);
+  if (own === stem && letters === /\D/.test(start)) {
+    if (letters) return span(start.charCodeAt(0), end.charCodeAt(0), (c) => stem + String.fromCharCode(c));
+    // Zero-padded ids (FR-01 to FR-05) keep their width.
+    return span(Number(start), Number(end), (n) => stem + String(n).padStart(start.length, "0"));
+  }
+  // Ends of different depth ("2 to 4a"): the whole numbers on the way, the last end's own included.
+  const to = parseInt(last, 10);
+  return span(parseInt(first, 10), to + (String(to) === last ? 0 : 1), String);
+}
+
+/**
+ * The FR-<n> and NFR-<n> ids in a text (FR-2.1 and FR-2a too), in order, each
+ * once, ranges expanded. A range that runs backward or spans more than
+ * MAX_ID_RANGE numbers counts as its two ends. Link targets are skipped, so a
+ * file name never adds an id.
+ */
+export function requirementIds(text) {
+  const plain = (text || "").replace(LINK_TARGET_RE, "").replace(/[*_`[\]]/g, "");
+  const ids = new Set();
+  for (const [, prefix, first, second, bare, letter] of plain.matchAll(ID_RANGE_RE)) {
+    // "FR-2a-d": a bare letter ends a range only when the first id has one.
+    const last = second || bare || (letter && /[A-Za-z]$/.test(first) ? first.slice(0, -1) + letter : null);
+    for (const n of last ? [first, ...numbersBetween(first, last), last] : [first]) ids.add(`${prefix}-${n}`);
+  }
+  return [...ids];
+}
+
+/** For each line, whether it belongs to a fenced code block (its fences included). */
+export function fencedLines(lines) {
+  let open = null;
+  return lines.map((line) => {
+    const m = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (open) {
+      if (m && m[1][0] === open[0] && m[1].length >= open.length && !m[2].trim()) open = null;
+      return true;
+    }
+    if (m && !(m[1][0] === "`" && m[2].includes("`"))) open = m[1];
+    return !!open;
+  });
+}
+
+const HEADING_RE = /^(#{1,6})\s/;
+const GROUP_ITEM_RE = /^(?:[-*]|\d+\.)\s+(?:\[.\]\s+)?(?=\S)/;
+
+// A divider ("---", "* * *") is never a list item or an item's text.
+const DIVIDER_RE = /^[ \t]*([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
+
+const trimBlankLines = (lines) => lines.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+
+function groupName(text, n) {
+  const tidy = (s) => s.replace(LINK_TARGET_RE, "").replace(/[*`[\]]/g, "").replace(/\s+/g, " ").trim().replace(/[.:\s]+$/, "");
+  const bold = text.match(/^\*\*([\s\S]+?)\*\*/);
+  if (bold && tidy(bold[1])) return tidy(bold[1]);
+  // "FR-12 to FR-31: results by email": the first sentence after the ids' colon.
+  const after = tidy(text).match(/^[^:]*\bN?FR-\d[^:]*:\s*(.+)$/);
+  return (after && tidy(after[1].split(/[.;]\s/)[0])) || `Group ${n}`;
+}
+
+/**
+ * A list of requirement groups, read from text with no heading of its own (a
+ * `Later slices` section's body, or an old later-slices.md):
+ * `{ groups: [{ name, ids, text }], intro, outro }`. A group is a list item at
+ * the left margin with its continuation, `text` as written without the bullet.
+ * Text naming ids with no list is one group. `intro` and `outro` are the prose
+ * around the list; prose between two items is kept in `outro`, so nothing the
+ * list says is lost.
+ */
+export function sliceGroups(text) {
+  const lines = (text || "").split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const items = [];
+  const intro = [];
+  const outro = [];
+  let item = null;
+  lines.forEach((line, i) => {
+    const marker = fenced[i] || DIVIDER_RE.test(line) ? null : line.match(GROUP_ITEM_RE);
+    if (marker) {
+      item = [line.slice(marker[0].length)];
+      items.push(item);
+      return;
+    }
+    // An item runs on through blank and indented lines, and through a wrapped
+    // line at the margin that follows its text directly.
+    const wrapped = item && !fenced[i] && !HEADING_RE.test(line) && !DIVIDER_RE.test(line) && lines[i - 1].trim();
+    if (item && (!line.trim() || /^\s/.test(line) || wrapped)) item.push(line);
+    else {
+      item = null;
+      (items.length ? outro : intro).push(line);
+    }
+  });
+  const groups = items.map((own, i) => {
+    const body = trimBlankLines(own);
+    return { name: groupName(body, i + 1), ids: requirementIds(body), text: body };
+  });
+  if (groups.length) return { groups, intro: trimBlankLines(intro), outro: trimBlankLines(outro) };
+  const whole = trimBlankLines(lines);
+  const ids = requirementIds(whole);
+  if (ids.length) return { groups: [{ name: "Left for later", ids, text: whole }], intro: "", outro: "" };
+  return { groups: [], intro: whole, outro: "" };
+}
+
+/**
+ * The groups under a `Later slices` heading, at any level (`##` in overview.md,
+ * `###` in a PLAN-DRAFT) and never inside a fenced code block, as sliceGroups()
+ * returns them (the first such section that holds a group); null when none does.
+ */
+export function laterSlices(text) {
+  const lines = (text || "").split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const level = (i) => (fenced[i] ? 0 : (lines[i].match(HEADING_RE) || ["", ""])[1].length);
+  for (let start = 0; start < lines.length; start++) {
+    if (!level(start) || !/^#+\s+(?:\d+(?:\.\d+)*\.?\s+)?[*_]*Later slices(?![A-Za-z0-9])/i.test(lines[start])) continue;
+    let end = start + 1;
+    while (end < lines.length && !(level(end) && level(end) <= level(start))) end++;
+    const found = sliceGroups(lines.slice(start + 1, end).join("\n"));
+    if (found.groups.length) return found;
+  }
+  return null;
+}
