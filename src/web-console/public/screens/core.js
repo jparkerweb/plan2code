@@ -88,7 +88,7 @@ import { followPreview, repaintTiles } from "../draft-tiles.js";
 import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
 import { renderOverviewButton } from "./overview.js";
-import { board, renderGitBoard, resetBoard } from "./git-host.js";
+import { board, refreshOpenDiff, renderGitBoard, resetBoard } from "./git-host.js";
 import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
 import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, tellApp } from "../app-bridge.js";
@@ -1936,6 +1936,7 @@ function renderMain() {
     if (heldAsk) discard(heldAsk);
     heldAsk = null;
   }
+  refreshOpenDiff();
   // Inside the render pass, before withFocus restores the card's scroll, so
   // the restore is measured against the box's final height.
   fitGrowBox();

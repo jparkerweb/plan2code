@@ -635,6 +635,25 @@ const FIXED_HIGHLIGHT = [
 // None today (Pixel Garden gained its night half); a one-half built-in joins here.
 const ONE_HALF = {};
 
+test("themes: the diff window's text, word marks and line numbers read in every built-in theme", () => {
+  const css = fs.readFileSync(path.join(CONSOLE_DIR, "public", "styles", "git-diff.css"), "utf8");
+  const share = (tone) => {
+    const found = css.match(new RegExp(`color-mix\\(in srgb, var\\(--${tone}\\) (\\d+)%, var\\(--${tone}-soft\\)\\)`));
+    assert.ok(found, `git-diff.css mixes --${tone} into its tint for a word mark`);
+    return Number(found[1]) / 100;
+  };
+  for (const stem of BUILTIN_ORDER) {
+    const { theme } = checkTheme(fs.readFileSync(path.join(CONSOLE_DIR, "themes", "builtin", `${stem}.json`), "utf8"));
+    for (const half of ["light", "dark"]) {
+      if (!theme[half]) continue;
+      const c = resolveHalf(theme, half);
+      const pairs = [["ink on ok-soft", c.ink, c["ok-soft"]], ["ink on warn-soft", c.ink, c["warn-soft"]], ["ink-3 on panel", c["ink-3"], c.panel]];
+      for (const tone of ["ok", "warn"]) pairs.push([`ink on the ${tone} word mark`, c.ink, mix(c[tone], c[`${tone}-soft`], 1 - share(tone))]);
+      for (const [label, text, ground] of pairs) assert.ok(ratio(text, ground) >= 4.5, `${stem} ${half}: ${label} is ${ratio(text, ground).toFixed(2)}`);
+    }
+  }
+});
+
 test("themes: the four themes after Fjord sit in the owner's order, before Blueprint", () => {
   assert.deepEqual(BUILTIN_ORDER.slice(3, 9), ["fjord", "harbor-day", "moonlit-apothecary", "south-beach", "sunset-limited", "blueprint"]);
 });

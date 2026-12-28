@@ -55,6 +55,7 @@ import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
 import { followCounts, learningScan, learningState, writePause, writeTidyQuiet } from "./learning.mjs";
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
+import { readFileDiff } from "./git-diff.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
@@ -114,6 +115,7 @@ const ROUTES = [
   { path: "/learning/state", method: "GET", run: learningStateGet },
   { path: "/learning/lessons", method: "GET", run: learningLessons },
   { path: "/pr-host", method: "POST", origin: true, run: prHost },
+  { path: "/git-diff", method: "GET", run: gitDiff },
   { path: "/models", method: "GET", run: modelsGet },
   { path: "/models", method: "POST", origin: true, run: modelsPost },
   { path: "/agents", method: "GET", run: agentsGet },
@@ -1246,6 +1248,34 @@ function prHost(req, res, ctx) {
     noteEvent(ctx.dir, { type: "pr-host", host, kind });
     return json(res, 200, { ok: true });
   });
+}
+
+// One file's whole diff for the git board's diff window. Read-only: the file
+// must be one git lists as modified or renamed (git-diff.mjs). `ws=1` ignores
+// whitespace.
+const DIFF_PATH_MAX = 4096;
+const DIFF_ERROR_STATUS = { "not-listed": 404, timeout: 504, "git-failed": 500 };
+function gitDiff(req, res, ctx, url) {
+  const answer = (code, body) => json(res, code, body, { "cache-control": "no-store" });
+  const state = ctx.readState();
+  if (!state || state.workflow !== "git") {
+    return answer(400, { error: "not-git", message: "Only the Git page can read a file's changes." });
+  }
+  const file = url.searchParams.get("path");
+  if (!file || file.length > DIFF_PATH_MAX || file.includes("\0")) {
+    return answer(400, { error: "bad-path", message: "That is not a file path the console can read." });
+  }
+  // The folder the board's own snapshot reads.
+  const root = ctx.worktree() || ctx.project;
+  // handle()'s try does not see a rejected promise, so this one ends in a catch.
+  return readFileDiff(root, file, { ignoreSpace: url.searchParams.get("ws") === "1" })
+    .then((result) => {
+      if (result.ok) return answer(200, result);
+      return answer(DIFF_ERROR_STATUS[result.error] || 500, { error: result.error, message: result.message });
+    })
+    .catch((e) => {
+      if (!res.headersSent) answer(500, { error: "git-failed", message: String(e?.message || e) });
+    });
 }
 
 // The CLIs the launcher reads a model list for (src/launcher/plan2code.js

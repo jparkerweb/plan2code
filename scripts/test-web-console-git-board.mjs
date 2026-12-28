@@ -310,7 +310,7 @@ function fakeOn() {
     calls,
     send: rec("send"), redraw: rec("redraw"), pickTab: rec("pickTab"), openPanel: rec("openPanel"), toggleTools: rec("toggleTools"),
     closePanel: rec("closePanel"), pickPrHost: rec("pickPrHost"), persist: rec("persist"),
-    setForm: rec("setForm"), setPicks: rec("setPicks"), commit: rec("commit"),
+    setForm: rec("setForm"), setPicks: rec("setPicks"), commit: rec("commit"), openDiff: rec("openDiff"),
   };
 }
 
@@ -473,8 +473,11 @@ test("git board view: a working line carries the spinner, and only while running
 
 // As in a browser, a disabled button does nothing.
 const click = (n) => !n.disabled && n.listeners.click.forEach((fn) => fn());
-// The card's buttons (and links), not the file table's ticks inside it.
-const stepButtons = (r) => controls(walk(r.node).find((n) => n.classes.has("git-step"))).filter((c) => c.tag !== "input");
+// A file name that opens the file's changes.
+const isName = (c) => c.classes.has("git-open");
+
+// The card's buttons (and links), not the file table's ticks and names inside it.
+const stepButtons = (r) => controls(walk(r.node).find((n) => n.classes.has("git-step"))).filter((c) => c.tag !== "input" && !isName(c));
 
 test("git board view: each step's click goes out as the board offers it", () => {
   const held = draw("e-held-only");
@@ -946,7 +949,50 @@ test("git board view: mid-operation the Changes tab lists the files, every box g
   const r = draw("pc-conflict", { git, tools: true, tab: "changes" });
   const panel = walk(r.node).find((n) => n.id === "git-panel-changes");
   assert.ok(!formIn(r));
-  assert.ok(controls(panel).length > 0 && controls(panel).every((c) => c.disabled));
+  const boxes = controls(panel).filter((c) => !isName(c));
+  assert.ok(boxes.length > 0 && boxes.every((c) => c.disabled));
+});
+
+// One file of each state git gives, and an untracked folder.
+const EVERY_STATE = {
+  count: 5,
+  heldBack: 0,
+  files: [
+    { path: "src/changed.js", state: "modified" },
+    { path: "src/new name.js", state: "renamed" },
+    { path: "src/added.js", state: "new", untracked: true },
+    { path: "src/gone.js", state: "deleted" },
+  ],
+  untrackedDirs: [{ path: "drafts/", files: 2 }],
+};
+const OPENS = ["src/changed.js", "src/new name.js"];
+
+test("git board view: a modified or renamed file's name opens its changes, in every busy mode; every other name is plain text", () => {
+  const git = { ...STATES["cp-dirty"].git, changes: EVERY_STATE };
+  for (const mode of MODES) {
+    const r = draw("cp-dirty", { git, mode });
+    const cells = walk(r.node).filter((n) => n.tag === "td" && n.classes.has("git-path"));
+    assert.deepEqual(cells.map((c) => c.textContent).sort(), [...OPENS, "drafts/", "src/added.js", "src/gone.js"].sort(), `${mode}: every name is there`);
+    const names = walk(r.node).filter(isName);
+    assert.deepEqual(names.map((b) => b.textContent), OPENS, mode);
+    for (const b of names) {
+      assert.equal(b.tag, "button");
+      assert.ok(b.parent.classes.has("git-path"), "the button sits in the path cell");
+      assert.equal(b.attrs["aria-label"], `Show changes in ${b.textContent}`);
+      assert.equal(b.attrs["data-path"], b.textContent);
+      assert.equal(b.disabled, false, `${mode}: ${b.textContent} stays live`);
+      click(b);
+    }
+    assert.deepEqual(r.on.calls, OPENS.map((path) => ["openDiff", path]), mode);
+  }
+});
+
+test("git board view: a file's name stays live in the frozen table of a stopped operation", () => {
+  const r = draw("pc-conflict", { git: { ...STATES["pc-conflict"].git, changes: EVERY_STATE }, tools: true, tab: "changes" });
+  const names = walk(walk(r.node).find((n) => n.id === "git-panel-changes")).filter(isName);
+  assert.deepEqual(names.map((b) => [b.textContent, b.disabled]), OPENS.map((path) => [path, false]));
+  names.forEach(click);
+  assert.deepEqual(r.on.calls, OPENS.map((path) => ["openDiff", path]));
 });
 
 test("git board rules: a commit landed when a new result names it, whatever was on show before", () => {

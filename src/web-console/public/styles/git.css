@@ -193,6 +193,22 @@ select.git-save-sub { justify-self: start; max-width: calc(100% - 17px - var(--s
 .git-files .git-path { overflow-wrap: anywhere; }
 .git-files .git-files-group th { padding-top: var(--sp-3); font-size: var(--fs-md); white-space: normal; }
 .git-files .is-ignored .git-path { color: var(--ink-3); text-decoration: line-through; }
+/* The name of a file whose changes can be read: a button that reads as a link. */
+.git-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.git-open:hover, .git-open:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.git-open:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+/* A button does not take the row's own line. */
+.git-files .is-ignored .git-open { color: inherit; text-decoration: line-through; }
+.git-files .is-ignored .git-open:hover, .git-files .is-ignored .git-open:focus-visible { text-decoration: underline line-through; }
 .git-stale { display: flex; flex-wrap: wrap; align-items: center; gap: calc(6px * var(--density)); margin: 0; font-size: var(--fs-md); color: var(--stage); }
 .git-held { font-size: var(--fs-md); color: var(--ink-2); }
 .git-held .md-p { margin: 0; }

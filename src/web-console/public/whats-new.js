@@ -30,6 +30,10 @@ export const WHATS_NEW = Object.freeze([
         title: "Large plans, one slice at a time",
         text: "Finalizing a slice now saves what is left in its own spec folder. The dashboard shows it as Next slice ready, and Plan carries on from there.",
       },
+      {
+        title: "See what changed before you commit",
+        text: "On the Git page, click the name of a modified or renamed file to see the last commit beside the copy on disk, with the file's commit tick right there.",
+      },
     ],
   },
   {

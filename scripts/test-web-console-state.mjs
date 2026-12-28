@@ -68,6 +68,7 @@ test("state: the rest of the shared state starts as app.js always started it", (
     wake: null,
     dashPick: null,
     dashLoop: false,
+    handoffReview: null,
     mentionPop: null,
     heldPose: null,
     newQuestions: new Set(),

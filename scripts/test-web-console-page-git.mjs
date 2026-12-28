@@ -164,7 +164,7 @@ const stepButton = (page, name) => page.locator(".git-step-actions").getByRole("
 // with git, nor the agent's own cards in the card slot) are all off, or at least one is on. A locked board has every one
 // of them disabled, in the card and in the tools alike.
 const boardControls = (page) =>
-  page.locator(".git-board > :not(.git-cards)").locator("button:not(.git-tab):not(.git-toolbox-toggle):not(.git-done), input:not(.git-search), select");
+  page.locator(".git-board > :not(.git-cards)").locator("button:not(.git-tab):not(.git-toolbox-toggle):not(.git-done):not(.git-open), input:not(.git-search), select");
 const usable = async (page) => {
   const off = await boardControls(page).evaluateAll((all) => all.map((x) => x.disabled));
   return off.some((x) => !x);
@@ -615,7 +615,8 @@ test("Back to the files on a drafted message commits nothing and gives the board
 test("an open card locks the whole Save form and says why, until it is settled", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ remotes: ["origin"] }), payload: { ...READY, board: suggests() } });
   const { page } = s;
-  const live = () => page.locator(".git-save").locator("input, select, button").evaluateAll((all) => all.filter((x) => !x.disabled).length);
+  // A file's name opens its changes, which only reads: it stays live.
+  const live = () => page.locator(".git-save").locator("input, select, button:not(.git-open)").evaluateAll((all) => all.filter((x) => !x.disabled).length);
   const lock = page.locator(".git-locked");
   assert.ok((await live()) > 5, "the form is theirs");
   assert.equal(await lock.count(), 0);

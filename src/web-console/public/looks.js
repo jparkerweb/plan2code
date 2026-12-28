@@ -75,6 +75,8 @@ export const DEFAULT_LOOKS = {
   // Reset best scores or Back to default.
   ...Object.fromEntries(ACTIVITIES.map((a) => [playedKey(a.id), 0])),
   activityOrder: "recent",
+  // The Git page's diff window switches, as words (diff-rows.js readDiffView()).
+  gitDiffView: "wrap split",
 };
 
 // The stacked Notes panel's smallest height; a saved number is a whole count of pixels, or 0 for automatic.

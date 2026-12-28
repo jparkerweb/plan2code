@@ -241,10 +241,14 @@ function buttons(ctx, control, live, parts) {
 
 /* --------------------------------------------------------------- files */
 
+/** Whether a changed file's name opens its diff. An untracked folder has no state, so never. */
+export const opensDiff = (row) => row.state === "modified" || row.state === "renamed";
+
 /**
  * The commit table: a heading row per group, then one row per changed file or
  * untracked folder with its tick and, where git does not track it, an Add to
- * .gitignore box. `frozen` grays every box (an operation stopped part-way).
+ * .gitignore box. `frozen` grays every box (an operation stopped part-way);
+ * a name that opens a diff only reads, so it stays live.
  */
 export function fileTable(ctx, control, { frozen = false } = {}) {
   const { git, form, h, on } = ctx;
@@ -285,7 +289,9 @@ export function fileTable(ctx, control, { frozen = false } = {}) {
       tick.setAttribute("aria-label", `Commit ${row.path}`);
       cell.appendChild(tick);
       tr.appendChild(cell);
-      tr.appendChild(h.el("td", "git-path", row.path));
+      const name = h.el("td", "git-path", opensDiff(row) ? null : row.path);
+      if (opensDiff(row)) name.appendChild(openName(ctx, control, row.path, key));
+      tr.appendChild(name);
 
       const state = h.el("td", "git-state", dir < 0 ? row.state || "" : `untracked folder · ${plural(row.files, "file", "files")}`);
       // Why it starts unticked: held back itself, or a folder with such a file inside.
@@ -303,4 +309,15 @@ export function fileTable(ctx, control, { frozen = false } = {}) {
     table.appendChild(tbody);
   }
   return table;
+}
+
+// A file's name as the button that opens its changes. The host finds it again
+// by data-path when the diff closes; the id keeps its focus across a redraw.
+function openName(ctx, control, path, key) {
+  const name = control(ctx, "button", "git-open", path, { role: "nav", onClick: () => ctx.on.openDiff(path) });
+  name.id = `git-open-${key}`;
+  name.setAttribute("aria-label", `Show changes in ${path}`);
+  name.setAttribute("data-path", path);
+  name.setAttribute("data-keep-focus", "true");
+  return name;
 }

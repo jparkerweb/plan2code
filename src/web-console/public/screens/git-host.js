@@ -5,8 +5,9 @@ import {
   GIT_TABS, BRANCH_TYPES, busyMode, cardShowsFiles, cleanupGroups, commitAction, formSpent, commitLanded, createSources, gitReply, nextStep, pickTab, resultText,
   saveForm, tabBadges,
 } from "../git-board.js";
-import { finish, agentWorking, agentAdrift, gitAwaiting, myTurn, byId, activity } from "../selectors.js";
+import { finish, agentWorking, agentAdrift, gitAwaiting, isGitBoard, myTurn, byId, activity } from "../selectors.js";
 import { drawGitBoard, activeTab } from "../git-board-view.js";
+import { opensDiff } from "../git-save-view.js";
 import { el, md, copyButton } from "../render.js";
 import { helpKeyTarget } from "../help.js";
 import { postJson } from "../net.js";
@@ -292,7 +293,65 @@ const gitOn = {
   closePanel: () => closePanel(),
   pickPrHost: (host, kind) => pickPrHost(host, kind),
   persist: () => persistBoard(),
+  openDiff: (path) => openDiff(path),
 };
+
+// The diff window (git-diff-window.js) is loaded on the first click on a
+// file's name, and once: `diffLoad` is its promise, `diffWindow` the module.
+let diffLoad = null;
+let diffWindow = null;
+
+// The window can outlive the board: the session ends, or moves to another skill.
+const onBoard = () => Boolean(isGitBoard()) && !finish();
+
+/** The page was redrawn: an open diff window follows, whatever the page now shows. */
+export const refreshOpenDiff = () => diffWindow?.refreshDiffWindow();
+
+// What the window may ask of the board, read at the moment it asks.
+const diffHost = {
+  // The files with a button, in the order drawn.
+  files: () => !onBoard() ? [] : formView().groups.flatMap((group) => group.rows.filter(opensDiff).map((row) => row.path)),
+  // The file's commit tick as the list has it, and why it is off.
+  tick: (path) => {
+    if (!onBoard()) return { checked: false, enabled: false, why: "The Git page is no longer open." };
+    const view = formView();
+    const listed = view.groups.some((group) => group.rows.some((row) => row.path === path));
+    const why = !listed
+      ? "This file is no longer in the list."
+      : gitLocked()
+        ? "Plan2Code is working; the tick waits."
+        : page.S.git.inProgress
+          ? "An operation is stopped part-way, so the tick is off."
+          : "";
+    return { checked: view.ticks.has(path), enabled: !why, why };
+  },
+  setTick: (path, on) => {
+    const view = formView();
+    const next = { ticks: new Set(view.ticks), ignore: new Set(view.ignore) };
+    next.ignore.delete(path);
+    if (on) next.ticks.add(path);
+    else next.ticks.delete(path);
+    gitOn.setPicks(next);
+  },
+  // Compared, never looked up by a selector: a path can hold any character.
+  returnFocus: (path) => {
+    const main = $("main");
+    const name = [...main.querySelectorAll(".git-open")].find((b) => b.dataset.path === path);
+    (name || main).focus();
+  },
+};
+
+async function openDiff(path) {
+  try {
+    diffLoad ??= import("../git-diff-window.js");
+    diffWindow = await diffLoad;
+  } catch {
+    diffLoad = null;
+    hooks.banner("The changes could not be opened. Click the file to try again.", "warn");
+    return;
+  }
+  diffWindow.openDiffWindow(diffHost, path);
+}
 
 // The tab drawn last, which the scroll listener files the column's place under.
 let gitTabDrawn = null;

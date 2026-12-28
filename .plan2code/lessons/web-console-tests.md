@@ -63,6 +63,11 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - Why: A click aimed at the picture preview's image right after it opened landed off it, closing the preview and failing the test.
 - Noted: 2026-12-23, quick-task
 
+### Page tests in one file share one looks.json, so a test that changes a remembered setting clears it before the next session opens, as forgetSwitches() does in the diff window tests.
+- Kind: how-it-works
+- About: scripts/page-test-helpers.mjs
+- Noted: 2026-12-28, implement-review
+
 ### Playwright counts aria-disabled as disabled: a page test pressing an aria-disabled button (Stop, Back, Dashboard) uses click({ force: true }) and reads .disabled via evaluate().
 - Kind: command
 - About: scripts/test-web-console-page-session.mjs

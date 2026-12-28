@@ -58,6 +58,11 @@
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
 
+### In Git Bash, give --test-name-pattern plain words, never a /regex/ that starts with a slash: the shell rewrites it to a file path and the filter picks the wrong tests.
+- Kind: command
+- About: scripts/node-test.mjs
+- Noted: 2026-12-28, implement-review
+
 ### Never tailor anything in Plan2Code to one AI agent: a feature works for every agent, reads what differs from the agent list, and has a plain fallback when an agent lacks it.
 - Kind: convention
 - About: src/launcher/agents.json
