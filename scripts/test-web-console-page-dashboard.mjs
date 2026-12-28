@@ -489,9 +489,9 @@ test("Skip the intro ends the first-open wake-up at once, and a reload of the ta
 // A project with no spec, only a handoff written for it (the Handoff skill's
 // file pair under the test's own handoffs folder), removed with the test.
 const HANDOFF_DOC = "# Handoff: Lunch vote\n\n## Next task\n\nWire the vote button to the tally.\n\n## Notes\n\nA long body line.\n";
-function handoffProject(t) {
+function handoffProject(t, workflow = "quick-task", skill = `plan2code-${workflow}`) {
   const project = tempProject({ "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n" });
-  const made = cli(["handoff", "new", "--workflow", "quick-task", "--skill", "plan2code-quick-task", "--title", "Lunch vote"], { cwd: project }).json;
+  const made = cli(["handoff", "new", "--workflow", workflow, "--skill", skill, "--title", "Lunch vote"], { cwd: project }).json;
   fs.writeFileSync(made.path, HANDOFF_DOC);
   t.after(() => {
     fs.rmSync(made.path, { force: true });
@@ -500,13 +500,36 @@ function handoffProject(t) {
   return { project, made };
 }
 
-async function openHandoffMenu(t, env) {
-  const { project, made } = handoffProject(t);
+async function openHandoffMenu(t, env, workflow, skill) {
+  const { project, made } = handoffProject(t, workflow, skill);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project, env });
   const main = await toTheMenu(s);
   const chip = chipFor(main, "Lunch vote");
   await chip.waitFor();
   return { s, main, chip, made };
+}
+
+// What a person would see break: the preview names a step that picking it up
+// does not start (a Handoff skill's document goes to Quick task).
+test("a handoff the Handoff skill wrote says Quick task, in its preview and its Delete dialog", async (t) => {
+  const { s, main, chip } = await openHandoffMenu(t, undefined, "handoff");
+  await chip.click();
+  assert.match(await main.locator(".handoff-preview-meta").textContent(), / · for Quick task$/);
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  assert.match(await s.page.locator("#delete-facts").textContent(), /StartsQuick task$/);
+});
+
+for (const [workflow, skill, title] of [
+  ["document", "plan2code-2-document", "Document"],
+  ["implement-review", "plan2code-3-implement-review", "Implement + Review"],
+]) {
+  test(`a handoff that starts ${title} says so, in its preview and its Delete dialog`, async (t) => {
+    const { s, main, chip } = await openHandoffMenu(t, undefined, workflow, skill);
+    await chip.click();
+    assert.ok((await main.locator(".handoff-preview-meta").textContent()).endsWith(` · for ${title}`));
+    await main.getByRole("button", { name: "Delete", exact: true }).click();
+    assert.ok((await s.page.locator("#delete-facts").textContent()).endsWith(`Starts${title}`));
+  });
 }
 
 // What a person would see break: a handoff is not offered when it is all the
@@ -527,6 +550,7 @@ test("a handoff shows as a dashed Handoff chip even with no spec, and picking it
   }
   assert.equal(await lightOf(main, "/plan2code-1-plan").count(), 0, "the skill cards give way to the preview");
   assert.equal(await main.getByRole("switch", { name: "Hide unavailable skills" }).count(), 0, "and so does their toggle");
+  assert.match(await main.locator(".handoff-preview-meta").textContent(), / · for Quick task$/, "it names the step it starts");
 });
 
 // What a person would see break: Pick it up here sends nothing, or sends more

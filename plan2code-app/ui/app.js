@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffWords, handoffChoice, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -115,6 +115,7 @@ const confirmModalEl = document.getElementById('confirm-modal');
 const confirmPanelEl = document.getElementById('confirm-panel');
 const confirmTitleEl = document.getElementById('confirm-title');
 const confirmBodyEl = document.getElementById('confirm-body');
+const confirmChoicesEl = document.getElementById('confirm-choices');
 const confirmActionsEl = document.getElementById('confirm-actions');
 const confirmCancelBtn = document.getElementById('confirm-cancel');
 const confirmPrimaryBtn = document.getElementById('confirm-primary');
@@ -467,9 +468,9 @@ new MutationObserver(scheduleFitBar).observe(barRowEl, { childList: true, subtre
 let restarting = false;
 
 // New Session never leaves a handoff unasked: when the session it replaces has
-// one on offer (restart_brief_offer: a skill mid-way, not the dashboard and not
-// finished), the confirm asks, even for an agent that already ended. Neither
-// answer is pushed: both buttons look the same and Cancel keeps the focus, since
+// one on offer (restart_brief_offer: a skill mid-way, or a finished one whose next
+// step is a skill), the confirm asks, even for an agent that already ended. Neither
+// answer is pushed: both choices look the same and Cancel keeps the focus, since
 // a handoff nobody wanted is one more chip to delete. Nothing is lost either
 // way, so the words never say otherwise. `onYes` gets the answer, true for a
 // handoff.
@@ -484,16 +485,15 @@ async function confirmRestart(onYes) {
   const ask = newSessionAsk({ running, offer });
   let leave = false;
   if (ask === 'handoff') {
-    const what = (offer.label || offer.skill) + (offer.spec ? ` on ${offer.spec}` : '');
+    const words = handoffWords(offer);
     const answer = await confirmModal({
       title: 'Start a New Session?',
-      lines: [
-        { kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' },
-        { kind: 'text', text: `A handoff also notes where ${what} stands and what was next, as a Handoff chip on the dashboard to pick up later. Leave one to carry on from here, or skip it when you already know your next step.` },
+      lines: [{ kind: 'text', text: words.line }],
+      choices: [
+        { answer: true, icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5', title: 'With a handoff', detail: words.with },
+        { answer: 'secondary', icon: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', title: 'Without a handoff', detail: words.without },
       ],
-      secondary: 'Without a handoff',
-      primary: 'With a handoff',
-      plain: true,
+      primary: null,
     });
     const choice = handoffChoice(answer);
     if (choice === null) return;
@@ -2453,10 +2453,32 @@ let confirmReturnFocus = null;
 let confirmShownId = '';
 const shellParts = () => ['bar', 'loop-banner', 'workspace'].map((id) => document.getElementById(id)).filter(Boolean);
 
+// One of confirmModal's stacked choices: a button that says what picking it does.
+function choiceButton({ answer, icon, title, detail }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'confirm-choice';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', icon);
+  svg.append(path);
+  const text = document.createElement('span');
+  const head = document.createElement('strong');
+  head.textContent = title;
+  const more = document.createElement('span');
+  more.textContent = detail;
+  text.append(head, more);
+  button.append(svg, text);
+  button.onclick = () => closeConfirm(answer);
+  return button;
+}
+
 // Resolves true for the primary button, 'secondary' for the optional middle
-// one, false for Cancel, Escape or a request taken back. `plain` draws the
-// primary button like the others, for a choice that must not be steered.
-function confirmModal({ title, lines = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, plain = false, safeFirst = true, id = '' }) {
+// one, a stacked choice's own `answer`, or false for Cancel, Escape or a
+// request taken back.
+function confirmModal({ title, lines = [], choices = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, safeFirst = true, id = '' }) {
   if (confirmResolve) closeConfirm(false);
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -2477,11 +2499,12 @@ function confirmModal({ title, lines = [], primary = 'OK', secondary = null, can
         return p;
       })
     );
+    confirmChoicesEl.hidden = !choices.length;
+    confirmChoicesEl.replaceChildren(...choices.map(choiceButton));
     confirmCancelBtn.textContent = cancel;
     confirmPrimaryBtn.hidden = !primary;
     confirmPrimaryBtn.textContent = primary || '';
     confirmPrimaryBtn.classList.toggle('is-danger', Boolean(danger));
-    confirmPrimaryBtn.classList.toggle('is-primary', !plain);
     confirmSecondaryBtn.hidden = !secondary;
     confirmSecondaryBtn.textContent = secondary || '';
     // The middle choice always sits just before the primary button; a hidden one stays in place.
@@ -2525,7 +2548,7 @@ document.addEventListener(
 );
 confirmModalEl.addEventListener('keydown', (event) => {
   if (event.key === 'Tab') {
-    const buttons = [...confirmActionsEl.querySelectorAll('button')].filter((b) => !b.hidden);
+    const buttons = [...confirmPanelEl.querySelectorAll('button')].filter((b) => !b.hidden);
     const next = trapTab(event.shiftKey, buttons.indexOf(document.activeElement), buttons.length);
     if (next === null) return;
     event.preventDefault();

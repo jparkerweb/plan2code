@@ -651,16 +651,30 @@ function settleDeleting() {
   }
 }
 
-// What a picked handoff shows: where it came from and its Next task, with the
+// The skill picking a handoff up starts: the one it names, which is not always
+// the one that left it. One from the Handoff skill or a local skill goes to
+// Quick task (pickupHop in cmd-post-wait.mjs).
+function handoffSkill(h) {
+  return h.workflow === "handoff" || h.workflow === "local-skill" ? "plan2code-quick-task" : h.skill;
+}
+
+// That skill by its card title; Implement + Review has no card of its own.
+function handoffStarts(h) {
+  const skill = handoffSkill(h);
+  const entry = catalogEntry(skill);
+  if (!entry) return h.skill;
+  return entry.review === skill ? `${entry.title} + Review` : entry.title;
+}
+
+// What a picked handoff shows: the step it starts and its Next task, with the
 // four things to do with it.
 function renderHandoffPreview(h) {
   const box = el("section", "handoff-preview");
   box.appendChild(el("h3", "handoff-preview-title", h.title || "Handoff"));
-  const entry = catalogEntry(h.skill);
   const meta = [
     "Written " + (h.written ? whenWords(h.written) || "at an unknown time" : "at an unknown time"),
     h.spec ? "spec " + h.spec.replace(/^specs\//, "") : "no spec",
-    "from " + (entry ? entry.title : h.skill),
+    "for " + handoffStarts(h),
   ];
   const metaLine = el("p", "handoff-preview-meta", meta.join(" · "));
   if (h.written) metaLine.title = whenTitle(h.written);
@@ -749,7 +763,7 @@ async function pickUpHandoff(h) {
     }
     if (!res.ok) throw new Error(String(res.status));
     sound("startSkill");
-    page.local.launching = { skill: h.skill, title: h.title || "the handoff", at: Date.now() };
+    page.local.launching = { skill: handoffSkill(h), title: h.title || "the handoff", at: Date.now() };
     page.launchScoping = false;
     page.pendingResult = true;
     saveNow();
@@ -1431,11 +1445,10 @@ function openHandoffDelete(h) {
     if (title) dd.title = title;
     facts.appendChild(dd);
   };
-  const entry = catalogEntry(h.skill);
   fact("Handoff", h.title || h.id);
   fact("Written", h.written ? whenWords(h.written) : "", h.written ? whenTitle(h.written) : "");
   fact("Spec", h.spec ? h.spec.replace(/^specs\//, "") : "");
-  fact("From", entry ? entry.title : h.skill);
+  fact("Starts", handoffStarts(h));
   $("delete-confirm").hidden = true;
   const go = $("delete-go");
   go.textContent = "Delete it";

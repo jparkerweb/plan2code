@@ -185,9 +185,9 @@ function renderHandoffCopyHelp() {
   $("help-handoff-copy-text").replaceChildren(
     "A ",
     el("strong", null, "Handoff"),
-    " is a note a step left when you stopped it with a handoff. It shows as a dashed chip after the specs. Pick one and the cards give way to a preview with its Next task and four buttons: ",
+    " is a note on where the work stands. It is left when you stop a step with a handoff, by the Handoff skill, or by New Session. It shows as a dashed chip after the specs. Pick one and the cards give way to a preview with its Next task and four buttons: ",
     el("strong", null, "Pick it up here"),
-    " carries on in the same step and spec, ",
+    " starts the step the preview names, ",
     el("strong", null, "Read it all"),
     " shows the whole note, ",
     el("strong", null, "Copy for another session"),

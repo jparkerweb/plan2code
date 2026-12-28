@@ -4,10 +4,12 @@ One window for working with an AI agent. The app opens the Plan2Code dashboard a
 runs your agent (Claude Code, Devin or Codex) in a terminal panel it owns, and has a **New Session**
 button that replaces the agent with a fresh one on a brief the app builds from its own record of the
 session. The fresh agent gets a console session of its own, so the Session meter starts over with it.
-When the session it replaces was a skill part way through, New Session asks first whether to leave a
-handoff (**With a handoff** or **Without a handoff**, neither one suggested). Your work is kept either
-way; a handoff adds a note of where the skill stood and what was next, shown on the dashboard as a
-Handoff chip to pick up later. Without a yes, none is written.
+When the session it replaces was a skill part way through, or a finished one whose next step is a
+Plan2Code skill, New Session asks first whether to leave a handoff (**With a handoff** or **Without a
+handoff**, neither one suggested). The same question comes from **Start a New Session** on a finished
+screen. Your work is kept either way; a handoff adds a note of where the skill stood, or what it
+finished, shown on the dashboard as a Handoff chip to pick up later. After a finished skill the chip
+starts the next step: a finished Plan leaves one that starts Document. Without a yes, none is written.
 It is an addition: `/plan2code` typed inside an agent works exactly as before, with or
 without the app.
 

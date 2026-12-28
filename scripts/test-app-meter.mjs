@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffWords, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
@@ -262,7 +262,9 @@ test("the Restart confirmation is the shell modal, with New Session as its dange
   assert.doesNotMatch(confirmRestart, /showState\(\s*'Restart the agent/, "no longer drawn over the dashboard pane");
   // A handoff is never left unasked: with one on offer, one button each way, and the answer reaches Rust.
   assert.match(confirmRestart, /invoke\('restart_brief_offer'\)/);
-  assert.match(confirmRestart, /secondary: 'Without a handoff',\s*\n\s*primary: 'With a handoff',\s*\n\s*plain: true,/, "neither answer is steered");
+  assert.match(confirmRestart, /\{ answer: true, [^\n]*title: 'With a handoff'[^\n]*\n\s*\{ answer: 'secondary', [^\n]*title: 'Without a handoff'/);
+  assert.match(confirmRestart, /primary: null,/, "two equal choices: neither answer is steered");
+  assert.match(APP_JS, /confirmPanelEl\.querySelectorAll\('button'\)/, "Tab reaches the choices as well as Cancel");
   assert.doesNotMatch(confirmRestart, /not saved/, "nothing is lost by a New Session, so the dialog never says so");
   assert.match(APP_JS, /restartBtn\.onclick = \(\) => confirmRestart\(\(leaveBrief\) => agentAction\('agent_restart', \{ leaveBrief \}\)\);/);
   assert.match(APP_JS, /confirmSecondaryBtn\.onclick = \(\) => closeConfirm\('secondary'\);/);
@@ -1481,11 +1483,46 @@ test("New Session's dialog names each skill as the dashboard does: its card titl
   const labels = arms(body(src("restart_brief.rs"), "workflow_label"));
   const mapped = arms(body(src("brief.rs"), "skill_for_workflow")).map(([w]) => w);
   assert.deepEqual(labels.map(([w]) => w).sort(), [...mapped].sort(), "one label per workflow the brief maps");
+  const listed = [...src("brief.rs").match(/const WORKFLOWS: [^=]*= \[([\s\S]*?)\];/)[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(listed, mapped, "a finished step finds its next workflow in the same list");
   const list = Array.isArray(SKILLS) ? SKILLS : Object.values(SKILLS);
   for (const [workflow, label] of labels) {
     const skill = list.find((s) => s.workflow === workflow);
     assert.ok(skill, `${workflow} is in skills.js`);
     assert.equal(label, (skill.card && skill.card.title) || skill.name, workflow);
+  }
+});
+
+test("New Session's handoff question says what is done and what comes next, or what is part way through", () => {
+  const plan = handoffWords({ skill: "plan2code-2-document", label: "Document", spec: "specs/slice-continuation", finished: "Plan" });
+  assert.deepEqual(plan, {
+    line: "Plan is done on slice-continuation.",
+    with: "The dashboard offers Document, with notes on what Plan finished.",
+    without: "A clean start. You run the next step yourself.",
+  });
+  const phase = handoffWords({ skill: "plan2code-3-implement", label: "Implement", spec: "specs/canvas", finished: "Implement" });
+  assert.equal(phase.line, "This part of Implement is done on canvas.");
+  assert.equal(phase.with, "The dashboard offers Implement again, with notes on what was finished.");
+  const unnamed = handoffWords({ skill: "plan2code-1-plan", label: "Plan", spec: null, finished: "" });
+  assert.equal(unnamed.line, "This step is done.");
+  assert.equal(unnamed.with, "The dashboard offers Plan, with notes on what was finished.");
+  const midway = handoffWords({ skill: "plan2code-git", label: "Git", spec: null, finished: null });
+  assert.equal(midway.line, "Git is part way through.");
+  assert.equal(midway.with, "The dashboard offers Git, with notes on where it stands.");
+  const bug = handoffWords({ skill: "plan2code-quick-task", label: "Quick task", spec: "specs/lost-votes", finished: "Diagnose a bug" });
+  assert.equal(bug.line, "Diagnose is done on lost-votes.");
+  assert.equal(bug.with, "The dashboard offers Quick task, with notes on what Diagnose finished.");
+});
+
+test("the short step names in the handoff question are the skills' own names for those cards", async () => {
+  const { SKILLS } = await import(pathToFileURL(path.join(HERE, "..", "src", "web-console", "public", "skills.js")).href);
+  const block = fs.readFileSync(path.join(HERE, "..", "plan2code-app", "ui", "meter.js"), "utf8").match(/const STEP_NAMES = \{([\s\S]*?)\};/)[1];
+  const pairs = [...block.matchAll(/'([^']+)': '([^']+)'/g)];
+  assert.ok(pairs.length > 0);
+  for (const [, title, name] of pairs) {
+    const skill = SKILLS.find((s) => s.card && s.card.title === title);
+    assert.ok(skill, `${title} is a card in skills.js`);
+    assert.equal(name, skill.name, title);
   }
 });
 
