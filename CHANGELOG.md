@@ -33,6 +33,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Review**: a review now knows when to stop. Every finding says how likely it is to bite (`Likely:`) and where it came from (`From:` older code, or a fix in an earlier round), rare findings are listed last, and the quick pick skips rare warnings. After a round of fixes that was more than a small change, a fresh helper re-checks only the fixes, and the card, now **Sign off the fixes**, says what the re-check found and recommends stopping, **Check only the fixes** or another round over the areas it names, with that button marked. Each round of a spec's review is kept in `specs/<feature>/reviews/`. **Plan** writes an Interruptions table for a feature that keeps work across a stop, a restart or a wait, and recommends a first slice for a big plan. **Finalize** names the hands-on checks still open before its final review, offers to split the review across helpers for a big feature, and saves the later slices for the next spec. A **Review Loop** that ends with no Critical or Warning left now says so instead of "Clean", and its report says a quiet round is not proof.
 - **Desktop app**: when a step has finished and names a Plan2Code step to run next, **New Session** and **Start a New Session** now offer a handoff that starts that next step, so a finished Plan can leave one that opens Document. Before, a finished step only got **Cancel** and **New Session**. The two handoff answers are now two choices that each say what they do. On the dashboard, a handoff now names the step it starts ("for Document").
 - **Dashboard**: a handoff for Implement or Review now has that step's **Review** and **Loop** checkboxes, so you can set up an Implementation Loop or a Review Loop straight from it, filled in for the handoff's spec. The handoff leaves the dashboard once the loop has started. Before, a handoff could only start the step itself, and a handoff for Implement never offered a review.
+- **Web console**: Help's footer has a small card for Highwater, a free app from the maker of Plan2Code that shows whether your AI allowance will last until it renews. It opens in your browser, and nothing loads from the internet until you click it.
 
 ### 🐛 Fixed
 
@@ -52,6 +53,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: **Suggest for me** and the Learning row's **More** menu keep the keyboard focus when the page updates, so the arrow keys and Enter go on working.
 - **Web console**: the note shown while nothing needs your answer is friendlier, and it goes away while your agent is not running, where before it still said the next question was on its way.
 - **Web console**: while your agent is working, the page now says "Questions appear here as answers are needed.", a shorter and clearer line than before.
+- **Web console**: on a narrow window, Help no longer runs off the right edge. Its row of topics scrolls sideways, and the text wraps to fit.
 
 ## v3.4.4 (2026-12-15)
 

@@ -336,7 +336,7 @@ function buildHelp() {
       btn.appendChild(el("span", null, t.label));
     },
     onSelect: () => {
-      $("help-panels").scrollTop = 0;
+      $("help-panels").scrollTo(0, 0);
     },
   });
   // The filter box: a topic stays when every word typed is in its label or its

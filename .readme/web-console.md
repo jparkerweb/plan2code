@@ -692,7 +692,10 @@ Welcome. A release with nothing to tell shows nothing. Help's first topic has
 The check uses your own git login to read the repo's release tags, once an
 hour at most. If git cannot reach the repo (no git, no access, offline), you
 simply see no banner, and nothing waits on it. The version in Help always
-links to the Releases page.
+links to the Releases page. The small card beside **Close** in Help links to
+[Highwater](https://highwater.equilllabs.com), a free app from the maker of
+Plan2Code that shows how much of your AI allowance is left. It loads nothing
+until you click it.
 
 ### Themes
 
