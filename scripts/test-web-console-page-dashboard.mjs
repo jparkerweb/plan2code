@@ -275,6 +275,31 @@ test("an upgrade brief shows as Upgrade ready with Quick Task and Plan lit, and 
   assert.deepEqual({ skill: launch.skill, spec: launch.spec }, { skill: "plan2code-quick-task", spec: "specs/vite-upgrade" });
 });
 
+test("a next slice's brief shows as Next slice ready, with Plan suggested, Pathfinder lit, and Plan's launch carrying it", async (t) => {
+  const project = tempProject({
+    "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
+    "specs/canvas-slice-2/NEXT-SLICE-20261227.md": "# Next slice of canvas\n\n**Status:** Ready\n\n## What is left\n\n### Keeping\n\n- [ ] **FR-2:** Keep it.\n",
+  });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { menu: { note: "The next slice is waiting." }, agent: { status: "waiting" } }, project });
+  const main = await toTheMenu(s);
+  const brief = chipFor(main, "canvas-slice-2");
+  await brief.waitFor();
+  assert.equal(await brief.getAttribute("aria-current"), "true", "the picker opens on the waiting slice");
+  assert.match(await textOf(brief), /Next slice ready/i, "the chip names its state");
+
+  const plan = lightOf(main, "/plan2code-1-plan");
+  assert.equal(await plan.isEnabled(), true, "Plan is lit");
+  assert.deepEqual(await main.locator(".dash-card.is-suggested .dash-card-cmd").allTextContents(), ["/plan2code-1-plan"], "Plan alone is suggested");
+  assert.equal(await lightOf(main, "/plan2code-0-pathfinder").isEnabled(), true, "Pathfinder is lit");
+  assert.equal(await lightOf(main, "/plan2code-2-document").isDisabled(), true, "Document is grayed");
+
+  await plan.click();
+  await main.getByRole("button", { name: "Start Plan" }).click();
+  const launch = collect(s).actions.find((a) => a.i === "__launch");
+  assert.ok(launch, "the send carries a launch");
+  assert.deepEqual({ skill: launch.skill, spec: launch.spec }, { skill: "plan2code-1-plan", spec: "specs/canvas-slice-2" });
+});
+
 test("a Done upgrade brief is hidden while unavailable workflows are, reads Upgrade done, and deletes after one confirm", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: UPGRADE_MENU, project: upgradeProject() });
   const main = await toTheMenu(s);

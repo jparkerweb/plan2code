@@ -1054,6 +1054,95 @@ test("the project scan reads each spec's pipeline stage off its files", () => {
   }
 });
 
+const sliceBrief = (names) =>
+  ["# Next slice of canvas", "**Status:** Ready", "## Where the earlier work is", "- a folder", "## What is left", ...names.flatMap((n) => [`### ${n}`, "- FR-2: a group"])].join("\n\n") + "\n";
+const OLD_LIST = "Later slices of canvas, left out of the slice finalized on 2026-12-01.\n\n- **Keeping**: FR-2 to FR-4\n- **Sharing**: FR-5\n";
+
+test("the project scan reads a next slice's folder, unless planning has started", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-scan-slice-"));
+  try {
+    fakeSpec(root, "canvas-slice-2", { "NEXT-SLICE-20261227.md": sliceBrief(["Keeping", "Live project files", "Sharing"]) });
+    fakeSpec(root, "one-group", { "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]) });
+    fakeSpec(root, "no-names", { "NEXT-SLICE-20261227.md": "# Next slice of x\n\n## What is left\n" });
+    fakeSpec(root, "newest-brief", {
+      "NEXT-SLICE-20261101.md": sliceBrief(["Old"]),
+      "NEXT-SLICE-20261227.md": sliceBrief(["New", "Two"]),
+    });
+    fakeSpec(root, "brief-and-draft", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "PLAN-DRAFT-20261228.md": "**Status:** Complete\n",
+    });
+    fakeSpec(root, "brief-and-conversation", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "PLAN-CONVERSATION-20261228.md": "# conversation\n",
+    });
+    fakeSpec(root, "brief-and-map", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "pathfinder/map.md": "**Status:** Cleared\n",
+    });
+    fakeSpec(root, "canvas-next", { "later-slices.md": OLD_LIST });
+    const byNumber = "Later slices of canvas, left out of the slice finalized on 2026-12-01.\n\n";
+    fakeSpec(root, "numbered-next", { "later-slices.md": `${byNumber}- FR-12 to FR-31\n- NFR-4\n` });
+    fakeSpec(root, "prose-next", { "later-slices.md": `${byNumber}FR-12 and NFR-4 wait.\n` });
+    fakeSpec(root, "part-named", { "NEXT-SLICE-20261227.md": sliceBrief(["Group 1", "Keeping", "Group 3"]) });
+    fakeSpec(root, "planned-next", { "later-slices.md": OLD_LIST, "PLAN-DRAFT-20261228.md": "**Status:** Complete\n" });
+    fakeSpec(root, "other-next", { "later-slices.md": "# Ideas for later\n\n- one\n" });
+    fakeSpec(root, "deeper-next", { "notes/later-slices.md": OLD_LIST });
+    fakeSpec(root, "not-a-next-folder", { "later-slices.md": OLD_LIST });
+
+    const byName = Object.fromEntries(scanProject(root).specs.map((s) => [s.name, s]));
+    const got = (name) => [byName[name].state, byName[name].detail];
+    assert.deepEqual(got("canvas-slice-2"), ["next-slice", "left: Keeping, Live project files and 1 more"]);
+    assert.deepEqual(got("one-group"), ["next-slice", "left: Keeping"]);
+    assert.deepEqual(got("no-names"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("newest-brief"), ["next-slice", "left: New, Two"]);
+    assert.deepEqual(got("canvas-next"), ["next-slice", "left: Keeping, Sharing"]);
+    assert.deepEqual(got("numbered-next"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("prose-next"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("part-named"), ["next-slice", "left: Keeping and 2 more"]);
+    assert.equal(byName["brief-and-draft"].state, "planned");
+    assert.equal(byName["brief-and-conversation"].state, "mapped");
+    assert.equal(byName["brief-and-map"].state, "mapped");
+    assert.equal(byName["planned-next"].state, "planned");
+    for (const name of ["other-next", "deeper-next", "not-a-next-folder"]) assert.equal(byName[name].state, "unrecognized", name);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the project scan says a sliced spec has more slices to come", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-scan-more-"));
+  try {
+    const list = "\n## Later slices\n\n- **Keeping**: FR-2\n";
+    const phases = { planned: null, documented: "- [ ] Task one\n", building: "- [x] Task one\n- [ ] Task two\n", built: "- [x] Task one\n" };
+    for (const [state, phase] of Object.entries(phases)) {
+      for (const [suffix, extra] of [["sliced", list], ["whole", ""]]) {
+        fakeSpec(root, `${state}-${suffix}`, phase ? { "overview.md": `# spec\n${extra}`, "phase-1.md": phase } : { "PLAN-DRAFT-20261227.md": `**Status:** Complete\n${extra}` });
+      }
+    }
+    // The overview wins over the draft; a -prev draft is not the live one.
+    fakeSpec(root, "list-only-in-draft", { "overview.md": "# spec\n", "phase-1.md": "- [ ] Task one\n", "PLAN-DRAFT-20261227.md": list });
+    fakeSpec(root, "list-only-in-prev", { "PLAN-DRAFT-20261227.md": "**Status:** Complete\n", "PLAN-DRAFT-20261227-prev.md": list });
+    fakeSpec(root, "with-prototype", { "PLAN-DRAFT-20261227.md": `**Status:** Complete\n${list}`, "prototypes/a.html": "<p>a</p>" });
+
+    const byName = Object.fromEntries(scanProject(root).specs.map((s) => [s.name, s]));
+    for (const state of Object.keys(phases)) {
+      const whole = byName[`${state}-whole`];
+      const sliced = byName[`${state}-sliced`];
+      assert.equal(whole.state, state);
+      assert.equal(sliced.state, state);
+      assert.doesNotMatch(whole.detail, /slices/, `${state} with no list`);
+      assert.equal(sliced.detail, `${whole.detail} · more slices to come`);
+    }
+    assert.equal(byName["planned-whole"].detail, "plan drafted");
+    assert.equal(byName["list-only-in-draft"].detail, "1 phase, 1 tasks ready");
+    assert.equal(byName["list-only-in-prev"].detail, "plan drafted");
+    assert.equal(byName["with-prototype"].detail, "plan drafted · more slices to come · 1 prototype");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // Deleting a spec from the dashboard: the page offers only folders it can
 // name exactly, and the agent's `delete-spec` refuses anything else on disk.
 test("isDeletableSpecDir takes exactly specs/<one name>", () => {

@@ -43,6 +43,7 @@ The page draws the cards itself — you never send the list. It also knows the r
 - A `fixed` spec ("Bug fixed") is a diagnosed bug Quick Task fixed but did not archive: finished, so never recommend for it or name it in the note; the picker never pre-selects one and hides it while unavailable workflows are hidden. The person archives it (Quick Task offers that once the bug is fixed) or deletes it with the picker's ✕.
 - An `upgrade` spec ("Upgrade ready") is a held-back dependency upgrade Update dependencies wrote up (`UPGRADE-<date>.md`): recommend Quick Task, or Plan when the brief's call sites and notes make it big; its folder rides along on either launch.
 - An `upgraded` spec ("Upgrade done") is that brief once Quick Task applied it: finished, treated exactly like `fixed`.
+- A `next-slice` spec ("Next slice ready") is what an earlier slice of a large plan left for later: recommend Plan, or Pathfinder when what is left has become unclear; its folder rides along on either launch.
 - Nothing on disk, or only `fixed` or `upgraded` specs → `recommend: "plan2code-0-pathfinder"`; the note invites the first idea.
 - A handoff in `state.scan.handoffs` newer than the most recently touched spec is usually the place to start: say so in `note` (the page has no card to `recommend` for it).
 - Recommend only what you would tell a person who asked "where do I start?". When in doubt, no flag and a neutral note — the page falls back to flagging the selected spec's own next step.

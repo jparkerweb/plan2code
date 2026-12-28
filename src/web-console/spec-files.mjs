@@ -257,6 +257,9 @@ const DIVIDER_RE = /^[ \t]*([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
 
 const trimBlankLines = (lines) => lines.join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
 
+// What groupName() and sliceGroups() call a group whose list gives it no name.
+const STAND_IN_RE = /^(?:Group \d+|Left for later)$/;
+
 function groupName(text, n) {
   const tidy = (s) => s.replace(LINK_TARGET_RE, "").replace(/[*`[\]]/g, "").replace(/\s+/g, " ").trim().replace(/[.:\s]+$/, "");
   const bold = text.match(/^\*\*([\s\S]+?)\*\*/);
@@ -326,4 +329,31 @@ export function laterSlices(text) {
     if (found.groups.length) return found;
   }
   return null;
+}
+
+/**
+ * One line saying what a next-slice folder still holds, from its brief (the
+ * `###` names under `## What is left`) or from an old later-slices.md (the
+ * names sliceGroups() reads): "left: A, B and 1 more".
+ */
+export function briefLeft(text) {
+  const lines = (text || "").split(/\r?\n/);
+  const fenced = fencedLines(lines);
+  const at = lines.findIndex((line, i) => !fenced[i] && /^##\s+What is left\b/i.test(line));
+  let names = [];
+  if (at < 0) names = sliceGroups(text).groups.map((g) => g.name);
+  else {
+    for (let i = at + 1; i < lines.length; i++) {
+      if (fenced[i]) continue;
+      if (/^#{1,2}\s/.test(lines[i])) break;
+      const group = lines[i].match(/^###\s+(.*\S)/);
+      if (group) names.push(group[1]);
+    }
+  }
+  // The stand-ins sliceGroups() gives a group with no name say nothing on a chip.
+  const named = names.filter((n) => !STAND_IN_RE.test(n));
+  if (!named.length) return "more of the plan is left";
+  const shown = named.slice(0, 2);
+  const more = names.length - shown.length;
+  return `left: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
