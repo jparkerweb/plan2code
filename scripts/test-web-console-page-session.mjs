@@ -544,6 +544,28 @@ test("under the app, a finish with a skill command offers Start a New Session; o
   assert.equal(await plain.page.getByRole("button", { name: "Start a New Session" }).count(), 0);
 });
 
+// A skill that pauses stops its server, and the app starts it again by itself.
+// The page that comes back is still the paused one, with its way on.
+test("under the app, a paused screen is still there after the app restarts the stopped console", async (t) => {
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    payload: { agent: { status: "working", activity: "Saving the plan" } },
+    env: { PLAN2CODE_IN_APP: "1" },
+    init: FAKE_APP_FRAME,
+  });
+  s.post({ finish: { headline: "Paused: the plan is saved", command: "/plan2code-1-plan specs/x" } });
+  cli(["stop", "--session", s.sid], { cwd: s.project });
+  const back = cli(["open", "--resume", s.sid, "--no-open"], { cwd: s.project, env: { PLAN2CODE_APP_SERVER: "1" } }).json;
+  s.url = back.url;
+  await s.page.goto(back.url, { waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  await s.page.getByRole("heading", { name: "Paused: the plan is saved" }).waitFor();
+  assert.doesNotMatch(await textOf(s.page.locator("body")), /On it!/, "nothing claims an agent is working");
+  await s.page.getByRole("button", { name: "Start a New Session" }).click();
+  await until(async () => (await toApp(s, "new-session")).length === 1, 5000);
+});
+
 test("under the app, the not running line's continue is a button that asks the app to type it, and the page hands the app its highlight", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,

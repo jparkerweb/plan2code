@@ -1348,6 +1348,45 @@ test("blankState holds no roundOutcome and a hop drops it", () => {
   assert.equal("loop" in hopped, false);
 });
 
+// The desktop app starts a console whose server died again by itself, while
+// the phase or round behind it goes on. Unlocked then, the agent's next loop
+// post was refused and a round's stored report was lost.
+test("the app's own restart keeps a loop phase and a round locked, with all they hold", () => {
+  const restart = (s) => {
+    cli(["stop", "--session", s.sid, "--force", "--keep-live"], { cwd: s.cwd });
+    const res = run(["open", "--resume", s.sid, "--no-open"], { cwd: s.cwd, extra: { PLAN2CODE_APP_SERVER: "1" } });
+    assert.equal(res.status, 0, res.stderr);
+  };
+  const phase = openLoop("implement", "app-restart");
+  try {
+    const card = { id: "fixes", kind: "multi", title: "Which to fix", body: "Pick.", options: [{ k: "1", text: "One" }], handledBy: "loop" };
+    assert.equal(post(phase, { loopExpect: { review: true, fix: "smart", guess: true } }).status, 0);
+    assert.equal(post(phase, { items: [card] }).status, 0);
+    const before = readState(phase.session);
+    restart(phase);
+    const after = readState(phase.session);
+    for (const key of ["loop", "loopExpect", "items"]) assert.deepEqual(after[key], before[key], `${key} stays`);
+    const next = post(phase, { items: [{ ...card, id: "fixes-2" }] });
+    assert.equal(next.status, 0, next.stderr);
+    // The person taking a stopped loop over from the app names a workflow: that unlocks.
+    assert.equal(run(["open", "--resume", phase.sid, "--no-open", "--workflow", "implement"], { cwd: phase.cwd, extra: { PLAN2CODE_APP_SERVER: "1" } }).status, 0);
+    assert.equal("loop" in readState(phase.session), false, "a launch from the app still unlocks");
+  } finally {
+    phase.stop();
+  }
+  const round = openRound("app-restart-round", { round: 2, role: "both" });
+  try {
+    const res = post(round, { docs: [{ id: "report", title: "Report", blocks: [{ id: "b1", md: "Findings" }] }], roundOutcome: goodRound("both") });
+    assert.equal(res.status, 0, res.stderr);
+    const before = readState(round.session);
+    restart(round);
+    const after = readState(round.session);
+    for (const key of ["loop", "roundOutcome", "docs"]) assert.deepEqual(after[key], before[key], `${key} stays`);
+  } finally {
+    round.stop();
+  }
+});
+
 test("a resume drops a stored roundOutcome and report doc when the round or role changes or the lock goes, and keeps them otherwise", () => {
   const s = openRound("round-resume", { round: 2, role: "reviewer" });
   const resume = (flags) => run(["open", "--resume", s.sid, "--no-open", ...flags], { cwd: s.cwd, extra: IN_APP });

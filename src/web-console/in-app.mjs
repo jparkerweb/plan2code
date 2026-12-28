@@ -9,15 +9,15 @@
 //
 // Every value belongs to one app window, so two windows never meet.
 //
-// One more variable is for the server alone, never for `open`:
+// One more variable is for the server, not the agent:
 //
 //   PLAN2CODE_APP_SERVER    "1" on every `open` the app runs itself: its
 //                           console supervisor (the first dashboard, the setup
 //                           page, a reconnect after the agent's server died)
 //                           and a loop's resume. The server `open` spawns
-//                           inherits it and says it serves the app's window;
-//                           `open` ignores it, so it announces nothing and
-//                           adopts no session.
+//                           inherits it and says it serves the app's window.
+//                           `open` reads it for one thing, appRestart(): it
+//                           still announces nothing and adopts no session.
 
 import http from "node:http";
 
@@ -28,6 +28,16 @@ import http from "node:http";
  */
 export function servesAppWindow(env = process.env) {
   return Boolean(inAppSignal(env)) || env.PLAN2CODE_APP_SERVER === "1";
+}
+
+/**
+ * Whether a resume is the app starting its window's console again after the
+ * server went (a reconnect), with no agent behind it. Such a resume must leave
+ * a paused screen up and a running loop's page locked. One that names a workflow is a launch, and one under the
+ * agent's own signal is an agent: both pick the session up.
+ */
+export function appRestart(workflow, env = process.env) {
+  return env.PLAN2CODE_APP_SERVER === "1" && !inAppSignal(env) && !workflow;
 }
 
 /** The signal, or null outside the app. */

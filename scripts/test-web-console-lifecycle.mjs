@@ -192,6 +192,42 @@ test("open --resume takes a pause down, and only a pause", () => {
   cli(["post", "--session", sid, "--file", payload("fin-clear.json", { finish: null })]);
 });
 
+// The desktop app starts a stopped console again by itself, with nobody there
+// to pick the pause up. Taken down then, the page said "On it!" with no agent
+// running, and the way to a new session was gone.
+test("the app's own restart keeps a pause on the page, and an agent's resume still takes it down", () => {
+  const s = cli(["open", "--file", payload("app-pause.json", BASE), "--no-open"]);
+  const sid = s.json.sid;
+  cli(["post", "--session", sid, "--file", payload("app-pause-finish.json", {
+    headline: { stage: "Saved at scope", cleared: 3, total: 7 },
+    finish: { headline: "Paused: the plan is saved", command: "/plan2code-1-plan specs/x" },
+  })]);
+  cli(["stop", "--session", sid]);
+  const paused = readState(s.json.session);
+  const app = { env: { PLAN2CODE_APP_SERVER: "1" } };
+  // Twice: the app reconnects as often as the server goes.
+  for (const round of [1, 2]) {
+    cli(["open", "--resume", sid, "--no-open"], app);
+    const back = readState(s.json.session);
+    assert.deepEqual(back.finish, paused.finish, `restart ${round} keeps the paused screen`);
+    assert.deepEqual(back.agent, paused.agent, `restart ${round} never says an agent is working`);
+    assert.deepEqual(back.headline, paused.headline, `restart ${round} keeps the headline`);
+    assert.deepEqual(back.items, paused.items, `restart ${round} keeps the questions`);
+    cli(["stop", "--session", sid, "--force", "--keep-live"]);
+  }
+  // A launch the app makes names a workflow: that is a new run, not a restart.
+  cli(["open", "--resume", sid, "--no-open", "--workflow", "plan"], app);
+  assert.equal(readState(s.json.session).finish, undefined, "a launch from the app takes the pause down");
+
+  cli(["post", "--session", sid, "--file", payload("app-pause-again.json", {
+    finish: { headline: "Paused: the plan is saved", command: "/plan2code-1-plan specs/x" },
+  })]);
+  // An agent in the app's terminal, even one that inherited the app's variable.
+  cli(["open", "--resume", sid, "--no-open"], { env: { ...app.env, PLAN2CODE_IN_APP: "1" } });
+  assert.equal(readState(s.json.session).finish, undefined, "an agent's resume takes the pause down");
+  cli(["stop", "--session", sid, "--force"]);
+});
+
 // Continue here on a finished screen resumes into the SAME skill (Pathfinder
 // into Pathfinder), which is no hop. The old ending must still come down, or
 // its card freezes every question the new run asks. A question posted over a
