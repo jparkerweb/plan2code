@@ -31,6 +31,11 @@ Paths: src/skill-scripts/**, scripts/test-skill-scripts.mjs, scripts/skill-scrip
 - Why: The import loop fails as the modules load, and the only comment about it sits in overview-data.mjs.
 - Noted: 2026-12-24, implement-review
 
+### On Windows fs.mkdirSync with recursive: true returns a \\?\-prefixed path, so never compare its result with a path you built; note which folders are missing before the call.
+- Kind: how-it-works
+- About: src/skill-scripts/specs.mjs
+- Noted: 2026-12-28, implement-review
+
 ### Overview cards are laid out in px and drawn in rem (CARD_H 172 px is 10.75rem), so check a card layout change at a 125% root font; text spilling into padding does not raise scrollHeight.
 - Kind: how-it-works
 - About: src/skill-scripts/overview-page.mjs

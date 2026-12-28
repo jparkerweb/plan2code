@@ -35,6 +35,7 @@ import { handoffsDir, isHandoffId, markHandoffUsed, readHandoffMeta } from "./ha
 import { RUN_EVENTS, TASK_EVENTS, MAX_COMMITS, MAX_TASKS, isTaskCount, progressEntry } from "./public/meter.js";
 import { blockFor, offered } from "./public/subagents.js";
 import { readSuggestion } from "./public/git-board.js";
+import { SKILLS } from "./public/skills.js";
 import { changeLine } from "./public/workspace.js";
 import { duePointers, pointersForSend, rememberPointers } from "./pointers.mjs";
 import { resolveLocalSkill } from "./local-skills.mjs";
@@ -782,6 +783,15 @@ const HOP_ACTIONS = {
   pickup: pickupHop,
 };
 
+// The preview's Review box rides along as `review` on a handoff for Implement or
+// Implement + Review, and picks which of the two starts.
+function reviewPick(meta, review) {
+  const plain = typeof review === "boolean" && SKILLS.find((s) => s.review && (s.skill === meta.skill || s.review === meta.skill));
+  if (!plain) return meta;
+  const pick = review ? SKILLS.find((s) => s.skill === plain.review) : plain;
+  return { ...meta, workflow: pick.workflow, skill: pick.skill };
+}
+
 // A pick-up hops into the skill and spec the handoff's `.json` names (the page
 // sends only the id). When the skill is no longer installed, the spec folder
 // is gone, or the Handoff skill wrote it, Quick Task picks it up instead,
@@ -800,7 +810,7 @@ function skillPath(skill) {
 
 function pickupHop(action) {
   const id = action.handoff;
-  const meta = isHandoffId(id) ? readHandoffMeta(id) : null;
+  let meta = isHandoffId(id) ? readHandoffMeta(id) : null;
   const handoffFile = isHandoffId(id) ? path.join(handoffsDir(), id + ".md") : undefined;
   const quick = { workflow: "quick-task", spec: undefined, skill: "plan2code-quick-task", handoffFile, fallback: true };
   if (!meta) return quick;
@@ -810,6 +820,7 @@ function pickupHop(action) {
   // again by folder, and its name alone could reach an installed skill.
   if (meta.workflow === "handoff" || meta.workflow === "local-skill") return quick;
   if (typeof meta.skill !== "string" || !/^[a-z0-9-]+$/.test(meta.skill)) return quick;
+  meta = reviewPick(meta, action.review);
   const specGone =
     typeof meta.spec === "string" && meta.spec && (!SAFE_SPEC.test(meta.spec) || !fs.existsSync(path.join(meta.worktree || "", meta.spec)));
   const skillGone = !fs.existsSync(skillPath(meta.skill)) && fs.existsSync(skillPath("plan2code-quick-task"));

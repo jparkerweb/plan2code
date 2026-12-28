@@ -1133,7 +1133,10 @@ window.addEventListener('message', (event) => {
       silenceMinutes: Number.isInteger(picked.silenceMinutes) ? picked.silenceMinutes : 20,
       notifyRounds: flag(picked.notifyRounds),
     };
-    invoke('review_loop_start', { setup })
+    // The handoff the setup was opened from, by id: the app marks it picked up
+    // once the loop has started.
+    const handoff = text(event.data.handoff) || null;
+    invoke('review_loop_start', { setup, handoff })
       .then((started) => source.postMessage({ plan2code: 'review-loop-start-result', ok: true, started, error: null }, '*'))
       .catch((error) =>
         source.postMessage({ plan2code: 'review-loop-start-result', ok: false, started: false, error: String(error) }, '*')
@@ -1217,11 +1220,14 @@ window.addEventListener('message', (event) => {
         source.postMessage({ plan2code: 'loop-notify-test-result', ok: false, sent: false, error: String(error) }, '*')
       );
   } else if (kind === 'loop-start') {
-    // Start: a spec folder name only. The app validates it, reads the saved
-    // setup itself and asks the person to confirm in its own dialog.
+    // Start: a spec folder name, and the id of the handoff the setup was opened
+    // from, if any. The app validates both, reads the saved setup itself, asks
+    // the person to confirm in its own dialog, and marks the handoff picked up
+    // once the loop has started.
     const source = event.source;
     const spec = typeof event.data.spec === 'string' ? event.data.spec : '';
-    invoke('loop_start', { spec })
+    const handoff = typeof event.data.handoff === 'string' && event.data.handoff ? event.data.handoff : null;
+    invoke('loop_start', { spec, handoff })
       .then((started) => source.postMessage({ plan2code: 'loop-start-result', ok: true, started, error: null }, '*'))
       .catch((error) =>
         source.postMessage({ plan2code: 'loop-start-result', ok: false, error: String(error) }, '*')

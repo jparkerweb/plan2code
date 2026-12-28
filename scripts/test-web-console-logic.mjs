@@ -873,6 +873,8 @@ test("the stop request cannot be mistaken for a brief request", () => {
 test("handoff helpers: actions carry only the id, replies and copy text are plain, ages round at the boundaries", () => {
   const h = { id: "2026-10-17-1152-handoff", title: "Lunch vote" };
   assert.deepEqual(pickupAction(h), { i: "__pickup", type: "pickup", handoff: h.id });
+  assert.deepEqual(pickupAction(h, true), { i: "__pickup", type: "pickup", handoff: h.id, review: true }, "a Review box rides along");
+  assert.deepEqual(pickupAction(h, false), { i: "__pickup", type: "pickup", handoff: h.id, review: false });
   assert.deepEqual(deleteHandoffAction(h), { i: "__delete", type: "delete", handoff: h.id });
   assert.equal(pickupReply(h), 'Pick up the handoff "Lunch vote" right here in this session.');
   assert.equal(deleteHandoffReply(h), 'Delete the handoff "Lunch vote" for good, right here in this session.');

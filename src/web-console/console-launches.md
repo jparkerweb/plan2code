@@ -24,7 +24,7 @@ A card in the Local skills group sends `session:[{"i":"__launch","workflow":"loc
 
 ## A pick-up
 
-**Pick it up here** sends `session:[{"i":"__pickup","handoff":"2026-10-17-1152-handoff"}]` with `resume`, `skillFile` and `handoffFile`. `wait` already read the handoff's stored skill and spec and marked it used. Run `resume`, read `skillFile`, then `handoffFile`, follow the skill from where its real work starts, and carry on from the handoff's **Next task**. With `"fallback":true` (the named skill or spec was gone, or the Handoff skill or a local skill wrote it) say so in one line, since Quick Task is picking it up.
+**Pick it up here** sends `session:[{"i":"__pickup","handoff":"2026-10-17-1152-handoff"}]` with `resume`, `skillFile` and `handoffFile`. `wait` already read the handoff's stored skill and spec and marked it used. The action's `review`, when there, is the preview's Review box: `resume` and `skillFile` already follow it, even where the handoff names the other of Implement and Implement + Review. Run `resume`, read `skillFile`, then `handoffFile`, follow the skill from where its real work starts, and carry on from the handoff's **Next task**. With `"fallback":true` (the named skill or spec was gone, or the Handoff skill or a local skill wrote it) say so in one line, since Quick Task is picking it up.
 
 ## A delete
 

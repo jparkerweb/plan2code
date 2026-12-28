@@ -575,6 +575,7 @@ function renderSpecPicker(specs) {
   scratch.appendChild(el("span", "spec-chip-name", "Start from scratch"));
   scratch.appendChild(el("span", "spec-chip-state", "a new idea"));
   scratch.addEventListener("click", () => {
+    page.dashLoop = false;
     page.local.specSel = null;
     saveNow();
     redraw();
@@ -599,6 +600,7 @@ function renderSpecPicker(specs) {
     const detail = chipDetail(spec);
     if (detail) b.appendChild(el("span", "spec-chip-detail", detail));
     b.addEventListener("click", () => {
+      page.dashLoop = false;
       page.local.specSel = spec.dir;
       saveNow();
       redraw();
@@ -631,6 +633,7 @@ function renderSpecPicker(specs) {
     b.appendChild(el("span", "spec-chip-state", deleting ? "Deleting…" : "Handoff"));
     b.appendChild(el("span", "spec-chip-detail", handoffAge(h.written)));
     b.addEventListener("click", () => {
+      if (!on) page.dashLoop = false;
       page.local.specSel = "handoff:" + h.id;
       saveNow();
       redraw();
@@ -666,8 +669,8 @@ function handoffStarts(h) {
   return entry.review === skill ? `${entry.title} + Review` : entry.title;
 }
 
-// What a picked handoff shows: the step it starts and its Next task, with the
-// four things to do with it.
+// What a picked handoff shows: the step it starts and its Next task, the Review
+// and Loop boxes of a step that has them, and the four things to do with it.
 function renderHandoffPreview(h) {
   const box = el("section", "handoff-preview");
   box.appendChild(el("h3", "handoff-preview-title", h.title || "Handoff"));
@@ -690,7 +693,33 @@ function renderHandoffPreview(h) {
   go.type = "button";
   go.disabled = busy;
   if (working) go.title = LESSONS_WORKING;
-  go.addEventListener("click", () => pickUpHandoff(h));
+  const skill = handoffSkill(h);
+  const entry = catalogEntry(skill);
+  if (entry && (entry.review || entry.loop)) {
+    const options = el("div", "handoff-preview-options");
+    const held = page.handoffReview && page.handoffReview.id === h.id ? page.handoffReview.on : null;
+    const spec = specList().find((s) => s.dir === h.spec) || null;
+    const boxes = launchBoxes(options, entry, spec, {
+      reviewOn: held === null ? skill === entry.review : held,
+      setReview: (on) => (page.handoffReview = { id: h.id, on }),
+      changed: () => show(),
+      busy,
+    });
+    const note = el("p", "handoff-loop-note", "The loop works from the spec and the code, and does not read this handoff's notes. The handoff counts as picked up once the loop starts.");
+    // Only the Review Loop can start without its spec (a branch needs none), so
+    // say that the setup will not be for the one the preview names.
+    if (h.spec && !spec) note.prepend(`${h.spec} is gone, so choose what to review on the setup screen. `);
+    options.appendChild(note);
+    const show = () => {
+      note.hidden = !boxes.looping();
+      go.textContent = boxes.looping() ? "Set up " + boxes.loopName : "Pick it up here";
+    };
+    show();
+    box.appendChild(options);
+    go.addEventListener("click", () => (boxes.looping() ? boxes.setUp(h.id) : pickUpHandoff(h, boxes.reviewed())));
+  } else {
+    go.addEventListener("click", () => pickUpHandoff(h));
+  }
   const read = el("button", "btn", "Read it all");
   read.type = "button";
   read.addEventListener("click", () => readHandoff(h));
@@ -744,16 +773,20 @@ async function copyHandoffText(text, id, label) {
 
 // Pick it up here: a hop like a card launch. The page sends only the id; the
 // CLI reads the stored skill and spec, marks the handoff used and falls back
-// to Quick Task if either is gone.
-async function pickUpHandoff(h) {
+// to Quick Task if either is gone. `review` is the preview's Review box, where
+// it has one: it picks Implement or Implement + Review.
+async function pickUpHandoff(h, review) {
   if (page.gone || page.pendingResult || page.local.launching || page.launchScoping || finish() || lessonsWorking()) return;
+  const own = handoffSkill(h);
+  const entry = catalogEntry(own);
+  const starts = typeof review === "boolean" && entry ? launchVariant(entry, review) : null;
   page.launchScoping = true;
   await hooks.syncWorkspaceScope(h.spec || "");
   try {
     const res = await fetch("submit", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ actions: [pickupAction(h)], reply: pickupReply(h) }),
+      body: JSON.stringify({ actions: [pickupAction(h, review)], reply: pickupReply(h, starts && starts.skill !== own ? starts.title : "") }),
     });
     if (res.status === 409) {
       page.launchScoping = false;
@@ -763,7 +796,7 @@ async function pickUpHandoff(h) {
     }
     if (!res.ok) throw new Error(String(res.status));
     sound("startSkill");
-    page.local.launching = { skill: handoffSkill(h), title: h.title || "the handoff", at: Date.now() };
+    page.local.launching = { skill: starts ? starts.skill : own, title: h.title || "the handoff", at: Date.now() };
     page.launchScoping = false;
     page.pendingResult = true;
     saveNow();
@@ -1119,6 +1152,63 @@ const LOOP_BOX_TEXT = {
   "plan2code-review-loop": "Review and fix in rounds",
 };
 
+/**
+ * The Review and Loop checkboxes of a card, drawn into `into`: the confirm pane
+ * and a handoff's preview share them. Implement's card reviews the phase before
+ * sign-off unless Review is unticked; the Loop box opens the desktop app's
+ * matching loop setup screen in place of a launch, and outside the app, or
+ * while a loop runs, it shows grayed with the reason, so the feature can be
+ * found. `reviewOn` is the Review box's opening tick, `setReview` keeps a
+ * change to it, `changed` runs after either box moves. A ticked Loop box grays
+ * Review: the loop setup has its own review choice.
+ */
+function launchBoxes(into, entry, spec, { reviewOn, setReview, changed, busy = false }) {
+  const loopEntry = entry.loop ? loopFor(entry) : null;
+  let review = null;
+  let loop = null;
+  const looping = () => Boolean(loop) && !loop.disabled && loop.checked;
+  const settle = () => {
+    if (review) review.disabled = busy || looping();
+  };
+  if (entry.review) {
+    const label = el("label", "confirm-review");
+    review = el("input");
+    review.type = "checkbox";
+    review.checked = reviewOn;
+    review.addEventListener("change", () => {
+      setReview(review.checked);
+      changed();
+    });
+    label.append(review, icon("review"), el("span", null, "Review each phase with a fresh agent before sign-off"));
+    into.appendChild(label);
+  }
+  if (loopEntry) {
+    const box = loopBoxState(entry, scan(), spec, { inApp: page.inApp, driving: loopDriving() });
+    const label = el("label", "confirm-review confirm-loop" + (box.on ? "" : " is-off"));
+    loop = el("input");
+    loop.type = "checkbox";
+    loop.disabled = busy || !box.on;
+    loop.checked = box.on && page.dashLoop === true;
+    loop.addEventListener("change", () => {
+      page.dashLoop = loop.checked;
+      settle();
+      changed();
+    });
+    label.append(loop, icon("loop"), el("span", null, `${LOOP_BOX_TEXT[loopEntry.skill] || "Run unattended"} (${loopEntry.name})`));
+    into.appendChild(label);
+    if (!box.on && box.reason) into.appendChild(el("p", "confirm-loop-off", box.reason));
+  }
+  settle();
+  return {
+    loopName: loopEntry ? loopEntry.name : "",
+    looping,
+    // The Review box's tick, or undefined on a card without one.
+    reviewed: () => (review ? review.checked : undefined),
+    // Opens the setup screen the ticked Loop box stands for.
+    setUp: (handoff) => (entry.loop === "plan2code-loop" ? hooks.openLoopSetup(spec, handoff) : hooks.openReviewLoopSetup(spec, handoff)),
+  };
+}
+
 // The confirm pane. A card or rail click lands here rather than launching
 // straight away: picking a skill is the one irreversible-feeling click on the
 // dashboard, and it deserves a beat: what it is, what it will do, and a
@@ -1173,44 +1263,14 @@ export function renderConfirm(main, entry) {
     pane.appendChild(specLine);
   }
 
-  // Implement's card reviews the phase before sign-off unless this is unticked.
-  let review = null;
-  if (entry.review) {
-    pane.appendChild(el("hr", "confirm-rule"));
-    const label = el("label", "confirm-review");
-    review = el("input");
-    review.type = "checkbox";
-    review.checked = page.dashReview !== false;
-    review.addEventListener("change", () => {
-      page.dashReview = review.checked;
-      cmdCode.textContent = launchVariant(entry, review.checked).command;
-    });
-    label.append(review, icon("review"), el("span", null, "Review each phase with a fresh agent before sign-off"));
-    pane.appendChild(label);
-  }
-
-  // Implement's and Review's cards: the Loop box opens the desktop app's
-  // matching loop setup screen in place of a launch. Outside the app, or while
-  // a loop runs, it shows grayed with the reason, so the feature can be found.
-  let loop = null;
-  const loopEntry = entry.loop ? loopFor(entry) : null;
-  if (loopEntry) {
-    const box = loopBoxState(entry, scan(), selSpec(), { inApp: page.inApp, driving: loopDriving() });
-    if (!review) pane.appendChild(el("hr", "confirm-rule"));
-    const label = el("label", "confirm-review confirm-loop" + (box.on ? "" : " is-off"));
-    loop = el("input");
-    loop.type = "checkbox";
-    loop.disabled = !box.on;
-    loop.checked = box.on && page.dashLoop === true;
-    loop.addEventListener("change", () => {
-      page.dashLoop = loop.checked;
-      showLoop();
-    });
-    label.append(loop, icon("loop"), el("span", null, `${LOOP_BOX_TEXT[loopEntry.skill] || "Run unattended"} (${loopEntry.name})`));
-    pane.appendChild(label);
-    if (!box.on && box.reason) pane.appendChild(el("p", "confirm-loop-off", box.reason));
-  }
-  const looping = () => Boolean(loop) && !loop.disabled && loop.checked;
+  // The Review and Loop boxes, on the cards that have them (launchBoxes).
+  if (entry.review || entry.loop) pane.appendChild(el("hr", "confirm-rule"));
+  const boxes = launchBoxes(pane, entry, selSpec(), {
+    reviewOn: page.dashReview !== false,
+    setReview: (on) => (page.dashReview = on),
+    changed: () => showLoop(),
+  });
+  const variant = () => launchVariant(entry, boxes.reviewed() === true);
 
   // The Notebook switch, on the cards and specs noteSwitchShows() names.
   const cmdNote = el("span", "confirm-cmd-note");
@@ -1232,7 +1292,7 @@ export function renderConfirm(main, entry) {
   // START stays in view.
   const tail = el("div", "confirm-tail");
   const cmd = el("p", "confirm-cmd");
-  const cmdCode = el("code", null, launchVariant(entry, !review || review.checked).command);
+  const cmdCode = el("code", null, variant().command);
   cmd.appendChild(cmdCode);
   cmd.appendChild(cmdNote);
   // A local skill has no command to show: its folder is named above.
@@ -1245,9 +1305,8 @@ export function renderConfirm(main, entry) {
   start.disabled = page.gone || page.pendingResult || locked;
   if (locked) start.title = LESSONS_WORKING;
   start.addEventListener("click", () => {
-    if (!looping()) return launchSkill(launchVariant(entry, Boolean(review) && review.checked));
-    if (entry.loop === "plan2code-loop") hooks.openLoopSetup(selSpec());
-    else hooks.openReviewLoopSetup(selSpec());
+    if (boxes.looping()) boxes.setUp();
+    else launchSkill(variant());
   });
   const back = el("button", "btn ghost", "Back");
   back.type = "button";
@@ -1260,15 +1319,13 @@ export function renderConfirm(main, entry) {
   actions.appendChild(start);
   tail.appendChild(actions);
   pane.appendChild(tail);
-  // A ticked Loop box hands Start to the loop's setup screen: the Review box
-  // grays (the loop setup has its own review choice) and the command and
+  // A ticked Loop box hands Start to the loop's setup screen: the command and
   // Start name the loop. Run once here so a re-render keeps the tick's look.
   function showLoop() {
-    if (review) review.disabled = looping();
-    cmdCode.textContent = looping() ? "Desktop app only" : launchVariant(entry, !review || review.checked).command;
-    start.textContent = looping() ? "Set up " + loopEntry.name : "Start " + entry.title;
+    cmdCode.textContent = boxes.looping() ? "Desktop app only" : variant().command;
+    start.textContent = boxes.looping() ? "Set up " + boxes.loopName : "Start " + entry.title;
   }
-  if (loopEntry) showLoop();
+  showLoop();
 
   main.appendChild(pane);
   // Focus lands on START after a pick (the clicked control was rebuilt away,

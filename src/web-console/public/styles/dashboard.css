@@ -285,6 +285,8 @@
   color: var(--stage);
 }
 .handoff-preview-next { margin: 0 0 calc(16px * var(--density)); font-size: var(--fs-md); color: var(--ink); }
+.handoff-preview-options { margin: 0 0 calc(16px * var(--density)); }
+.handoff-loop-note { margin: 0; font-size: var(--fs-sm); color: var(--ink-3); }
 .handoff-preview-actions { display: flex; flex-wrap: wrap; gap: calc(10px * var(--density)); }
 .handoff-preview-actions .btn.danger { margin-left: auto; }
 .modal.handoff-read { width: min(960px, calc(100vw - 32px)); max-width: none; }

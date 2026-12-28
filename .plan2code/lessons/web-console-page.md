@@ -93,6 +93,12 @@ Paths: src/web-console/public/**
 - Why: A commit held by a slow hook was counted as failed on a redraw, so the Save form kept its old message after the commit landed.
 - Noted: 2026-12-23, review
 
+### Put work that must follow a loop's start in the desktop app (main.rs), not in the page's loop-start-result handler: the start can end the agent and the page's server with it.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/main.rs, src/web-console/public/app-bridge.js
+- Why: Marking a handoff picked up from the page could reach a server that is already gone, so handoff::mark_used runs in the app.
+- Noted: 2026-12-28, quick-task
+
 ### Reset this tab puts its Undo mark on the Appearance panel's first fieldset, so a new row placed above Mode must be a div, with its Saved mark aimed at that div.
 - Kind: how-it-works
 - About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
@@ -107,3 +113,8 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
 - Noted: 2026-12-08, implement-review
+
+### What a finished session means is worded twice: the card in public/screens/ending.js and the bottom bar in public/screens/core.js, so a new finish field needs both checked.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js, src/web-console/public/screens/ending.js
+- Noted: 2026-12-28, implement-review

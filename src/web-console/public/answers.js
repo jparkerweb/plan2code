@@ -1300,11 +1300,13 @@ export function learningNearCapText(learning) {
 // A handoff on the dashboard (scan.handoffs). The page sends only the id; the
 // CLI reads the rest from the stored metadata. Plain wording, no em dashes:
 // these lines are read by the agent.
-export function pickupAction(h) {
-  return { i: "__pickup", type: "pickup", handoff: h.id };
+// `review` is the preview's Review box, on a handoff for Implement or Implement
+// + Review only: it picks which of the two starts.
+export function pickupAction(h, review) {
+  return { i: "__pickup", type: "pickup", handoff: h.id, ...(typeof review === "boolean" ? { review } : {}) };
 }
-export function pickupReply(h) {
-  return `Pick up the handoff "${h.title}" right here in this session.`;
+export function pickupReply(h, title = "") {
+  return `Pick up the handoff "${h.title}" right here in this session${title ? `, as ${title}` : ""}.`;
 }
 export function deleteHandoffAction(h) {
   return { i: "__delete", type: "delete", handoff: h.id };

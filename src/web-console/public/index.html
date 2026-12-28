@@ -2317,6 +2317,14 @@
           handoff drops off the list, but stays in
           <code>~/.plan2code/handoffs/</code> until the 30-day sweep.
         </p>
+        <p>
+          A handoff for Implement or Review has that step's checkboxes too.
+          <strong>Review</strong> says whether the phase is reviewed before
+          sign-off. <strong>Loop</strong> (desktop app only) swaps the button for
+          the loop's setup, filled in for the handoff's spec. The loop works from
+          the spec and the code, not from the handoff's notes, and the handoff
+          counts as picked up once the loop has started.
+        </p>
         <h4>The Suggested flag</h4>
         <p>
           One card may carry a <strong>Suggested</strong> flag: where Plan2Code
@@ -2582,8 +2590,8 @@
         <p class="help-lead">
           In the desktop app, the Implementation Loop builds every remaining
           phase of a documented spec for you, one after another, while you do
-          something else. Start it from Implement's confirm pane: tick the
-          <strong>Loop</strong> checkbox, then <strong>Set up Implementation Loop</strong>.
+          something else. Start it from Implement's confirm pane, or from a
+          handoff for Implement: tick the <strong>Loop</strong> checkbox, then <strong>Set up Implementation Loop</strong>.
         </p>
         <figure class="help-figure" data-figure="loop">
           <svg class="help-diagram" viewBox="0 0 560 110" role="img" aria-labelledby="hd-loop-title hd-loop-desc">
@@ -2771,8 +2779,8 @@
         <p class="help-lead">
           In the desktop app, the Review Loop reviews a finished change and fixes
           what it finds, in rounds, on its own. Each round's reviewer starts
-          fresh. Start it from Review's confirm pane: tick the <strong>Loop</strong>
-          checkbox, then <strong>Set up Review Loop</strong>.
+          fresh. Start it from Review's confirm pane, or from a handoff for Review:
+          tick the <strong>Loop</strong> checkbox, then <strong>Set up Review Loop</strong>.
         </p>
         <figure class="help-figure" data-figure="review-loop">
           <svg class="help-diagram" viewBox="0 0 560 110" role="img" aria-labelledby="hd-review-loop-title hd-review-loop-desc">
@@ -2996,6 +3004,40 @@
             wait for your yes. <strong>Commit and push</strong> is the one
             exception: it pushes straight after the commit. Nothing is ever
             force-pushed, and a remote branch is never deleted.
+          </li>
+        </ul>
+        <h4>See what changed in a file</h4>
+        <ul>
+          <li>
+            The name of a modified or renamed file is a button, on the Save step
+            and on the Changes tab. It opens a large window: <strong>Last
+            commit</strong> on the left, <strong>On disk now</strong> on the
+            right, which is what Commit takes. A renamed file shows its old and
+            new names.
+          </li>
+          <li>
+            Long unchanged stretches are folded: show 20 more lines above or
+            below, or all of them. A very long file draws its first 2,000 lines,
+            and <strong>Show more</strong> adds the next ones.
+          </li>
+          <li>
+            <strong>Ignore whitespace</strong>, <strong>Wrap long
+            lines</strong> and <strong>One column</strong> are remembered;
+            <strong>Show whole file</strong> opens every fold. A narrow window
+            always shows one column.
+          </li>
+          <li>
+            <strong>Include in the commit</strong> is the same tick as the one in
+            your file list, and <strong>Reload</strong> reads the file again.
+          </li>
+          <li>
+            Keys: <kbd>n</kbd> and <kbd>p</kbd> for the next and previous change,
+            <kbd>]</kbd> and <kbd>[</kbd> for the next and previous file.
+            <kbd>Esc</kbd> closes the window.
+          </li>
+          <li>
+            It only reads: nothing in your files or in git changes. A file that
+            may hold a secret shows how many lines changed, never the lines.
           </li>
         </ul>
         <h4>Moving between tabs</h4>
@@ -4987,6 +5029,12 @@
         <span class="whats-new-all" id="whats-new-all"></span>
         <button type="button" class="btn primary" id="whats-new-done">Got it</button>
       </div>
+    </dialog>
+
+    <!-- The Git page's diff window. git-diff-window.js fills it when a file's
+         name is clicked and empties it again on close. -->
+    <dialog class="modal gdiff" id="gdiff-modal" aria-labelledby="gdiff-title">
+      <h2 id="gdiff-title"></h2>
     </dialog>
 
     <dialog class="modal" id="stop-modal" aria-labelledby="stop-title">

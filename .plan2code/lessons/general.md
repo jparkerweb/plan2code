@@ -6,6 +6,11 @@
 - Why: A running loop's mark files would have been offered by Cleanup after an hour, and removing a held mark lets XSI start beside the loop.
 - Noted: 2026-12-19, implement-review
 
+### A git diff the console runs passes -c diff.autoRefreshIndex=false: GIT_OPTIONAL_LOCKS=0 stops git status from rewriting .git/index, but not git diff.
+- Kind: how-it-works
+- About: src/web-console/git-diff.mjs
+- Noted: 2026-12-28, implement-review
+
 ### A hands-on check in a spec is a task marked [!] with a BLOCKED line and a User action: Finalize's task audit and a review's Stop wording read only that form.
 - Kind: how-it-works
 - About: src/plan2code-2-document.md, src/shared-references/review-after-fixes.md

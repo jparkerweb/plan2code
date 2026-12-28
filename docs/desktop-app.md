@@ -156,8 +156,8 @@ agent CLI.
 
 The Implementation Loop builds every remaining phase of a documented spec for you, one after another,
 while you do something else. It is in the app only: with a spec picked, open **Implement** on the
-dashboard, tick its **Loop** checkbox, and press **Set up Implementation Loop**. Answer a short setup,
-press **Start the loop**, and the app confirms it once in its own window before anything runs.
+dashboard, or pick a handoff for it, tick its **Loop** checkbox, and press **Set up Implementation
+Loop**. Answer a short setup, press **Start the loop**, and the app confirms it once in its own window before anything runs.
 
 ![The Implementation Loop setup screen.](screenshots/loop-setup-dark.webp)
 
@@ -312,8 +312,9 @@ The line goes directly under the task line in the phase file, indented by two sp
 ## Review Loop
 
 The Review Loop reviews and fixes a finished change for you, round after round, while you do something
-else. Like the Implementation Loop it is in the app only: open **Review** on the dashboard and tick its
-**Loop** checkbox to reach the setup screen. The checkbox is disabled while either loop runs (one loop per window).
+else. Like the Implementation Loop it is in the app only: open **Review** on the dashboard, or pick a
+handoff for it, and tick its **Loop** checkbox to reach the setup screen. The checkbox is disabled while
+either loop runs (one loop per window).
 
 **How rounds work.** Round 1 reviews everything you chose. Every later round reviews only what the round
 before it changed, so the work shrinks as it goes. Each round's reviewer is a fresh one that never saw the

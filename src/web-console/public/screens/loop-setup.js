@@ -1,8 +1,8 @@
 // Plan2Code Web Console - the Implementation Loop's setup screen, drawn by the page from the console's saved setup and the app's facts; defines only.
 //
-// The Loop box on Implement's confirm pane opens this in place of an ordinary
-// Implement launch. Nothing here runs an agent: Start saves the setup through
-// POST /loop-setup, then asks the desktop app (`loop-start { spec }`), which
+// The Loop box on Implement's confirm pane, or on the preview of a handoff that
+// starts Implement, opens this in place of an ordinary launch. Nothing here runs an agent: Start saves the setup through
+// POST /loop-setup, then asks the desktop app (`loop-start { spec, handoff? }`), which
 // reads the setup itself and confirms in its own window. The quick check is
 // typed text the page never runs or sends to the app.
 
@@ -48,14 +48,15 @@ export function wireLoopSetup() {
 /**
  * Open the setup screen for `spec` (the picker's selected spec object). The
  * saved setup and the read-only facts come from the console; the agent, model
- * and permission facts come from the app.
+ * and permission facts come from the app. `handoff` is the id of the handoff
+ * whose preview opened it: the app marks it picked up once the loop has started.
  */
-export async function openLoopSetup(spec) {
+export async function openLoopSetup(spec, handoff = "") {
   if (!spec || !spec.dir || page.gone || page.pendingResult || page.local.launching) return;
   const dir = spec.dir;
   page.loopStart = null;
   page.loopNotifyTest = null;
-  page.loopSetup = { spec: dir, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, suggest: null, why: {}, suggestNote: "" };
+  page.loopSetup = { spec: dir, handoff, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, suggest: null, why: {}, suggestNote: "" };
   tellApp("loop-facts");
   redraw();
   const mine = page.loopSetup;
@@ -817,6 +818,6 @@ async function startLoop(s) {
     redraw();
     return;
   }
-  tellApp("loop-start", { spec: s.spec });
+  tellApp("loop-start", { spec: s.spec, ...(s.handoff ? { handoff: s.handoff } : {}) });
   redraw();
 }

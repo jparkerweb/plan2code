@@ -1,8 +1,8 @@
 // Plan2Code Web Console - the Review Loop's setup screen, drawn by the page from the console's saved setup and the app's facts; defines only.
 //
-// The Loop box on Review's confirm pane opens this in place of an ordinary
-// Review launch. Nothing here runs an agent: Start saves the picks through POST /review-loop-setup,
-// then sends them to the desktop app (`review-loop-start { setup }`), which
+// The Loop box on Review's confirm pane, or on the preview of a handoff that
+// starts Review, opens this in place of an ordinary launch. Nothing here runs an agent: Start saves the picks through POST /review-loop-setup,
+// then sends them to the desktop app (`review-loop-start { setup, handoff? }`), which
 // confirms in its own window. Its field builders come from ../loop-parts.js, shared with
 // the Implementation Loop's screen. The notification address belongs to the
 // Implementation Loop's setup: this screen shows it and, when changed, saves it
@@ -30,13 +30,15 @@ const CAP_HINT = "Rounds stop sooner on one with no Critical or Warning. You can
  * Open the screen for `spec` (the picker's selected spec object, or null). The
  * saved setup and the read-only facts come from the console; the agent and its
  * helpers come from the app. A spec pre-fills the picker and the spec scope.
+ * `handoff` is the id of the handoff whose preview opened it: the app marks it
+ * picked up once the loop has started.
  */
-export async function openReviewLoopSetup(spec) {
+export async function openReviewLoopSetup(spec, handoff = "") {
   if (page.gone || page.pendingResult || page.local.launching) return;
   const dir = spec && spec.dir ? spec.dir : "";
   page.reviewStart = null;
   page.loopNotifyTest = null;
-  page.reviewLoopSetup = { spec: dir, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, notifyKindChosen: false };
+  page.reviewLoopSetup = { spec: dir, handoff, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, notifyKindChosen: false };
   tellApp("review-loop-facts");
   redraw();
   const mine = page.reviewLoopSetup;
@@ -428,6 +430,6 @@ async function startReviewLoop(s) {
     redraw();
     return;
   }
-  tellApp("review-loop-start", { setup: reviewStartMessage(f, s.facts) });
+  tellApp("review-loop-start", { setup: reviewStartMessage(f, s.facts), ...(s.handoff ? { handoff: s.handoff } : {}) });
   redraw();
 }

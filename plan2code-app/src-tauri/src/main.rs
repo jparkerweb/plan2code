@@ -16,6 +16,7 @@ use plan2code_app_lib::console_supervisor::{
 use plan2code_app_lib::console_supervisor::{
     find_console_dir, stop_announced_on_end, stop_console_session,
 };
+use plan2code_app_lib::handoff;
 use plan2code_app_lib::log;
 use plan2code_app_lib::loop_driver::{self, Hooks, LastLoop, LoopFacts, LoopSlot};
 use plan2code_app_lib::loop_mark::{LoopMark, MarkKind};
@@ -2002,8 +2003,29 @@ async fn loop_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     spec: String,
+    handoff: Option<String>,
 ) -> Result<bool, String> {
-    start_loop(&app, &state, spec, false).await
+    let started = start_loop(&app, &state, spec, false).await?;
+    if started {
+        handoff_picked_up(handoff.as_deref());
+    }
+    Ok(started)
+}
+
+// A loop set up from a handoff's preview uses that handoff up, like Pick it up
+// here, but only once the loop has started: a Cancel or a refused start leaves
+// it on the dashboard. The page cannot do this itself, since the start may take
+// its server down with the agent. The loop runs either way, so a failure is
+// only logged.
+fn handoff_picked_up(id: Option<&str>) {
+    let (Some(id), Some(dir)) = (id, handoff::handoffs_dir()) else {
+        return;
+    };
+    if let Err(e) = handoff::mark_used(&dir, id, handoff::now()) {
+        log::line(&format!(
+            "plan2code: handoff {id} was not marked picked up: {e}"
+        ));
+    }
 }
 
 // Send a test: the setup screen saved first, and the address comes from
@@ -2137,6 +2159,7 @@ async fn review_loop_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     setup: review_loop::ReviewRequest,
+    handoff: Option<String>,
 ) -> Result<bool, String> {
     let (project, agent, launch) = review_target(&state)?;
     // Refused before XSI is asked, so its confirm never shows for a loop that
@@ -2192,6 +2215,7 @@ async fn review_loop_start(
     .await
     .map_err(|e| e.to_string())??;
     hold_loop_mark(&app, marked, MarkKind::Review);
+    handoff_picked_up(handoff.as_deref());
     Ok(true)
 }
 
