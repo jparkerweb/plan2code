@@ -246,11 +246,12 @@ The macOS and Linux shortcuts carry the `plan2code-launcher` marker as a comment
 
 ## Web console prompt hooks
 
-`installConsoleHooks()` in `install.js` (the `hooks` piece, run by `install()` right after `installLauncher()` copies `~/.plan2code/bin/console-hook.mjs`, and by `plan2code update`) registers one command hook per agent whose config folder already exists, each running `node "<~/.plan2code/bin/console-hook.mjs>" --event <event>`:
+`installConsoleHooks()` in `install.js` (the `hooks` piece, run by `install()` right after `installLauncher()` copies `~/.plan2code/bin/console-hook.mjs`, and by `plan2code update`) registers one command hook per agent and event (Claude Code has two) for each config folder that already exists, each running `node "<~/.plan2code/bin/console-hook.mjs>" --event <event>`:
 
 | Agent | File | Event | Timeout |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | `hooks.UserPromptSubmit` | 5 (seconds) |
+| Claude Code | `~/.claude/settings.json` | `hooks.Stop` (the end-of-turn guard, Claude Code only) | 5 (seconds) |
 | Codex | `~/.codex/hooks.json` | `hooks.UserPromptSubmit` | 5 (seconds) |
 | Gemini CLI | `~/.gemini/settings.json` | `hooks.BeforeAgent` | 5000 (milliseconds) |
 | Devin | `~/.config/devin/config.json` (Windows `%APPDATA%/devin/config.json`) | `hooks.UserPromptSubmit` | 5 (seconds) |

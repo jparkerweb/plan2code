@@ -3581,7 +3581,7 @@ function uninstallLauncher() {
 // ============================================================================
 
 /**
- * The agents that get the prompt hook, each with its settings file, event and timeout (in the
+ * The agents that get the hook, one row per event, with the settings file and timeout (in the
  * agent's own unit). Every one keeps its hooks under a top-level `hooks` object, event name to
  * a list of `{ hooks: [ ... ] }` groups. Devin also reads ~/.claude/settings.json, so it gets its
  * own entry only when that file does not exist (`unless`), or the hook would run twice.
@@ -3591,6 +3591,8 @@ function consoleHookTargets({ home = os.homedir(), env = process.env, platform =
   const devinDir = platform === 'win32' ? path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'devin') : path.join(home, '.config', 'devin');
   return [
     { agent: 'Claude Code', file: claudeSettings, event: 'UserPromptSubmit', timeout: 5 },
+    // The end of a turn: only Claude Code says which conversation it is and what still runs behind it.
+    { agent: 'Claude Code', file: claudeSettings, event: 'Stop', timeout: 5 },
     { agent: 'Codex', file: path.join(home, '.codex', 'hooks.json'), event: 'UserPromptSubmit', timeout: 5 },
     { agent: 'Gemini CLI', file: path.join(home, '.gemini', 'settings.json'), event: 'BeforeAgent', timeout: 5000, name: 'plan2code-console-hook' },
     { agent: 'Devin', file: path.join(devinDir, 'config.json'), event: 'UserPromptSubmit', timeout: 5, unless: claudeSettings },
@@ -3690,7 +3692,8 @@ function installConsoleHooks({ home, env, platform, hookFile = CONSOLE_HOOK_DEST
     try {
       const read = readHookSettings(target.file);
       if (read.error) {
-        leftAlone.push(`${shortHome(target.file, home)} (${read.error})`);
+        const name = `${shortHome(target.file, home)} (${read.error})`;
+        if (!leftAlone.includes(name)) leftAlone.push(name);
         continue;
       }
       const { settings } = read;
@@ -3700,9 +3703,10 @@ function installConsoleHooks({ home, env, platform, hookFile = CONSOLE_HOOK_DEST
       const groups = Array.isArray(hooks[target.event]) ? hooks[target.event] : [];
       const next = { ...settings, hooks: { ...hooks, [target.event]: [...withoutConsoleHooks(groups), { hooks: [hook] }] } };
       if (read.text === null || JSON.stringify(next) !== JSON.stringify(settings)) writeHookSettings(target.file, next);
-      added.push(target.agent);
+      if (!added.includes(target.agent)) added.push(target.agent);
     } catch (error) {
-      failed.push(`${target.agent} (${error.message})`);
+      const name = `${target.agent} (${error.message})`;
+      if (!failed.includes(name)) failed.push(name);
     }
   }
   const parts = [];
@@ -3723,7 +3727,8 @@ function installConsoleHooks({ home, env, platform, hookFile = CONSOLE_HOOK_DEST
 
 /** Where Plan2Code's hook entries are now: the targets whose file holds one (Devin's rule aside). */
 function consoleHookFiles(options = {}) {
-  return consoleHookTargets(options).filter((target) => {
+  return consoleHookTargets(options).filter((target, i, all) => {
+    if (all.findIndex((other) => other.file === target.file) !== i) return false;
     try {
       const read = readHookSettings(target.file);
       return !read.error && Boolean(read.settings.hooks) && Object.values(read.settings.hooks).some(holdsConsoleHook);

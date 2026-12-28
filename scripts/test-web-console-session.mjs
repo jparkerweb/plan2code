@@ -139,6 +139,17 @@ test("wait returns 10 with a progress summary while nobody has answered", () => 
   assert.deepEqual(res.json, { waiting: true, open: 1 }, "nothing else rides on a quiet slice");
 });
 
+// The Stop hook (console-hook.mjs) reads this to tell whose page it is and whether anybody listens.
+test("wait writes down which conversation listens, and clears its pid when the slice ends", () => {
+  const file = path.join(session, "waiter.json");
+  cli(["wait", "--session", sid, "--seconds", "5"], { env: { CLAUDE_CODE_SESSION_ID: "claude-1" } });
+  const mine = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(mine.claude, "claude-1");
+  assert.equal(mine.pid, 0, "nobody listens between slices");
+  cli(["wait", "--session", sid, "--seconds", "5"], { env: { CLAUDE_CODE_SESSION_ID: "" } });
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).claude, "", "another agent's wait takes the page over");
+});
+
 test("a submit round-trips to the agent with the literal reply token", async () => {
   await post("/submit", {
     actions: [{ i: "q1", type: "answer", kind: "choice", k: "B" }],

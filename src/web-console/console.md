@@ -26,7 +26,7 @@ With nothing to post, `node "<CONSOLE>" wait --session <sid> --seconds 240` wait
 
 **Typed in the terminal:** whenever the person types there while a session from this conversation that you have not stopped exists (**continue web console** above all, which the page asks for when a send of theirs is saved and waiting), first run `node "<CONSOLE>" wait --session <sid> --seconds 5` and handle any send it returns before their words; an exit 10 there means nothing is saved: act on their words.
 
-**Every turn ends on a `wait` (or `post --wait`), never on text.** 
+**Every turn ends on a `wait` (or `post --wait`), never on text.** Wait in the foreground. A wait something stopped (low memory, a shell limit) changes nothing: run it again, in shorter slices if it must. Never end the turn asking them to type **continue web console**.
 
 | Exit | Meaning | Do |
 | --- | --- | --- |

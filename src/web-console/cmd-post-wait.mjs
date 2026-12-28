@@ -408,6 +408,18 @@ export function ledgerFromPost(dir, run, issue, workflow) {
 
 /* ----------------------------------------------------------------- wait */
 
+// Who listens on the page, for the Stop hook (console-hook.mjs): the Claude Code conversation this
+// wait runs in ("" for any other agent, which takes the page over) and the wait's own pid, 0 once
+// it is over (only its own: a later wait may have taken the page over by then). Never fatal.
+const WAITER_FILE = "waiter.json";
+function noteWaiter(dir, pid) {
+  const file = path.join(dir, WAITER_FILE);
+  try {
+    if (!pid && (readJson(file) || {}).pid !== process.pid) return;
+    writeJsonAtomic(file, { claude: process.env.CLAUDE_CODE_SESSION_ID || "", pid, at: nowIso() });
+  } catch {}
+}
+
 export async function cmdWait() {
   const dir = mustSession();
   // "240s" reads as 240. A --seconds with no number in it at all would make
@@ -419,6 +431,15 @@ export async function cmdWait() {
     die(`--seconds must be a number, got "${args.seconds}"`, 2);
   }
   const seconds = Math.max(5, given === undefined ? 240 : asked);
+  noteWaiter(dir, process.pid);
+  try {
+    return await waitSlice(dir, seconds);
+  } finally {
+    noteWaiter(dir, 0);
+  }
+}
+
+async function waitSlice(dir, seconds) {
   const sid = path.basename(dir);
   const project = sessionProject(dir);
   const resultPath = path.join(dir, "result.json");

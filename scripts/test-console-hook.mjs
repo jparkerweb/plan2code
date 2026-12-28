@@ -173,3 +173,83 @@ test("hook: a session in a sibling worktree is matched by its checkout, not the 
   assert.ok(runHook(home, { cwd: sibling }).stdout.includes(SID), "the worktree's agent is told");
   assert.equal(runHook(home, { cwd: project }).stdout, "", "the main checkout's agent is not told to take it");
 });
+
+// --- Stop (Claude Code): the agent ends its turn while the page waits for the person ----------------
+
+const CLAUDE_ID = "11111111-2222-3333-4444-555555555555";
+
+/** A session the conversation CLAUDE_ID waited on, with its server (this process) alive and a card open. */
+function waitedSession(home, project, { state = {}, waiter = {}, result = { type: "submit", reply: "A", consumedAt: "2026-12-08T10:00:00.000Z" }, pid = process.pid, sid = SID } = {}) {
+  makeSession(home, sid, { project, send: "none" });
+  const dir = path.join(home, "sessions", sid);
+  const base = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  const card = { id: "q1", kind: "choice", status: "open", title: "Pick one" };
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ ...base, agent: { status: "waiting" }, items: [card], ...state }));
+  fs.writeFileSync(path.join(dir, "waiter.json"), JSON.stringify({ claude: CLAUDE_ID, pid: 0, at: "2026-12-08T10:00:00.000Z", ...waiter }));
+  if (result) fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(result));
+  fs.writeFileSync(path.join(home, "runtime", cwdHash(project), sid + ".json"), JSON.stringify({ sid, pid, port: 1 }));
+}
+
+const stop = (home, input = {}) => runHook(home, { session_id: CLAUDE_ID, hook_event_name: "Stop", stop_hook_active: false, background_tasks: [], ...input }, ["--event", "Stop"]);
+
+test("stop hook: a page waiting for the person with nobody listening sends the agent back to wait", (t) => {
+  const { home, project } = scratch(t);
+  waitedSession(home, project);
+  fs.writeFileSync(path.join(home, "console-dir"), path.join(home, "3.5.0"));
+  const r = stop(home);
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(out).sort(), ["decision", "reason"]);
+  assert.equal(out.decision, "block");
+  assert.ok(out.reason.includes(`node "${path.join(home, "3.5.0", "console.mjs")}" wait --session ${SID} --seconds 240`), out.reason);
+  assert.ok(stop(home, { stop_hook_active: true }).stdout, "a second try to stop is sent back too");
+});
+
+test("stop hook: a send nobody collected counts even while the status says working", (t) => {
+  const { home, project } = scratch(t);
+  waitedSession(home, project, { state: { agent: { status: "working" } }, result: { type: "submit", reply: "A" } });
+  assert.equal(JSON.parse(stop(home).stdout).decision, "block");
+});
+
+test("stop hook: the dashboard, the git board and a finish with buttons are waiting with no card open", (t) => {
+  for (const state of [{ workflow: "dashboard", items: [] }, { workflow: "git", items: [] }, { items: [], finish: { headline: "The plan is written" } }]) {
+    const { home, project } = scratch(t);
+    waitedSession(home, project, { state });
+    assert.ok(stop(home).stdout, JSON.stringify(state));
+  }
+});
+
+test("stop hook: it stays silent whenever ending the turn is right", (t) => {
+  const quiet = {
+    "a helper or a background wait is running": [{}, { background_tasks: [{ id: "b1", type: "bash", status: "running" }] }],
+    "another conversation": [{}, { session_id: "99999999-2222-3333-4444-555555555555" }],
+    "no session id": [{}, { session_id: undefined }],
+    "another agent took the page over": [{ waiter: { claude: "" } }, {}],
+    "a wait is running": [{ waiter: { pid: process.pid } }, {}],
+    "the agent is working": [{ state: { agent: { status: "working" } } }, {}],
+    "nothing is open": [{ state: { items: [{ id: "q1", kind: "choice", status: "answered" }] } }, {}],
+    "only a notice is up": [{ state: { items: [{ id: "n1", kind: "notice", status: "open" }] } }, {}],
+    "the session ended": [{ state: { ended: { by: "done" } } }, {}],
+    "it is paused": [{ state: { finish: { headline: "Paused for now" } } }, {}],
+    "a loop drives the page": [{ state: { loop: { driving: true } } }, {}],
+    "they canceled": [{ result: { type: "cancel", consumedAt: "2026-12-08T10:00:00.000Z" } }, {}],
+    "the server is gone": [{ pid: 0 }, {}],
+  };
+  for (const [why, [session, input]] of Object.entries(quiet)) {
+    const { home, project } = scratch(t);
+    waitedSession(home, project, session);
+    const r = stop(home, input);
+    assert.equal(r.status, 0, why);
+    assert.equal(r.stdout, "", why);
+  }
+});
+
+test("stop hook: a stopped session is left alone, and an older one still waiting is found behind it", (t) => {
+  const { home, project } = scratch(t);
+  const newer = "20261209-101010-abcdef";
+  waitedSession(home, project, { sid: newer });
+  fs.rmSync(path.join(home, "runtime", cwdHash(project), newer + ".json"));
+  assert.equal(stop(home).stdout, "");
+  waitedSession(home, project);
+  assert.match(JSON.parse(stop(home).stdout).reason, new RegExp(SID));
+});

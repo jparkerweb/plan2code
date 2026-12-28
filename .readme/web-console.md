@@ -551,8 +551,11 @@ types it for you. Those words tell the agent to collect what is waiting before
 anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
 their own: the installer adds a small prompt hook to each one it finds (Codex
 asks you once to trust it), which tells the agent, out of sight, that a send is
-waiting. The hook only reads Plan2Code's own session files and stays silent
-otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
+waiting. In Claude Code a second hook runs when the agent ends its turn: if the
+page still waits for you and nobody is listening, it sends the agent back to
+wait, so you need not type anything. It cannot help after you press Esc or
+close the terminal. The hooks only read Plan2Code's own session files and stay
+silent otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes them and leaves
 your other hooks and settings alone.
 
 A session that has ended stays ended: its finish shows read only, with no
