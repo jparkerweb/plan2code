@@ -84,11 +84,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: Putting back a linked CHANGELOG.md wrote through the link and overwrote its target, even one outside the copy.
 - Noted: 2026-12-18, implement-review
 
-### In XSI's project copy only clean() switches the copy's branch, after save_unfinished(): make_copy() leaves a copy on another branch alone.
+### In XSI's project copy, save unfinished work with save_unfinished() before a checkout -f that switches its branch: make_copy() leaves a copy on another branch alone so that clean() can save it first.
 - Kind: correction
 - About: plan2code-app/xsi/src/project_copy.rs
 - Why: make_copy ran checkout -f before clean saved the work, and the saved commit held the old file; the cleaning test caught it.
-- Noted: 2026-12-18, implement-review
+- Noted: 2026-12-18, implement-review, checked 2026-12-26
 
 ### In XSI's rebuild, any new commit that run.json will name must be reachable from a ref first: finish() holds the planned branch under refs/xsi/<project>/planned until settle() has moved XSI.
 - Kind: convention
@@ -96,10 +96,10 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: commit-tree commits nothing points at can be pruned by git, and a failed settle once left run.json naming them.
 - Noted: 2026-12-18, implement-review
 
-### Keep notify-rust at 4.18.0 in plan2code-app/Cargo.lock, since 4.19.0 needs a newer zbus that moves the app's locked zcheapstr, and run scripts/check-app-lock.mjs after any lock change.
+### Keep notify-rust at 4.18.0 in plan2code-app/Cargo.lock (4.19.0's newer zbus moves zcheapstr); after a lock change run check-app-lock.mjs --before <old lock in a temp file> --after <new lock>.
 - Kind: how-it-works
-- About: plan2code-app/Cargo.lock
-- Why: The pin looks accidental in the lock file, so a routine update would move versions the app is locked to.
+- About: plan2code-app/Cargo.lock, scripts/check-app-lock.mjs
+- Why: The pin looks accidental, so a routine update would move versions the app is locked to, and the script run with no arguments prints only its usage.
 - Noted: 2026-12-17, implement-review
 
 ### LNK1104 on a test program under plan2code-app/target means another cargo test run, often another session's, still has it open: wait for that run to end, then build again.

@@ -61,10 +61,15 @@ Paths: src/web-console/public/**
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
-### Every heading and .md-h gets text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
+### Check a models.json label change in three places on the Agents & models tab: the card tooltips (agents-summary.js), model rows (agents-form.js) and strengths panel (agents-strengths.js).
+- Kind: how-it-works
+- About: src/web-console/public/screens/agents
+- Noted: 2026-11-17, implement-review, checked 2026-12-26
+
+### h1 to h3 and .md-h get text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
 - Kind: how-it-works
 - About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
-- Noted: 2026-11-19, quick-task
+- Noted: 2026-11-19, quick-task, checked 2026-12-26
 
 ### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
 - Kind: how-it-works
@@ -92,11 +97,6 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/prefs-dialog.js, src/web-console/public/index.html
 - Noted: 2026-12-15, quick-task
-
-### The Agents & models tab shows a model in two places, the cards (agents/agents-summary.js) and the strengths panel (agents/agents-strengths.js); check a models.json label change in both.
-- Kind: how-it-works
-- About: src/web-console/public/screens/agents
-- Noted: 2026-11-17, implement-review
 
 ### The status line in screens/core.js turns a bolded part into the app's continue button only when it equals the exact continue phrase, so a rewording of that phrase must change that match too.
 - Kind: how-it-works

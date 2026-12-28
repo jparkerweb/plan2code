@@ -23,8 +23,3 @@ Paths: src/web-console/themes/**, src/plan2code-themes-scripts/**, src/web-conso
 - About: src/web-console/themes/build.mjs, plan2code-app/ui/meter.js
 - Why: A see-through value that skips shellColor() is silently dropped by the app shell.
 - Noted: 2026-12-06, implement-review
-
-### The corner art place sits under the bottom action bar on build and question pages, hiding about its lower 70px: keep a corner figure's subject in the top half of its 160px box.
-- Kind: how-it-works
-- About: src/web-console/themes/build.mjs
-- Noted: 2026-12-06, implement-review

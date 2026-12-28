@@ -25,11 +25,6 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - Why: A piped --update test run repointed the real plan2code shims at a temp folder until they were fixed by hand.
 - Noted: 2026-11-17, implement-review
 
-### Each recordInstalled() in install.js stamps the version being installed into install.json, so a failed update must restore the old one with setRecordVersion(), or a retry says Already on.
-- Kind: how-it-works
-- About: install.js
-- Noted: 2026-11-17, implement-review
-
 ### Give bench-install-update.mjs no --workdir whose path holds a UUID, since npm 12 redacts UUIDs in paths to *** and every isolated path breaks; the default temp workdir is safe.
 - Kind: how-it-works
 - About: scripts/bench-install-update.mjs
@@ -51,7 +46,12 @@ Paths: install.js, src/installer/**, scripts/bench-install-update.mjs, scripts/p
 - About: install.js
 - Noted: 2026-11-17, implement-review
 
-### update() says Already on from the record, command, skills and console; the app file is judged only by install.json's appVersion, so a piece that can stay old needs its own recorded version.
+### update() says Already on only when record, command, skills, console, app and XSI match; the app and XSI have their own versions in install.json, as any new piece that can stay old needs.
 - Kind: how-it-works
 - About: install.js
-- Noted: 2026-12-04, quick-task
+- Noted: 2026-12-04, quick-task, checked 2026-12-26
+
+### While plan2code update runs, recordVersionHold in install.js keeps the old version in install.json; only a finished update stamps the new one, so a failed one retries instead of saying Already on.
+- Kind: how-it-works
+- About: install.js
+- Noted: 2026-11-17, implement-review, checked 2026-12-26

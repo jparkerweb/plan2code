@@ -64,11 +64,6 @@
 - About: src/plan2code-init-update-scripts/agent-memory.mjs
 - Noted: 2026-12-23, review
 
-### Run scripts/check-app-lock.mjs as --before <committed lock in a temp file> --after plan2code-app/Cargo.lock: with no arguments it prints only its usage.
-- Kind: command
-- About: scripts/check-app-lock.mjs
-- Noted: 2026-12-25, implement-review
-
 ### The US English test reads only files git tracks (git ls-files), so check a new, unadded file for spelling by hand.
 - Kind: how-it-works
 - About: scripts/test-us-english.mjs
