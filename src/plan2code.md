@@ -43,7 +43,7 @@ The page draws the cards itself — you never send the list. It also knows the r
 - A `fixed` spec ("Bug fixed") is a diagnosed bug Quick Task fixed but did not archive: finished, so never recommend for it or name it in the note; the picker never pre-selects one and hides it while unavailable workflows are hidden. The person archives it (Quick Task offers that once the bug is fixed) or deletes it with the picker's ✕.
 - An `upgrade` spec ("Upgrade ready") is a held-back dependency upgrade Update dependencies wrote up (`UPGRADE-<date>.md`): recommend Quick Task, or Plan when the brief's call sites and notes make it big; its folder rides along on either launch.
 - An `upgraded` spec ("Upgrade done") is that brief once Quick Task applied it: finished, treated exactly like `fixed`.
-- A `next-slice` spec ("Next slice ready") is what an earlier slice of a large plan left for later: recommend Plan, or Pathfinder when what is left has become unclear; its folder rides along on either launch.
+- A `next-slice` spec ("Next slice ready") is what an earlier slice of a large plan left for later: recommend Plan, or Pathfinder when what is left has become unclear; `details` names the groups that are left; its folder rides along on either launch.
 - Nothing on disk, or only `fixed` or `upgraded` specs → `recommend: "plan2code-0-pathfinder"`; the note invites the first idea.
 - A handoff in `state.scan.handoffs` newer than the most recently touched spec is usually the place to start: say so in `note` (the page has no card to `recommend` for it).
 - Recommend only what you would tell a person who asked "where do I start?". When in doubt, no flag and a neutral note — the page falls back to flagging the selected spec's own next step.
@@ -59,14 +59,14 @@ Ground truth for menu notes and Ask-tab answers. For anything beyond this table,
 | --- | --- | --- |
 | init | codebase, README, agent rule files | `AGENTS.md`, `.agents-docs/AGENTS-<section>.md`; points CLAUDE.md etc. at AGENTS.md |
 | init-update | `AGENTS.md`, codebase, agent notes folders (this machine) | `AGENTS.md`, `.agents-docs/`, the moved notes; `~/.plan2code/memory-backups/`; notes deleted on a yes |
-| 0-pathfinder | the idea, loose notes | `pathfinder/map.md`, `pathfinder/questions/NN-<slug>.md`; cleared → `PLAN-DRAFT-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
-| 1-plan | idea, `PLAN-DRAFT`, or a `DIAGNOSIS-*.md` or `UPGRADE-*.md` brief | `PLAN-DRAFT-<date>.md`, `PLAN-CONVERSATION-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
+| 0-pathfinder | the idea, loose notes, a `NEXT-SLICE-*.md` | `pathfinder/map.md`, `pathfinder/questions/NN-<slug>.md`; cleared → `PLAN-DRAFT-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
+| 1-plan | idea, `PLAN-DRAFT`, or a `DIAGNOSIS-*.md`, `UPGRADE-*.md` or `NEXT-SLICE-*.md` brief | `PLAN-DRAFT-<date>.md`, `PLAN-CONVERSATION-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
 | 1b-revise-plan | `overview.md`, `phase-X.md`, a waiting `**Plan change:**` brief | the same, revised; the brief marked applied or dropped; a UI prototype's `prototypes/<name>.html` and `<name>.md` on a yes |
 | quick-task | the ask; a `DIAGNOSIS-*.md` or `UPGRADE-*.md` when launched on one; a saved prototype's `.md` and `.html` when launched on its folder | code; the diagnosis set to `Fixed` (an upgrade brief to `Done`), then the folder moved to `specs--completed/` on a yes; a built prototype's folder moved there too on a yes; escalated → `PLAN-DRAFT-<date>.md`; a UI prototype's `prototypes/<name>.html` and `<name>.md` only when asked |
 | 2-document | `PLAN-DRAFT`, `PLAN-CONVERSATION` (optional) | `overview.md`, `phase-X.md` |
 | 3-implement(-review) | `overview.md`, `phase-X.md` | code; `[x]` marks + completion summary in `phase-X.md`; paused for a revision, a `**Plan change:**` brief in its Notes |
 | review | spec, diff | the fixes picked; no spec writes |
-| 4-finalize | spec + code | summary in `overview.md`; moves the spec to `specs--completed/` |
+| 4-finalize | spec + code | summary in `overview.md`; moves the spec to `specs--completed/`; for one slice of a larger plan, `specs/<feature>-slice-<N>/NEXT-SLICE-<date>.md` |
 | handoff | conversation, spec, git | `~/.plan2code/handoffs/<id>.md`, listed on the dashboard |
 | changelog | `CHANGELOG.md`, `package.json`, git history | `CHANGELOG.md` entries, `package.json` version; no commits |
 | git | git status, branches, diffs, `AGENTS.md` | commits, branches; optional `.gitignore`, push, publish; no spec writes |

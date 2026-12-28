@@ -154,7 +154,7 @@ Or if none:
 
 ### Documentation Verification (Step 9)
 
-Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Interruptions→test lines, Risks→overview, Criteria→overview, Assumptions→tasks/overview. Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
+Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Interruptions→test lines, Risks→overview, Criteria→overview, Assumptions→tasks/overview. A requirement on the `Later slices` list is not a gap: leave it out of the phases and the counts (one listed only in part: leave out only that part). Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
 
 ### Output Structure
 
@@ -243,6 +243,7 @@ Paste the `comment` from `specs.mjs metrics specs/<feature-name> --step document
 2. Path for next session: `specs/<feature-name>/overview.md`
 3. Next command: `/plan2code-3-implement-review` (quality-gated) or `/plan2code-3-implement` (implementation only)
 4. Start NEW conversation for implementation
+5. Only with a `Later slices` list in `overview.md`: "This is one slice of the plan. The rest (<group names>) is saved and comes back as Next slice ready when this slice is finalized." (web console: in the finish `body`)
 
 **Phase Overview** — present a table from `status`'s `phases`: phase name, task count (`tasks.total`), one-sentence goal (`goal`, tightened if it runs long; write one yourself when it is null). Helps the user plan sessions and identify review gates.
 

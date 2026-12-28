@@ -272,3 +272,61 @@ test("a failed write leaves no folder and no temporary file, and says what to ru
   assert.equal(run(root, ["specs--completed/canvas"]).code, 0);
   assert.deepEqual(fs.readdirSync(path.join(root, "specs", "canvas-slice-2")), [BRIEF]);
 });
+
+/* ================================================================ prompts */
+
+// What the skills say about slices, read from the built skills/ tree.
+const skill = (name, ...file) => fs.readFileSync(path.join(ROOT, "skills", name, ...(file.length ? file : ["SKILL.md"])), "utf8");
+/** The part of a reference from one `##` heading up to the next one. */
+const part = (text, heading) => {
+  const at = text.indexOf(`\n## ${heading}\n`);
+  assert.ok(at >= 0, `has a "${heading}" section`);
+  const end = text.indexOf("\n## ", at + 1);
+  return text.slice(at, end < 0 ? undefined : end);
+};
+const says = (text, ...phrases) => {
+  for (const p of phrases) assert.ok(text.includes(p), `says: ${p}`);
+};
+
+const PLAN_REF = ["references", "interruptions-and-slices.md"];
+const COMES_BACK = "This is one slice of the plan. The rest (<group names>) is saved and comes back as Next slice ready when this slice is finalized.";
+
+test("Plan's offer says how the rest comes back, and is made once on a draft Plan picks up", () => {
+  const offer = part(skill("plan2code-1-plan", ...PLAN_REF), "A first slice");
+  says(offer, "The rest is saved. When this slice is finalized it comes back on the dashboard as Next slice ready, and you start Plan on it.", "First slice offered and declined", "stay in section 2 with their full wording and numbers");
+  says(offer, "ask the slice question once", "Never ask when the draft holds a `Later slices` list");
+  says(skill("plan2code-1-plan"), "A draft Plan picks up", COMES_BACK);
+});
+
+test("the group form Plan's reference shows is the one laterSlices() reads", () => {
+  const offer = part(skill("plan2code-1-plan", ...PLAN_REF), "A first slice");
+  const shown = offer.match(/```markdown\n([\s\S]*?)```/);
+  assert.ok(shown, "the reference shows the form");
+  assert.deepEqual(laterSlices(shown[1]).groups.map(({ name, ids }) => ({ name, ids })), [
+    { name: "Keeping", ids: [...seq("FR", 2, 9), "NFR-4"] },
+    { name: "Finding boards", ids: ["FR-25", "FR-41"] },
+  ]);
+});
+
+test("Plan starts from a brief, an old later-slices.md or a finished slice", () => {
+  const start = part(skill("plan2code-1-plan", ...PLAN_REF), "Starting from a next slice");
+  says(start, "The earlier decisions could not be found, so I am working from the brief alone.", "`specs--completed/<From>/`", "Ask first what changed", "one `multi` card", "next free number of the whole plan (every earlier slice's", "Follow it back the same way to the first slice", "or the new words are lost", "2.3 Out of Scope", "Wording not found");
+  says(start, "`later-slices.md`", "--dry-run --name", "next-slice <that path>");
+  says(skill("plan2code-1-plan"), "`NEXT-SLICE-*.md`", "`later-slices.md`", "Starting from a next slice");
+});
+
+test("Finalize runs the script whatever the archive answer was, and never writes the old folder", () => {
+  const slice = part(skill("plan2code-4-finalize", "references", "final-review.md"), "After a slice");
+  says(slice, "or the folder holds an old `later-slices.md`", "specs.mjs\" next-slice", "whatever the answer was", "Exit 5", "Exit 4", "--name <folder>", "Wording not found", "finish.nextSlice", "/plan2code-1-plan specs/<folder>", "Everything in the original plan is built, or was dropped by you.");
+  for (const file of [["SKILL.md"], ["references", "final-review.md"]]) {
+    const text = skill("plan2code-4-finalize", ...file);
+    assert.ok(!text.includes("<feature>-next"), `${file.at(-1)} still names <feature>-next`);
+  }
+  says(skill("plan2code-4-finalize"), "After a slice", "NEXT-SLICE-*.md");
+});
+
+test("Document, Pathfinder and the dashboard name what an earlier slice left", () => {
+  says(skill("plan2code-2-document"), COMES_BACK, "A requirement on the `Later slices` list is not a gap", "leave out only that part");
+  says(skill("plan2code-0-pathfinder"), "`NEXT-SLICE-*.md`", "`later-slices.md`", "keep their numbers", "copy the full wording from the PLAN-DRAFT");
+  says(skill("plan2code"), "\"Next slice ready\"", "`details` names the groups that are left", "NEXT-SLICE-<date>.md");
+});
