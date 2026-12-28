@@ -50,6 +50,8 @@ technical specification · transition decision.
 It won't finalize below **90% confidence**, and every assumption it makes is written into the draft.
 A feature that keeps work across a stop, a restart or a wait gets an Interruptions table, and a plan
 that grows past about 10 phases or 40 requirements comes with a recommended first slice.
+The rest is saved as named groups: once the slice is finalized, it comes back on the dashboard as
+Next slice ready, and you start Plan on it.
 
 **In:** a description of the feature. **Out:** `PLAN-DRAFT-<date>.md` + `PLAN-CONVERSATION-<date>.md`
 
@@ -109,7 +111,9 @@ confirmation before anything is archived.
 Validates every task against its phase spec, writes the summary and the list of files touched, flags
 the docs that drifted (`README`, `CHANGELOG`, `AGENTS.md`), then archives the whole spec folder —
 `pathfinder/` included — to `specs--completed/`. That folder is the record of *why* the code looks
-like this. Before its final review it names the hands-on checks still open and recommends doing them
+like this. If the plan has later slices, it also writes the next slice's folder,
+`specs/<feature>-slice-<N>/`, with a `NEXT-SLICE-<YYYYMMDD>.md` brief holding the full wording of what is
+left, whether or not the spec is archived. Before its final review it names the hands-on checks still open and recommends doing them
 first, and for a big feature it offers to split the review across helpers.
 
-**In:** `specs/<feature>/overview.md`. **Out:** archived specs.
+**In:** `specs/<feature>/overview.md`. **Out:** archived specs, and the next slice's folder when there is one.

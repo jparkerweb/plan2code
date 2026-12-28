@@ -313,6 +313,7 @@ test("with nothing to commit the slice button is the main one, and the lead says
   assert.deepEqual(await primaries(s), ["Plan the next slice"]);
   const done = await textOf(s.page.locator(".handoff-done-text"));
   assert.match(done, /^This slice is finished\. To start something else/);
+  assert.equal(await textOf(s.page.locator("#footer-summary")), "All done. The next slice waits on the dashboard.");
 });
 
 test("an ended session shows the next slice's command after the finish's own, with no button", async (t) => {

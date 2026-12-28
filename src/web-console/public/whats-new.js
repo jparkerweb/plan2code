@@ -26,6 +26,10 @@ export const WHATS_NEW = Object.freeze([
         title: "A review that knows when to stop",
         text: "After fixes, a fresh helper re-checks them, and the Sign off the fixes card recommends stopping, checking only the fixes or one more round. You always decide.",
       },
+      {
+        title: "Large plans, one slice at a time",
+        text: "Finalizing a slice now saves what is left in its own spec folder. The dashboard shows it as Next slice ready, and Plan carries on from there.",
+      },
     ],
   },
   {

@@ -14,6 +14,7 @@ All notable changes to Plan2Code will be documented in this file.
 
 ### ✨ Added
 
+- **Plans in slices**: when Plan splits a very large plan into a first slice, finalizing that slice now writes the next one's folder, `specs/<feature>-slice-2/`, with the full wording of everything left, archived or not. The dashboard shows it as **Next slice ready** with Plan suggested, Finalize's last screen has **Plan the next slice**, and Plan reads what was already decided and asks which part to build next. A `Later slices` list you already have works as it is.
 - **XSI (experimental)**: an optional second program. Each run takes one idea that serves your goals from plan to a reviewed change on the project's `XSI` branch, which you approve or reject. It never pushes by itself and never writes to main. The installer asks about it, with No as the default. See `docs/xsi.md`.
 - **XSI**: a finished run now ends by drawing its idea as an infographic, one big picture with very few words, in the way that suits the idea. **See the infographic** on the Judge page opens it over the whole window, so you know what the idea was before you read anything.
 - **XSI**: the Judge page now says in plain words what is different and where to look, groups the changed files by area, and keeps **Your judgment** beside them. **Try it** makes a throwaway copy of the project at that run, sets it up and opens the folder, so you can use the change before you decide.

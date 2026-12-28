@@ -2293,6 +2293,18 @@
           bug has its own <strong>Delete</strong> button at the bottom of its
           chip instead, and needs just one confirm, since the work is done.
         </p>
+        <h4>A plan built in slices</h4>
+        <p id="help-dashboard-slices-text">
+          A very large plan can be built one slice at a time: Plan recommends it,
+          and the rest is saved. Once a slice's plan is written, and while it is
+          built, its chip says <strong>more slices to come</strong>. When you finalize it,
+          the rest gets a folder of its own, such as
+          <code>specs/lunch-vote-slice-2/</code>, whether or not you archive the
+          finished spec. That chip reads <strong>Next slice ready</strong>, with
+          what is left. Pick it and <strong>Plan</strong> carries on from there:
+          it reads what was already decided, asks what changed now that you have
+          used the last slice, and you choose what to build next.
+        </p>
         <p id="help-handoff-copy-text">
           A <strong>Handoff</strong> is a note on where the work stands. It is
           left when you stop a step with a handoff, by the Handoff skill, or by
@@ -3801,7 +3813,9 @@
           </li>
           <li>
             <strong>All done.</strong> "All done, nothing left to run." There is
-            nothing to copy but the command that opens the dashboard.
+            nothing to copy but the command that opens the dashboard. After one
+            slice of a large plan it reads "This slice is finished." and offers
+            the next.
           </li>
           <li>
             <strong>Stopped.</strong> You pressed <strong>Stop</strong>.
@@ -3853,6 +3867,16 @@
           turning into the new step. It goes away once the session meter is red,
           because a long conversation is the reason to start a fresh one: copy
           the command above into a new conversation instead.
+        </p>
+        <h4>Plan the next slice</h4>
+        <p id="help-finishing-slice-text">
+          When you finalize one slice of a large plan, the last screen names what
+          is left and has a <strong>Plan the next slice</strong> button, which
+          starts Plan on it. There is no hurry: using what you just built first
+          is a good idea. The rest is saved in its own folder under
+          <code>specs/</code> and waits on the dashboard as <strong>Next slice
+          ready</strong>, so commit or close first if you like. When nothing is
+          left, the screen says so.
         </p>
       </section>
 

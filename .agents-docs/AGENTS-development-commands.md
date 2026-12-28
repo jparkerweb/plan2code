@@ -120,6 +120,7 @@ The same areas as one-command rows live in the [Test map](./AGENTS-test-map.md),
 | A URL the page uses, or a link the server builds for it | `node --test scripts/test-web-console-relative-urls.mjs` and `npm run test:page -- scripts/test-web-console-page-frame.mjs` |
 | The launcher (`src/launcher/`) | `node --test scripts/test-launcher.mjs` |
 | A skill's script | `npm run build:skills`, then `node --test scripts/test-script-<skill>.mjs` (and `test-skill-scripts.mjs` for the shared plumbing) |
+| Spec script and next slices (`src/skill-scripts/specs.mjs`, `src/web-console/spec-files.mjs`, `src/web-console/scan.mjs`, `scripts/fixtures/next-slice/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-next-slice.mjs scripts/test-skill-scripts.mjs scripts/test-script-finalize.mjs scripts/test-web-console-spec-states.mjs scripts/test-web-console-logic.mjs` |
 | Dead Code (`src/plan2code-dead-code-scripts/`, `scripts/fixtures/dead-code/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-dead-code.mjs` |
 | Update Dependencies (`src/plan2code-deps-scripts/`, `scripts/fixtures/deps/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-deps.mjs` |
 | UI Prototype (`src/skill-scripts/ui-prototype*.mjs`, `src/plan2code-ui-prototype-references/`, `scripts/fixtures/ui-prototype/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-ui-prototype.mjs scripts/test-ui-prototype-page.mjs` |

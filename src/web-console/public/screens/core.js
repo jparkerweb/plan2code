@@ -2153,7 +2153,9 @@ export function renderFooter() {
               ? String(fin.command).trim().startsWith("/")
                 ? " The next step is above."
                 : " Run the command above in your terminal."
-              : " Nothing left to run."
+              : fin.nextSlice
+                ? " The next slice waits on the dashboard."
+                : " Nothing left to run."
       )
     );
   } else if (!n && !notes.length) {
