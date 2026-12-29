@@ -15,8 +15,11 @@ import { page, redraw } from "./state.js";
 // Before sign-off the card offers Continue (when allowed), the Suggestions pick,
 // the squash switch and Sign off; after it, the finished screen's three ways on.
 
+/** Said under the first line of a loop's end report when its last round found no Critical or Warning. */
+export const NOT_PROOF = "A quiet round is not proof: reading does not replace using it.";
+
 const HEADINGS = {
-  clean: "Clean",
+  clean: "No Critical or Warning left",
   cap: "Stopped at the round cap",
   person: "Stopped by you",
   failed: "Failed",
@@ -100,6 +103,7 @@ export function renderReviewLoopEnd(end) {
   const heading = end.signedOff ? "Signed off" : HEADINGS[end.reason] || end.line;
   card.appendChild(el("h2", "loop-end-heading review-end-heading", heading));
   if (end.line) card.appendChild(el("p", "loop-line review-end-line", end.line));
+  if (end.reason === "clean") card.appendChild(el("p", "loop-line review-end-not-proof", NOT_PROOF));
   if (end.note) card.appendChild(el("p", "callout is-info review-end-note", end.note));
 
   const report = docs().find((d) => d.id === end.report);

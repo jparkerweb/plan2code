@@ -55,6 +55,7 @@ import { SERVABLE, TYPES, asset } from "./static.mjs";
 import { handoffsDir, isHandoffId } from "./handoffs.mjs";
 import { followCounts, learningScan, learningState, writePause, writeTidyQuiet } from "./learning.mjs";
 import { linkToOpen, openFile, openLink } from "./open-link.mjs";
+import { readFileDiff } from "./git-diff.mjs";
 import { buildTheme } from "./themes/build.mjs";
 import { checkTheme } from "./themes/check.mjs";
 import { THEME_MAX_BYTES, highlightDefault, isFixedHighlight } from "./themes/names.mjs";
@@ -99,6 +100,7 @@ const ROUTES = [
   { path: "/handoff", method: "GET", run: handoffDoc },
   { path: "/version", method: "GET", run: version },
   { path: "/theme.css", method: "GET", run: themeCssGet },
+  { path: "/draft-previews", method: "GET", run: draftPreviews },
   { path: "/state", method: "GET", run: stateGet },
   { path: "/events", method: "GET", run: events },
   { path: "/draft", method: "POST", origin: true, run: draft },
@@ -113,6 +115,7 @@ const ROUTES = [
   { path: "/learning/state", method: "GET", run: learningStateGet },
   { path: "/learning/lessons", method: "GET", run: learningLessons },
   { path: "/pr-host", method: "POST", origin: true, run: prHost },
+  { path: "/git-diff", method: "GET", run: gitDiff },
   { path: "/models", method: "GET", run: modelsGet },
   { path: "/models", method: "POST", origin: true, run: modelsPost },
   { path: "/agents", method: "GET", run: agentsGet },
@@ -351,8 +354,12 @@ function publicFile(req, res, ctx, url) {
 // Default is today's look by construction. Revalidated by ETag like the page's
 // own files; renderIndex() links it as /theme.css?v=<etag>. While the Themes
 // skill has a draft up (state.theme.draft), the draft is served instead.
-function themeCssGet(req, res, ctx) {
-  const { css, etag } = servedThemeCss(ctx, savedLooks());
+function themeCssGet(req, res, ctx, url) {
+  const looks = savedLooks();
+  // ?draft= names one sheet for the draft picture tiles, whatever the session
+  // has on show: a draft in the session folder, else the saved theme.
+  const named = url.searchParams.get("draft");
+  const { css, etag } = named === null ? servedThemeCss(ctx, looks) : (ctx && namedDraft(ctx, looks, named)) || themeCss(looks);
   const headers = { "cache-control": "no-cache", etag };
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, baseHeaders(headers));
@@ -408,7 +415,7 @@ function rollRandomTheme(looks, ctx) {
 // draft falls back to the saved theme. While a draft is served, the theme
 // boot info (its halves, own highlight, sky) is the draft's too.
 let dismissedDraft = null;
-let draftMemo = { key: null, value: null };
+const draftMemo = new Map();
 
 function draftName(ctx) {
   let state = null;
@@ -426,6 +433,13 @@ function draftCss(ctx, looks) {
   // A different draft name ends the dismissal: an earlier draft shown again
   // later is served again.
   dismissedDraft = null;
+  return namedDraft(ctx, looks, name);
+}
+
+// The same for any draft file in this session's folder, or null when the name
+// is not a draft's, or the file is missing or broken.
+function namedDraft(ctx, looks, name) {
+  if (!isDraftName(name)) return null;
   const file = path.join(ctx.dir, name);
   let st;
   try {
@@ -436,7 +450,8 @@ function draftCss(ctx, looks) {
   if (!st.isFile() || st.size > THEME_MAX_BYTES) return null;
   const accent = accentId(looks && looks.accent);
   const key = `${file}:${st.size}:${st.mtimeMs}:${accent}`;
-  if (draftMemo.key === key) return draftMemo.value;
+  const hit = draftMemo.get(key);
+  if (hit !== undefined) return hit;
   let value = null;
   try {
     const buf = fs.readFileSync(file);
@@ -447,7 +462,8 @@ function draftCss(ctx, looks) {
       value = { css, etag, theme: result.theme, clashes: result.clashes || null };
     }
   } catch {}
-  draftMemo = { key, value };
+  if (draftMemo.size >= 16) draftMemo.clear();
+  draftMemo.set(key, value);
   return value;
 }
 
@@ -946,6 +962,45 @@ function looksPost(req, res, ctx) {
   });
 }
 
+// What the draft picture tiles draw and switch to, for the names a choice
+// card's options carry: "current" (the saved theme) and drafts in the session
+// folder. Each entry holds the tile's card, the boot info the page follows and
+// its stylesheet's address. A name that cannot be drawn is left out.
+function draftPreviews(req, res, ctx, url) {
+  const looks = savedLooks();
+  const saved = themeBoot(looks);
+  const entries = {};
+  for (const name of (url.searchParams.get("names") || "").split(",").slice(0, 12)) {
+    let theme = null;
+    let boot = null;
+    let title = "";
+    let etag = "";
+    if (name === "current") {
+      const entry = activeTheme(looks);
+      theme = entry && entry.theme;
+      boot = saved;
+      title = entry && entry.name;
+      etag = themeCss(looks).etag;
+    } else {
+      const draft = namedDraft(ctx, looks, name);
+      if (!draft) continue;
+      theme = draft.theme;
+      title = theme.name;
+      boot = saved && themeBootOf({ id: saved.id, name: saved.name, theme, clashes: draft.clashes }, looks);
+      etag = draft.etag;
+    }
+    if (!theme || !boot) continue;
+    entries[name] = {
+      name: title,
+      halves: ["light", "dark"].filter((h) => theme[h]),
+      card: themeCard(theme, looks && looks.accent),
+      theme: boot,
+      themeCss: `theme.css?draft=${encodeURIComponent(name)}&v=${etag.replace(/"/g, "")}`,
+    };
+  }
+  return json(res, 200, { entries });
+}
+
 // The picker's list (themes/store.mjs): Default first, then the other
 // built-ins, then Yours A to Z, each with what its card is drawn from. A broken
 // theme carries its reason and no card. A card carries still copies of its
@@ -1193,6 +1248,34 @@ function prHost(req, res, ctx) {
     noteEvent(ctx.dir, { type: "pr-host", host, kind });
     return json(res, 200, { ok: true });
   });
+}
+
+// One file's whole diff for the git board's diff window. Read-only: the file
+// must be one git lists as modified or renamed (git-diff.mjs). `ws=1` ignores
+// whitespace.
+const DIFF_PATH_MAX = 4096;
+const DIFF_ERROR_STATUS = { "not-listed": 404, timeout: 504, "git-failed": 500 };
+function gitDiff(req, res, ctx, url) {
+  const answer = (code, body) => json(res, code, body, { "cache-control": "no-store" });
+  const state = ctx.readState();
+  if (!state || state.workflow !== "git") {
+    return answer(400, { error: "not-git", message: "Only the Git page can read a file's changes." });
+  }
+  const file = url.searchParams.get("path");
+  if (!file || file.length > DIFF_PATH_MAX || file.includes("\0")) {
+    return answer(400, { error: "bad-path", message: "That is not a file path the console can read." });
+  }
+  // The folder the board's own snapshot reads.
+  const root = ctx.worktree() || ctx.project;
+  // handle()'s try does not see a rejected promise, so this one ends in a catch.
+  return readFileDiff(root, file, { ignoreSpace: url.searchParams.get("ws") === "1" })
+    .then((result) => {
+      if (result.ok) return answer(200, result);
+      return answer(DIFF_ERROR_STATUS[result.error] || 500, { error: result.error, message: result.message });
+    })
+    .catch((e) => {
+      if (!res.headersSent) answer(500, { error: "git-failed", message: String(e?.message || e) });
+    });
 }
 
 // The CLIs the launcher reads a model list for (src/launcher/plan2code.js

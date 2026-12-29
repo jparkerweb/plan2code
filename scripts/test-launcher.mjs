@@ -709,6 +709,59 @@ test("launcher: update refuses a --tag with no value, both --main and --tag, and
   }
 });
 
+test("launcher: update --xsi after|now reaches the installer as --xsi <word> after --update, and is left out without it", (t) => {
+  const fx = createInstallRefFixture();
+  t.after(fx.cleanup);
+  const box = sandbox(["npx"]);
+  t.after(box.cleanup);
+  const env = fixtureStub(box, fx.snapshotText());
+  for (const word of ["after", "now"]) {
+    const result = box.run(["update", "--xsi", word], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(lastInstall(box).args, ["--yes", "--allow-git=all", `${REPO}#install-v3.1.2`, "--update", "--xsi", word], word);
+  }
+  // With --force and a pinned tag, in any order: the installer still reads --update [--force] [--xsi <word>].
+  assert.equal(box.run(["update", "--xsi", "now", "--tag", "v2.0.0", "--force"], env).status, 0);
+  assert.deepEqual(lastInstall(box).args, ["--yes", "--allow-git=all", `${REPO}#install-v2.0.0`, "--update", "--force", "--xsi", "now"]);
+  assert.equal(box.run(["update", "--main", "--xsi", "after"], env).status, 0);
+  assert.deepEqual(lastInstall(box).args, ["--yes", "--allow-git=all", REPO, "--update", "--force", "--xsi", "after"]);
+  // No --xsi, no flag: the installer's arguments stay as they were.
+  assert.equal(box.run(["update"], env).status, 0);
+  assert.deepEqual(lastInstall(box).args, ["--yes", "--allow-git=all", `${REPO}#install-v3.1.2`, "--update"]);
+});
+
+test("launcher: update refuses an --xsi with no value or any word but after and now, with the usage line", (t) => {
+  const box = sandbox(["npx"]);
+  t.after(box.cleanup);
+  for (const [args, message] of [
+    [["update", "--xsi"], /--xsi needs after or now, for example --xsi after/],
+    [["update", "--xsi", "--force"], /--xsi needs after or now/],
+    [["update", "--xsi", "later"], /--xsi takes after or now, not later/],
+    [["update", "--xsi", "After"], /--xsi takes after or now, not After/],
+    [["update", "--xsi", ""], /--xsi needs after or now/],
+  ]) {
+    const result = box.run(args);
+    assert.equal(result.status, 2, args.join(" "));
+    assert.match(result.stderr, message, args.join(" "));
+    assert.match(result.stderr, /Usage: plan2code update \[--main\] \[--force\] \[--tag <ref>\] \[--xsi after\|now\]/);
+    assert.equal(box.argsOf("npx"), null, args.join(" "));
+  }
+});
+
+test("launcher: parseUpdateArgs reads --xsi after|now beside the other options and leaves it out when absent", () => {
+  const { parseUpdateArgs } = require(LAUNCHER);
+  assert.deepEqual(parseUpdateArgs(["--xsi", "after"]), { main: false, force: false, xsi: "after" });
+  assert.deepEqual(parseUpdateArgs(["--force", "--xsi", "now", "--tag", "v3.0.2"]), { main: false, force: true, xsi: "now", tag: "v3.0.2" });
+  assert.deepEqual(parseUpdateArgs([]), { main: false, force: false });
+  assert.equal("xsi" in parseUpdateArgs(["--main"]), false);
+  assert.match(parseUpdateArgs(["--xsi", "soon"]).error, /--xsi takes after or now, not soon/);
+});
+
+test("launcher help: the usage names update's --xsi after|now", () => {
+  const { usageText } = require(LAUNCHER);
+  assert.match(usageText(), /plan2code update --xsi after\|now\s+While an XSI run is going: update after the run, or now/);
+});
+
 test("launcher: update passes npx's exit code through", (t) => {
   const box = sandbox(["npx"]);
   t.after(box.cleanup);

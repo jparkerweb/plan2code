@@ -1,0 +1,28 @@
+{
+  "picture": "map",
+  "args": [
+    "draw",
+    "--picture",
+    "map",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/visual-overview",
+    "--source",
+    "specs/visual-overview/pathfinder/map.md"
+  ],
+  "spec": "specs/visual-overview",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 1,
+    "tags": {
+      "gap-banner": 1,
+      "diagram": 1,
+      "node": 2
+    },
+    "contains": [
+      "Diagram order node b cites q:99, which the map does not have"
+    ]
+  }
+}

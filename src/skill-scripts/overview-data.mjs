@@ -2,15 +2,19 @@
 // drawn. checkData() returns every problem as { path, message }, so the
 // drawer can fix them all in one pass (exit 4 lists them).
 
-import { STATES, sanitizeSvg } from "./overview-page.mjs";
+import { STATES, sanitizeSvg, freehandList, GLOSSARY_TAB } from "./overview-page.mjs";
 import { findLoop } from "./overview-layout.mjs";
 import { PICTURES as MAP } from "./overview-map.mjs";
 import { PICTURES as PLAN } from "./overview-plan.mjs";
 import { PICTURES as XRAY } from "./overview-xray.mjs";
 import { PICTURES as DIAGNOSE } from "./overview-diagnose.mjs";
+import { PICTURES as BUILD } from "./overview-build.mjs";
 
-export const PICTURES = Object.freeze({ ...MAP, ...PLAN, ...XRAY, ...DIAGNOSE });
+export const PICTURES = Object.freeze({ ...MAP, ...PLAN, ...XRAY, ...DIAGNOSE, ...BUILD });
 export const PICTURE_NAMES = Object.freeze(Object.keys(PICTURES));
+// The page and the check read freehand through one helper; it lives in
+// overview-page.mjs, which every picture module imports, so no import loop.
+export { freehandList };
 
 export const ID_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const SRC_RE = /^(q:\d{2}|FR-\d+|NFR-\d+|risk-\d+|sc-\d+|oq-\d+|phase-\d+|step-\d+|guess-\d+|spot-\d+|file:[^\s"<>]{1,200}|[a-z]+:[a-z0-9-]{1,40})$/;
@@ -19,6 +23,12 @@ const MAX_TEXT = 2000;
 const BANNER_KINDS = ["summary", "destination", "change", "report", "not-proven"];
 const LINK_KINDS = ["unblocks", "calls", "changes-with", "fails-to", "blocked-by"];
 const SECTION_STATES = ["filled", "not-reached"];
+const DIAGRAM_SHAPES = ["flow", "layers", "timeline"];
+const MAX_DIAGRAMS = 6;
+const MAX_NODES = 30;
+const MAX_EXPLAIN = 24;
+const MAX_TERMS = 12;
+const MAX_FREEHAND = 3;
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -87,7 +97,7 @@ function checker() {
 /** Every string anywhere in the data is plain text: no control characters but newline. */
 function plainText(v, path, add) {
   if (typeof v === "string") {
-    if (path === "freehand.svg") return;
+    if (/^freehand(\[\d+\])?\.svg$/.test(path)) return;
     if (v.length > MAX_TEXT) add(path, `must be at most ${MAX_TEXT} characters`);
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(v)) add(path, "must be plain text (no control characters other than a newline)");
@@ -95,7 +105,7 @@ function plainText(v, path, add) {
   else if (isObj(v)) for (const [k, x] of Object.entries(v)) plainText(x, path ? `${path}.${k}` : k, add);
 }
 
-const ENVELOPE = ["picture", "title", "note", "banner", "progress", "gauges", "cards", "links", "warnings", "rail", "sections", "freehand"];
+const ENVELOPE = ["picture", "title", "note", "banner", "progress", "gauges", "cards", "links", "warnings", "rail", "sections", "freehand", "diagrams", "explain", "glossary"];
 const CARD_FIELDS = ["id", "src", "state", "title", "gist", "who", "badge", "dashed", "lane", "column", "outlined", "rank", "fold"];
 
 /**
@@ -205,20 +215,115 @@ export function checkData(data, picture) {
     c.str(s.fillsIn, `${path}.fillsIn`, { min: 1 });
   });
 
-  c.object(data.freehand, "freehand", (f) => {
-    c.only(f, "freehand", ["svg", "title", "desc", "tags"]);
-    if (f.svg === undefined) c.add("freehand.svg", "is required");
-    else if (typeof f.svg !== "string") c.add("freehand.svg", "must be text");
-    else for (const p of sanitizeSvg(f.svg).problems) c.add("freehand.svg", p);
-    c.str(f.title, "freehand.title", { min: 1, max: 200, required: true });
-    c.str(f.desc, "freehand.desc", { min: 1, required: true });
-    if (f.tags === undefined) c.add("freehand.tags", "is required");
-    c.list(f.tags, "freehand.tags", (t, path) => {
-      if (!isObj(t)) return c.add(path, "must be an object");
-      c.only(t, path, ["kind", "src"]);
-      c.match(t.kind, `${path}.kind`, TAG_KIND_RE, "a tag kind (lowercase letters and hyphens)", { required: true });
-      c.match(t.src, `${path}.src`, SRC_RE, "a source id", { required: true });
+  // The tabs a diagram, a paragraph or a freehand drawing may name: the
+  // picture's own, except the glossary tab, which only the glossary fills.
+  const tabIds = ((entry && entry.tabs) || []).map((t) => t.id).filter((id) => id !== GLOSSARY_TAB.id);
+  const tabRule = (v, path, { required = false } = {}) => {
+    if (!c.str(v, path, { min: 1, required })) return;
+    if (tabIds.length && !tabIds.includes(v)) c.add(path, `must be one of ${tabIds.join(", ")} for a ${picture} picture`);
+  };
+
+  // One freehand object (the first form) or a list of 1 to 3.
+  if (data.freehand !== undefined) {
+    const many = Array.isArray(data.freehand);
+    if (!many && !isObj(data.freehand)) c.add("freehand", "must be an object or a list of 1 to 3");
+    else if (many && (data.freehand.length < 1 || data.freehand.length > MAX_FREEHAND)) c.add("freehand", `must hold 1 to ${MAX_FREEHAND} drawings`);
+    else {
+      (many ? data.freehand : [data.freehand]).forEach((f, i) => {
+        const at = many ? `freehand[${i}]` : "freehand";
+        if (!isObj(f)) return c.add(at, "must be an object");
+        c.only(f, at, ["svg", "title", "desc", "tags", "tab"]);
+        if (f.svg === undefined) c.add(`${at}.svg`, "is required");
+        else if (typeof f.svg !== "string") c.add(`${at}.svg`, "must be text");
+        else for (const p of sanitizeSvg(f.svg).problems) c.add(`${at}.svg`, p);
+        c.str(f.title, `${at}.title`, { min: 1, max: 200, required: true });
+        c.str(f.desc, `${at}.desc`, { min: 1, required: true });
+        tabRule(f.tab, `${at}.tab`);
+        if (f.tags === undefined) c.add(`${at}.tags`, "is required");
+        c.list(f.tags, `${at}.tags`, (t, path) => {
+          if (!isObj(t)) return c.add(path, "must be an object");
+          c.only(t, path, ["kind", "src"]);
+          c.match(t.kind, `${path}.kind`, TAG_KIND_RE, "a tag kind (lowercase letters and hyphens)", { required: true });
+          c.match(t.src, `${path}.src`, SRC_RE, "a source id", { required: true });
+        });
+      });
+    }
+  }
+
+  const diagramIds = new Set();
+  if (Array.isArray(data.diagrams) && data.diagrams.length > MAX_DIAGRAMS) c.add("diagrams", `must hold at most ${MAX_DIAGRAMS} diagrams`);
+  c.list(data.diagrams, "diagrams", (d, path) => {
+    if (!isObj(d)) return c.add(path, "must be an object");
+    c.only(d, path, ["id", "tab", "shape", "title", "desc", "nodes", "arrows"]);
+    if (c.match(d.id, `${path}.id`, ID_RE, "a diagram id (lowercase letters, digits and hyphens)", { required: true })) {
+      if (diagramIds.has(d.id)) c.add(`${path}.id`, `duplicates the diagram id "${d.id}"`);
+      diagramIds.add(d.id);
+    }
+    tabRule(d.tab, `${path}.tab`, { required: true });
+    const shaped = c.oneOf(d.shape, `${path}.shape`, DIAGRAM_SHAPES, { required: true });
+    c.str(d.title, `${path}.title`, { min: 1, max: 120, required: true });
+    c.str(d.desc, `${path}.desc`, { max: 400 });
+    const nodeIds = new Set();
+    if (d.nodes === undefined) c.add(`${path}.nodes`, "is required");
+    else if (!Array.isArray(d.nodes)) c.add(`${path}.nodes`, "must be a list");
+    else if (d.nodes.length < 1) c.add(`${path}.nodes`, "must hold at least 1 node");
+    else if (d.nodes.length > MAX_NODES) c.add(`${path}.nodes`, `has ${d.nodes.length} nodes; split it into two diagrams, at most ${MAX_NODES} each`);
+    c.list(d.nodes, `${path}.nodes`, (n, at) => {
+      if (!isObj(n)) return c.add(at, "must be an object");
+      c.only(n, at, ["id", "src", "label", "detail", "layer"]);
+      if (c.match(n.id, `${at}.id`, ID_RE, "a node id (lowercase letters, digits and hyphens)", { required: true })) {
+        if (nodeIds.has(n.id)) c.add(`${at}.id`, `duplicates the node id "${n.id}"`);
+        nodeIds.add(n.id);
+      }
+      c.match(n.src, `${at}.src`, SRC_RE, "a source id (q:08, FR-3, risk-2, file:src/x.mjs ...)", { required: true });
+      c.str(n.label, `${at}.label`, { min: 1, max: 80, required: true });
+      c.str(n.detail, `${at}.detail`, { max: 200 });
+      if (d.shape === "layers") c.str(n.layer, `${at}.layer`, { min: 1, max: 40, required: true });
+      else if (shaped && n.layer !== undefined) c.add(`${at}.layer`, "is only for a layers diagram");
     });
+    if (d.shape === "timeline" && d.arrows !== undefined) {
+      c.add(`${path}.arrows`, "is not allowed on a timeline (its nodes read in order)");
+      return;
+    }
+    c.list(d.arrows, `${path}.arrows`, (a, at) => {
+      if (!isObj(a)) return c.add(at, "must be an object");
+      c.only(a, at, ["from", "to", "label"]);
+      for (const end of ["from", "to"]) {
+        if (c.str(a[end], `${at}.${end}`, { min: 1, required: true }) && !nodeIds.has(a[end])) c.add(`${at}.${end}`, `names no node ("${a[end]}")`);
+      }
+      c.str(a.label, `${at}.label`, { max: 60 });
+      if (d.shape === "layers" && typeof a.from === "string" && a.from === a.to) c.add(`${at}.to`, "names the same node as from (an arrow joins two nodes)");
+    });
+    if (d.shape === "flow" && Array.isArray(d.nodes) && Array.isArray(d.arrows)) {
+      const loop = findLoop(
+        d.nodes.filter((n) => isObj(n) && nodeIds.has(n.id)).map((n) => ({ id: n.id })),
+        d.arrows.filter((a) => isObj(a) && nodeIds.has(a.from) && nodeIds.has(a.to)).map((a) => ({ from: a.from, to: a.to, kind: "calls" }))
+      );
+      if (loop) c.add(`${path}.arrows`, `the arrows form a loop through ${loop.join(", ")}`);
+    }
+  });
+
+  if (Array.isArray(data.explain) && data.explain.length > MAX_EXPLAIN) c.add("explain", `must hold at most ${MAX_EXPLAIN} paragraphs`);
+  c.list(data.explain, "explain", (e, path) => {
+    if (!isObj(e)) return c.add(path, "must be an object");
+    c.only(e, path, ["tab", "src", "text"]);
+    tabRule(e.tab, `${path}.tab`, { required: true });
+    c.match(e.src, `${path}.src`, SRC_RE, "a source id (q:08, FR-3, risk-2, file:src/x.mjs ...)", { required: true });
+    c.str(e.text, `${path}.text`, { min: 1, max: 400, required: true });
+  });
+
+  const terms = new Set();
+  if (Array.isArray(data.glossary) && data.glossary.length > MAX_TERMS) c.add("glossary", `must hold at most ${MAX_TERMS} terms`);
+  c.list(data.glossary, "glossary", (g, path) => {
+    if (!isObj(g)) return c.add(path, "must be an object");
+    c.only(g, path, ["term", "means", "src"]);
+    if (c.str(g.term, `${path}.term`, { min: 1, max: 40, required: true })) {
+      const key = g.term.toLowerCase();
+      if (terms.has(key)) c.add(`${path}.term`, `duplicates the term "${g.term}"`);
+      terms.add(key);
+    }
+    c.str(g.means, `${path}.means`, { min: 1, max: 300, required: true });
+    c.match(g.src, `${path}.src`, SRC_RE, "a source id (q:08, FR-3, risk-2, file:src/x.mjs ...)", { required: true });
   });
 
   // The picture's own fields: required ones present, each checked by its own

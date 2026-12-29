@@ -1,0 +1,27 @@
+{
+  "picture": "xray-explain",
+  "args": [
+    "draw",
+    "--picture",
+    "xray-explain",
+    "--data",
+    "{fixture}/data.json",
+    "--area",
+    "exporter",
+    "--source",
+    "{machine}/xray-exporter.answer.md"
+  ],
+  "expect": {
+    "exit": 0,
+    "where": "machine",
+    "gaps": 1,
+    "tags": {
+      "gap-banner": 1,
+      "diagram": 1,
+      "node": 2
+    },
+    "contains": [
+      "Diagram path node b cites file:src/export/nope.mjs, which the answer does not have"
+    ]
+  }
+}

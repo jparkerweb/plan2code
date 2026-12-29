@@ -1712,7 +1712,7 @@ function spawnCommand(file, args, options) {
 }
 
 /**
- * `plan2code update [--main] [--tag <ref>] [--force]`: the npx install with --update, passing
+ * `plan2code update [--main] [--tag <ref>] [--force] [--xsi after|now]`: the npx install with --update, passing
  * npx's exit code through. No agent starts. That one install updates the skills, this launcher
  * and the desktop app (when it is installed) together, so the three never drift apart.
  *
@@ -1727,9 +1727,11 @@ function spawnCommand(file, args, options) {
  * cannot be read); `--force` reinstalls even when the version is already current. `--main`, and a
  * `--tag` naming a branch rather than a vX.Y.Z release, always reinstall: unreleased work keeps
  * the last release's version, so the installer's "Already on" check would otherwise install
- * nothing.
+ * nothing. `--xsi after|now` answers ahead of time the installer's question while an XSI run is
+ * going (update after the run, or now), for a caller with no terminal such as the desktop app;
+ * it reaches the installer as `--xsi <word>` after `--update`.
  */
-async function runUpdate({ tag, main, force, notice } = {}) {
+async function runUpdate({ tag, main, force, notice, xsi } = {}) {
   if (notice) console.log(c.dim(notice));
   const release = tag !== undefined && RELEASE_TAG.test(tag);
   let refs;
@@ -1750,7 +1752,7 @@ async function runUpdate({ tag, main, force, notice } = {}) {
   console.log(c.dim('One update covers the skills, the plan2code command and the desktop app (when installed).'));
   console.log(c.dim('npx fetches it quietly first, which can take a minute or two.'));
   const unreleased = main || (tag !== undefined && !release);
-  return runInstaller(['--update', ...(force || unreleased ? ['--force'] : [])], refs);
+  return runInstaller(['--update', ...(force || unreleased ? ['--force'] : []), ...(xsi ? ['--xsi', xsi] : [])], refs);
 }
 
 /** A logical release ref, `vX.Y.Z`. */
@@ -1886,7 +1888,10 @@ function normalizeUpdateTagInput(ref) {
   return { ref: m[1], notice: `${ref} is how release ${m[1]} is fetched; updating by its release name, ${m[1]}.` };
 }
 
-/** `{ tag, main, force, notice? }` from the words after `update`, or `{ error }` naming what is wrong. */
+/** The words `plan2code update --xsi` takes: update after XSI's run, or now. */
+const XSI_ANSWERS = ['after', 'now'];
+
+/** `{ tag, main, force, notice?, xsi? }` from the words after `update`, or `{ error }` naming what is wrong. */
 function parseUpdateArgs(args) {
   const out = { main: false, force: false };
   for (let i = 0; i < args.length; i++) {
@@ -1900,6 +1905,12 @@ function parseUpdateArgs(args) {
       if (normalized.error) return { error: normalized.error };
       out.tag = normalized.ref;
       if (normalized.notice) out.notice = normalized.notice;
+      i++;
+    } else if (arg === '--xsi') {
+      const answer = args[i + 1];
+      if (!answer || answer.startsWith('--')) return { error: '--xsi needs after or now, for example --xsi after' };
+      if (!XSI_ANSWERS.includes(answer)) return { error: `--xsi takes after or now, not ${answer}` };
+      out.xsi = answer;
       i++;
     } else return { error: `unknown option for update: ${arg}` };
   }
@@ -1917,6 +1928,7 @@ function usageText() {
     'Commands:',
     '  plan2code update [--main] [--force]    Update to the newest release (--main: the newest work, --force: reinstall)',
     '  plan2code update --tag <ref>           Go back to a release: plan2code update --tag v3.0.2',
+    '  plan2code update --xsi after|now       While an XSI run is going: update after the run, or now',
     '  plan2code uninstall [--yes] [--purge]  Remove Plan2Code (--purge also removes your data)',
     '',
     'Options:',
@@ -1977,7 +1989,7 @@ async function launch() {
     const parsed = parseUpdateArgs(argv.slice(1));
     if (parsed.error) {
       console.error(`${ce.red('plan2code:')} ${parsed.error}`);
-      console.error('Usage: plan2code update [--main] [--force] [--tag <ref>]');
+      console.error('Usage: plan2code update [--main] [--force] [--tag <ref>] [--xsi after|now]');
       return process.exit(2);
     }
     return runUpdate(parsed);
@@ -2118,4 +2130,4 @@ async function launch() {
 // Run only when invoked directly; requiring the file (the tests do) is load-only.
 if (require.main === module) launch();
 
-module.exports = { appReadsPermissions, nodeVersionProblem, usageText, normalizeUpdateTagInput, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder, pickerCancelled };
+module.exports = { appReadsPermissions, nodeVersionProblem, usageText, normalizeUpdateTagInput, parseUpdateArgs, droppedForApp, bypassQuestion, normalizeAgents, buildArgs, parseRegQueryValue, expandPercentVars, addSavedWindowsPath, customClis, resolveCustomCommand, runnableClis, listModels, mergeModels, modelEntries, renderBanner, paint, hasModelFlag, compareVersions, modelFrom, hasDisplay, looksLikeProject, lastUsedNotice, leadInstall, installLine, findConsoleMjs, runSetupFlow, projectCwd, sameFolder, readRecent, pushRecent, listRecent, recordFolder, folderMenuRows, folderMenuPick, isEmptyFolder, pickerCancelled };

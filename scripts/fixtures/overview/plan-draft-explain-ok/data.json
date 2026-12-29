@@ -1,0 +1,398 @@
+{
+  "picture": "plan",
+  "title": "Explanatory Visual Overview: the plan",
+  "banner": {
+    "kind": "summary",
+    "text": "Turn the Visual overview into a page that explains the work to a newcomer in about five minutes, with diagrams, short explanations and a glossary."
+  },
+  "gauges": [
+    {
+      "label": "Confidence",
+      "score": 91,
+      "of": 100,
+      "bar": 90
+    },
+    {
+      "label": "Requirements",
+      "score": 24,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Feasibility",
+      "score": 23,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Integration",
+      "score": 22,
+      "of": 25,
+      "bar": 22.5
+    },
+    {
+      "label": "Risk",
+      "score": 22,
+      "of": 25,
+      "bar": 22.5
+    }
+  ],
+  "cards": [
+    {
+      "id": "r1",
+      "src": "risk-1",
+      "state": "warn",
+      "title": "Shared scripts ship in five skills (eight after this); a break hits all of them"
+    },
+    {
+      "id": "r2",
+      "src": "risk-2",
+      "state": "warn",
+      "title": "Free text (paragraphs, terms) drifts from sources"
+    },
+    {
+      "id": "r3",
+      "src": "risk-3",
+      "state": "warn",
+      "title": "Sticky header plus tabs eat the screen on a laptop"
+    },
+    {
+      "id": "r4",
+      "src": "risk-4",
+      "state": "warn",
+      "title": "CSS `:has()` tabs fail in an old browser"
+    },
+    {
+      "id": "r5",
+      "src": "risk-5",
+      "state": "warn",
+      "title": "Diagram layouts unreadable with many nodes"
+    },
+    {
+      "id": "r6",
+      "src": "risk-6",
+      "state": "warn",
+      "title": "A build-skill button press waits until the person's turn"
+    },
+    {
+      "id": "r7",
+      "src": "risk-7",
+      "state": "warn",
+      "title": "Page size grows"
+    },
+    {
+      "id": "c1",
+      "src": "sc-1",
+      "state": "info",
+      "title": "A Plan picture of `specs--completed/xsi-scheduler` opens on the Overview tab, has at least three diagrams, and its check passes with every node, paragraph and term counted."
+    },
+    {
+      "id": "c2",
+      "src": "sc-2",
+      "state": "info",
+      "title": "A Build picture drawn mid-build shows the same done/total as the phase files."
+    },
+    {
+      "id": "c3",
+      "src": "sc-3",
+      "state": "info",
+      "title": "No page loads anything from the network or runs a script (CSP unchanged, a test asserts it)."
+    },
+    {
+      "id": "c4",
+      "src": "sc-4",
+      "state": "info",
+      "title": "Every picture works in light and dark and with reduced motion (page tests)."
+    },
+    {
+      "id": "c5",
+      "src": "sc-5",
+      "state": "info",
+      "title": "The Visual overview button appears in Implement, Implement + Review and Finalize, and nowhere it cannot draw."
+    },
+    {
+      "id": "c6",
+      "src": "sc-6",
+      "state": "info",
+      "title": "Targeted suites pass each phase; the full `npm test` passes at Finalize."
+    },
+    {
+      "id": "p1",
+      "src": "phase-1",
+      "state": "info",
+      "title": "Page frame and tabs",
+      "gist": "5 tasks"
+    },
+    {
+      "id": "p2",
+      "src": "phase-2",
+      "state": "info",
+      "title": "Data diagrams and checked text",
+      "gist": "4 tasks"
+    },
+    {
+      "id": "p3",
+      "src": "phase-3",
+      "state": "info",
+      "title": "The four pictures explain",
+      "gist": "5 tasks"
+    },
+    {
+      "id": "p4",
+      "src": "phase-4",
+      "state": "info",
+      "title": "The build picture",
+      "gist": "3 tasks"
+    },
+    {
+      "id": "p5",
+      "src": "phase-5",
+      "state": "info",
+      "title": "Drawing brief, skills and install",
+      "gist": "4 tasks"
+    },
+    {
+      "id": "p6",
+      "src": "phase-6",
+      "state": "info",
+      "title": "Docs, test map and page tests",
+      "gist": "3 tasks"
+    },
+    {
+      "id": "fr-1",
+      "src": "FR-1",
+      "state": "info",
+      "title": "FR-1",
+      "gist": "Rewrite the drawing instructions (`src/shared-references/visual-overview.md`) so the drawer's job is to explain the work"
+    },
+    {
+      "id": "fr-2",
+      "src": "FR-2",
+      "state": "info",
+      "title": "FR-2",
+      "gist": "Extend the renderer (`overview.mjs` and its modules) so a page can hold several diagrams and explanatory sections, laid "
+    },
+    {
+      "id": "fr-3",
+      "src": "FR-3",
+      "state": "info",
+      "title": "FR-3",
+      "gist": "The page header and the tab strip stay sticky on a long vertical scroll; the header collapses to one line once scrolled "
+    },
+    {
+      "id": "fr-4",
+      "src": "FR-4",
+      "state": "info",
+      "title": "FR-4",
+      "gist": "Interactivity through CSS and SVG only: radio-input tabs, `<details>` folds, always-shown diagram detail, animated arrow"
+    },
+    {
+      "id": "fr-5",
+      "src": "FR-5",
+      "state": "info",
+      "title": "FR-5",
+      "gist": "Diagrams are laid out by the script from data (`diagrams[]`: shapes `flow`, `layers`, `timeline`; nodes and arrows each "
+    },
+    {
+      "id": "fr-6",
+      "src": "FR-6",
+      "state": "info",
+      "title": "FR-6",
+      "gist": "Apply the explanatory treatment to all existing pictures: plan (Plan, Revise plan), X-ray answer and rough spots, Diagno"
+    },
+    {
+      "id": "fr-7",
+      "src": "FR-7",
+      "state": "info",
+      "title": "FR-7",
+      "gist": "A new `build` picture for a spec mid-build or built (Implement, Implement + Review, Finalize), saved as `specs/<spec>/ov"
+    },
+    {
+      "id": "fr-8",
+      "src": "FR-8",
+      "state": "info",
+      "title": "FR-8",
+      "gist": "The glossary is optional: the drawer adds terms when useful, at most 12, each cited to a source, and each term must appe"
+    },
+    {
+      "id": "fr-9",
+      "src": "FR-9",
+      "state": "info",
+      "title": "FR-9",
+      "gist": "Each picture names its own tabs (table in 4.5); Glossary is always last; a tab with nothing in it is not drawn."
+    },
+    {
+      "id": "nfr-1",
+      "src": "NFR-1",
+      "state": "info",
+      "title": "NFR-1",
+      "gist": "Every fact on the page is still copied from the sources and counted by the check (`overview-check.mjs`); nothing invente"
+    },
+    {
+      "id": "nfr-2",
+      "src": "NFR-2",
+      "state": "info",
+      "title": "NFR-2",
+      "gist": "The page loads nothing from the network and runs no script (CSP unchanged: `default-src 'none'; style-src 'unsafe-inline"
+    },
+    {
+      "id": "nfr-3",
+      "src": "NFR-3",
+      "state": "info",
+      "title": "NFR-3",
+      "gist": "Light and dark both work; tabs are keyboard-reachable labeled radios; every SVG has `<title>` and `<desc>`."
+    },
+    {
+      "id": "nfr-4",
+      "src": "NFR-4",
+      "state": "info",
+      "title": "NFR-4",
+      "gist": "Never tailored to one agent (AGENTS.md); the drawing brief stays agent-neutral."
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "flow",
+      "tab": "how",
+      "shape": "flow",
+      "title": "From data to page",
+      "desc": "The drawer writes data, the script checks and draws it.",
+      "nodes": [
+        {
+          "id": "data",
+          "src": "FR-5",
+          "label": "Data file",
+          "detail": "Diagrams, explanations, glossary"
+        },
+        {
+          "id": "check",
+          "src": "NFR-1",
+          "label": "Check",
+          "detail": "Every source must exist"
+        },
+        {
+          "id": "page",
+          "src": "FR-2",
+          "label": "Briefing frame",
+          "detail": "Header, tabs and panels"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "data",
+          "to": "check",
+          "label": "read"
+        },
+        {
+          "from": "check",
+          "to": "page",
+          "label": "draw"
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "tab": "how",
+      "shape": "layers",
+      "title": "Where each part sits",
+      "nodes": [
+        {
+          "id": "frame",
+          "src": "FR-2",
+          "label": "Briefing frame",
+          "layer": "Page"
+        },
+        {
+          "id": "diag",
+          "src": "FR-5",
+          "label": "Diagrams",
+          "layer": "Data"
+        },
+        {
+          "id": "pics",
+          "src": "FR-6",
+          "label": "Four pictures",
+          "layer": "Pictures"
+        }
+      ],
+      "arrows": [
+        {
+          "from": "frame",
+          "to": "diag"
+        },
+        {
+          "from": "diag",
+          "to": "pics"
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "tab": "phases",
+      "shape": "timeline",
+      "title": "The build in order",
+      "nodes": [
+        {
+          "id": "p1",
+          "src": "phase-1",
+          "label": "Page frame and tabs",
+          "detail": "Phase 1"
+        },
+        {
+          "id": "p2",
+          "src": "phase-2",
+          "label": "Data diagrams and checked text",
+          "detail": "Phase 2"
+        },
+        {
+          "id": "p3",
+          "src": "phase-3",
+          "label": "The four pictures explain",
+          "detail": "Phase 3"
+        },
+        {
+          "id": "p4",
+          "src": "phase-4",
+          "label": "The build picture",
+          "detail": "Phase 4"
+        },
+        {
+          "id": "p5",
+          "src": "phase-5",
+          "label": "Drawing brief, skills and install",
+          "detail": "Phase 5"
+        },
+        {
+          "id": "p6",
+          "src": "phase-6",
+          "label": "Docs, test map and page tests",
+          "detail": "Phase 6"
+        }
+      ]
+    }
+  ],
+  "explain": [
+    {
+      "tab": "overview",
+      "src": "FR-1",
+      "text": "The drawing brief asks the drawer to explain the work to a newcomer, not only to list its parts."
+    },
+    {
+      "tab": "how",
+      "src": "FR-5",
+      "text": "Diagrams are laid out by the script from data, so the page is checked like the cards."
+    },
+    {
+      "tab": "phases",
+      "src": "phase-3",
+      "text": "Phase 3 teaches each picture to check its new fields against what it read."
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Briefing frame",
+      "means": "The shared page layout: a sticky header, tabs and one panel per tab.",
+      "src": "FR-2"
+    }
+  ]
+}

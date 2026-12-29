@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-// The prompt hook: tells an agent, as hidden context, that a web console send is waiting.
+// The console's hooks for the agent: the prompt hook, and Claude Code's end-of-turn hook.
 //
+// Stop (Claude Code only): the agent is ending its turn. When the page it last waited on still
+// waits for the person and nobody listens there, it prints `decision: "block"` with the `wait` to
+// run, so an answer never sits unread until the person types something in the terminal.
+//
+// Every other event tells an agent, as hidden context, that a web console send is waiting.
 // Claude Code, Codex and Devin run it on UserPromptSubmit, Gemini CLI on BeforeAgent. It reads
 // the agent's prompt JSON on stdin (only `cwd`), looks through ~/.plan2code/console/ for a live,
 // not ended session of this project holding a send nobody collected, and prints one
@@ -103,6 +108,66 @@ function waitingSession(cwd, env) {
   return null;
 }
 
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+/** Whether the page waits for the person: a send to collect, or something of theirs to answer or press. */
+function theirTurn(state, result) {
+  if (result && !result.consumedAt) return true;
+  if (!state.agent || state.agent.status !== "waiting") return false;
+  if (state.finish || state.workflow === "dashboard" || state.workflow === "git") return true;
+  return (state.items || []).some((i) => i && i.status === "open" && i.kind !== "notice");
+}
+
+// The session conversation `claude` waited on last (waiter.json, written by `wait`) that waits for
+// the person with nobody listening. Silent on anything unsure: a loop's page has no person's
+// turn, a cancel or a pause hands the talk back to the terminal, and a dead server needs a resume.
+function unheardSession(claude, env) {
+  const sessions = path.join(consoleHome(env), "sessions");
+  let sids = [];
+  try {
+    sids = fs.readdirSync(sessions).sort().reverse().slice(0, MAX_SESSIONS);
+  } catch {
+    return null;
+  }
+  for (const sid of sids) {
+    const dir = path.join(sessions, sid);
+    const waiter = readJson(path.join(dir, "waiter.json"));
+    if (!waiter || waiter.claude !== claude || alive(waiter.pid)) continue;
+    const state = readJson(path.join(dir, "state.json"));
+    if (!state || typeof state.project !== "string" || state.ended || state.loop) continue;
+    if (state.finish && /^\s*paused\b/i.test(String(state.finish.headline || ""))) continue;
+    const result = readJson(path.join(dir, "result.json"));
+    if (result && result.type === "cancel") continue;
+    if (!theirTurn(state, result)) continue;
+    const handle = readJson(path.join(runtimeDir(env), cwdHash(state.project), sid + ".json"));
+    if (!handle || !alive(handle.pid)) continue;
+    return sid;
+  }
+  return null;
+}
+
+function stopTurn(input) {
+  const claude = input && typeof input.session_id === "string" ? input.session_id : "";
+  if (!claude) return;
+  // A helper or a background wait still runs: Claude Code wakes the agent when it is done.
+  if (Array.isArray(input.background_tasks) && input.background_tasks.length) return;
+  const sid = unheardSession(claude, process.env);
+  if (!sid) return;
+  const reason =
+    `The Plan2Code page (session ${sid}) is waiting for the person and nobody is listening. ` +
+    `Run in the foreground, with a tool timeout of 300000 ms: node "${consoleScript(process.env)}" wait --session ${sid} --seconds 240. ` +
+    "On exit 10 run it again, without limit. Do not ask the person to type anything here.";
+  process.stdout.write(JSON.stringify({ decision: "block", reason }) + "\n");
+}
+
 function consoleScript(env) {
   try {
     const dir = fs.readFileSync(path.join(consoleHome(env), "console-dir"), "utf8").trim();
@@ -116,6 +181,7 @@ function main() {
   // Input that does not parse is an error like any other: silence. A prompt JSON without `cwd`
   // (Devin's docs do not promise one) falls back to the folder the agent ran the hook in.
   const input = JSON.parse(readStdin());
+  if (event === "Stop") return stopTurn(input);
   const cwd = input && typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const sid = waitingSession(cwd, process.env);
   if (!sid) return;

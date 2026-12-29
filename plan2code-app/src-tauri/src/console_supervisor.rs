@@ -427,6 +427,30 @@ impl ConsoleSupervisor {
         Ok(())
     }
 
+    /// Show `sid` from here: a session the app wrote to that the window may
+    /// not be following (a loop's end goes to the phase's own page, while the
+    /// window can still be on one of the phase's extra review rounds). Another
+    /// session is followed and opened again on it. The caller handles the
+    /// session already followed (`console_start`). A reopen that fails puts
+    /// the session it followed back, so the app still knows the window's page.
+    pub fn show(&mut self, sid: &str) -> Result<(), String> {
+        let before = std::mem::replace(
+            &mut self.session,
+            ConsoleSession {
+                sid: sid.to_string(),
+                url: String::new(),
+                pid: 0,
+                port: 0,
+                embed: true,
+            },
+        );
+        let opened = self.reopen();
+        if opened.is_err() {
+            self.session = before;
+        }
+        opened
+    }
+
     /// `console.mjs stop --session <sid> --force`: the console's own orderly
     /// shutdown. `--force` because the app's shutdown is not the agent's ending:
     /// the session may be unfinished, and `stop` refuses a session with no finish.

@@ -11,10 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffWords, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
+import { xsiUpdateAsk, xsiUpdateChoice } from "../plan2code-app/ui/meter.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(HERE, "../plan2code-app/ui/index.html");
@@ -261,7 +262,9 @@ test("the Restart confirmation is the shell modal, with New Session as its dange
   assert.doesNotMatch(confirmRestart, /showState\(\s*'Restart the agent/, "no longer drawn over the dashboard pane");
   // A handoff is never left unasked: with one on offer, one button each way, and the answer reaches Rust.
   assert.match(confirmRestart, /invoke\('restart_brief_offer'\)/);
-  assert.match(confirmRestart, /secondary: 'Without a handoff',\s*\n\s*primary: 'With a handoff',\s*\n\s*plain: true,/, "neither answer is steered");
+  assert.match(confirmRestart, /\{ answer: true, [^\n]*title: 'With a handoff'[^\n]*\n\s*\{ answer: 'secondary', [^\n]*title: 'Without a handoff'/);
+  assert.match(confirmRestart, /primary: null,/, "two equal choices: neither answer is steered");
+  assert.match(APP_JS, /confirmPanelEl\.querySelectorAll\('button'\)/, "Tab reaches the choices as well as Cancel");
   assert.doesNotMatch(confirmRestart, /not saved/, "nothing is lost by a New Session, so the dialog never says so");
   assert.match(APP_JS, /restartBtn\.onclick = \(\) => confirmRestart\(\(leaveBrief\) => agentAction\('agent_restart', \{ leaveBrief \}\)\);/);
   assert.match(APP_JS, /confirmSecondaryBtn\.onclick = \(\) => closeConfirm\('secondary'\);/);
@@ -603,8 +606,12 @@ test("app.js refills the reconnect budget on a new page and brings the page back
   const announced = app.slice(app.indexOf("function showAnnounced"), app.indexOf("window.__TAURI__.event.listen('console-page'"));
   assert.match(announced, /reconnects = 0/, "a budget never refilled ran out by a loop's Phase 3 and the stop card was never seen");
   const applied = app.slice(app.indexOf("function applyLoopState"), app.indexOf("loopRunning = true;"));
-  assert.match(applied, /if \(wasRunning\) showLoopEnd\(\)/);
-  assert.match(app.slice(app.indexOf("async function showLoopEnd"), app.indexOf("function applyLoopState")), /reconnectConsole\(\)/);
+  assert.match(applied, /if \(wasRunning\) showLoopEnd\(state && state\.ended && state\.ended\.sid\)/);
+  const end = app.slice(app.indexOf("async function showLoopEnd"), app.indexOf("function applyLoopState"));
+  assert.match(end, /reconnectConsole\(\)/);
+  // A phase's extra review round left the window on the round's page while the
+  // stop card went to the phase's: the window sat on "Starting Review" with no agent.
+  assert.match(end, /invoke\('console_show', \{ sid \}\)[\s\S]*?loadFrame\(info\.url\)/, "the end's own session is shown");
 });
 
 test("app.js forgets the old project's console on a project switch, so no check of it covers the new agent's start or the launch card", () => {
@@ -768,7 +775,7 @@ test("app.js asks loop_state after attach and again once it listens, without cal
   assert.ok(attach > 0 && sync > attach, "asked right after the reattach");
   assert.match(APP_JS, /const seen = loopEventSeq;[\s\S]*?if \(seen !== loopEventSeq\) return;/, "an event that landed while loop_state was out wins over its answer");
   assert.match(APP_JS, /else if \(loopRunning\) applyLoopState\(\{ running: false \}\)/, "no loop and none drawn redraws nothing");
-  assert.match(APP_JS, /const wasRunning = loopRunning;[\s\S]*?if \(wasRunning\) showLoopEnd\(\)/, "only a drawn loop ends with the finish redraw");
+  assert.match(APP_JS, /const wasRunning = loopRunning;[\s\S]*?if \(wasRunning\) showLoopEnd\(/, "only a drawn loop ends with the finish redraw");
 });
 
 test("app.js locks the change buttons through loopLocks and shows the typing note once per loop", () => {
@@ -1476,11 +1483,46 @@ test("New Session's dialog names each skill as the dashboard does: its card titl
   const labels = arms(body(src("restart_brief.rs"), "workflow_label"));
   const mapped = arms(body(src("brief.rs"), "skill_for_workflow")).map(([w]) => w);
   assert.deepEqual(labels.map(([w]) => w).sort(), [...mapped].sort(), "one label per workflow the brief maps");
+  const listed = [...src("brief.rs").match(/const WORKFLOWS: [^=]*= \[([\s\S]*?)\];/)[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(listed, mapped, "a finished step finds its next workflow in the same list");
   const list = Array.isArray(SKILLS) ? SKILLS : Object.values(SKILLS);
   for (const [workflow, label] of labels) {
     const skill = list.find((s) => s.workflow === workflow);
     assert.ok(skill, `${workflow} is in skills.js`);
     assert.equal(label, (skill.card && skill.card.title) || skill.name, workflow);
+  }
+});
+
+test("New Session's handoff question says what is done and what comes next, or what is part way through", () => {
+  const plan = handoffWords({ skill: "plan2code-2-document", label: "Document", spec: "specs/slice-continuation", finished: "Plan" });
+  assert.deepEqual(plan, {
+    line: "Plan is done on slice-continuation.",
+    with: "The dashboard offers Document, with notes on what Plan finished.",
+    without: "A clean start. You run the next step yourself.",
+  });
+  const phase = handoffWords({ skill: "plan2code-3-implement", label: "Implement", spec: "specs/canvas", finished: "Implement" });
+  assert.equal(phase.line, "This part of Implement is done on canvas.");
+  assert.equal(phase.with, "The dashboard offers Implement again, with notes on what was finished.");
+  const unnamed = handoffWords({ skill: "plan2code-1-plan", label: "Plan", spec: null, finished: "" });
+  assert.equal(unnamed.line, "This step is done.");
+  assert.equal(unnamed.with, "The dashboard offers Plan, with notes on what was finished.");
+  const midway = handoffWords({ skill: "plan2code-git", label: "Git", spec: null, finished: null });
+  assert.equal(midway.line, "Git is part way through.");
+  assert.equal(midway.with, "The dashboard offers Git, with notes on where it stands.");
+  const bug = handoffWords({ skill: "plan2code-quick-task", label: "Quick task", spec: "specs/lost-votes", finished: "Diagnose a bug" });
+  assert.equal(bug.line, "Diagnose is done on lost-votes.");
+  assert.equal(bug.with, "The dashboard offers Quick task, with notes on what Diagnose finished.");
+});
+
+test("the short step names in the handoff question are the skills' own names for those cards", async () => {
+  const { SKILLS } = await import(pathToFileURL(path.join(HERE, "..", "src", "web-console", "public", "skills.js")).href);
+  const block = fs.readFileSync(path.join(HERE, "..", "plan2code-app", "ui", "meter.js"), "utf8").match(/const STEP_NAMES = \{([\s\S]*?)\};/)[1];
+  const pairs = [...block.matchAll(/'([^']+)': '([^']+)'/g)];
+  assert.ok(pairs.length > 0);
+  for (const [, title, name] of pairs) {
+    const skill = SKILLS.find((s) => s.card && s.card.title === title);
+    assert.ok(skill, `${title} is a card in skills.js`);
+    assert.equal(name, skill.name, title);
   }
 });
 
@@ -1526,7 +1568,7 @@ test("the confirm modal is an alertdialog in the shell, outside the frame, with 
   assert.match(modal, /document\.createElement\('pre'\)/, "and a code block");
   assert.match(INDEX_HTML, /#confirm-body \.confirm-callout \{[^}]*--stage/, "the callout is amber");
   assert.match(APP_JS, /listen\('confirm-request'/, "Rust's own confirms (loop start, the quit check) arrive as requests");
-  assert.match(APP_JS, /invoke\('confirm_answer', \{ id: req\.id, yes \}\)/);
+  assert.match(APP_JS, /invoke\('confirm_answer', \{ id: req\.id, answer: yes === 'secondary' \? 'secondary' : yes \? 'yes' : 'no' \}\)/);
 });
 
 test("shortcutAction: Ctrl or Cmd with the table's keys, never with Alt, and the other platform's modifier is no chord", () => {
@@ -1689,4 +1731,69 @@ test("the launcher's permission answer reaches the auto-started agent, never a h
   assert.doesNotMatch(body, /mode: 'bypass'/);
   const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
   assert.match(main, /"launchMode": state\.launch\.mode\.map\(\|mode\| mode\.id\(\)\)/);
+});
+
+test("xsiUpdateAsk asks only while an XSI run is going: After the run is the focused primary, Now the middle choice", () => {
+  for (const run of [null, undefined, "build", 0]) assert.equal(xsiUpdateAsk(run), null, `no run (${run}): nothing is asked`);
+  const ask = xsiUpdateAsk({ project: "web", step: "build" });
+  assert.equal(ask.title, "Update while XSI is running?");
+  assert.deepEqual([ask.primary, ask.secondary, ask.cancel, ask.safeFirst], ["After the run", "Now", "Cancel", false]);
+  assert.deepEqual(confirmButtons({ safeFirst: ask.safeFirst, secondary: true }).focus, "primary", "Enter picks After the run");
+  const text = ask.lines.map((line) => line.text);
+  assert.equal(text[0], "XSI has a run going on web (step: build).");
+  assert.match(text[1], /^After the run: XSI starts no new turns and quits when the run ends, then the update goes ahead\.$/);
+  assert.match(text[2], /^Now: the run is cut off and carries on later from its last finished step\.$/);
+  assert.equal(xsiUpdateAsk({ project: "", step: "" }).lines[0].text, "XSI has a run going (step: starting).", "no name, no step: still asked");
+  assert.ok(!JSON.stringify(ask).includes("\u2014"), "no em dash in the words");
+});
+
+test("xsiUpdateChoice maps the confirm's answer to the update's xsi word, and Cancel or Escape to nothing", () => {
+  assert.equal(xsiUpdateChoice(true), "after");
+  assert.equal(xsiUpdateChoice("secondary"), "now");
+  for (const answer of [false, null, undefined, "primary"]) assert.equal(xsiUpdateChoice(answer), null, String(answer));
+});
+
+test("both updates ask XSI first through xsi_run_going, pass xsi only with a run going, and Cancel updates nothing", () => {
+  const ask = APP_JS.slice(APP_JS.indexOf("async function askXsiBeforeUpdate"), APP_JS.indexOf("async function updateAndRestart"));
+  assert.match(ask, /invoke\('xsi_run_going'\)/);
+  assert.match(ask, /const ask = xsiUpdateAsk\(run\);\s*if \(!ask\) return 'none';/, "no run: nothing is asked");
+  assert.match(ask, /xsiUpdateChoice\(await confirmModal\(ask\)\) \|\| 'cancel'/, "the app's own confirm, never window.confirm");
+  assert.doesNotMatch(APP_JS, /window\.confirm\(/);
+  const update = APP_JS.slice(APP_JS.indexOf("async function updateAndRestart"), APP_JS.indexOf("async function restartApp"));
+  assert.match(update, /const xsi = await askXsiBeforeUpdate\(\);\s*if \(xsi === 'cancel'\) return;\s*setNewRelease\(\{ latest, updating: '' \}\);/, "asked before the bar says it is updating");
+  assert.match(update, /if \(xsi === 'none'\) await invoke\('update_to_newest', \{ progress \}\);\s*else await invoke\('update_to_newest', \{ progress, xsi \}\);/);
+  const skills = APP_JS.slice(APP_JS.indexOf("async function updateSkills"), APP_JS.indexOf("async function restartConsole"));
+  assert.match(skills, /const xsi = await askXsiBeforeUpdate\(\);\s*if \(xsi === 'cancel'\) return;\s*setVersionState\(\{ kind: 'updating'/);
+  assert.match(skills, /invoke\('update_skills', xsi === 'none' \? \{ progress \} : \{ progress, xsi \}\)/);
+  const main = fs.readFileSync(path.join(HERE, "../plan2code-app/src-tauri/src/main.rs"), "utf8");
+  const handlers = main.slice(main.indexOf("tauri::generate_handler!["), main.indexOf("])", main.indexOf("tauri::generate_handler![")));
+  assert.match(handlers, /\bxsi_run_going,/, "the new command is registered");
+  for (const command of ["update_skills", "update_to_newest"]) {
+    const body = main.slice(main.indexOf(`async fn ${command}(`), main.indexOf("Ok(UpdateOutcome", main.indexOf(`async fn ${command}(`)));
+    assert.match(body, /xsi: Option<String>,/, command);
+    assert.match(body, /xsi\.as_deref\(\)\.and_then\(versions::XsiAnswer::from_word\)/, `${command} keeps only after or now`);
+  }
+});
+
+test("the Rust side's confirm request passes its third button through and answers yes, no or secondary", async () => {
+  const from = APP_JS.indexOf(".listen('confirm-request',");
+  const body = APP_JS.slice(APP_JS.indexOf("{", from) + 1, APP_JS.indexOf("// Rust asks through the OS box"));
+  const handler = new (async () => {}).constructor("event", "confirmModal", "invoke", body.slice(0, body.lastIndexOf("})")));
+  const ask = async (payload, pressed) => {
+    const shown = [];
+    const sent = [];
+    await handler(
+      { payload },
+      async (options) => (shown.push(options), pressed),
+      async (command, args) => void sent.push([command, args]),
+    );
+    return { shown: shown[0], sent };
+  };
+  const request = { id: "c1", title: "Start?", primary: "Start without it", secondary: "Check again" };
+  for (const [pressed, answer] of [[true, "yes"], [false, "no"], ["secondary", "secondary"]]) {
+    const { shown, sent } = await ask(request, pressed);
+    assert.equal(shown.secondary, "Check again");
+    assert.deepEqual(sent, [["confirm_answer", { id: "c1", answer }]]);
+  }
+  assert.equal((await ask({ id: "c2", title: "Quit?" }, false)).shown.secondary, null, "no third button unless asked");
 });

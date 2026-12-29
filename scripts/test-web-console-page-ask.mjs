@@ -237,7 +237,7 @@ test("a picture attached to a note uploads, and the send carries it in the note'
 
 // What a person sees break: a thumbnail that does nothing on a click, or a
 // picview that opens on the wrong picture and steals the focus when it goes.
-test("a picture thumbnail opens the picview from the note tray and a sent Ask message, and Esc returns the focus", async (t) => {
+test("a picture thumbnail opens the picview from the note tray and a sent Ask message, and closing returns the focus", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await itemCard(s.page, "q1").waitFor();
   const aside = s.page.locator("#aside");
@@ -257,9 +257,37 @@ test("a picture thumbnail opens the picview from the note tray and a sent Ask me
   const first = await shown();
   assert.match(first.src, /^\/uploads\//, "the picview shows the upload, not the thumbnail's data: URL");
   assert.equal(first.count, "1 of 1");
-  await s.page.keyboard.press("Escape");
+  // A click on the picture keeps it up; so does a press that starts on Close and ends off it.
+  const still = () => s.page.waitForFunction(() => document.getElementById("picview").getAnimations({ subtree: true }).every((a) => a.playState === "finished"));
+  const isOpen = () => s.page.evaluate(() => document.getElementById("picview").open);
+  await s.page.waitForFunction(() => document.getElementById("picview-img").naturalWidth > 0);
+  await still();
+  const at = await s.page.locator("#picview-img").boundingBox();
+  const mid = { x: at.x + at.width / 2, y: at.y + at.height - 1 };
+  await s.page.mouse.click(mid.x, mid.y);
+  await s.page.locator("#picview-close").hover();
+  await s.page.mouse.down();
+  await s.page.mouse.move(8, 8);
+  await s.page.mouse.up();
+  assert.equal(await isOpen(), true);
+  // Under the pointer Close keeps its fill: a lost fill hides the label.
+  const fill = () => s.page.evaluate(() => getComputedStyle(document.getElementById("picview-close")).backgroundColor);
+  await still();
+  const resting = await fill();
+  await s.page.locator("#picview-close").hover();
+  await still();
+  assert.equal(await fill(), resting);
+  // A click off the picture, here in the <img>'s own top padding, closes it, and the focus comes back.
+  await s.page.mouse.click(mid.x, at.y + 1);
   await s.page.waitForFunction(() => !document.getElementById("picview").open);
   await s.page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains("attach-open"));
+  // A picture that failed to load holds nothing to protect.
+  await aside.locator(".attach-open").click();
+  await s.page.evaluate(() => (document.getElementById("picview-img").src = "uploads/gone.png"));
+  await s.page.waitForFunction(() => { const i = document.getElementById("picview-img"); return i.complete && !i.naturalWidth; });
+  await still();
+  await s.page.mouse.click(8, 8);
+  await s.page.waitForFunction(() => !document.getElementById("picview").open);
 
   const box = await openAsk(s);
   const comp = s.page.locator(".ask-composer");

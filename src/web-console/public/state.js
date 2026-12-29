@@ -177,8 +177,11 @@ export const page = {
   // The dashboard pick being looked at on the confirm pane, before START is
   // pressed. Page-local like `view`: a reload simply shows the menu again.
   dashPick: null,
-  // The confirm pane's Loop tick, reset whenever `dashPick` changes.
+  // The Loop tick on the confirm pane or a handoff's preview, reset whenever
+  // `dashPick` or the picked chip changes.
   dashLoop: false,
+  // A handoff preview's Review box once the person changed it, as { id, on }.
+  handoffReview: null,
   // The `@name` suggestions popover, owned by whichever box last asked for it.
   mentionPop: null,
   // The pose pane on screen when a render began, held back from the clear so

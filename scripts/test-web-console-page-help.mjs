@@ -48,6 +48,7 @@ const DEFAULT_THEME_FILE = JSON.parse(fs.readFileSync(new URL("../src/web-consol
 const DAY_ONLY = { format: 1, name: "Day Only", light: { colors: DEFAULT_THEME_FILE.light.colors } };
 
 const RELEASES_URL = "https://github.com/jparkerweb/plan2code/releases/";
+const HIGHWATER_URL = "https://highwater.equilllabs.com";
 
 // A plan session on the person's turn: one text question and the agent listening.
 const PLAN_QUESTION = {
@@ -147,6 +148,113 @@ test("Help shows the live connection line and the version as a safe link to the 
   await s.page.locator("#main").getByRole("heading", { name: "The plan is written" }).waitFor();
   await openHelp(s);
   assert.match(await textOf(live), /^Right now: the session is finished/);
+});
+
+test("Help's footer holds the Highwater card, beside Close and on its own line when narrow", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openHelp(s);
+  const card = s.page.locator("#help-highwater");
+  assert.equal(await card.count(), 1, "the footer has no Highwater card");
+  assert.equal(await card.getAttribute("href"), HIGHWATER_URL);
+  assert.equal(await card.getAttribute("rel"), "noopener noreferrer");
+  assert.equal(await card.getAttribute("target"), "_blank");
+  assert.match(await textOf(card), /^Highwater\s+Will your AI allowance last the week\?$/);
+
+  // Boxes are read once the dialog has stopped easing in.
+  const boxes = () => helpModal(s).evaluate(async (modal) => {
+    await Promise.all(modal.getAnimations().map((a) => a.finished));
+    const foot = modal.querySelector(".modal-actions");
+    const box = (id) => { const { left, right, top, bottom } = document.getElementById(id).getBoundingClientRect(); return { left, right, top, bottom }; };
+    return { version: box("help-version"), card: box("help-highwater"), close: box("help-done"), spill: foot.scrollWidth - foot.clientWidth };
+  });
+  await s.page.locator("#help-version a").waitFor();
+  const wide = await boxes();
+  assert.ok(wide.version.right < wide.card.left && wide.card.right < wide.close.left, "the card sits between the version and Close");
+  assert.ok(wide.close.left - wide.card.right < wide.card.left - wide.version.right, "the card sits beside Close");
+
+  await s.page.setViewportSize({ width: 390, height: 700 });
+  const narrow = await boxes();
+  assert.ok(narrow.card.bottom <= narrow.close.top && narrow.card.bottom <= narrow.version.top, "the card has its own line above the version and Close");
+  assert.ok(narrow.spill <= 0, "the footer spills sideways on a narrow window");
+});
+
+test("Help fits a narrow window: its row of topics scrolls instead of stretching the dialog", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openHelp(s);
+  await s.page.setViewportSize({ width: 390, height: 700 });
+  const spill = (selector) => s.page.locator(selector).evaluate((n) => n.scrollWidth - n.clientWidth);
+  assert.ok((await spill("#help-modal")) <= 0, "Help is stretched sideways");
+  assert.ok((await spill("#help-tabs")) > 0, "the row of topics does not scroll");
+
+  // Every table can be read whole at any text size: its words stay in one
+  // piece, and one wider than the panel can be scrolled to its right edge.
+  for (const [width, textSize] of [[390, "100"], [320, "150"]]) {
+    await s.page.setViewportSize({ width, height: 700 });
+    const bad = await s.page.evaluate((size) => {
+      document.documentElement.dataset.textSize = size;
+      const panels = document.getElementById("help-panels");
+      const found = [];
+      for (const panel of panels.children) {
+        const was = panel.hidden;
+        panel.hidden = false;
+        const scrolls = getComputedStyle(panels).overflowX === "auto";
+        for (const table of panel.querySelectorAll("table")) {
+          const over = table.getBoundingClientRect().right > panels.getBoundingClientRect().right + 1;
+          if (over && !scrolls) found.push(panel.dataset.tab + ": cut off");
+          for (const key of table.querySelectorAll("kbd")) {
+            if (!/\s/.test(key.textContent.trim()) && key.getClientRects().length > 1) found.push(panel.dataset.tab + ": split " + key.textContent);
+          }
+        }
+        panel.hidden = was;
+      }
+      return found;
+    }, textSize);
+    assert.deepEqual(bad, [], `tables at ${width}px and ${textSize}% text`);
+  }
+
+  // A sideways scroll in one topic does not carry over to the next.
+  const scrolled = () => s.page.locator("#help-panels").evaluate((n) => n.scrollLeft);
+  await tabButton(s, "learning").click();
+  await s.page.locator("#help-panels").evaluate((n) => { n.scrollLeft = 999; });
+  assert.ok((await scrolled()) > 0, "the wide table does not scroll");
+  await tabButton(s, "prefs").click();
+  assert.equal(await scrolled(), 0, "the next topic opens scrolled sideways");
+});
+
+test("a short, narrow window keeps the Highwater card on Close's row, so Help's text keeps its room", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openHelp(s);
+  await s.page.locator("#help-version a").waitFor();
+  for (const [width, height, textSize] of [[683, 330, "100"], [700, 390, "150"], [480, 390, "150"], [479, 390, "150"], [360, 330, "100"]]) {
+    await s.page.setViewportSize({ width, height });
+    const { room, without, spill, shown, nameOver } = await s.page.evaluate((size) => {
+      document.documentElement.dataset.textSize = size;
+      const panels = document.getElementById("help-panels");
+      const card = document.getElementById("help-highwater");
+      const foot = card.parentElement;
+      const spill = foot.scrollWidth - foot.clientWidth;
+      const room = panels.clientHeight;
+      // The name's own ink: text that runs out of the card would sit under Close.
+      const name = document.createRange();
+      name.selectNodeContents(card.querySelector("strong"));
+      const shown = card.getClientRects().length > 0;
+      const nameOver = name.getBoundingClientRect().right - card.getBoundingClientRect().right;
+      card.style.display = "none";
+      const without = panels.clientHeight;
+      card.style.display = "";
+      return { room, without, spill, shown, nameOver };
+    }, textSize);
+    const at = `${width}x${height} at ${textSize}% text`;
+    // A few px may go to the version wrapping beside the card; a row of its own takes 55 or more.
+    assert.ok(room >= without - 8, `the card takes ${without - room}px from the text at ${at}`);
+    assert.ok(spill <= 0, `the footer spills at ${at}`);
+    // Too narrow for the version, the card and Close on one row: the card goes.
+    assert.equal(shown, width >= 480, `whether the card shows at ${at}`);
+    assert.ok(nameOver <= 0, `the name runs out of the card at ${at}`);
+  }
 });
 
 test("a click on Help's backdrop closes it, and a click inside it does not", async (t) => {
@@ -910,4 +1018,21 @@ test("with a filter typed the topic list stays reachable by keyboard, and a clos
   assert.equal(await filter.inputValue(), "", "the filter is cleared");
   assert.equal(await s.page.locator("#help-tabs [role=tab]:not([hidden])").count(), HELP_TABS.length, "every topic is back");
   assert.equal(await focusedId(s), "help-tab-" + HELP_TABS[0].id, "focus lands on the topic Help opened on");
+});
+
+test("the loop topic explains pushing and checks with both Loop examples, and the Review Loop still never pushes", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openHelp(s);
+  // textContent, so the check reads a panel whether or not its tab is showing.
+  const text = async (id) => (await s.page.locator(`#help-panels [data-tab="${id}"]`).textContent()).replace(/\s+/g, " ");
+  const loop = await text("loop");
+  assert.match(loop, /Pushing and checks/);
+  assert.match(loop, /It pushes only with Push and wait for checks on\./);
+  assert.match(loop, /for 5 minutes/);
+  // Each bullet's own code: the first example is also the start of the second.
+  const codes = await s.page.locator('#help-panels [data-tab="loop"] code').allTextContents();
+  for (const line of ["- Loop: push and check", "- Loop: push and check, start app.yml, jobs: app"]) assert.ok(codes.includes(line), line);
+  assert.match(loop, /indented by two spaces/);
+  assert.match(await text("review-loop"), /It never pushes\./);
 });

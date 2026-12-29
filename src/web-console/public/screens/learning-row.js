@@ -15,7 +15,7 @@ import { el, icon, md, mdInto, lightDismiss } from "../render.js";
 import { postJson } from "../net.js";
 import { sendState, suggestState } from "../send-state.js";
 import { threadWho, threadText } from "../answers.js";
-import { loopDriving, isOpen, stagedCount, learningBusyNow } from "../selectors.js";
+import { loopDriving, isOpen, stagedCount, learningBusyNow, lessonsWorking, LESSONS_WORKING } from "../selectors.js";
 
 const TOP_STATES = new Set(["off", "paused"]);
 
@@ -47,6 +47,7 @@ export function learningBlocked() {
   if (page.pendingResult) return "Plan2Code is still picking up your last choice.";
   if (page.local && page.local.launching) return "A skill is starting.";
   if (loopDriving()) return "The Implementation Loop is running.";
+  if (lessonsWorking()) return LESSONS_WORKING;
   return "";
 }
 
@@ -159,6 +160,11 @@ function moreMenu() {
     item("Move the failure log into lessons", () => hooks.sendLearning("move-log")),
     item("Remove all lessons…", () => openRemoveConfirm(), " is-danger")
   );
+  // A redraw keeps the focus on the same item (withFocus finds it by id).
+  [...list.children].forEach((li, i) => {
+    li.id = `learn-more-item-${i + 1}`;
+    li.dataset.keepFocus = "true";
+  });
   list.addEventListener("keydown", (e) => {
     const items = [...list.querySelectorAll("[role=menuitem]")];
     const at = items.indexOf(document.activeElement);

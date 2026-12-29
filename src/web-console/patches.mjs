@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkHelpers } from "./public/subagents.js";
+import { subjectProblem } from "./public/git-board.js";
+import { isDeletableSpecDir } from "./public/answers.js";
 import { nowIso, SCHEMA } from "./files.mjs";
 import { TASK_LINE_RE } from "./spec-files.mjs";
 import { OVERVIEW_NAME_RE } from "./sessions.mjs";
@@ -115,7 +117,11 @@ function letterOptions(patchList) {
 
 // The question a card asks. If a patch rewrites any of these on a known id, it
 // is a new question wearing an old id.
-const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts"];
+const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts", "groups", "spots"];
+// What the person answers on a card, as against its wording: new values here
+// under an answered card's id are a new question (dropStaleSubmissions()).
+// A sort card's answer is its picks on `rows` and its spot picks on `spots`.
+const ANSWER_FIELDS = ["options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts", "spots"];
 
 /**
  * Merge item patches by id, and keep a reused id from inheriting the person's
@@ -139,30 +145,39 @@ function dropStaleSubmissions(currentItems, before, patchList, stands = new Set(
       const item = merged.find((x) => x.id === entry.id);
       if (item && (reworded || settled || stands.has(entry.id))) delete item.noted;
     }
-    // A whole new question under an answered card's id is not a typo fix: the
+    // New things to answer under an answered card's id are not a typo fix: the
     // card would stay answered and nothing would be left for the person, who
     // sees a dead page. Refuse it so the agent picks a new id on the spot.
-    // A change of kind is not this case: the merge below reopens it as a new
-    // question on its own, so nothing stays answered.
+    // That is new answerable content (a lessons card re-posted with new rows
+    // under the same title was one), or a new title with a new body or options.
+    // A body edited alone stays a typo fix. A change of kind is not this case:
+    // the merge below reopens it as a new question, so nothing stays answered.
+    const changed = (f) => f in entry && JSON.stringify(entry[f]) !== JSON.stringify(prev[f]);
     if (
       prev &&
       (prev.status === "answered" || prev.status === "skipped") &&
-      !("status" in entry) &&
+      // Only a reopen asks again: a copied "answered" or "skipped" status with
+      // new rows would leave the same dead page. Recording an answer is fine.
+      entry.status !== "open" &&
+      entry.status !== "reopened" &&
       !("answer" in entry) &&
-      (!("kind" in entry) || entry.kind === prev.kind) &&
-      "title" in entry &&
-      entry.title !== prev.title &&
-      (("body" in entry && entry.body !== prev.body) ||
-        ("options" in entry && JSON.stringify(entry.options) !== JSON.stringify(prev.options)))
+      (!("kind" in entry) || entry.kind === prev.kind)
     ) {
-      throw new Error(
-        rule(
-          `item "${entry.id}"`,
-          "id",
-          `was already used for the answered question "${prev.title}", so this new question ("${entry.title}") would stay answered and the person would see nothing to answer. Give it a new id, or set status to "reopened" to ask the old one again`,
-          { id: "q12", kind: entry.kind || prev.kind, title: entry.title },
-        ),
-      );
+      const fresh = ANSWER_FIELDS.filter(changed);
+      const retitled = changed("title") && (changed("body") || changed("options"));
+      if (fresh.length || retitled) {
+        const what = retitled
+          ? `was already used for the answered question "${prev.title}", so this new question ("${entry.title}") would stay answered`
+          : `was already answered ("${prev.title}"), so its new ${fresh.map((f) => `"${f}"`).join(", ")} would stay answered and hidden`;
+        throw new Error(
+          rule(
+            `item "${entry.id}"`,
+            "id",
+            `${what}, and the person would see nothing to answer. Give it a new id, or set status to "reopened" to ask the old one again`,
+            { id: "q12", kind: entry.kind || prev.kind, title: entry.title || prev.title },
+          ),
+        );
+      }
     }
     if (!prev || (prev.submitted === undefined && prev.answer === undefined)) continue;
     const rewritten = QUESTION_FIELDS.some(
@@ -574,6 +589,15 @@ export function resolveDocImages(patch, state, dir) {
   return { ...patch, docs };
 }
 
+// A re-posted `git-result` is a new result: one without `op` must not keep the
+// last success's `op` through the merge by id, or a failure shows as landed. A
+// post that only settles or deletes it (no title, no body) says nothing new.
+function dropOldGitOp(items, patchList) {
+  const fresh = patchList.some((e) => e?.id === "git-result" && !("op" in e) && (e.title !== undefined || e.body !== undefined));
+  const stored = fresh && items.find((i) => i.id === "git-result");
+  if (stored) delete stored.op;
+}
+
 /**
  * Apply an agent patch to the session state.
  *
@@ -624,6 +648,7 @@ export function applyPatch(state, patch) {
             return rest;
           });
           next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(list), state.items), stands);
+          if (state.workflow === "git") dropOldGitOp(next.items, list);
           break;
         }
       case "topics":
@@ -863,6 +888,7 @@ export const ITEM_KINDS = new Set([
   "menu",
   "list",
   "lessons",
+  "sort",
   "notice",
 ]);
 
@@ -1023,6 +1049,135 @@ function lessonsProblems(item, at) {
   return problems;
 }
 
+// The sort card: a project's notes to sort into the repo, the personal store,
+// leave, or delete. Each row names its group and the words it may take, with
+// one suggestion; nothing arrives chosen for the person.
+export const SORT_CHOICES = ["repo", "personal", "leave", "delete", "soften", "keep", "leave-for-now", "reword"];
+const SORT_GROUP_RIGHT = { id: "g1", title: "Repeats of a rule", bulk: "Select the suggested" };
+const SORT_SPOTS_RIGHT = { spots: ["AGENTS.md", "Failure log"] };
+const SORT_ROW_RIGHT = {
+  id: "s1",
+  group: "g1",
+  text: "Run a page test alone first.",
+  agent: "AGENTS.md",
+  file: "AGENTS.md",
+  evidence: "A note from the last run.",
+  suggested: "repo",
+  choices: ["repo", "leave", "delete"],
+  spot: "AGENTS.md",
+};
+const SORT_RIGHT = { kind: "sort", groups: [SORT_GROUP_RIGHT], spots: SORT_SPOTS_RIGHT.spots, rows: [SORT_ROW_RIGHT] };
+
+// A spot a row may name: a project-relative path (not absolute, no ".." segment),
+// or the literal "Failure log".
+export function isProjectSpot(s) {
+  if (s === "Failure log") return true;
+  if (typeof s !== "string" || !s.trim()) return false;
+  if (path.isAbsolute(s) || s.startsWith("/") || s.startsWith("\\") || /^[A-Za-z]:/.test(s)) return false;
+  return !s.split(/[\\/]/).includes("..");
+}
+
+// What is wrong with a sort item, as rule() sentences.
+export function sortProblems(item, at) {
+  const problems = [];
+  const groupIds = new Set();
+  if (!Array.isArray(item.groups) || !item.groups.length) {
+    problems.push(rule(at, "groups", "must be a non-empty array of { id, title, bulk }", { groups: [SORT_GROUP_RIGHT] }));
+  } else {
+    item.groups.forEach((g, i) => {
+      if (!isPlainObject(g) || typeof g.id !== "string" || !g.id.trim()) {
+        problems.push(rule(at, `groups[${i}]`, 'needs a string "id"', { groups: [SORT_GROUP_RIGHT] }));
+        return;
+      }
+      if (groupIds.has(g.id)) problems.push(rule(at, `group "${g.id}"`, "is used twice. Each group has its own id", { groups: [SORT_GROUP_RIGHT] }));
+      groupIds.add(g.id);
+      if (typeof g.title !== "string" || !g.title.trim()) problems.push(rule(at, `group "${g.id}" title`, "must be a non-empty string", { groups: [SORT_GROUP_RIGHT] }));
+      if (typeof g.bulk !== "string" || !g.bulk.trim()) {
+        problems.push(rule(at, `group "${g.id}" bulk`, "must be the bulk button's label, a non-empty string", { groups: [SORT_GROUP_RIGHT] }));
+      }
+    });
+  }
+
+  const spots = Array.isArray(item.spots) ? item.spots : null;
+  if (!spots) {
+    problems.push(rule(at, "spots", 'must be an array of project-relative paths, and the literal "Failure log"', SORT_SPOTS_RIGHT));
+  } else {
+    spots.forEach((s, i) => {
+      if (!isProjectSpot(s)) {
+        problems.push(rule(at, `spots[${i}]`, 'must be a project-relative path (not absolute, no ".." segment) or the literal "Failure log"', SORT_SPOTS_RIGHT));
+      }
+    });
+  }
+
+  if (!Array.isArray(item.rows) || !item.rows.length) {
+    problems.push(rule(at, "rows", "must be a non-empty array of rows", { rows: [SORT_ROW_RIGHT] }));
+  }
+  const seen = new Set();
+  (Array.isArray(item.rows) ? item.rows : []).forEach((row, i) => {
+    const where = `rows[${i}]`;
+    if (!isPlainObject(row)) {
+      problems.push(rule(at, where, "must be an object", SORT_RIGHT));
+      return;
+    }
+    const name = typeof row.id === "string" && row.id.trim() ? `row "${row.id}"` : where;
+    if (typeof row.id !== "string" || !row.id.trim()) problems.push(rule(at, where, 'needs a string "id"', SORT_RIGHT));
+    else if (seen.has(row.id)) problems.push(rule(at, name, "is used twice. Each row is one note", SORT_RIGHT));
+    else seen.add(row.id);
+
+    if (typeof row.group !== "string" || !groupIds.has(row.group)) {
+      problems.push(rule(at, `${name} group`, `must name a listed group (${[...groupIds].join(", ") || "none is listed"})`, SORT_RIGHT));
+    }
+    if (typeof row.text !== "string" || !row.text.trim()) problems.push(rule(at, `${name} text`, "must be a non-empty string (what the person reads)", SORT_RIGHT));
+    for (const key of ["agent", "file", "evidence"]) {
+      if (typeof row[key] !== "string") problems.push(rule(at, `${name} ${key}`, "must be a string", SORT_RIGHT));
+    }
+
+    const choices = row.choices;
+    const choicesOk = Array.isArray(choices) && choices.length > 0 && choices.every((c) => SORT_CHOICES.includes(c));
+    if (!choicesOk) {
+      problems.push(rule(at, `${name} choices`, `must be a non-empty array of ${SORT_CHOICES.join(", ")}`, SORT_RIGHT));
+    }
+    if (!Array.isArray(choices) || !choices.includes(row.suggested)) {
+      problems.push(rule(at, `${name} suggested`, `must be one of that row's choices (${Array.isArray(choices) ? choices.join(", ") : "none given"})`, SORT_RIGHT));
+    }
+
+    if (row.spot != null && !(spots || []).includes(row.spot)) {
+      problems.push(rule(at, `${name} spot`, "must be one of the card's spots", SORT_RIGHT));
+    }
+    if (row.suggested === "repo" && row.spot == null) {
+      problems.push(rule(at, `${name} spot`, 'is needed when the suggestion is "repo": name the spot the note moves to', SORT_RIGHT));
+    }
+
+    if (row.secret != null) {
+      const s = row.secret;
+      if (!isPlainObject(s) || typeof s.kind !== "string" || !s.kind.trim() || typeof s.part !== "string") {
+        problems.push(rule(at, `${name} secret`, "must be { kind, part }, two strings", { secret: { kind: "aws-access-key", part: "AKIA" } }));
+      } else if ([...s.part].length > 5) {
+        problems.push(rule(at, `${name} secret part`, "must be the masked cut of at most five characters, never the whole value", { secret: { kind: "aws-access-key", part: "AKIA" } }));
+      }
+      if (Array.isArray(choices) && choices.includes("repo")) {
+        problems.push(rule(at, `${name} choices`, 'a secret row cannot offer "repo": it offers reword, personal, leave or delete', { choices: ["reword", "personal", "leave", "delete"] }));
+      }
+    }
+    if (row.flag != null) {
+      const f = row.flag;
+      const ok =
+        isPlainObject(f) &&
+        Object.keys(f).every((k) => k === "kind" || k === "reason") &&
+        typeof f.kind === "string" && f.kind.trim() !== "" &&
+        typeof f.reason === "string" && f.reason.trim() !== "";
+      if (!ok) problems.push(rule(at, `${name} flag`, 'must be { kind, reason }, two non-empty strings', { flag: { kind: "private", reason: "Names a person." } }));
+    }
+    if (row.noCloseFit != null && typeof row.noCloseFit !== "boolean") {
+      problems.push(rule(at, `${name} noCloseFit`, "must be true or false, or left out", { noCloseFit: true }));
+    }
+    for (const key of ["proposal", "reason", "more"]) {
+      if (row[key] != null && typeof row[key] !== "string") problems.push(rule(at, `${name} ${key}`, "must be a string, or left out", { [key]: "Why it matters." }));
+    }
+  });
+  return problems;
+}
+
 // grilling.md keeps an explicit do-not-say list: this bookkeeping vocabulary is
 // internal and must never reach the human. In the terminal that is a prompt rule
 // the model can drift from. Routing through a server makes it mechanical.
@@ -1142,6 +1297,12 @@ const VERDICTS_RIGHT = {
     { id: "changes", label: "Request changes" },
   ],
 };
+const VERDICT_RECOMMENDED_RIGHT = {
+  verdicts: [
+    { id: "approve", label: "Approve", recommended: true },
+    { id: "changes", label: "Request changes" },
+  ],
+};
 const TITLE_RIGHT = { title: "Export format" };
 const FINISH_RIGHT = { finish: { headline: "Paused: waiting on you", command: "/plan2code-1-plan" } };
 const HELPER_RIGHT = { helpers: [{ id: "h1", title: "Read the plan", ask: "Summarize the plan", state: "running" }] };
@@ -1195,6 +1356,12 @@ export function validate(state) {
     if ((item.kind === "choice" || item.kind === "multi") && !Array.isArray(item.options)) {
       problems.push(rule(at, "options", `is a ${item.kind} and needs "options"`, OPTIONS_RIGHT));
     }
+    for (const o of Array.isArray(item.options) ? item.options : []) {
+      if (!isPlainObject(o) || o.preview === undefined || o.preview === null) continue;
+      if (item.kind !== "choice" || (o.preview !== "current" && !isDraftName(o.preview))) {
+        problems.push(rule(at, "options", `option "${o.k}" has a "preview" that is not "current" or a theme draft's file name (draft-<name>.json) on a choice card`, { text: "Draft 1", preview: "draft-1.json" }));
+      }
+    }
     if ((item.kind === "choice" || item.kind === "multi") && Array.isArray(item.options)) {
       item.options.forEach((o, i) => {
         if (!isPlainObject(o) || typeof o.k !== "string" || !o.k.trim()) {
@@ -1236,6 +1403,13 @@ export function validate(state) {
           } else if (typeof v.label !== "string" || !v.label.trim()) {
             problems.push(rule(at, "verdicts", `verdict "${v.id}" needs a "label" (the button text). Verdicts use "label", not "text"`, VERDICTS_RIGHT));
           }
+          if (v && v.recommended != null && v.recommended !== true) {
+            problems.push(rule(at, "verdicts", `verdict "${v.id}" has recommended ${JSON.stringify(v.recommended)}; its only value is true`, VERDICT_RECOMMENDED_RIGHT));
+          }
+        }
+        const recommended = item.verdicts.filter((v) => v && v.recommended);
+        if (recommended.length > 1) {
+          problems.push(rule(at, "verdicts", `${recommended.length} verdicts are marked recommended; at most one`, VERDICT_RECOMMENDED_RIGHT));
         }
       }
     }
@@ -1272,6 +1446,7 @@ export function validate(state) {
       problems.push(rule(at, "options", `${recs.length} options are marked recommended; at most one`, [{ text: "A", recommended: true }, { text: "B" }]));
     }
     if (item.kind === "lessons") problems.push(...lessonsProblems(item, at));
+    if (item.kind === "sort") problems.push(...sortProblems(item, at));
     // Which cards the Implementation Loop answers itself; the page draws them.
     if (item.handledBy != null) {
       if (item.handledBy !== "loop") problems.push(rule(at, "handledBy", 'can only be "loop"', { handledBy: "loop" }));
@@ -1287,6 +1462,8 @@ export function validate(state) {
   if (state.roundOutcome !== undefined) problems.push(...roundOutcomeProblems(state.roundOutcome, state));
   // The dashboard agent's answer to Suggest for me on the loop setup screen.
   if (state.loopSuggest !== undefined) problems.push(...loopSuggestProblems(state.loopSuggest));
+  // The git agent's suggested commit, which seeds the board's Save step.
+  if (state.board?.suggest !== undefined && state.board.suggest !== null) problems.push(...suggestProblems(state.board.suggest, state.workflow));
   // The Visual overview's state, answering the page's `__overview` send.
   if (state.overview !== undefined) problems.push(...overviewProblems(state.overview));
   // The `theme` console command's reset signal (state.theme = { reset }).
@@ -1390,6 +1567,16 @@ export function validate(state) {
       } else if (fin.changelog === true && !/^\s*paused\b/i.test(String(fin.headline || "")) && !["quick-task", "finalize"].includes(state.workflow)) {
         problems.push(rule("", "finish.changelog", "is only for a finished quick-task or finalize", { finish: { changelog: null } }));
       }
+      // The folder of the next slice, which the page starts Plan on. Shape only:
+      // validate() reads no files.
+      if (fin.nextSlice != null) {
+        const right = { finish: { nextSlice: "specs/canvas-slice-2" } };
+        if (!isDeletableSpecDir(fin.nextSlice) || /[<>]/.test(fin.nextSlice)) {
+          problems.push(rule("", "finish.nextSlice", "must be one folder directly under specs/, with no placeholder (or left out: no next slice)", right));
+        } else if (state.workflow !== "finalize" || /^\s*paused\b/i.test(String(fin.headline || ""))) {
+          problems.push(rule("", "finish.nextSlice", "is only for a finished finalize, never a pause", { finish: { nextSlice: null } }));
+        }
+      }
       // The review offer on a finished build: true, or an object carrying the
       // button's heading. The heading is read by the person, so it faces the
       // same vocabulary check as a title.
@@ -1479,6 +1666,12 @@ export function validate(state) {
       delete item.rows;
       if (isPlainObject(item.firstAsk)) item.firstAsk = { ...item.firstAsk, lesson: undefined };
     }
+    // A sort card's rows quote notes and rules written elsewhere, so their text,
+    // more, proposal and evidence are not scanned, as a lessons card's rows are
+    // not. The row's group, agent, file and reason are still scanned.
+    if (item.kind === "sort" && Array.isArray(item.rows)) {
+      item.rows = item.rows.map((r) => (isPlainObject(r) ? { ...r, text: undefined, more: undefined, proposal: undefined, evidence: undefined } : r));
+    }
     scan(item, `item "${item.id}"`);
   }
   // A doc block read from a file (`file`) is the file's own words, already on
@@ -1540,6 +1733,7 @@ const relativePath = (f) =>
   typeof f === "string" && f.length > 0 && !/[\r\n]/.test(f) && !path.isAbsolute(f) && !/^[A-Za-z]:/.test(f) && !f.replaceAll("\\", "/").split("/").includes("..");
 const isNonNegInt = (n) => Number.isInteger(n) && n >= 0;
 const isPosInt = (n) => Number.isInteger(n) && n > 0;
+const CHECK_RESULTS = ["green", "red", "canceled", "stopped"];
 // One line of 1..max characters.
 const oneLine = (s, max) => typeof s === "string" && s.length >= 1 && s.length <= max && !/[\r\n]/.test(s);
 
@@ -1555,6 +1749,15 @@ export function loopExpectProblems(e) {
     p.push(`loopExpect.fix must be "smart" or an array of ${LOOP_LEVELS.join(", ")}`);
   }
   if (typeof e.guess !== "boolean") p.push("loopExpect.guess must be true or false");
+  // Stamped only when Push and wait for checks is on; `loopTasks` are the ids
+  // of the phase's tasks that carry a `Loop:` line.
+  if (e.pushChecks !== undefined && typeof e.pushChecks !== "boolean") p.push("loopExpect.pushChecks must be true or false when present");
+  if (e.loopTasks !== undefined) {
+    if (!Array.isArray(e.loopTasks) || !e.loopTasks.every((t) => typeof t === "string" && TASK_ID.test(t))) {
+      p.push('loopExpect.loopTasks must be an array of task ids like "2.4"');
+    }
+    if (e.pushChecks !== true) p.push("loopExpect.loopTasks is only accepted with pushChecks true");
+  }
   return p;
 }
 
@@ -1651,6 +1854,15 @@ export function loopOutcomeProblems(o, expect) {
       const list = o.tasks[key];
       if (!Array.isArray(list) || !list.every((t) => typeof t === "string" && TASK_ID.test(t))) {
         bad(`tasks.${key}`, 'must be an array of task ids like "2.4"');
+      }
+    }
+    // The tasks left open for the app to do after the commit.
+    const forLoop = o.tasks.forLoop;
+    if (forLoop !== undefined) {
+      if (!Array.isArray(forLoop) || !forLoop.every((t) => typeof t === "string" && TASK_ID.test(t))) {
+        bad("tasks.forLoop", 'must be an array of task ids like "2.4"');
+      } else if (expect?.pushChecks !== true || !forLoop.every((t) => Array.isArray(expect.loopTasks) && expect.loopTasks.includes(t))) {
+        bad("tasks.forLoop", "needs Push and wait for checks on and a `Loop:` line under each task listed");
       }
     }
   }
@@ -1750,6 +1962,40 @@ export function loopSuggestProblems(v) {
 }
 
 /**
+ * Problems with a `board.suggest`: the commit the git agent suggests, which
+ * seeds the Save step. `{ subject, files, branch?, part?, of? }`, the paths as
+ * state.git lists them (repository-relative, forward slashes).
+ */
+const SUGGEST_KEYS = ["subject", "files", "branch", "part", "of"];
+export function suggestProblems(suggest, workflow) {
+  const p = [];
+  const right = ' Like this: {"board":{"suggest":{"subject":"Say why the picker failed","files":["src/picker.mjs"],"branch":"fix/picker","part":1,"of":2}}}';
+  const bad = (field, rule) => p.push(`board.suggest${field} ${rule}.${right}`);
+  if (workflow !== "git") return [`board.suggest is only accepted on the git workflow.${right}`];
+  if (!isPlainObject(suggest)) return [`board.suggest must be an object.${right}`];
+  const extra = Object.keys(suggest).filter((k) => !SUGGEST_KEYS.includes(k));
+  if (extra.length) bad("", `only takes ${SUGGEST_KEYS.join(", ")} (not ${extra.join(", ")})`);
+
+  const { subject, files, branch, part, of } = suggest;
+  if (typeof subject !== "string" || !subject.trim()) bad(".subject", "must be the commit message, one line");
+  else if (subjectProblem(subject)) bad(".subject", `is refused: ${subjectProblem(subject).replace(/\.$/, "")}`);
+  if (!Array.isArray(files) || !files.length) bad(".files", "must be a non-empty array of paths");
+  else {
+    files.forEach((f, i) => {
+      const fine = typeof f === "string" && f.trim() && !/^(\/|[A-Za-z]:)|[\\\r\n]/.test(f) && !f.split("/").includes("..");
+      if (!fine) bad(`.files[${i}]`, 'must be a path inside the repository, with forward slashes and no ".."');
+    });
+  }
+  if (branch !== undefined && (typeof branch !== "string" || !branch.trim() || /[\r\n]/.test(branch))) bad(".branch", "must be a branch name on one line");
+  if (part !== undefined || of !== undefined) {
+    if (!isPosInt(part)) bad(".part", 'must be a positive whole number, and goes with "of"');
+    if (!isPosInt(of)) bad(".of", 'must be a positive whole number, and goes with "part"');
+    else if (isPosInt(part) && part > of) bad(".part", 'cannot be above "of"');
+  }
+  return p;
+}
+
+/**
  * Problems with an `overview`: the Visual overview's state, answering the
  * page's `__overview` send (console-overview.md). `drawing` at once, then
  * `done` with the saved `file`, `where` (spec or machine), `drawn` (an ISO
@@ -1757,7 +2003,7 @@ export function loopSuggestProblems(v) {
  * `null` deletes it, through applyPatch()'s default case.
  */
 export const OVERVIEW_STATES = ["drawing", "done", "failed"];
-export const OVERVIEW_PICTURES = ["map", "plan", "xray-explain", "xray-spots", "diagnose"];
+export const OVERVIEW_PICTURES = ["map", "plan", "build", "xray-explain", "xray-spots", "diagnose"];
 const OVERVIEW_KEYS = {
   drawing: ["state", "picture"],
   done: ["state", "picture", "file", "where", "drawn", "gaps"],
@@ -1778,12 +2024,12 @@ export function overviewProblems(v) {
     bad("state", 'must be "drawing", "done" or "failed"');
     return p;
   }
-  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "xray-explain", "xray-spots" or "diagnose"');
+  if (!OVERVIEW_PICTURES.includes(v.picture)) bad("picture", 'must be "map", "plan", "build", "xray-explain", "xray-spots" or "diagnose"');
   for (const k of Object.keys(v)) {
     if (!OVERVIEW_KEYS[v.state].includes(k)) bad(k, `is not a field of a ${v.state} overview; leave it out`);
   }
   if (v.state === "done") {
-    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, diagnosis.html or xray-<name>.html");
+    if (typeof v.file !== "string" || !OVERVIEW_NAME_RE.test(v.file)) bad("file", "must be the saved file's bare name: map.html, plan.html, build.html, diagnosis.html or xray-<name>.html");
     if (v.where !== "spec" && v.where !== "machine") bad("where", `must be "spec" (the spec's overviews/ folder) or "machine" (this project's folder on this machine)`);
     if (typeof v.drawn !== "string" || !ISO_TIME_RE.test(v.drawn) || !Number.isFinite(Date.parse(v.drawn))) bad("drawn", "must be an ISO time, the moment the picture was saved");
     if (!Number.isInteger(v.gaps) || v.gaps < 0) bad("gaps", "must be an integer of 0 or more, the check's count");
@@ -2005,6 +2251,15 @@ export function loopEndProblems(e, state) {
       for (const key of ["fixed", "skipped", "left", "assumed", "decisions"]) {
         if (ph[key] !== undefined && !isNonNegInt(ph[key])) bad(`phases[${i}].${key}`, "must be a non-negative integer when present");
       }
+      if (ph.checks !== undefined) {
+        const c = ph.checks;
+        if (!isPlainObject(c) || Object.keys(c).some((k) => k !== "result" && k !== "url")) bad(`phases[${i}].checks`, "must be an object { result, url }");
+        else {
+          if (!CHECK_RESULTS.includes(c.result)) bad(`phases[${i}].checks.result`, `must be one of ${CHECK_RESULTS.join(", ")}`);
+          if (!(oneLine(c.url, 500) && /^https:\/\/[^\s/]\S*$/.test(c.url))) bad(`phases[${i}].checks.url`, "must be an https:// address of at most 500 characters");
+        }
+      }
+      if (ph.localCommit !== undefined && !(typeof ph.localCommit === "string" && /^[0-9a-f]{4,40}$/i.test(ph.localCommit))) bad(`phases[${i}].localCommit`, "must be a short hex hash");
     });
   }
   if (!Array.isArray(e.uncommitted) || !e.uncommitted.every(relativePath)) {

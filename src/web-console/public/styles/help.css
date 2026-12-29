@@ -14,6 +14,45 @@
 .modal.help .modal-actions { flex: none; margin-top: calc(16px * var(--density)); align-items: center; }
 .help-version { margin-right: auto; font-size: var(--fs-sm); color: var(--ink-3); }
 .help-version a { color: inherit; }
+/* The Highwater card beside Close: the icon keeps Highwater's own colors, the rest follows the theme. */
+.help-highwater {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--density));
+  min-width: 0;
+  padding: calc(4px * var(--density)) calc(14px * var(--density)) calc(4px * var(--density)) calc(5px * var(--density));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ink-3) 10%, var(--panel));
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  text-decoration: none;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.help-highwater svg { flex: none; width: 34px; height: 34px; }
+.help-highwater strong { display: block; font-size: var(--fs-md); font-weight: 600; color: var(--ink); }
+.help-highwater-line { display: block; color: var(--ink-2); }
+.help-highwater:hover { background: var(--accent-soft); }
+.help-highwater:hover strong { color: var(--accent); }
+.help-highwater:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
+/* Narrow: the card takes the line above the version and Close. */
+@media (max-width: 720px) {
+  .modal.help .modal-actions { flex-wrap: wrap; }
+  .help-highwater { order: -1; flex: 1 0 100%; }
+  .modal.help #help-done { margin-left: auto; }
+}
+/* Narrow and short (a laptop zoomed to 200%): one row, name only, or the help text has no room left. */
+@media (max-width: 720px) and (max-height: 520px) {
+  .modal.help .modal-actions { flex-wrap: nowrap; }
+  .help-highwater { order: 0; flex: none; }
+  .help-highwater-line { display: none; }
+  .modal.help #help-done { margin-left: 0; }
+}
+/* Too narrow for one row as well: the version and the help text come first. */
+@media (max-width: 479px) and (max-height: 520px) {
+  .help-highwater { display: none; }
+  .modal.help #help-done { margin-left: auto; }
+}
 
 .help-layout {
   display: grid;
@@ -176,7 +215,8 @@
 }
 
 @media (max-width: 720px) {
-  .help-layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; gap: calc(12px * var(--density)); }
+  /* minmax(0, ...): a plain 1fr grows to the whole row of topics. */
+  .help-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: calc(12px * var(--density)); }
   .help-tabs { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0 0 calc(4px * var(--density)); }
   .help-tab-group { display: none; }
   .help-tab {
@@ -187,6 +227,8 @@
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   }
   .help-tab[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--accent); }
+  /* A table wider than the panel (large text) scrolls, so none is cut off. */
+  .help-panels { overflow-x: auto; }
 }
 
 .about-live {

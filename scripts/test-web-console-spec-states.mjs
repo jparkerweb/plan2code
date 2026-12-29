@@ -84,6 +84,7 @@ const LABELS = {
   fixed: "Bug fixed",
   upgrade: "Upgrade ready",
   upgraded: "Upgrade done",
+  "next-slice": "Next slice ready",
   exploring: "Exploring",
   mapped: "Ready to plan",
   planned: "Ready to document",
@@ -97,6 +98,7 @@ const NEXT = {
   fixed: null,
   upgrade: "plan2code-quick-task",
   upgraded: null,
+  "next-slice": "plan2code-1-plan",
   exploring: "plan2code-0-pathfinder",
   mapped: "plan2code-1-plan",
   planned: "plan2code-2-document",
@@ -132,6 +134,7 @@ const CARDS = {
     upgrade: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
     fixed: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
     upgraded: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
+    "next-slice": { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
     exploring: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
     mapped: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
     planned: { on: false, reason: "AGENTS.md is already written. Refresh it instead." },
@@ -146,6 +149,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -160,6 +164,7 @@ const CARDS = {
     upgrade: { on: false, reason: "An upgrade brief. Apply it in a quick task, or plan it." },
     fixed: { on: false, reason: "This bug is fixed. Delete it with the Delete button on its chip, or move it to specs--completed/." },
     upgraded: { on: false, reason: "This upgrade is done. Delete it with the Delete button on its chip, or move it to specs--completed/." },
+    "next-slice": { on: true, next: false },
     exploring: { on: true, next: true },
     mapped: { on: false, reason: "This spec is already past the questions" },
     planned: { on: false, reason: "This spec is already past the questions" },
@@ -174,6 +179,7 @@ const CARDS = {
     upgrade: { on: true, next: false },
     fixed: { on: false, reason: "This bug is fixed. Delete it with the Delete button on its chip, or move it to specs--completed/." },
     upgraded: { on: false, reason: "This upgrade is done. Delete it with the Delete button on its chip, or move it to specs--completed/." },
+    "next-slice": { on: true, next: true },
     exploring: { on: false, reason: "Pathfinder is not finished with this spec yet" },
     mapped: { on: true, next: true },
     planned: { on: true, next: false },
@@ -188,6 +194,7 @@ const CARDS = {
     upgrade: { on: false, reason: "Needs a spec that is already written up" },
     fixed: { on: false, reason: "Needs a spec that is already written up" },
     upgraded: { on: false, reason: "Needs a spec that is already written up" },
+    "next-slice": { on: false, reason: "Plan this slice first" },
     exploring: { on: false, reason: "Needs a spec that is already written up" },
     mapped: { on: false, reason: "Needs a spec that is already written up" },
     planned: { on: false, reason: "Needs a spec that is already written up" },
@@ -202,6 +209,7 @@ const CARDS = {
     upgrade: { on: false, reason: "Needs a drafted plan first" },
     fixed: { on: false, reason: "Needs a drafted plan first" },
     upgraded: { on: false, reason: "Needs a drafted plan first" },
+    "next-slice": { on: false, reason: "Plan this slice first" },
     exploring: { on: false, reason: "Needs a drafted plan first" },
     mapped: { on: false, reason: "Needs a drafted plan first" },
     planned: { on: true, next: true },
@@ -216,6 +224,7 @@ const CARDS = {
     upgrade: { on: false, reason: "Needs the phase checklists written up first" },
     fixed: { on: false, reason: "Needs the phase checklists written up first" },
     upgraded: { on: false, reason: "Needs the phase checklists written up first" },
+    "next-slice": { on: false, reason: "Plan this slice first" },
     exploring: { on: false, reason: "Needs the phase checklists written up first" },
     mapped: { on: false, reason: "Needs the phase checklists written up first" },
     planned: { on: false, reason: "Needs the phase checklists written up first" },
@@ -230,6 +239,7 @@ const CARDS = {
     upgrade: { on: false, reason: "Needs the phase checklists written up first" },
     fixed: { on: false, reason: "Needs the phase checklists written up first" },
     upgraded: { on: false, reason: "Needs the phase checklists written up first" },
+    "next-slice": { on: false, reason: "Plan this slice first" },
     exploring: { on: false, reason: "Needs the phase checklists written up first" },
     mapped: { on: false, reason: "Needs the phase checklists written up first" },
     planned: { on: false, reason: "Needs the phase checklists written up first" },
@@ -244,6 +254,7 @@ const CARDS = {
     upgrade: { on: false, reason: "Needs a spec that is fully built" },
     fixed: { on: false, reason: "Needs a spec that is fully built" },
     upgraded: { on: false, reason: "Needs a spec that is fully built" },
+    "next-slice": { on: false, reason: "Plan this slice first" },
     exploring: { on: false, reason: "Needs a spec that is fully built" },
     mapped: { on: false, reason: "Needs a spec that is fully built" },
     planned: { on: false, reason: "Needs a spec that is fully built" },
@@ -258,6 +269,7 @@ const CARDS = {
     upgrade: { on: true, next: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -272,6 +284,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -286,6 +299,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -300,6 +314,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -314,6 +329,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -328,6 +344,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -342,6 +359,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -356,6 +374,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -370,6 +389,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -384,6 +404,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -398,6 +419,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -412,6 +434,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -426,6 +449,7 @@ const CARDS = {
     upgrade: { on: true },
     fixed: { on: true },
     upgraded: { on: true },
+    "next-slice": { on: true },
     exploring: { on: true },
     mapped: { on: true },
     planned: { on: true },
@@ -503,6 +527,7 @@ const FIXTURES = {
   fixed: { "DIAGNOSIS-20261017.md": "# Diagnosis\n\n**Status:** Fixed\n" },
   upgrade: { "UPGRADE-20261113.md": "# Upgrade vite 7.1.2 to 8.0.1\n\n**Status:** Ready\n**Ecosystem:** npm\n" },
   upgraded: { "UPGRADE-20261113.md": "# Upgrade vite 7.1.2 to 8.0.1\n\n**Status:** Done\n**Ecosystem:** npm\n" },
+  "next-slice": { "NEXT-SLICE-20261227.md": "# Next slice of canvas\n\n**Status:** Ready\n\n## What is left\n\n### Keeping\n" },
   exploring: { "pathfinder/map.md": "# Map\n\nStatus: Working\n" },
   mapped: { "PLAN-DRAFT-20261017.md": "# Plan draft\n\n**Status:** Phase 3 Complete - Resume at Phase 4\n" },
   planned: { "PLAN-DRAFT-20261017.md": "# Plan draft\n\n**Status:** Draft\n" },
@@ -604,6 +629,35 @@ test("the scan: a PR-READINESS report changes no spec's state, and alone it stay
   const withReport = Object.fromEntries(Object.entries(FIXTURES).map(([name, files]) => [name, { ...files, ...REPORT }]));
   assert.deepEqual(scanOf(withReport), scanOf(FIXTURES));
   assert.equal(scanOf({ only: REPORT }).only[0], "unrecognized");
+});
+
+test("the scan: a reviews/ folder of round records changes no spec's state or detail, and alone it stays files on disk", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-spec-reviews-"));
+  const ROUNDS = {
+    "reviews/rounds.md": "Round 1 · 2026-12-24 · Review: 2 found (0 Critical, 1 Warning, 1 Suggestion), 1 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n",
+    "reviews/round-01.md": "Round 1 · 2026-12-24 · Review: 2 found (0 Critical, 1 Warning, 1 Suggestion), 1 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n\n## Findings\n",
+  };
+  const put = (name, files) => {
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(root, "specs", name, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+  };
+  const states = ["mapped", "planned", "documented", "building", "built"];
+  const scanOf = () => Object.fromEntries(scanProject(root).specs.map((sp) => [sp.name, [sp.state, sp.detail]]));
+  try {
+    for (const name of states) put(name, FIXTURES[name]);
+    const before = scanOf();
+    assert.deepEqual(Object.keys(before).sort(), [...states].sort());
+    for (const name of states) assert.equal(before[name][0], name, `the ${name} fixture scans as ${name}`);
+    for (const name of states) put(name, ROUNDS);
+    assert.deepEqual(scanOf(), before, "the round records move no state or detail");
+    put("only-reviews", ROUNDS);
+    assert.deepEqual(scanOf()["only-reviews"], ["unrecognized", "no pipeline files yet"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("the scan: saved prototypes are counted in every spec's detail, and alone they stay files on disk", () => {

@@ -185,3 +185,41 @@ Do each of Claude Code, Devin and Codex for a few minutes:
 
 - [ ] `/plan2code` typed inside an agent with the app closed opens the dashboard exactly as before
 - [ ] `npm test` still passes with the app installed on this machine
+
+## XSI (each system)
+
+XSI is the optional second program (`plan2code-xsi`, guide in `docs/xsi.md`). Its release files are
+built apart from the app's, so check them too. Test from the pre-release, on Windows, macOS and
+Linux, and write what each system showed into `docs/xsi.md`.
+
+- [ ] The pre-release has one `plan2code-xsi-<version>-<os>-<arch>` file per system (Windows x64,
+      macOS arm64 and x64, Linux x64) and a `plan2code-xsi-<version>-SHA256SUMS.txt`
+
+### First start
+
+- [ ] The installer asks whether to add XSI, says what it does, and No is the default; a no is not
+      asked again
+- [ ] The first start of the unsigned app: note what the system shows and how to let it through
+- [ ] The tray or menu bar icon appears, and its menu works
+- [ ] Closing the window leaves XSI running; opening XSI again shows the same window
+- [ ] Starting a second copy shows the first one's window and starts no second program
+- [ ] Start at sign-in: switch it on, sign out and in, and XSI is running; note what the system shows
+- [ ] One notification arrives
+- [ ] Linux only: on GNOME without the tray extension there is no icon, and opening XSI again still
+      shows the window
+
+### Sleep and waking
+
+- [ ] A turn missed while the computer slept starts once, 10 minutes after waking
+- [ ] A run cut off by sleep carries on from its last finished step
+
+### Updating and removing
+
+- [ ] `plan2code update` during an XSI run: "after" waits for the run, then updates; "now" cuts the
+      run off and it carries on later
+- [ ] An update after a run and one with XSI not running both work
+- [ ] The sign-in entry still starts XSI after an update
+- [ ] Removing XSI alone leaves Plan2Code and the `XSI` branches; removing everything also leaves the
+      branches
+- [ ] `plan2code update` and an ordinary loop behave the same with XSI installed as without it
+

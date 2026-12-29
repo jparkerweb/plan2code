@@ -17,6 +17,13 @@ node install.js
 # Regenerate skills/ from src/ (non-interactive)
 npm run build:skills
 
+# Build the desktop app or XSI from this checkout (tauri build --no-bundle, as the
+# release does) and place it where the installer would: ~/.plan2code/app/ or
+# ~/.plan2code/xsi/bin/ (scripts/build-local.mjs). A running copy is renamed aside
+# and keeps its old code until it is restarted.
+npm run build:app
+npm run build:xsi
+
 # Try the Activities games from src/: opens the console in the browser, served
 # fresh from disk, so a saved game file shows on the next page reload
 npm run play
@@ -113,14 +120,17 @@ The same areas as one-command rows live in the [Test map](./AGENTS-test-map.md),
 | A URL the page uses, or a link the server builds for it | `node --test scripts/test-web-console-relative-urls.mjs` and `npm run test:page -- scripts/test-web-console-page-frame.mjs` |
 | The launcher (`src/launcher/`) | `node --test scripts/test-launcher.mjs` |
 | A skill's script | `npm run build:skills`, then `node --test scripts/test-script-<skill>.mjs` (and `test-skill-scripts.mjs` for the shared plumbing) |
+| Spec script and next slices (`src/skill-scripts/specs.mjs`, `src/web-console/spec-files.mjs`, `src/web-console/scan.mjs`, `scripts/fixtures/next-slice/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-next-slice.mjs scripts/test-skill-scripts.mjs scripts/test-script-finalize.mjs scripts/test-web-console-spec-states.mjs scripts/test-web-console-logic.mjs` |
 | Dead Code (`src/plan2code-dead-code-scripts/`, `scripts/fixtures/dead-code/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-dead-code.mjs` |
 | Update Dependencies (`src/plan2code-deps-scripts/`, `scripts/fixtures/deps/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-deps.mjs` |
 | UI Prototype (`src/skill-scripts/ui-prototype*.mjs`, `src/plan2code-ui-prototype-references/`, `scripts/fixtures/ui-prototype/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-ui-prototype.mjs scripts/test-ui-prototype-page.mjs` |
-| Visual overview script (`src/skill-scripts/overview*.mjs`, `src/skill-scripts/map-read.mjs`, `scripts/fixtures/overview/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-overview.mjs scripts/test-overview-page.mjs` (add `scripts/test-script-pathfinder.mjs` when `map-read.mjs` changed, since `pathfinder.mjs` imports it) |
-| Visual overview on the console (`open-link.mjs`, `console-overview.md`, the `/overviews` and `/open-overview` routes, `public/overviews.js`, `public/screens/overview.js`) | `node scripts/node-test.mjs scripts/test-web-console-overviews.mjs scripts/test-web-console-prototypes.mjs`, then `npm run test:page -- scripts/test-web-console-page-overview.mjs` |
+| Visual overview script (`src/skill-scripts/overview*.mjs`, `src/skill-scripts/map-read.mjs`, `scripts/fixtures/overview/`) | `npm run build:skills`, then `node scripts/node-test.mjs scripts/test-script-overview.mjs scripts/test-overview-diagram.mjs scripts/test-overview-page.mjs` (add `scripts/test-script-pathfinder.mjs` when `map-read.mjs` changed, since `pathfinder.mjs` imports it) |
+| Visual overview on the console (`open-link.mjs`, `console-overview.md`, the overview checks in `patches.mjs` and `sessions.mjs`, the `/overviews` and `/open-overview` routes, `public/overviews.js`, `public/screens/overview.js`) | `node scripts/node-test.mjs scripts/test-web-console-overviews.mjs scripts/test-web-console-prototypes.mjs`, then `npm run test:page -- scripts/test-web-console-page-overview.mjs` |
 | A workflow prompt (`src/plan2code-*.md`) | `node scripts/validate-char-count.js` and `node scripts/check-skill-table.mjs` |
 | A new skill or console workflow | First update the hand-written tables that list every workflow: the `SUBAGENT_WORKFLOWS` count and the meter's `WEIGHTS`, `LAUNCH_LABELS` and `RUN_LABELS` in `test-web-console-logic.mjs`, `notesFor` in `test-web-console-speed.mjs`, the event list in `src/web-console/console-meter.md` (checked by `test-web-console-chat-stress.mjs`) plus a `BUDGETS.notes` entry in `test-console-wire-budgets.mjs`, a card row in `CARDS` in `test-web-console-spec-states.mjs`, and the skill counts in `scripts/check-console-openings.mjs` (and its test) and in the interface test of `test-web-console-server.mjs`. Then run those four suites plus `test-web-console-skills.mjs` and `test-web-console-spec-states.mjs`; the PR Prep and Test build missed all five tables and only the full suite caught them |
 | Docs or comments only | `node --test scripts/test-us-english.mjs scripts/test-line-endings.mjs` |
+
+**Load flakes are accepted.** When a full `npm test` run fails a few page or launcher tests and those files pass when rerun on their own, report them as load flakes and move on rather than debugging them. Still investigate a suite that fails on its own, or a page test that fails only on CI (usually a race with a redraw; see the Failure log).
 
 **Games are never part of the full run.** The Activities games are an add-on, so `npm test` leaves out every game test file (`test-web-console-activities*.mjs` and `test-web-console-page-activities.mjs`, about a third of all tests and most of them browser page tests); they live in `npm run test:games`, run by hand when a game changes. `test-skill-scripts.mjs` checks that every `scripts/test-*.mjs` is named once across the two scripts and that no game test is in `npm test`, so a new game test file goes in `test:games` and a new other test file in `test`.
 

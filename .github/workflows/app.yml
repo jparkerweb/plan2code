@@ -155,6 +155,9 @@ jobs:
         run: cargo build --workspace
       - name: Build the app (tauri build --no-bundle)
         run: npm run tauri -- build --no-bundle
+      - name: Build XSI alone (tauri build --no-bundle)
+        working-directory: plan2code-app/xsi
+        run: npx --no-install tauri build --no-bundle
       - name: Smoke-test the built app against the fake agent
         shell: bash
         # Points the real app at tests/agent_manager.rs's fake-agent fixture (already built

@@ -10,6 +10,7 @@ The long-form guides that sit beside the [README](../README.md). The README is t
 - [launcher.md](launcher.md): the `plan2code` command, its flags, and using an agent other than Claude Code, Devin or Codex.
 - [activities.md](activities.md): the small games behind the die in the console's top bar.
 - [status-line.md](status-line.md): the optional three-line Claude Code status bar.
+- [docs/xsi.md](../docs/xsi.md): XSI (experimental), unattended runs on your projects on a schedule, and how to judge them.
 
 Also: [QUICK-REFERENCE.md](../QUICK-REFERENCE.md) (the one-page card) and [docs/desktop-app.md](../docs/desktop-app.md) (the desktop app and the Implementation Loop).
 

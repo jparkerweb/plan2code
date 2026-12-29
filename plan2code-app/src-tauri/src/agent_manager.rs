@@ -442,6 +442,15 @@ impl AgentManager {
         lock(&self.shared.inner).state == AgentState::Running
     }
 
+    /// The running agent's process id (its process group's on macOS and
+    /// Linux), or `None` when none runs or on Windows.
+    pub fn process_id(&self) -> Option<u32> {
+        lock(&self.shared.inner)
+            .running
+            .as_ref()
+            .and_then(|r| r.host.process_id())
+    }
+
     pub fn input(&self, bytes: &[u8]) -> Result<(), String> {
         let host = lock(&self.shared.inner)
             .running

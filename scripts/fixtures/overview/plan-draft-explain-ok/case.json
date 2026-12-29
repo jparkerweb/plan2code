@@ -1,0 +1,38 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/explainer",
+    "--source",
+    "specs/explainer/PLAN-DRAFT-20261224.md"
+  ],
+  "spec": "specs/explainer",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "tags": {
+      "diagram": 3,
+      "node": 12,
+      "para": 3,
+      "term": 1,
+      "gap-banner": 0,
+      "stamp": 1
+    },
+    "contains": [
+      "ov-diagram-flow",
+      "ov-diagram-layers",
+      "ov-diagram-timeline",
+      "<label for=\"ov-tab-glossary\">Glossary</label>",
+      "Check:</b> passed"
+    ],
+    "absent": [
+      "<script"
+    ]
+  }
+}

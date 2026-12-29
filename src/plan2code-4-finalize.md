@@ -27,6 +27,7 @@ The FIRST thing you do, before anything else in this file — before the Require
 
 - Follow `./AGENTS.md` if it exists
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`); note only what the person asks you to remember (references/lessons.md, While working).
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md` (picture `build`); it arrives on the person's turn, never mid-task.
 - Complete steps IN ORDER
 - STOP and ask user before proceeding when:
   - Incomplete tasks found (Step 1)
@@ -145,6 +146,8 @@ INCOMPLETE TASKS DETECTED
 
 **Objective:** One last independent look at the whole feature before it is summarized and archived.
 
+With `totals.blocked > 0` or a scope over about 50 files, read `references/final-review.md` first and offer as it says.
+
 Always offer it, whatever Step 2 found and however Finalize was started (by hand, from a finished build, or by the Implementation Loop): "Run a final review of the whole feature before the summary? (yes / no)", with its size (files, ~lines). Recommend yes; the person may skip. Skipped → record `skipped (your choice)` and go to Step 3.
 
 **Scope (decided, never asked):** Focused, the feature's change set: every file the phases' completion summaries and `Files` lists name, plus the tests and docs changed for it. Add `review-scope.mjs`'s files only where they belong to this feature (a branch carrying other work stays out). `overview.md` and the phase files give spec compliance; they do not widen scope.
@@ -153,8 +156,9 @@ On yes, read `references/review.md` and run Review Mode with these overrides:
 - The scope above; no scope question.
 - The helper rule applies: a fresh helper runs the analysis when available, you verify every finding, and the report carries its Reviewed by line.
 - No commit instructions and no next-step routing; Finalize carries both.
+- After fixes, follow `references/review-after-fixes.md` (the re-check, the recommendation) in place of the "Reply **approved**" gate wording.
 
-Then the fix choice (`H` / `A` / `S 1,3`, or none) and Review Mode's Post-Fix Flow for the picked findings, ending on its "Reply **approved**" gate. Zero findings: say so with the dimension coverage and go on.
+Then the fix choice (`H` / `A` / `S 1,3`, or none) and Review Mode's Post-Fix Flow for the picked findings, ending on the "Sign off the fixes" gate. Zero findings: say so with the dimension coverage and go on.
 
 Record one outcome for Step 3: `N found, M fixed, K open` or `skipped (your choice)`. Every open finding goes in Step 3's Known Limitations with its severity and file. An open Critical: say so plainly and offer going back to `/plan2code-3-implement` before archiving.
 
@@ -244,6 +248,8 @@ Do NOT make documentation changes without user approval.
 
 **Objective:** Collect optional feedback before archival.
 
+First run `node "<D>/console.mjs" prefs` (<D>: references/web-console/ beside this SKILL.md). `hideRating: true` (the person hid this question in User Preferences): ask nothing, say nothing about it, and go to Step 6 as on a no. Anything else, a failure included: ask.
+
 Ask this one question on its own, before any of the others: "Would you like to rate this run? (yes / no thank you)" On no, skip to Step 6 and ask nothing more about feedback.
 
 If yes, collect:
@@ -280,6 +286,7 @@ Ask: "Submit this feedback + run metrics to the maintainer via GitHub? (optional
 2. `specs.mjs archive <spec> --dry-run` and show the user its `files`; ask "Archive it? (yes / no / show me)"; on their yes, `specs.mjs archive <spec>`. It moves the whole folder to `specs--completed/<feature-name>/` (name preserved exactly) and verifies the original is gone (`sourceRemoved`, `filesAtTarget`). Exit 5 `target-exists`: an archive of that name already exists; nothing moved, ask the user how to proceed.
 3. On "show me" (offered, never required), one last look at the whole feature: start the app as `AGENTS.md` Commands says (missing: work it out from `package.json` scripts, `Makefile` or `README` and, once it worked, offer the line for `AGENTS.md`; else ask), look at it (a browser tool's screenshot, else the command's output), stop what you started, add one line to `overview.md`'s Completion Summary (what was run, what was seen; screenshots on the web console page only), then ask again.
 4. In the same confirm, say the spec's remembered web console workspace folders will be forgotten too. After a successful move, on that yes: `node "<D>/console.mjs" forget --spec specs/<feature-name>` (<D>: references/web-console/ beside this SKILL.md). `forgot: false` just means none were saved; any failure is one line, never a blocker.
+5. With a `Later slices` list in `overview.md`, or a `NEXT-SLICE-*.md` brief or an old `later-slices.md` in the spec's folder, follow `references/final-review.md` → After a slice, whatever the archive answer was: `specs.mjs next-slice <spec's current path>` writes what is left as the next slice's folder, and the last screen says what comes next.
 
 ---
 
@@ -368,6 +375,7 @@ If user says "abort", "cancel", or similar:
 | Incomplete tasks | User chooses: complete, partial, or abandon |
 | Missing spec files | Ask for all phase-X.md files |
 | Doc updates rejected | Skip updates, note in summary |
+| Stopped after the archive: the named spec is only in `specs--completed/` | Do not archive again. With a `Later slices` list, a `NEXT-SLICE-*.md` or an old `later-slices.md` there, follow `references/final-review.md` → After a slice (`specs.mjs next-slice specs--completed/<feature>`), then Step 7 |
 
 ## Learning Capture
 

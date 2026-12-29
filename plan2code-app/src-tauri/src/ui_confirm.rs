@@ -50,21 +50,43 @@ pub struct ConfirmRequest {
     pub title: String,
     pub lines: Vec<ConfirmLine>,
     pub primary: String,
+    /// A third answer's button, drawn between the two.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secondary: Option<String>,
     pub cancel: String,
     pub danger: bool,
     pub safe_first: bool,
 }
 
+/// What the person picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    No,
+    Secondary,
+}
+
+impl Answer {
+    /// The page's word for it; anything else is a no.
+    pub fn from_word(word: &str) -> Answer {
+        match word {
+            "yes" => Answer::Yes,
+            "secondary" => Answer::Secondary,
+            _ => Answer::No,
+        }
+    }
+}
+
 /// The answers still to come, by request id.
 #[derive(Default)]
 pub struct Pending {
-    waiting: Mutex<HashMap<String, Sender<bool>>>,
+    waiting: Mutex<HashMap<String, Sender<Answer>>>,
     next: Mutex<u64>,
 }
 
 impl Pending {
     /// A new request id and the receiver its answer arrives on.
-    pub fn register(&self) -> (String, Receiver<bool>) {
+    pub fn register(&self) -> (String, Receiver<Answer>) {
         let id = {
             let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
             *next += 1;
@@ -80,13 +102,13 @@ impl Pending {
 
     /// The page's answer. False when no such request is waiting (a stale or invented id), which
     /// changes nothing.
-    pub fn answer(&self, id: &str, yes: bool) -> bool {
+    pub fn answer(&self, id: &str, answer: Answer) -> bool {
         let tx = self
             .waiting
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(id);
-        tx.is_some_and(|tx| tx.send(yes).is_ok())
+        tx.is_some_and(|tx| tx.send(answer).is_ok())
     }
 
     /// Answers every waiting request with Cancel: a page that has just started listening is not
@@ -94,7 +116,7 @@ impl Pending {
     pub fn cancel_all(&self) {
         let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()));
         for tx in waiting.into_values() {
-            let _ = tx.send(false);
+            let _ = tx.send(Answer::No);
         }
     }
 
@@ -107,9 +129,9 @@ impl Pending {
     }
 }
 
-/// Waits for an answer: true only for an explicit yes; a timeout, a dropped sender or a no is Cancel.
-pub fn wait_for(rx: &Receiver<bool>, timeout: Duration) -> bool {
-    rx.recv_timeout(timeout).unwrap_or(false)
+/// Waits for an answer; a timeout or a dropped sender is a no.
+pub fn wait_for(rx: &Receiver<Answer>, timeout: Duration) -> Answer {
+    rx.recv_timeout(timeout).unwrap_or(Answer::No)
 }
 
 /// The quit check's request: the safe answer (Stay) first and focused, the quit verb last.
@@ -125,6 +147,7 @@ pub fn quit_request(
         title: heading.to_string(),
         lines: vec![ConfirmLine::text(message)],
         primary: quit.to_string(),
+        secondary: None,
         cancel: stay.to_string(),
         danger: true,
         safe_first: true,
@@ -139,10 +162,10 @@ mod tests {
     fn an_answer_reaches_the_waiting_request_once() {
         let pending = Pending::default();
         let (id, rx) = pending.register();
-        assert!(pending.answer(&id, true));
-        assert!(wait_for(&rx, Duration::from_millis(50)));
+        assert!(pending.answer(&id, Answer::Yes));
+        assert_eq!(wait_for(&rx, Duration::from_millis(50)), Answer::Yes);
         assert!(
-            !pending.answer(&id, true),
+            !pending.answer(&id, Answer::Yes),
             "answered already: a second answer finds nothing"
         );
     }
@@ -153,7 +176,7 @@ mod tests {
         let (a, _ra) = pending.register();
         let (b, _rb) = pending.register();
         assert_ne!(a, b);
-        assert!(!pending.answer("confirm-999", true));
+        assert!(!pending.answer("confirm-999", Answer::Yes));
     }
 
     #[test]
@@ -162,10 +185,10 @@ mod tests {
         let (a, ra) = pending.register();
         let (b, rb) = pending.register();
         pending.cancel_all();
-        assert!(!wait_for(&ra, Duration::from_millis(50)));
-        assert!(!wait_for(&rb, Duration::from_millis(50)));
+        assert_eq!(wait_for(&ra, Duration::from_millis(50)), Answer::No);
+        assert_eq!(wait_for(&rb, Duration::from_millis(50)), Answer::No);
         assert!(
-            !pending.answer(&a, true) && !pending.answer(&b, true),
+            !pending.answer(&a, Answer::Yes) && !pending.answer(&b, Answer::Yes),
             "nothing is left waiting"
         );
         pending.cancel_all();
@@ -175,16 +198,17 @@ mod tests {
     fn no_answer_in_time_is_cancel_and_so_is_a_no() {
         let pending = Pending::default();
         let (id, rx) = pending.register();
-        assert!(
-            !wait_for(&rx, Duration::from_millis(10)),
+        assert_eq!(
+            wait_for(&rx, Duration::from_millis(10)),
+            Answer::No,
             "timeout is Cancel"
         );
         let (id2, rx2) = pending.register();
-        pending.answer(&id2, false);
-        assert!(!wait_for(&rx2, Duration::from_millis(50)));
+        pending.answer(&id2, Answer::No);
+        assert_eq!(wait_for(&rx2, Duration::from_millis(50)), Answer::No);
         pending.forget(&id);
         assert!(
-            !pending.answer(&id, true),
+            !pending.answer(&id, Answer::Yes),
             "a forgotten request takes no answer"
         );
     }
@@ -200,6 +224,22 @@ mod tests {
         let json = serde_json::to_value(&request).unwrap();
         assert_eq!(json["safeFirst"], true, "camelCase for the page");
         assert_eq!(json["lines"][0]["kind"], "text");
+    }
+
+    #[test]
+    fn a_third_answer_arrives_as_itself_and_its_label_goes_to_the_page() {
+        let pending = Pending::default();
+        let (id, rx) = pending.register();
+        assert!(pending.answer(&id, Answer::from_word("secondary")));
+        assert_eq!(wait_for(&rx, Duration::from_millis(50)), Answer::Secondary);
+        assert_eq!(Answer::from_word("yes"), Answer::Yes);
+        assert_eq!(Answer::from_word("anything"), Answer::No);
+        let mut request = quit_request("c1".into(), "h", "m", "Quit", "Stay");
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("secondary").is_none());
+        request.secondary = Some("Check again".into());
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(json["secondary"], "Check again");
     }
 
     #[test]

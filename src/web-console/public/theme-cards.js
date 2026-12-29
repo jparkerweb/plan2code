@@ -50,6 +50,25 @@ function miniPage(name) {
   return [part("art"), question, dots, part("corner")];
 }
 
+// A card's picture for `model`, with the values its styles read set on `node`
+// (through setProperty: the page's CSP refuses style attributes).
+function paintFace(node, face, entry, model) {
+  for (const [key, prop] of Object.entries(CARD_PROPS)) node.style.setProperty(`--card-${prop}`, model[key]);
+  for (const [key, value] of Object.entries(model.art)) node.style.setProperty(`--card-art-${key}`, value);
+  loadFace(model.headingFace);
+  loadFace(model.textFace);
+  face.append(...miniPage(entry.name));
+}
+
+// The picture alone, for a tile that is not a picker card (draft-tiles.js).
+export function themeFace(entry, mode) {
+  const model = cardModel(entry, mode);
+  if (!model) return null;
+  const face = el("span", "theme-card-face");
+  paintFace(face, face, entry, model);
+  return face;
+}
+
 // One theme card, drawn in `mode` ("light" or "dark"): a radio button that is
 // a mini-page of the theme, its name as the page's title, a "Light only" or
 // "Dark only" tag in its lower right and a check in its upper right while in
@@ -68,12 +87,7 @@ export function themeCardNode(entry, { selected, active, mode, onPick }) {
   face.setAttribute("aria-hidden", "true");
   const model = cardModel(entry, mode);
   if (model) {
-    // Values through setProperty: the page's CSP refuses style attributes.
-    for (const [key, prop] of Object.entries(CARD_PROPS)) card.style.setProperty(`--card-${prop}`, model[key]);
-    for (const [key, value] of Object.entries(model.art)) card.style.setProperty(`--card-art-${key}`, value);
-    loadFace(model.headingFace);
-    loadFace(model.textFace);
-    face.append(...miniPage(entry.name));
+    paintFace(card, face, entry, model);
   } else {
     card.classList.add("is-broken");
     face.append(el("span", "theme-card-name", entry.name), el("span", "theme-card-broken", "⚠ Broken"));

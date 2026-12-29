@@ -569,6 +569,7 @@ pub fn review_state_event(run: &ReviewRun) -> LoopStateEvent {
         model: row.map(|r| r.model.clone()),
         effort: row.and_then(|r| r.effort.clone()),
         kind: "rounds",
+        ended: None,
         round: shown,
         rounds: run.cap,
         round_counts: run
@@ -1983,6 +1984,10 @@ pub fn finish_run(rc: &RoundCtx, reason: StopReason, evidence: Option<String>) {
 const REPORT_DOC: &str = "review-report";
 const PARTIAL_DOC: &str = "review-partial";
 
+/// The refusal to continue a run that stopped on a round with no Critical or Warning.
+const NOTHING_TO_CONTINUE: &str =
+    "This Review Loop ended with no Critical or Warning left: there is nothing to continue.";
+
 /// The most Suggestions and open findings the end screen lists.
 const LIST_LIMIT: usize = 50;
 
@@ -2014,16 +2019,14 @@ pub fn end_line(run: &ReviewRun) -> String {
     let open = run.open_findings().len();
     let line = match &run.stop_reason {
         Some(StopReason::Clean) if open > 0 => format!(
-            "Clean after {ran}, but {} still open.",
+            "No Critical or Warning left after {ran}, but {} still open.",
             count_words(
                 open,
                 "finding an earlier round left unfixed is",
                 "findings earlier rounds left unfixed are"
             )
         ),
-        Some(StopReason::Clean) => {
-            format!("Clean after {ran}: no Critical or Warning findings are left.")
-        }
+        Some(StopReason::Clean) => format!("No Critical or Warning left after {ran}."),
         Some(StopReason::Cap) => format!(
             "Stopped at the round cap after {ran}: {} still open.",
             count_words(open, "finding is", "findings are")
@@ -2279,6 +2282,7 @@ pub fn review_entry(run: &ReviewRun) -> ReportEntry {
             ended: round.ended_at.clone(),
             strength: round.strength.clone().unwrap_or_default(),
             retried: round.retried,
+            briefed: Vec::new(),
         })
         .collect();
     ReportEntry {
@@ -2660,16 +2664,20 @@ fn notify_round(rc: &RoundCtx, round: u32, outcome: &RoundOutcome, verdict: &Ver
     })
     .flatten();
     if let Some((kind, url, param)) = target {
-        let how = match verdict {
-            Verdict::Clean => "clean".to_string(),
-            Verdict::Findings { critical, warning } => {
-                format!("{critical} Critical, {warning} Warning")
-            }
-            Verdict::Failed(reason) => format!("failed ({reason})"),
-        };
-        let message = format!("Review Loop round {round}: {how}. {}", outcome.summary);
-        send_notice(rc, kind, url, param, message);
+        send_notice(rc, kind, url, param, round_notice(round, outcome, verdict));
     }
+}
+
+/// The per-round notification's text.
+fn round_notice(round: u32, outcome: &RoundOutcome, verdict: &Verdict) -> String {
+    let how = match verdict {
+        Verdict::Clean => "no Critical or Warning".to_string(),
+        Verdict::Findings { critical, warning } => {
+            format!("{critical} Critical, {warning} Warning")
+        }
+        Verdict::Failed(reason) => format!("failed ({reason})"),
+    };
+    format!("Review Loop round {round}: {how}. {}", outcome.summary)
 }
 
 // ------------------------------------------------------- the stop buttons
@@ -2874,9 +2882,7 @@ pub fn continue_run(
         let rounds_run = u32::try_from(run.rounds.len()).unwrap_or(u32::MAX);
         match run.stop_reason {
             Some(StopReason::Clean) | None => {
-                return Err(
-                    "This Review Loop finished clean: there is nothing to continue.".into(),
-                );
+                return Err(NOTHING_TO_CONTINUE.into());
             }
             Some(StopReason::Cap) => {
                 let cap = round_logic::continue_cap(run.cap, rounds_run)
@@ -3031,7 +3037,8 @@ impl ReviewRequest {
 mod tests {
     use super::*;
     use crate::loop_driver::tests::{
-        fake_agent_launch, fake_agent_manager, git_in, harness_ready, wait_until,
+        bare_remote, fake_agent_launch, fake_agent_manager, fake_host_entry, git_in, harness_ready,
+        wait_until,
     };
     use serde_json::json;
 
@@ -3051,6 +3058,55 @@ mod tests {
             .unwrap()
             .starts_with("failed in round 2: tests failed"));
         assert_eq!(stop_words(&StopReason::Person, 1, 0), None);
+    }
+
+    #[test]
+    fn a_run_that_stopped_with_no_critical_or_warning_never_says_clean() {
+        let mut run = spec_run(&std::env::temp_dir(), ReviewScope::Branch, None);
+        run.stop_reason = Some(StopReason::Clean);
+        run.rounds.push(RoundRecord {
+            n: 1,
+            verdict: Some(Verdict::Clean),
+            ..RoundRecord::default()
+        });
+        let quiet = end_line(&run);
+        assert_eq!(quiet, "No Critical or Warning left after 1 round.");
+        run.rounds[0].unfixed = vec![Finding {
+            title: "Hard one".to_string(),
+            file: "b.txt".to_string(),
+            line: None,
+        }];
+        run.rounds.push(RoundRecord {
+            n: 2,
+            verdict: Some(Verdict::Clean),
+            ..RoundRecord::default()
+        });
+        let open = end_line(&run);
+        assert_eq!(
+            open,
+            "No Critical or Warning left after 2 rounds, but 1 finding an earlier round left unfixed is still open."
+        );
+        let outcome: RoundOutcome = serde_json::from_value(json!({
+            "round": 2, "role": "both", "result": "passed", "summary": "Round done",
+        }))
+        .unwrap();
+        let notice = round_notice(2, &outcome, &Verdict::Clean);
+        assert_eq!(
+            notice,
+            "Review Loop round 2: no Critical or Warning. Round done"
+        );
+        assert_eq!(
+            NOTHING_TO_CONTINUE,
+            "This Review Loop ended with no Critical or Warning left: there is nothing to continue."
+        );
+        for said in [
+            quiet.as_str(),
+            open.as_str(),
+            notice.as_str(),
+            NOTHING_TO_CONTINUE,
+        ] {
+            assert!(!said.to_lowercase().contains("clean"), "{said}");
+        }
     }
 
     /// A new repository on `main` in a unique temp folder, with a committed
@@ -3264,6 +3320,123 @@ mod tests {
             vec![timer, handle],
             "a file the reviewer never saw stays"
         );
+    }
+
+    #[test]
+    fn pinned_round_prompts() {
+        let rows: [(u32, Role, &str, &str); 18] = [
+            (
+                1,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                1,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                1,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                1,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                2,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 2 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                2,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 2 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Both,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role both --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Both,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role both --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Reviewer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role reviewer --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Reviewer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role reviewer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+            (
+                6,
+                Role::Fixer,
+                "C:/runs/scope.md",
+                "/plan2code-review --web --loop --round 6 --role fixer --scope-file C:/runs/scope.md",
+            ),
+            (
+                6,
+                Role::Fixer,
+                "C:/Jane Doe/scope.md",
+                "/plan2code-review --web --loop --round 6 --role fixer --scope-file \"C:/Jane Doe/scope.md\"",
+            ),
+        ];
+        for (round, role, scope, expected) in rows {
+            assert_eq!(round_prompt(round, role, Path::new(scope)), expected);
+        }
     }
 
     #[test]
@@ -4855,6 +5028,206 @@ mod tests {
         );
         assert_eq!(run.signoff.unwrap().problem, None);
         done(&rig);
+    }
+
+    // ------------------------------------- Push and wait for checks, not here
+
+    /// Set for the second process of the test below: the project whose saved
+    /// loop setup has Push and wait for checks on, and the one with it off.
+    const PIN_ON: &str = "PLAN2CODE_TEST_REVIEW_PIN_ON";
+    const PIN_OFF: &str = "PLAN2CODE_TEST_REVIEW_PIN_OFF";
+
+    /// A spec project on a feature branch whose `origin` reads as GitHub, so
+    /// the app would know its host, and pushes into a bare repository, so a
+    /// push would show.
+    fn pin_repo(name: &str) -> PathBuf {
+        let repo = scratch_repo(name);
+        std::fs::create_dir_all(repo.join("specs/demo")).unwrap();
+        std::fs::write(repo.join("specs/demo/overview.md"), "# demo\n").unwrap();
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "spec"]);
+        git_in(&repo, &["checkout", "-q", "-b", "feature/pin"]);
+        let bare = bare_remote(&repo);
+        git_in(
+            &repo,
+            &[
+                "remote",
+                "set-url",
+                "--push",
+                "origin",
+                &bare.to_string_lossy(),
+            ],
+        );
+        git_in(
+            &repo,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/acme/lunch",
+            ],
+        );
+        repo
+    }
+
+    fn bare_refs(repo: &Path) -> String {
+        git_in(
+            &repo.parent().unwrap().join("remote.git"),
+            &["for-each-ref"],
+        )
+    }
+
+    /// Run two rounds to the cap the way the app starts a run: the request,
+    /// with what the saved loop setup adds. Returns the rig, the spec report
+    /// and the saved entry, with commit ids and times taken out of both.
+    fn pinned_run(repo: PathBuf) -> (Rig, String, Value) {
+        let request: ReviewRequest = serde_json::from_value(json!({
+            "scope": "spec", "spec": "specs/demo", "cap": 2
+        }))
+        .unwrap();
+        let loop_setup = loop_driver::read_setup(&repo).expect("the saved loop setup is read");
+        let rig = rig_on(repo, request.into_setup(&loop_setup), Shape::OneSession);
+        with_run(&rig.rc, |run| run.last_sid = Some("sx".to_string()));
+        for n in 1..=2 {
+            edit(&rig, &format!("f{n}.txt"), "x\n");
+            let more = answer(&rig, &format!("s{n}"), outcome(n, "both", 0, 1, &["Fix"]));
+            assert_eq!(more, n < 2, "round {n}");
+        }
+        let run = snap(&rig);
+        assert_eq!(run.stop_reason, Some(StopReason::Cap));
+        let files = spec_reports(&rig);
+        assert_eq!(files.len(), 1, "{files:?}");
+        let mut report = std::fs::read_to_string(&files[0]).unwrap();
+        let kept =
+            report_list::load_reports(&rig.home, &run.project, &format!("review-loop:{}", run.id))
+                .expect("the end saved a review entry");
+        assert_eq!(kept.entries.len(), 1);
+        assert!(kept.entries.iter().all(|entry| entry.checks.is_none()));
+        let mut entry = kept.entries[0].clone();
+        entry.at.clear();
+        for round in &mut entry.rounds {
+            round.commit = None;
+            round.started.clear();
+            round.ended.clear();
+        }
+        for round in &run.rounds {
+            let commit = round.commit.as_deref().expect("the round committed");
+            report = report.replace(&commit[..7], "<commit>");
+            for time in [&round.started_at, &round.ended_at] {
+                report = report.replace(time.as_str(), "<time>");
+            }
+        }
+        (rig, report, serde_json::to_value(entry).unwrap())
+    }
+
+    /// The second process: its console home and `gh` are the test's own.
+    fn pinned_checks(on: PathBuf, off: PathBuf) {
+        let log = on.parent().unwrap().join("host.log");
+        assert!(loop_driver::read_setup(&on).unwrap().push_checks);
+        assert!(!loop_driver::read_setup(&off).unwrap().push_checks);
+        let (with_box, report, entry) = pinned_run(on.clone());
+        let (without_box, plain_report, plain_entry) = pinned_run(off);
+
+        assert!(!log.exists(), "{:?}", std::fs::read_to_string(&log));
+        assert_eq!(bare_refs(&on), "", "nothing was pushed");
+        assert!(
+            report.starts_with("# Review Loop: Stopped at the round cap"),
+            "{report}"
+        );
+        assert_eq!(report, plain_report);
+        assert_eq!(entry, plain_entry);
+
+        // Both would have shown: the host the app finds for this remote is the
+        // stand-in, and a push of this branch lands in the bare repository.
+        let url = loop_tools::git_remote_url(&on, "origin").unwrap();
+        let host = crate::hosts::host_for_remote(&url).expect("a known host");
+        loop_tools::host_run(&on, &host, &host.sign_in, Duration::from_secs(30));
+        assert!(log.exists(), "the stand-in gh logs its calls");
+        git_in(&on, &["push", "-q", "origin", "HEAD"]);
+        assert!(bare_refs(&on).contains("refs/heads/feature/pin"));
+
+        done(&without_box);
+        done(&with_box);
+    }
+
+    /// The box is the Implementation Loop's. The app reads the same setup file
+    /// for a Review Loop's notification, so this runs one with the box on.
+    /// The console home and `gh` are process-wide, so the run is in a second
+    /// process of this test binary, which shares them with no other test.
+    #[test]
+    fn push_and_wait_for_checks_changes_nothing_in_a_review_loop() {
+        if let (Some(on), Some(off)) = (std::env::var_os(PIN_ON), std::env::var_os(PIN_OFF)) {
+            return pinned_checks(on.into(), off.into());
+        }
+        let name = "push-checks";
+        if !harness_ready(name) {
+            return;
+        }
+        let on = pin_repo("push-checks-on");
+        let off = pin_repo("push-checks-off");
+        let base = on.parent().unwrap().to_path_buf();
+
+        let home = base.join("console-home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut projects = serde_json::Map::new();
+        for (project, push_checks) in [(&on, true), (&off, false)] {
+            projects.insert(
+                loop_driver::fold_key(project),
+                json!({ "commit": true, "pushChecks": push_checks, "checksMinutes": 90 }),
+            );
+        }
+        std::fs::write(
+            home.join("loop-setup.json"),
+            json!({ "schema": 1, "projects": projects }).to_string(),
+        )
+        .unwrap();
+
+        // The stand-in as `gh`, first on PATH, logging every call.
+        let script = base.join("host.json");
+        std::fs::write(
+            &script,
+            json!({ "log": base.join("host.log"), "calls": [{ "match": [] }] }).to_string(),
+        )
+        .unwrap();
+        let host = fake_host_entry(&script);
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(
+            &host.program,
+            bin.join(format!("gh{}", std::env::consts::EXE_SUFFIX)),
+        )
+        .unwrap();
+        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )))
+        .unwrap();
+
+        let test = format!(
+            "{}::push_and_wait_for_checks_changes_nothing_in_a_review_loop",
+            module_path!().split_once("::").unwrap().1
+        );
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([test.as_str(), "--exact", "--nocapture"])
+            .envs(host.env.iter().map(|(name, value)| (name, value)))
+            .env(PIN_ON, &on)
+            .env(PIN_OFF, &off)
+            .env("PLAN2CODE_CONSOLE_HOME", &home)
+            .env("PATH", path)
+            // Unix: no login shell to put a real `gh` ahead of the stand-in.
+            .env("SHELL", base.join("no-shell"))
+            // A push or a read that went to the address itself stays offline.
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .output()
+            .expect("run the test binary again");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
+        let _ = std::fs::remove_dir_all(off.parent().unwrap());
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

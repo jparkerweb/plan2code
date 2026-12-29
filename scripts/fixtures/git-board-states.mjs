@@ -66,7 +66,7 @@ const DIRTY_FEATURE = {
   files: [
     { path: "src/web-console/public/audit-export.js", state: "modified", staged: false, risky: false },
     { path: "src/web-console/public/app.css", state: "modified", staged: false, risky: false },
-    { path: ".env.local", state: "new", staged: false, risky: true },
+    { path: ".env.local", state: "new", untracked: true, staged: false, risky: true },
   ],
   untrackedDirs: [{ path: "scripts/fixtures/audit/", files: 6 }],
 };
@@ -76,7 +76,7 @@ const DIRTY_MAIN = {
   heldBack: 0,
   files: [
     { path: "src/web-console/public/login.js", state: "modified", staged: false, risky: false },
-    { path: "scripts/test-login.mjs", state: "new", staged: false, risky: false },
+    { path: "scripts/test-login.mjs", state: "new", untracked: true, staged: false, risky: false },
   ],
   untrackedDirs: [],
 };
@@ -163,14 +163,14 @@ export const STATES = {
   "nb-main-dirty": {
     journey: "new-branch", step: 1, title: "2 changes on main",
     git: snap({ branch: "main", changes: DIRTY_MAIN }),
-    expect: ["create-commit", "commit"],
+    expect: ["create-commit", "cleanup"],
     expectTab: "changes",
     on: { "create-commit": "nb-creating", create: "nb-creating" },
   },
   "nb-creating": {
     journey: "new-branch", step: 2, title: "Creating the branch and committing (busy)", busy: "Creating fix/ABC-12044-login-redirect from origin/main, then committing 2 files",
     git: snap({ branch: "main", changes: DIRTY_MAIN }),
-    expect: ["create-commit", "commit"],
+    expect: ["create-commit", "cleanup"],
     expectTab: "changes",
     on: { done: "nb-unpublished" },
   },
@@ -299,7 +299,7 @@ export const STATES = {
   },
   "e-held-only": {
     journey: "edge", title: "Caught up except a held-back file",
-    git: snap({ branch: "main", changes: { count: 1, heldBack: 1, files: [{ path: ".env.local", state: "new", staged: false, risky: true }], untrackedDirs: [] }, rows: branches("main").map((b) => ({ ...b, merged: false })) }),
+    git: snap({ branch: "main", changes: { count: 1, heldBack: 1, files: [{ path: ".env.local", state: "new", untracked: true, staged: false, risky: true }], untrackedDirs: [] }, rows: branches("main").map((b) => ({ ...b, merged: false })) }),
     expect: [null, "ignore"],
     expectTab: "changes",
     on: {},
@@ -323,7 +323,7 @@ export const STATES = {
     journey: "edge", title: "No commits yet",
     git: snap({
       branch: "main", hasCommits: false, upstream: null, remotes: [], lastFetch: null, rows: [],
-      changes: { count: 3, heldBack: 0, files: [{ path: "README.md", state: "new", staged: false, risky: false }, { path: "package.json", state: "new", staged: false, risky: false }], untrackedDirs: [{ path: "src/", files: 12 }] },
+      changes: { count: 3, heldBack: 0, files: [{ path: "README.md", state: "new", untracked: true, staged: false, risky: false }, { path: "package.json", state: "new", untracked: true, staged: false, risky: false }], untrackedDirs: [{ path: "src/", files: 12 }] },
     }),
     expect: ["commit", null],
     expectTab: "changes",
@@ -334,6 +334,13 @@ export const STATES = {
     git: snap({ branch: null, detached: "a1b2c3d", upstream: null, rows: branches("main").map((b) => ({ ...b, current: false })) }),
     expect: ["create", "cleanup"],
     expectTab: "branches",
+    on: {},
+  },
+  "e-detached-dirty": {
+    journey: "edge", title: "Detached at a commit, with changes",
+    git: snap({ branch: null, detached: "a1b2c3d", upstream: null, changes: DIRTY_MAIN, rows: branches("main").map((b) => ({ ...b, current: false })) }),
+    expect: ["create-commit", "cleanup"],
+    expectTab: "changes",
     on: {},
   },
   "e-many-branches": {

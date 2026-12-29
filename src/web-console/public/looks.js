@@ -47,6 +47,8 @@ export const DEFAULT_LOOKS = {
   hideUnavailable: true,
   // Skip the wake-up intro: never play the dashboard's first-open wake-up (Planny asleep), off by default.
   skipIntro: false,
+  // Hide Finalize's "Rate this run" question, off by default. Finalize reads it with `console.mjs prefs` (hidesRating() in files.mjs).
+  hideRating: false,
   // Ask for suggestions automatically (System tab): the page presses Ask for
   // suggestions itself, once per card, whenever it is live. Off by default.
   autoSuggest: false,
@@ -75,6 +77,8 @@ export const DEFAULT_LOOKS = {
   // Reset best scores or Back to default.
   ...Object.fromEntries(ACTIVITIES.map((a) => [playedKey(a.id), 0])),
   activityOrder: "recent",
+  // The Git page's diff window switches, as words (diff-rows.js readDiffView()).
+  gitDiffView: "wrap split",
 };
 
 // The stacked Notes panel's smallest height; a saved number is a whole count of pixels, or 0 for automatic.
@@ -194,6 +198,7 @@ export function adoptLooks(saved) {
   looks.textSize = textSize(looks.textSize);
   looks.asideHeight = asideHeightOf(looks.asideHeight);
   if (typeof looks.skipIntro !== "boolean") looks.skipIntro = DEFAULT_LOOKS.skipIntro;
+  if (typeof looks.hideRating !== "boolean") looks.hideRating = DEFAULT_LOOKS.hideRating;
   if (typeof looks.autoSuggest !== "boolean") looks.autoSuggest = DEFAULT_LOOKS.autoSuggest;
   if (typeof looks.skillLaunched !== "boolean") looks.skillLaunched = DEFAULT_LOOKS.skillLaunched;
   if (typeof looks.meterTipSeen !== "boolean") looks.meterTipSeen = DEFAULT_LOOKS.meterTipSeen;
@@ -504,6 +509,7 @@ export function renderSwatches() {
   }
   for (const button of document.querySelectorAll("button[data-sound-play]")) button.disabled = !looks.sound;
   $("looks-role").value = looks.role ?? ROLE_NOT_SET;
+  $("looks-hide-rating").checked = looks.hideRating;
   $("looks-skip-intro").checked = looks.skipIntro;
   $("looks-auto-suggest").checked = looks.autoSuggest;
   $("looks-moving-art").checked = looks.movingArt;

@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkVersions } from "./check-versions.mjs";
-import { CARRIER_FILES, nextPatch } from "./set-version.mjs";
+import { CARRIER_FILES, XSI_CARRIER_FILES, nextPatch } from "./set-version.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, "..");
@@ -168,4 +168,43 @@ test("a write that fails part way puts back the files already written", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /restored the files already written/);
   for (const f of CARRIER_FILES) assert.equal(read(dir, f), before[f], `${f} is back as it was`);
+});
+
+// XSI's carriers (Phase 14): written whenever plan2code-app/xsi/ is under the root.
+
+/** scratch() plus XSI's two files, copied from the real tree. */
+function scratchWithXsi() {
+  const dir = scratch();
+  for (const file of XSI_CARRIER_FILES) {
+    const to = path.join(dir, file);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, file), to);
+  }
+  return dir;
+}
+
+test("with XSI's folder there, XSI's Cargo.toml, tauri.conf.json and lock entry are written too", () => {
+  assert.deepEqual(XSI_CARRIER_FILES, ["plan2code-app/xsi/Cargo.toml", "plan2code-app/xsi/tauri.conf.json"]);
+  const dir = scratchWithXsi();
+  const before = Object.fromEntries([...CARRIER_FILES, ...XSI_CARRIER_FILES].map((f) => [f, read(dir, f)]));
+  const r = run("9.8.7", "--date", "2030-01-02", "--root", dir);
+  assert.equal(r.status, 0, r.stderr);
+  writeHeading(dir, "9.8.7");
+  const check = checkVersions(dir);
+  assert.deepEqual(check.problems, []);
+  assert.equal(check.versions.length, 15);
+  assert.ok(check.versions.every((v) => v.version === "9.8.7"));
+  assert.equal(changedLines(before["plan2code-app/Cargo.lock"], read(dir, "plan2code-app/Cargo.lock")), 3, "the lock's three entries");
+  assert.equal(changedLines(before["plan2code-app/xsi/Cargo.toml"], read(dir, "plan2code-app/xsi/Cargo.toml")), 1);
+  assert.equal(changedLines(before["plan2code-app/xsi/tauri.conf.json"], read(dir, "plan2code-app/xsi/tauri.conf.json")), 1);
+});
+
+test("with XSI's folder there, a missing XSI carrier fails and writes nothing", () => {
+  const dir = scratchWithXsi();
+  fs.rmSync(path.join(dir, "plan2code-app/xsi/tauri.conf.json"));
+  const before = Object.fromEntries(CARRIER_FILES.map((f) => [f, read(dir, f)]));
+  const r = run("5.5.5", "--root", dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /xsi\/tauri\.conf\.json: file is missing/);
+  for (const f of CARRIER_FILES) assert.equal(read(dir, f), before[f], `${f} is unchanged`);
 });

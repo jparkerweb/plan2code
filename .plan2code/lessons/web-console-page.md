@@ -1,6 +1,25 @@
 # Web console page
 Paths: src/web-console/public/**
 
+### A .btn.x:hover rule in shell.css loses to .btn:hover:not(:disabled) in pieces.css, which loads later, so write it with :not(:disabled) or use a .btn variant such as primary.
+- Kind: correction
+- About: src/web-console/public/styles
+- Why: A colored Close button turned pale under the pointer and its label vanished; the tests passed until a hover check was added.
+- Noted: 2026-12-23, quick-task
+
+### A choice option drawn as a tile makes its label the tile's whole box: with display: contents the gaps and padding between its parts do not pick it.
+- Kind: correction
+- About: src/web-console/public/draft-tiles.js
+- Why: A click on the gap inside a draft picture tile did nothing until the label became the tile's box.
+- Noted: 2026-12-18, quick-task
+
+### A dashboard or left rail control that sends to the agent (launch, pick-up, delete, Learning) is also disabled while lessonsWorking() holds, with LESSONS_WORKING as its title.
+- Kind: convention
+- About: src/web-console/public/selectors.js, src/web-console/public/screens/dashboard.js, src/web-console/public/screens/core.js
+- Why: A send pressed while Review, Tidy up or a lessons save runs lands mid-job and interrupts it; only the banner's own button was locked before.
+- Shows in: src/web-console/public/screens/dashboard.js | should match | lessonsWorking()
+- Noted: 2026-12-18, quick-task
+
 ### A document-level key handler that must ignore typing has to read e.composedPath(): the Markdown editors live in a shadow root, so e.target is their .md-host element, not the contenteditable inside.
 - Kind: how-it-works
 - About: src/web-console/public/md-field.js, src/web-console/public/screens/core.js
@@ -18,22 +37,67 @@ Paths: src/web-console/public/**
 - Why: The Lessons dialog declared width: min(720px, ...) without max-width: none and rendered about 440px wide.
 - Noted: 2026-11-15, quick-task
 
+### A new Help topic needs a HELP_TABS entry, a matching hi-<id> icon and help-panel in index.html in the same order, and the topic count raised in the session test and the docs that state it.
+- Kind: convention
+- About: src/web-console/public/help.js
+- Why: openHelpOn() stays on the default topic for an id Help lacks, so the Review Loop link shipped opening Implementation Loop.
+- Noted: 2026-11-28, quick-task
+
+### A new page control that changes the saved theme calls dropPreview() from draft-tiles.js before it changes looks, or a picked theme draft goes back up over the new theme.
+- Kind: convention
+- About: src/web-console/public/draft-tiles.js
+- Why: Reviews found Random, Delete, Back to default and the guided setup each missing the call.
+- Noted: 2026-12-18, quick-task
+
+### A page screen never imports another screen (the shape test forbids it): what two screens share, such as the loop setup field builders, goes in a module beside state.js, like public/loop-parts.js.
+- Kind: convention
+- About: src/web-console/public/loop-parts.js
+- Why: The shape test fails any screen that imports another screen.
+- Noted: 2026-11-28, implement-review, checked 2026-12-19
+
 ### Before naming a new console CSS class, grep all of src/web-console/public/styles/: CSS_ORDER joins them into one sheet, so a reused name (git-tools, git-path, stop-mark) restyles both places.
 - Kind: correction
 - About: src/web-console/public/styles
 - Why: A reused git-tools laid a new git board fold-out side by side, and a reused stop-mark made the top bar marker overflow its slot.
 - Noted: 2026-12-08, implement-review
 
-### In adopt() (screens/core.js), a sent list, text, multi, checklist or choice card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
+### Check a models.json label change in three places on the Agents & models tab: the card tooltips (agents-summary.js), model rows (agents-form.js) and strengths panel (agents-strengths.js).
+- Kind: how-it-works
+- About: src/web-console/public/screens/agents
+- Noted: 2026-11-17, implement-review, checked 2026-12-26
+
+### h1 to h3 and .md-h get text-wrap: balance from tokens.css, so a long heading such as a lesson title splits into two even halves; set text-wrap: wrap where a heading runs longer than a line.
+- Kind: how-it-works
+- About: src/web-console/public/styles/tokens.css, src/web-console/public/styles/learning.css
+- Noted: 2026-11-19, quick-task, checked 2026-12-26
+
+### In a Markdown field (md-field.js), CodeMirror's scroller and content are only as tall as the text, not the bordered host: code that hit-tests the scroller must not assume it fills the box.
+- Kind: how-it-works
+- About: src/web-console/public/md-field.js
+- Noted: 2026-11-17, quick-task
+
+### In adopt() (screens/core.js), a sent list, text, multi, checklist, choice or sort card the agent re-asks comes back with its answer staged, so staged is not done when picking where to land.
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
-- Noted: 2026-12-15, quick-task, checked 2026-12-15
+- Noted: 2026-12-15, quick-task, checked 2026-12-23
 
 ### Keep the sticky Clear answer row (.options-clear) last on a one-answer card: a control added after it goes inside that row.
 - Kind: convention
 - About: src/web-console/public/screens/cards.js
 - Why: Its negative bottom margin and panel background covered the top of Skip this one when Skip sat below it.
 - Noted: 2026-12-07, quick-task
+
+### On the git board an idle gitMode() does not mean the agent answered: an agent silent past the limit also reads idle, so check agentWorking() before deciding that a sent click failed.
+- Kind: correction
+- About: src/web-console/public/screens/git-host.js
+- Why: A commit held by a slow hook was counted as failed on a redraw, so the Save form kept its old message after the commit landed.
+- Noted: 2026-12-23, review
+
+### Put work that must follow a loop's start in the desktop app (main.rs), not in the page's loop-start-result handler: the start can end the agent and the page's server with it.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/main.rs, src/web-console/public/app-bridge.js
+- Why: Marking a handoff picked up from the page could reach a server that is already gone, so handoff::mark_used runs in the app.
+- Noted: 2026-12-28, quick-task
 
 ### Reset this tab puts its Undo mark on the Appearance panel's first fieldset, so a new row placed above Mode must be a div, with its Saved mark aimed at that div.
 - Kind: how-it-works
@@ -49,3 +113,8 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js
 - Noted: 2026-12-08, implement-review
+
+### What a finished session means is worded twice: the card in public/screens/ending.js and the bottom bar in public/screens/core.js, so a new finish field needs both checked.
+- Kind: how-it-works
+- About: src/web-console/public/screens/core.js, src/web-console/public/screens/ending.js
+- Noted: 2026-12-28, implement-review

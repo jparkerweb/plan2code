@@ -173,7 +173,15 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
   await more.click();
   await menu.waitFor();
   assert.equal(await more.getAttribute("aria-expanded"), "true");
-  const [m, b] = [await menu.boundingBox(), await more.boundingBox()];
+  // Both places in one go inside the page: a redraw between two reads leaves an element with no box.
+  const { m, b } = await row.evaluate((r) => {
+    const box = (sel) => {
+      const { y, height } = r.querySelector(sel).getBoundingClientRect();
+      return { y, height };
+    };
+    return { m: box("[role=menu]"), b: box(".learn-more-btn") };
+  });
+  assert.ok(m.height > 0, "the menu is open");
   assert.ok(m.y + m.height <= b.y + 1, `the menu opens above its button: ${JSON.stringify({ m, b })}`);
   assert.deepEqual(await menu.getByRole("menuitem").allInnerTexts(), [
     "Switch off for this project",
@@ -187,6 +195,14 @@ test("More opens upward and closes on Escape and on a click outside", async (t) 
   assert.equal(await until(async () => (await menu.getByRole("menuitem").first().evaluate((n) => n === document.activeElement)), 10000), true, "the first item takes focus");
   await s.page.keyboard.press("ArrowDown");
   assert.equal(await until(async () => (await menu.getByRole("menuitem").nth(1).evaluate((n) => n === document.activeElement)), 10000), true, "the arrow moves focus down");
+  // A redraw replaces the items: the one with the focus keeps it, so the arrows go on from there.
+  const kept = await s.page.evaluate(async () => {
+    const { redraw } = await import(new URL("state.js", document.baseURI).href);
+    const before = document.activeElement;
+    redraw();
+    return { replaced: !before.isConnected, text: document.activeElement.textContent };
+  });
+  assert.deepEqual(kept, { replaced: true, text: "Tidy up lessons" }, "a redraw keeps the focus on the same item");
   await s.page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   await more.click();
@@ -735,6 +751,47 @@ test("lessons card: Review shows working at once, and ends when the card opens",
   assert.equal(await banner.getByText("Opening lessons…").count(), 0, "the spinner is gone once the card is up");
 });
 
+// A workflow card on the dashboard, found by its command.
+const cardFor = (s, main, command) => main.getByRole("button").filter({ has: s.page.locator("code", { hasText: new RegExp(`^${command}$`) }) });
+
+test("lessons card: while Review opens, the cards that reach the agent are locked, and unlock once the card is up", async (t) => {
+  const { s, main } = await dashboard(t, PROJECT("on"), (p) =>
+    writeWaiting(p, { id: LESSON_ID, type: "lesson", text: "Run a page test alone first.", noted: new Date().toISOString() })
+  );
+  const dlg = s.page.locator("#lessons-modal");
+  const plan = cardFor(s, main, "/plan2code-1-plan");
+  const rail = s.page.locator("#sidebar .rail-item").filter({ has: s.page.locator("span", { hasText: /^Plan$/ }) });
+  // Live before, so the checks below can only pass because of the lock.
+  assert.equal(await plan.isDisabled(), false, "the card is live before Review");
+  assert.equal(await rail.isDisabled(), false, "and so is the rail");
+  await main.locator(".learn-banner").getByRole("button", { name: "Review" }).click();
+  await main.locator(".learn-banner").getByText("Opening lessons…").waitFor();
+  // Collected: the page no longer waits on its send, only the agent's work.
+  s.wait(10);
+  // The note marks the frame: the checks below read the page with the agent working.
+  s.post({ menu: { note: "Checking your lessons." }, agent: { status: "working" } });
+  await main.getByText("Checking your lessons.").waitFor();
+  assert.equal(await plan.isDisabled(), true, "a workflow card cannot start a skill mid-review");
+  assert.match((await plan.getAttribute("title")) || "", /working on your lessons/, "the card says why");
+  assert.equal(await rail.isDisabled(), true, "and neither can the left rail");
+  postCard(s);
+  await dlg.locator(".lessons-row").waitFor();
+  await until(async () => !(await plan.isDisabled()), 3000);
+  await until(async () => !(await rail.isDisabled()), 3000);
+});
+
+test("lessons card: while Review opens, the Theme picker's Make a theme sends nothing and says why", async (t) => {
+  const { s, main } = await reviewOpen(t);
+  await main.locator(".learn-banner").getByText("Opening lessons…").waitFor();
+  s.wait(10);
+  s.post({ agent: { status: "working" } });
+  await s.page.click("#btn-looks");
+  await s.page.locator("#looks-modal[open]").waitFor();
+  await s.page.locator("#theme-make").click();
+  await s.page.locator("#theme-detail").getByText(/working on your lessons/).waitFor();
+  assert.equal(s.wait(2).code, 10, "no launch reached the agent");
+});
+
 test("lessons card: Review with nothing to show says so instead of spinning", async (t) => {
   const { s, main } = await reviewOpen(t);
   await main.locator(".learn-banner").getByText("Opening lessons…").waitFor();
@@ -929,10 +986,14 @@ test("lessons card: Save lessons shows saving, locks the card, then the banner t
   const sent = s.wait(10);
   assert.deepEqual(sent.actions.find((a) => a.i === "lessons").decisions, [{ id: LESSON_ID, choice: "Keep" }]);
   await main.locator(".learn-banner").getByText("Saving your lessons…").waitFor();
+  const plan = cardFor(s, main, "/plan2code-1-plan");
+  assert.equal(await plan.isDisabled(), true, "no skill starts while the choices are saved");
   s.post({ menu: { note: "Kept 1 lesson." }, agent: { status: "working" } });
-  s.post({ agent: { status: "waiting" } });
   await main.getByText("Kept 1 lesson.").waitFor();
+  assert.equal(await plan.isDisabled(), true, "still locked while the agent works");
+  s.post({ agent: { status: "waiting" } });
   await until(async () => (await main.getByText("Saving your lessons…").count()) === 0, 5000);
+  await until(async () => !(await plan.isDisabled()), 3000);
 });
 
 test("lessons card: a refused send keeps the dialog open with the choice still made", async (t) => {

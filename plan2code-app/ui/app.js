@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffWords, handoffChoice, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, continueKeys, defaultRightFraction, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -115,6 +115,7 @@ const confirmModalEl = document.getElementById('confirm-modal');
 const confirmPanelEl = document.getElementById('confirm-panel');
 const confirmTitleEl = document.getElementById('confirm-title');
 const confirmBodyEl = document.getElementById('confirm-body');
+const confirmChoicesEl = document.getElementById('confirm-choices');
 const confirmActionsEl = document.getElementById('confirm-actions');
 const confirmCancelBtn = document.getElementById('confirm-cancel');
 const confirmPrimaryBtn = document.getElementById('confirm-primary');
@@ -467,9 +468,9 @@ new MutationObserver(scheduleFitBar).observe(barRowEl, { childList: true, subtre
 let restarting = false;
 
 // New Session never leaves a handoff unasked: when the session it replaces has
-// one on offer (restart_brief_offer: a skill mid-way, not the dashboard and not
-// finished), the confirm asks, even for an agent that already ended. Neither
-// answer is pushed: both buttons look the same and Cancel keeps the focus, since
+// one on offer (restart_brief_offer: a skill mid-way, or a finished one whose next
+// step is a skill), the confirm asks, even for an agent that already ended. Neither
+// answer is pushed: both choices look the same and Cancel keeps the focus, since
 // a handoff nobody wanted is one more chip to delete. Nothing is lost either
 // way, so the words never say otherwise. `onYes` gets the answer, true for a
 // handoff.
@@ -484,16 +485,15 @@ async function confirmRestart(onYes) {
   const ask = newSessionAsk({ running, offer });
   let leave = false;
   if (ask === 'handoff') {
-    const what = (offer.label || offer.skill) + (offer.spec ? ` on ${offer.spec}` : '');
+    const words = handoffWords(offer);
     const answer = await confirmModal({
       title: 'Start a New Session?',
-      lines: [
-        { kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' },
-        { kind: 'text', text: `A handoff also notes where ${what} stands and what was next, as a Handoff chip on the dashboard to pick up later. Leave one to carry on from here, or skip it when you already know your next step.` },
+      lines: [{ kind: 'text', text: words.line }],
+      choices: [
+        { answer: true, icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5', title: 'With a handoff', detail: words.with },
+        { answer: 'secondary', icon: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', title: 'Without a handoff', detail: words.without },
       ],
-      secondary: 'Without a handoff',
-      primary: 'With a handoff',
-      plain: true,
+      primary: null,
     });
     const choice = handoffChoice(answer);
     if (choice === null) return;
@@ -1133,7 +1133,10 @@ window.addEventListener('message', (event) => {
       silenceMinutes: Number.isInteger(picked.silenceMinutes) ? picked.silenceMinutes : 20,
       notifyRounds: flag(picked.notifyRounds),
     };
-    invoke('review_loop_start', { setup })
+    // The handoff the setup was opened from, by id: the app marks it picked up
+    // once the loop has started.
+    const handoff = text(event.data.handoff) || null;
+    invoke('review_loop_start', { setup, handoff })
       .then((started) => source.postMessage({ plan2code: 'review-loop-start-result', ok: true, started, error: null }, '*'))
       .catch((error) =>
         source.postMessage({ plan2code: 'review-loop-start-result', ok: false, started: false, error: String(error) }, '*')
@@ -1192,7 +1195,8 @@ window.addEventListener('message', (event) => {
     const source = event.source;
     const command = { 'loop-resume': 'loop_resume', 'loop-ask': 'loop_ask', 'loop-fix': 'loop_fix', 'loop-finalize': 'loop_finalize' }[kind];
     invoke(command)
-      .then(() => source.postMessage({ plan2code: `${kind}-result`, ok: true, error: null }, '*'))
+      // Only loop_resume answers: false when the person canceled its Start check.
+      .then((started) => source.postMessage({ plan2code: `${kind}-result`, ok: true, started: started !== false, error: null }, '*'))
       .catch((error) => source.postMessage({ plan2code: `${kind}-result`, ok: false, error: String(error) }, '*'));
   } else if (kind === 'loop-dashboard') {
     // The loop end screen's way home: a fresh dashboard session in the frame.
@@ -1216,11 +1220,14 @@ window.addEventListener('message', (event) => {
         source.postMessage({ plan2code: 'loop-notify-test-result', ok: false, sent: false, error: String(error) }, '*')
       );
   } else if (kind === 'loop-start') {
-    // Start: a spec folder name only. The app validates it, reads the saved
-    // setup itself and asks the person to confirm in its own dialog.
+    // Start: a spec folder name, and the id of the handoff the setup was opened
+    // from, if any. The app validates both, reads the saved setup itself, asks
+    // the person to confirm in its own dialog, and marks the handoff picked up
+    // once the loop has started.
     const source = event.source;
     const spec = typeof event.data.spec === 'string' ? event.data.spec : '';
-    invoke('loop_start', { spec })
+    const handoff = typeof event.data.handoff === 'string' && event.data.handoff ? event.data.handoff : null;
+    invoke('loop_start', { spec, handoff })
       .then((started) => source.postMessage({ plan2code: 'loop-start-result', ok: true, started, error: null }, '*'))
       .catch((error) =>
         source.postMessage({ plan2code: 'loop-start-result', ok: false, error: String(error) }, '*')
@@ -1679,19 +1686,39 @@ async function checkNewRelease() {
   }
 }
 
+// Before an update: while an XSI run is going, ask whether to update after the run or now, the
+// same question `plan2code update` asks at a terminal. Resolves 'none' when no run is going (or
+// XSI cannot say), so nothing is asked and no flag is passed; 'after' or 'now' for the answer;
+// 'cancel' for Cancel or Escape, which updates nothing.
+async function askXsiBeforeUpdate() {
+  let run = null;
+  try {
+    run = await invoke('xsi_run_going');
+  } catch {
+    run = null;
+  }
+  const ask = xsiUpdateAsk(run);
+  if (!ask) return 'none';
+  return xsiUpdateChoice(await confirmModal(ask)) || 'cancel';
+}
+
 // "Update and restart": the installer runs unpinned (the newest release) through the same progress
 // line as Update skills, then the app restarts itself, guarded by the quit check. A failure leaves
 // this app running, with the reason in the bar and the old command as the fallback.
 async function updateAndRestart() {
   if (!newRelease || !newRelease.latest) return;
   const latest = newRelease.latest;
+  const xsi = await askXsiBeforeUpdate();
+  if (xsi === 'cancel') return;
   setNewRelease({ latest, updating: '' });
   const progress = new Channel();
   progress.onmessage = (line) => {
     if (line && newRelease && newRelease.updating !== undefined) setNewRelease({ latest, updating: line });
   };
   try {
-    await invoke('update_to_newest', { progress });
+    // Without an XSI run the call is exactly the one it always was.
+    if (xsi === 'none') await invoke('update_to_newest', { progress });
+    else await invoke('update_to_newest', { progress, xsi });
   } catch (error) {
     setNewRelease({ latest, failed: reasonSentence(error) });
     return;
@@ -1767,13 +1794,15 @@ async function checkUpdatesNow() {
 }
 
 async function updateSkills() {
+  const xsi = await askXsiBeforeUpdate();
+  if (xsi === 'cancel') return;
   setVersionState({ kind: 'updating', line: 'Updating Plan2Code...' });
   const progress = new Channel();
   progress.onmessage = (line) => {
     if (line && versionState && versionState.kind === 'updating') setVersionState({ kind: 'updating', line });
   };
   try {
-    const outcome = await invoke('update_skills', { progress });
+    const outcome = await invoke('update_skills', xsi === 'none' ? { progress } : { progress, xsi });
     setVersionState(
       outcome.status.mismatch
         ? { kind: 'remains', skills: outcome.status.skills, app: outcome.status.app }
@@ -1846,8 +1875,28 @@ function setLoopTitle(title) {
 // The app ending the loop's last agent ended that agent's console too, so the
 // page holding the stop or finish card has to be brought back, at once and
 // whatever the budget says: it is the one thing the person came back to read.
-async function showLoopEnd() {
+//
+// The end names the session its card went to (`sid`): the phase's own page.
+// The window may be on another one by then (an extra review round's, whose
+// agent the end just stopped), so that session is shown, not the frame's.
+async function showLoopEnd(sid) {
   reconnects = 0;
+  if (sid) {
+    const epoch = consoleEpoch;
+    try {
+      const info = await invoke('console_show', { sid });
+      if (epoch !== consoleEpoch) return;
+      markConsoleAlive();
+      if (!info.ended && info.url !== currentUrl) {
+        pageFailures = 0;
+        showState('Opening the page...');
+        loadFrame(info.url);
+      }
+      return;
+    } catch {
+      // Fall back to the frame's own session; the poll looks again too.
+    }
+  }
   try {
     const status = await invoke('console_status');
     if (status.state === 'dead') await reconnectConsole();
@@ -1902,7 +1951,7 @@ function applyLoopState(state) {
     const wasRunning = loopRunning;
     loopRunning = false;
     loopStep = '';
-    if (wasRunning) showLoopEnd();
+    if (wasRunning) showLoopEnd(state && state.ended && state.ended.sid);
     clearInterval(loopTimer);
     loopTimer = null;
     loopBannerEl.hidden = true;
@@ -2410,10 +2459,32 @@ let confirmReturnFocus = null;
 let confirmShownId = '';
 const shellParts = () => ['bar', 'loop-banner', 'workspace'].map((id) => document.getElementById(id)).filter(Boolean);
 
+// One of confirmModal's stacked choices: a button that says what picking it does.
+function choiceButton({ answer, icon, title, detail }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'confirm-choice';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', icon);
+  svg.append(path);
+  const text = document.createElement('span');
+  const head = document.createElement('strong');
+  head.textContent = title;
+  const more = document.createElement('span');
+  more.textContent = detail;
+  text.append(head, more);
+  button.append(svg, text);
+  button.onclick = () => closeConfirm(answer);
+  return button;
+}
+
 // Resolves true for the primary button, 'secondary' for the optional middle
-// one, false for Cancel, Escape or a request taken back. `plain` draws the
-// primary button like the others, for a choice that must not be steered.
-function confirmModal({ title, lines = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, plain = false, safeFirst = true, id = '' }) {
+// one, a stacked choice's own `answer`, or false for Cancel, Escape or a
+// request taken back.
+function confirmModal({ title, lines = [], choices = [], primary = 'OK', secondary = null, cancel = 'Cancel', danger = false, safeFirst = true, id = '' }) {
   if (confirmResolve) closeConfirm(false);
   return new Promise((resolve) => {
     confirmResolve = resolve;
@@ -2434,11 +2505,12 @@ function confirmModal({ title, lines = [], primary = 'OK', secondary = null, can
         return p;
       })
     );
+    confirmChoicesEl.hidden = !choices.length;
+    confirmChoicesEl.replaceChildren(...choices.map(choiceButton));
     confirmCancelBtn.textContent = cancel;
     confirmPrimaryBtn.hidden = !primary;
     confirmPrimaryBtn.textContent = primary || '';
     confirmPrimaryBtn.classList.toggle('is-danger', Boolean(danger));
-    confirmPrimaryBtn.classList.toggle('is-primary', !plain);
     confirmSecondaryBtn.hidden = !secondary;
     confirmSecondaryBtn.textContent = secondary || '';
     // The middle choice always sits just before the primary button; a hidden one stays in place.
@@ -2482,7 +2554,7 @@ document.addEventListener(
 );
 confirmModalEl.addEventListener('keydown', (event) => {
   if (event.key === 'Tab') {
-    const buttons = [...confirmActionsEl.querySelectorAll('button')].filter((b) => !b.hidden);
+    const buttons = [...confirmPanelEl.querySelectorAll('button')].filter((b) => !b.hidden);
     const next = trapTab(event.shiftKey, buttons.indexOf(document.activeElement), buttons.length);
     if (next === null) return;
     event.preventDefault();
@@ -2506,11 +2578,12 @@ window.__TAURI__.event
     title: req.title,
     lines,
     primary: typeof req.primary === 'string' ? req.primary : 'OK',
+    secondary: req.secondary || null,
     cancel: typeof req.cancel === 'string' ? req.cancel : 'Cancel',
     danger: req.danger === true,
     safeFirst: req.safeFirst !== false,
   });
-  invoke('confirm_answer', { id: req.id, yes }).catch(() => {});
+  invoke('confirm_answer', { id: req.id, answer: yes === 'secondary' ? 'secondary' : yes ? 'yes' : 'no' }).catch(() => {});
   })
   // Rust asks through the OS box until the page says it is listening.
   .then(() => invoke('confirm_ready').catch(() => {}), () => {});

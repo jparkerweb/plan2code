@@ -20,6 +20,7 @@ plan2code/
 │   │   ├── helper-strength.md              # How strong a model and how much effort each helper gets (dashboard, for the lesson check only, init, init-update, pathfinder, plan, revise-plan, document, quick-task, implement, implement-review, review, finalize, xray, diagnose, pr-prep, test)
 │   │   ├── lesson-check.md                 # Learning: the lesson checker's brief, four tests, verdicts and reasons, never edits (dashboard, implement, implement-review, review, quick-task, xray, diagnose, test)
 │   │   ├── lessons.md                      # Learning: the fixed words and when a skill runs each `lessons.mjs` command (dashboard, pathfinder, plan, revise-plan, document, implement, implement-review, review, finalize, quick-task, xray, diagnose, pr-prep, test, dead-code, ui-prototype)
+│   │   ├── review-after-fixes.md           # After a review's fixes: the re-check, the recommendation, the sign-off replies (quick-task, implement, implement-review, review, finalize, dead-code)
 │   │   ├── review-in-build.md              # The review a building skill runs on its own work (quick-task, implement, implement-review, review, finalize, dead-code)
 │   │   └── test-runs.md                    # Choosing what tests to run: targeted per task and phase, full suite only where the plan puts it (document, implement, implement-review, quick-task, review, finalize, pr-prep, test, dead-code)
 │   ├── plan2code-review-references/     # Reference files for review skill
@@ -28,10 +29,14 @@ plan2code/
 │   │   ├── false-positives.md              # Known false-positive patterns
 │   │   ├── reviewer-brief.md               # Fill-in brief for the one fresh helper that runs the analysis
 │   │   └── session-end.md                  # Next-step routing at review session end
+│   ├── plan2code-1-plan-references/  # Reference files for plan skill
+│   │   └── interruptions-and-slices.md     # Phase 1's 2.5 Interruptions table, Phase 3's first-slice recommendation, and starting from a next slice
 │   ├── plan2code-init-update-references/ # Reference files for init-update skill
-│   │   └── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
+│   │   ├── ai-agent-file-sync.md           # Step 7: replace AI configs with AGENTS.md refs
+│   │   └── memory-sweep.md                 # Step 8: sort the notes agents keep about the project
 │   ├── plan2code-4-finalize-references/ # Reference files for finalize skill
-│   │   └── community-feedback-submission.md # STEP 6.5 payload schema + submission tiers
+│   │   ├── community-feedback-submission.md # STEP 6.5 payload schema + submission tiers
+│   │   └── final-review.md                 # Step 2.5 open checks and split review, Step 6 next slice
 │   ├── plan2code-dead-code-references/ # Reference files for dead-code skill
 │   │   └── caller-search.md                # How to search for a symbol's callers before calling it dead
 │   ├── plan2code-ui-prototype-references/ # Reference files for ui-prototype skill
@@ -39,14 +44,15 @@ plan2code/
 │   │   ├── ui-prototype-design.md          # Making each variant look designed: structure, type, color, the dials
 │   │   ├── ui-prototype-rounds.md          # Rounds, the paste back, the save into a spec
 │   │   └── ui-prototype-shell/             # The page shell the script assembles every round from (shell.html, shell.js, shell.css, base.css)
-│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, changes, ui-prototype*, overview* and map-read (the Visual overview), common)
-│   └── plan2code-<skill>-scripts/    # A skill's own scripts, same copy rule (pathfinder, finalize, changelog, git, xray, pr-prep, test, dead-code, deps and themes each have one)
+│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, secrets, changes, ui-prototype*, overview* and map-read (the Visual overview), common)
+│   └── plan2code-<skill>-scripts/    # A skill's own scripts, same copy rule (init-update, pathfinder, finalize, changelog, git, xray, pr-prep, test, dead-code, deps and themes each have one)
 ├── plan2code-bot/            # Autonomous end-to-end workflow test runner (TypeScript, tsup, Claude Agent SDK, vitest); user docs in .readme/test-bot.md
 ├── plan2code-metrics/        # Recursive self-improvement toolchain
 │   ├── src/                    # TypeScript source
 │   │   └── prompts/            # Internal AI prompt templates (no char limit)
 │   └── dist/                   # Built output (tsup)
 ├── plan2code-app/            # Desktop app (Rust + Tauri): wraps the console in a window, agent-less setup screen; cargo fmt/clippy/test, see its README
+│   └── xsi/                  # XSI, a second program on the app's library: see AGENTS-architecture-xsi.md
 ├── src/statusline-claude/       # Claude CLI status line (Node.js, zero deps, single file)
 │   ├── statusline.js           # Self-contained: config, git, formatters, render
 │   └── statusline-config.json  # Default config template
@@ -107,7 +113,7 @@ plan2code/
 | File | Purpose |
 |------|---------|
 | `install.js` | Interactive installer/update entry point — builds `skills/` from `src/`, coordinates the shared modules below and delegates link refresh to the pinned `skills` CLI |
-| `src/installer/` | Shared zero-dependency installer seams: timing JSONL, canonical skill staging/manifests/rollback, shared console staging/commit, exact `skills` CLI resolution and npx-cache reuse |
+| `src/installer/` | Shared zero-dependency installer seams: timing JSONL, canonical skill staging/manifests/rollback, shared console staging/commit, exact `skills` CLI resolution and npx-cache reuse; `xsi.js` is the XSI part of the installer |
 | `src/plan2code-*.md` | Source workflow prompts (the "source of truth") |
 | `skills/` | Generated Agent Skills, gitignored build output regenerated by the installer (and `npm run build:skills`) before every `skills add` |
 | `scripts/validate-char-count.js` | Pre-commit validator ensuring all source prompts ≤ 20,000 chars |
@@ -117,6 +123,7 @@ plan2code/
 | `src/launcher/plan2code.js` | Global `plan2code` command that opens the dashboard skill in Claude Code, Devin or Codex (installed by `I` and Advanced → `E`; also via Advanced → `D`). When the desktop app is installed (`~/.plan2code/app/plan2code-app[.exe]`, or the file `PLAN2CODE_APP` names) and a display exists (Windows and macOS always; Linux needs `DISPLAY` or `WAYLAND_DISPLAY`), it opens the app after the agent, permission and model questions with `--project <folder> --agent <id> [--model <id>] --permissions checked|bypass` and exits; `--classic` (never forwarded to the CLI) and a failed spawn keep the terminal flow. The app reads all four (`project::launch_choice`): the picker starts on `--agent`, `--model` applies to that agent on every start and Restart (`AgentManager::set_model`); a model never applies to another agent, and the auto-start runs the agent on `--permissions` (`launchMode` in `app_state`; checks off when an older launcher passes none, checks on for a word it does not know). `--permissions` is left out for an agent with no bypass flag, and a "keep the prompts" answer is never handed to an app older than `APP_PERMISSIONS_SINCE` (install.json's `appVersion`, `appReadsPermissions()`): that run stays in the terminal. The folder comes from `--project` alone: with none (a bare start of the app) the app shows its own picker, Choose a folder first and focused with the recent folders under it (`project::recent_folders`, the `recent_folders` and `open_recent_folder` commands), and Change project opens the same picker. The list is `recentFolders` in `~/.plan2code/launcher.json`, one rule written twice (`readRecent`, `pushRecent`, `listRecent` in the launcher, their twins in `project.rs`) and held to `scripts/fixtures/recent-folders-cases.json`. Its menu, lookup and no-agent flow come from `agents.json` through `agent-lookup.mjs`, loaded by dynamic `import()` from `~/.plan2code/bin/` (the launcher's one stated exception to its Node-built-ins-only rule; a missing copy falls back to the plain printed install steps) |
 | `plan2code-app/` | Tauri desktop app (Rust host, xterm panel, the console's dashboard in a frame; its own README); the `src-tauri` module rows live in [Architecture: desktop app](./AGENTS-architecture-desktop-app.md). `RELEASE-CHECKLIST.md` lists the by-hand checks before each release. `src-tauri/src/versions.rs` compares the app's version (`tauri.conf.json`) with the installed skills' (`~/.plan2code/bin/version.json`) for the bar's **Update skills** line, which runs `node ~/.plan2code/bin/plan2code.js update` only when pressed |
 | Desktop app install (`install.js`) | `installDesktopApp()` downloads `plan2code-app-<version>-<windows\|macos\|linux>-<x64\|arm64>[.exe]` and `plan2code-app-<version>-SHA256SUMS.txt` from the GitHub release (`PLAN2CODE_RELEASE_BASE` replaces the URL; the tests serve a stand-in), checks the SHA-256 and places the file in `~/.plan2code/app/` (the old file is renamed aside first, since Windows cannot overwrite a running exe). `app` is an install piece (`INSTALL_PIECES`, after `hooks`), so `plan2code update` updates it with the rest. `install()` asks for it after the command (default yes; a no is kept as `skipped` in `install.json`); unattended it installs it unless it is already recorded or was declined. A failed app never fails the install. `.github/workflows/release-app.yml` builds one file per system (`tauri build --no-bundle`) and the checksum list on a published release, after `scripts/check-versions.mjs --tag` |
+| XSI install (`install.js`, `src/installer/xsi.js`) | Experimental, piece `xsi` in `install.json` (with its own `xsiVersion`). `offerXsi()` asks once after the desktop app, No as the default (a No is recorded in `skipped`); Advanced → `X` adds it later, `R` removes it alone; an unattended update never adds it and mentions it once. `installXsi()` downloads `plan2code-xsi-<version>-<os>-<arch>[.exe]`, checked against `plan2code-xsi-<version>-SHA256SUMS.txt`, into `~/.plan2code/xsi/bin/` through the app's download and swap helpers; a release without the file is "no build yet", not a failure. Before an update changes anything, `stopXsiForUpdate()` asks XSI over its door to quit (during a run: `--xsi after\|now`, else the terminal asks, else after the run; Ctrl+C sends `keep-running`), and XSI is started again hidden. Removal runs `plan2code-xsi --remove-copies` (saves unfinished work, removes copies and the sign-in entry, keeps branches), deletes the program, and asks before deleting settings, logs and kept work; a full uninstall keeps `~/.plan2code/xsi/` when XSI could not be removed. Tests: `scripts/test-install-xsi.mjs`. More in [XSI](./AGENTS-architecture-xsi.md) |
 
 ### Release channel
 
@@ -142,7 +149,7 @@ Launchers older than the release channel can still fetch `main`, so `install.js`
 |------|------|---------|
 | `plan2code.md` | — | The dashboard: opens the web console's skill menu and launches the picked skill into its own session |
 | `plan2code-init.md` | Init | Generate AGENTS.md as index + `.agents-docs/` section files (progressive discovery) |
-| `plan2code-init-update.md` | Update | Update AGENTS.md with learnings; detects and routes edits to `.agents-docs/` files |
+| `plan2code-init-update.md` | Update | Update AGENTS.md with learnings; detects and routes edits to `.agents-docs/` files; sorts the notes agents keep about the project |
 | `plan2code-0-pathfinder.md` | 0 | Chart a foggy idea as a map (local files, or GitHub Issues) of decision questions under `specs/<idea>/pathfinder/`, resolve them one at a time, hand a seeded PLAN-DRAFT to Step 1; ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype, which replaces the runnable UI sketch |
 | `plan2code-quick-task.md` | quick | Lightweight planning for small tasks (standalone — not a pipeline step); ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype |
 | `plan2code-1-plan.md` | 1 | Requirements analysis & architecture; ships `ui-prototype.md`, its `ui-prototype-*` references, the shell and the five `ui-prototype*.mjs` scripts (ride-along) for its offer of a UI prototype |
@@ -162,7 +169,7 @@ Launchers older than the release channel can still fetch `main`, so `install.js`
 | `plan2code-ui-prototype.md` | ui-prototype | Draw several versions of a screen or flow on one page with live dials (drafts under `~/.plan2code/prototypes/`), bring the pick back by Copy and paste for the next round, and save the pair into `specs/<spec>/prototypes/` only on a yes; never changes code |
 | `plan2code-changelog.md` | changelog | Check the CHANGELOG version against the default branch, suggest editable entries for new work, keep `package.json` aligned, offer to commit the result through Git |
 | `plan2code-themes.md` | themes | Make, preview and share themes for the console and the app: a theme from plain words, a copy of a built-in or an attached picture, two or three live drafts on the page (Keep, Try another, Back to my theme), checked and saved into `~/.plan2code/themes/` (Replace keeps the old one in `.previous/`), exported to Downloads and imported back. Its script is `themes.mjs` (own) |
-| `plan2code-git.md` | git | Branches, pull (with conflict help), push, publish and commits (clear message, suggested splits) on the web console's git board, or plain instructions in the terminal (`switch to main`, `commit and push`); asks before every push, publish and delete |
+| `plan2code-git.md` | git | Branches, pull (with conflict help), push, publish and commits (clear message, suggested splits) on the web console's git board, or plain instructions in the terminal (`switch to main`, `commit and push`); asks before every push, publish and delete (on the board, **Commit and push** is the yes for its own push) |
 
 ## Naming Convention
 
@@ -180,11 +187,11 @@ Examples:
 
 Some workflows use companion reference files for depth that does not need to load on every invocation. The orchestrator (main workflow file) loads them via `Read` directives during execution.
 
-**Pattern:** `src/<source-filename-without-extension>-references/` (e.g., `plan2code-review-references/`). A file several skills read lives in `src/shared-references/` instead and ships to each through `additionalReferences` (e.g., `building-habits.md` into Quick task, Implement and Implement + Review, and `lessons.md` into every skill that ships `lessons.mjs`).
+**Pattern:** `src/<source-filename-without-extension>-references/` (e.g., `plan2code-review-references/`). A file several skills read lives in `src/shared-references/` instead and ships to each through `additionalReferences` (e.g., `building-habits.md` into Quick task, Implement and Implement + Review, and `lessons.md` into every skill that ships `lessons.mjs`). `visual-overview.md` is the drawer's contract for the Visual overview page: it ships through `additionalReferences` to the eight skills that offer the button (Pathfinder, Plan, Revise plan, Implement, Implement + Review, Finalize, X-ray and Diagnose), which also ship the `overview*.mjs` and `map-read.mjs` scripts.
 
 **How the installer handles them:** the directory is copied verbatim to `skills/<skill-name>/references/`, so `Read references/<file>.md` resolves consistently for every agent. There is one output format, with no flat-file sibling directory or path rewrite.
 
-Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
+Reference files are NOT subject to the 20,000 character limit. The review workflow pioneered this pattern (`verification-protocol`, `dimensions`, `false-positives`, `session-end`); the init-update workflow also uses it (`ai-agent-file-sync` for its Step 7, `memory-sweep` for its Step 8), `plan2code-4-finalize.md` uses it for STEP 6.5 (`community-feedback-submission`) and for Step 2.5's open checks and split review and Step 6's next slice (`final-review`), `plan2code-1-plan.md` uses it for the 2.5 Interruptions table and the first-slice recommendation (`interruptions-and-slices`), and `plan2code-0-pathfinder.md` leans on it hardest (`brief`, `chart`, `github-issues`, `grilling`, `questions`, `resolve`, `handoff`, `trail` — the orchestrator is a dispatcher, the depth lives in the references). Other workflows can adopt it when a source file carries detail that is only needed some of the time. The implement-review skill is a generated composition: `additionalReferences` in `SOURCE_PROMPTS` packages the canonical implement prompt, review prompt, and review reference directory into its own `references/` directory so those workflows are reused without source duplication.
 
 ## Shared Console
 
@@ -239,11 +246,12 @@ The macOS and Linux shortcuts carry the `plan2code-launcher` marker as a comment
 
 ## Web console prompt hooks
 
-`installConsoleHooks()` in `install.js` (the `hooks` piece, run by `install()` right after `installLauncher()` copies `~/.plan2code/bin/console-hook.mjs`, and by `plan2code update`) registers one command hook per agent whose config folder already exists, each running `node "<~/.plan2code/bin/console-hook.mjs>" --event <event>`:
+`installConsoleHooks()` in `install.js` (the `hooks` piece, run by `install()` right after `installLauncher()` copies `~/.plan2code/bin/console-hook.mjs`, and by `plan2code update`) registers one command hook per agent and event (Claude Code has two) for each config folder that already exists, each running `node "<~/.plan2code/bin/console-hook.mjs>" --event <event>`:
 
 | Agent | File | Event | Timeout |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | `hooks.UserPromptSubmit` | 5 (seconds) |
+| Claude Code | `~/.claude/settings.json` | `hooks.Stop` (the end-of-turn guard, Claude Code only) | 5 (seconds) |
 | Codex | `~/.codex/hooks.json` | `hooks.UserPromptSubmit` | 5 (seconds) |
 | Gemini CLI | `~/.gemini/settings.json` | `hooks.BeforeAgent` | 5000 (milliseconds) |
 | Devin | `~/.config/devin/config.json` (Windows `%APPDATA%/devin/config.json`) | `hooks.UserPromptSubmit` | 5 (seconds) |

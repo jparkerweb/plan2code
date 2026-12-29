@@ -282,7 +282,7 @@ test("lessons: a missing console folder gives exit 3 no-console", () => {
   const base = tmp("lessons-alone");
   const scripts = path.join(base, "skill", "scripts");
   fs.mkdirSync(scripts, { recursive: true });
-  for (const f of ["lessons.mjs", "common.mjs", "glob.mjs", "test-map.mjs"]) fs.copyFileSync(path.join(SKILLS, "plan2code-quick-task", "scripts", f), path.join(scripts, f));
+  for (const f of ["lessons.mjs", "common.mjs", "glob.mjs", "test-map.mjs", "secrets.mjs"]) fs.copyFileSync(path.join(SKILLS, "plan2code-quick-task", "scripts", f), path.join(scripts, f));
   const emptyHome = tmp("lessons-console-home");
   const r = spawnSync(process.execPath, [path.join(scripts, "lessons.mjs"), "state"], {
     cwd: repo(),
@@ -1760,6 +1760,10 @@ test("lessons switch: on adds the pointer line and the upkeep sentence, off give
     "Keeping is the last line": "# AGENTS.md\n\n## Keeping this file current",
     "mixed line endings": "# AGENTS.md\r\n\nIntro.\r\n\n## Keeping this file current\n\nAdd a line.\r\n",
     "empty file": "",
+    "How to Use": agentsDoc().replace("Intro.\n", "Intro.\n\n## How to Use This File\n\nRead what you need.\n"),
+    "How to Use, CRLF": crlf(agentsDoc().replace("Intro.\n", "Intro.\n\n## How to Use This File\n\nRead what you need.\n")),
+    "How to Use, no blank line before the next heading": "# AGENTS.md\n\n## How to Use This File\nRead on.\n## Keeping this file current\n\nAdd a line.\n",
+    "How to Use is the last section": "# AGENTS.md\n\n## How to Use This File\n\nRead on.",
   };
   for (const [name, text] of Object.entries(shapes)) {
     const dir = tmp("lessons-wording");
@@ -1773,7 +1777,9 @@ test("lessons switch: on adds the pointer line and the upkeep sentence, off give
     if (text.includes(KEEPING)) {
       assert.ok(after.includes(record.UPKEEP_SENTENCE), `${name}: the upkeep sentence`);
       const k = lines.indexOf(KEEPING);
-      assert.equal(lines.slice(0, k).filter((l) => l.trim()).pop(), record.POINTER_LINE, `${name}: the pointer sits directly above the heading`);
+      const howTo = lines.indexOf("## How to Use This File");
+      const next = howTo === -1 ? k : lines.findIndex((l, i) => i > howTo && l.startsWith("## "));
+      assert.equal(lines.slice(0, next).filter((l) => l.trim()).pop(), record.POINTER_LINE, `${name}: the pointer ends How to Use This File, else sits directly above Keeping`);
       assert.equal(lines.slice(k + 1).find((l) => l.trim()), record.UPKEEP_SENTENCE, `${name}: the upkeep sentence is the first paragraph under it`);
     } else {
       assert.equal(on.skipped, "no-keeping-section", name);
@@ -1785,6 +1791,70 @@ test("lessons switch: on adds the pointer line and the upkeep sentence, off give
     record.syncAgentsWording(dir, false);
     assert.ok(readBytes(dir, "AGENTS.md").equals(original), `${name}: off gives back the original bytes`);
   }
+});
+
+const [OLD_POINTER] = record.OLD_POINTER_LINES;
+const withOldPointer = (text) => text.replace(KEEPING, `${OLD_POINTER}\n\n${KEEPING}`);
+const count = (text, part) => text.split(part).length - 1;
+
+test("lessons agents: the old wording is replaced by on and removed by off", () => {
+  const dir = tmp("lessons-old-pointer");
+  for (const shape of [agentsDoc(), crlf(agentsDoc())]) {
+    const old = shape.includes("\r\n") ? crlf(withOldPointer(agentsDoc())) : withOldPointer(shape);
+    write(dir, "AGENTS.md", old);
+    assert.equal(record.syncAgentsWording(dir, true).changed, true);
+    const text = read(dir, "AGENTS.md");
+    assert.equal(count(text, OLD_POINTER), 0);
+    assert.equal(count(text, record.POINTER_LINE), 1);
+    record.syncAgentsWording(dir, false);
+    assert.equal(read(dir, "AGENTS.md"), shape);
+    write(dir, "AGENTS.md", old);
+    record.syncAgentsWording(dir, false);
+    assert.equal(read(dir, "AGENTS.md"), shape, "off removes the old wording too");
+  }
+});
+
+test("lessons agents: follows the team switch, a pause counting as on, and never writes the switch", () => {
+  const dir = repo();
+  const store = learningDir();
+  // Through Init's own copy, which must run with only what that skill ships.
+  const A = (...args) => {
+    const r = runScript("plan2code-init", "lessons.mjs", ["agents", ...args], { cwd: dir, env: { PLAN2CODE_LEARNING_DIR: store } });
+    assert.equal(r.code, 0, r.stderr);
+    return r.json;
+  };
+  const doc = agentsDoc();
+
+  write(dir, "AGENTS.md", doc);
+  assert.deepEqual(A(), { ok: true, state: "not-set-up", active: false, written: [], changed: false, dryRun: false });
+  assert.equal(fs.existsSync(path.join(dir, ".plan2code")), false);
+  settings(dir, { format: 99, learning: "on" });
+  assert.equal(A().changed, false, "unknown changes nothing");
+  assert.equal(read(dir, "AGENTS.md"), doc);
+
+  // Learning on before AGENTS.md exists, then Init writes it.
+  fs.rmSync(path.join(dir, "AGENTS.md"));
+  settings(dir, { format: 1, learning: "on" });
+  assert.equal(A().skipped, "no-agents");
+  assert.equal(fs.existsSync(path.join(dir, "AGENTS.md")), false);
+  write(dir, "AGENTS.md", doc);
+  const dry = A("--dry-run");
+  assert.equal(dry.changed, true);
+  assert.deepEqual(dry.written, []);
+  assert.equal(read(dir, "AGENTS.md"), doc, "a dry run writes nothing");
+  assert.deepEqual(A().written, ["AGENTS.md"]);
+  assert.equal(count(read(dir, "AGENTS.md"), record.POINTER_LINE), 1);
+  assert.equal(A().changed, false, "a second run changes nothing");
+
+  assert.equal(L(dir, ["pause", "on"], store).code, 0);
+  write(dir, "AGENTS.md", doc);
+  const paused = A();
+  assert.equal(paused.state, "paused");
+  assert.deepEqual(paused.written, ["AGENTS.md"], "a personal pause leaves the team's file as on");
+
+  settings(dir, { format: 1, learning: "off" });
+  assert.deepEqual(A().written, ["AGENTS.md"]);
+  assert.equal(read(dir, "AGENTS.md"), doc, "off gives back the original");
 });
 
 test("lessons switch: on writes AGENTS.md too, off takes it back; no AGENTS.md points at Init and still switches", () => {

@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake } from "./page-test-helpers.mjs";
-import { HOME, MODELS_DIR, backdate, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
+import { HOME, MODELS_DIR, backdate, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
 
 const suite = pageSuite(test);
@@ -1319,6 +1319,27 @@ test("Cleanup's Delete sends only the ticked ids", async (t) => {
   await s.page.click("#cleanup-delete");
   await until(() => sent.length === 1);
   assert.deepEqual(sent[0], ["session:" + made[1]], "only the ticked session is sent");
+});
+
+test("Hide the Rate this run question sits between Role and Intro, starts off, saves for Finalize, and Reset this tab unticks it", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  const order = await s.page.locator("#prefs-panel-appearance fieldset[data-section]").evaluateAll((els) => els.map((el) => el.dataset.section));
+  assert.deepEqual(order.slice(-3), ["role", "feedback", "intro"]);
+  const box = s.page.getByRole("checkbox", { name: 'Hide the "Rate this run" question' });
+  assert.equal(await box.isChecked(), false, "off by default");
+  const prefs = () => cli(["prefs"]).json.hideRating;
+  assert.equal(prefs(), false);
+  await box.check();
+  await s.page.locator('fieldset[data-section="feedback"] .prefs-saved').filter({ hasText: "Saved" }).waitFor();
+  assert.ok(await until(() => prefs() === true), "Finalize's lookup reads the tick");
+  await s.page.reload();
+  await s.page.click("#btn-looks");
+  assert.equal(await box.isChecked(), true, "kept across a reload");
+  await s.page.click("#looks-reset");
+  await s.page.locator("#looks-hide-rating:not(:checked)").waitFor();
+  assert.ok(await until(() => prefs() === false), "and the reset is saved too");
 });
 
 test("Reset this tab shows Reset with an Undo that puts the tab back, and the dialog says what saves itself", async (t) => {

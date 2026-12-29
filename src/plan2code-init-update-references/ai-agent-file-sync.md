@@ -17,7 +17,7 @@ lines), `alreadyPointer` (already the AGENTS.md pointer: nothing to offer) and
 `linkedToAgents` (a symlink or hard link to AGENTS.md: it is AGENTS.md).
 
 Leave out `alreadyPointer` entries, and `linkedToAgents` entries too (they are
-AGENTS.md). **Nothing left:** skip silently, end workflow.
+AGENTS.md). **Nothing left:** skip silently, go on to Step 8.
 
 ## If Files Found
 
@@ -62,3 +62,5 @@ It writes:
 Exit 3 means AGENTS.md is missing or an id was not among those detected. Exit 5
 `linked-to-agents` means a named id is AGENTS.md through a link: leave it as it
 is (`--all` skips such entries as `skipped-linked`).
+
+Applied, or the person said No: go on to Step 8.

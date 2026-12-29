@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::console_supervisor::find_console_dir;
+use crate::hosts::HostEntry;
 
 /// What a finished (or stopped) call left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,12 +121,33 @@ fn run_capped(
 /// wrote: a path list read from git must not pass through a lossy decode, or a
 /// name that is not UTF-8 no longer names its file.
 fn run_capped_bytes(
-    mut cmd: Command,
+    cmd: Command,
     stdin: Option<&[u8]>,
     limit: Duration,
     keep_stderr: bool,
     keep: Keep,
 ) -> (ToolRun, bool, Vec<u8>) {
+    run_started(cmd, stdin, limit, keep_stderr, keep).unwrap_or_else(|e| {
+        (
+            ToolRun {
+                ok: false,
+                code: None,
+                output: format!("could not start: {e}"),
+            },
+            false,
+            Vec::new(),
+        )
+    })
+}
+
+/// `run_capped_bytes`, with a program that could not be started as its error.
+fn run_started(
+    mut cmd: Command,
+    stdin: Option<&[u8]>,
+    limit: Duration,
+    keep_stderr: bool,
+    keep: Keep,
+) -> std::io::Result<(ToolRun, bool, Vec<u8>)> {
     let cut = Arc::new(AtomicBool::new(false));
     cmd.env("PATH", crate::node_check::resolved_path());
     #[cfg(windows)]
@@ -150,20 +172,7 @@ fn run_capped_bytes(
     } else {
         Stdio::null()
     });
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            return (
-                ToolRun {
-                    ok: false,
-                    code: None,
-                    output: format!("could not start: {e}"),
-                },
-                false,
-                Vec::new(),
-            );
-        }
-    };
+    let mut child = cmd.spawn()?;
     let sink = Arc::new(Mutex::new(Vec::new()));
     let readers = [
         child
@@ -217,7 +226,7 @@ fn run_capped_bytes(
         }
         output.push_str(&format!("(stopped after {})", describe_limit(limit)));
     }
-    (
+    Ok((
         ToolRun {
             ok: status.is_some_and(|s| s.success()),
             code: status.and_then(|s| s.code()),
@@ -225,7 +234,7 @@ fn run_capped_bytes(
         },
         cut.load(Ordering::Relaxed),
         raw,
-    )
+    ))
 }
 
 /// "1 minute", "15 minutes", "2 seconds".
@@ -611,6 +620,167 @@ pub fn git_head_full(project: &Path) -> Result<String, String> {
         return Err("git did not return a full commit id".to_string());
     }
     Ok(hash.to_string())
+}
+
+/// git talking to the remote with nobody there: it never asks for a password,
+/// and its messages are the English ones the loop reads.
+fn git_remote(project: &Path, args: &[&str]) -> Command {
+    let mut cmd = git(project, args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
+    cmd
+}
+
+/// The address of `remote`, or `None` when the repository has no such remote.
+pub fn git_remote_url(project: &Path, remote: &str) -> Option<String> {
+    let run = run_limited_with(
+        git(project, &["remote", "get-url", remote]),
+        None,
+        QUICK_LIMIT,
+        false,
+    );
+    let url = run.output.trim();
+    (run.ok && !url.is_empty()).then(|| url.to_string())
+}
+
+/// The commit `branch` is at on `origin` now, `None` when it is not there.
+pub fn git_remote_head(project: &Path, branch: &str) -> Result<Option<String>, String> {
+    let name = format!("refs/heads/{branch}");
+    let run = run_limited(
+        git_remote(project, &["ls-remote", "--heads", "origin", &name]),
+        None,
+        QUICK_LIMIT,
+    );
+    if !run.ok {
+        return Err(run.output.trim().to_string());
+    }
+    Ok(run.output.lines().find_map(|line| {
+        let (sha, found) = line.split_once('\t')?;
+        (found.trim() == name).then(|| sha.to_string())
+    }))
+}
+
+/// Whether `older` is `newer` or one of the commits behind it. A commit this
+/// repository does not have is neither.
+pub fn git_is_ancestor(project: &Path, older: &str, newer: &str) -> bool {
+    run_limited(
+        git(project, &["merge-base", "--is-ancestor", older, newer]),
+        None,
+        QUICK_LIMIT,
+    )
+    .ok
+}
+
+/// The commits a push of `branch` would send, newest first: those not on
+/// `origin`'s branch, read fresh, or, when the branch is not there yet, those
+/// on none of `origin`'s branches this repository knows of.
+pub fn git_unpushed(project: &Path, branch: &str) -> Result<Vec<String>, String> {
+    let known = format!("refs/remotes/origin/{branch}");
+    let range = if git_remote_head(project, branch)?.is_some() {
+        let spec = format!("+refs/heads/{branch}:{known}");
+        let fetched = run_limited(
+            git_remote(project, &["fetch", "--no-tags", "origin", &spec]),
+            None,
+            QUICK_LIMIT,
+        );
+        if !fetched.ok {
+            return Err(fetched.output.trim().to_string());
+        }
+        vec![format!("{known}..HEAD")]
+    } else {
+        ["HEAD", "--not", "--remotes=origin"]
+            .map(String::from)
+            .to_vec()
+    };
+    let mut args = vec!["rev-list"];
+    args.extend(range.iter().map(String::as_str));
+    // A warning among the commits would be taken for one.
+    let run = run_limited_with(git(project, &args), None, QUICK_LIMIT, false);
+    if !run.ok {
+        return Err("git could not list the commits to push".to_string());
+    }
+    Ok(run.output.split_whitespace().map(String::from).collect())
+}
+
+/// `git push origin HEAD:refs/heads/<branch>`: a plain push, never forced, so
+/// one that would drop someone else's commit fails, and never with tags, which
+/// can start a release, whatever the person's git settings say. Refused before git runs for
+/// the trunk, a detached HEAD, and any branch but the one checked out.
+pub fn git_push(project: &Path, branch: &str) -> ToolRun {
+    let refused = |output: String| ToolRun {
+        ok: false,
+        code: None,
+        output,
+    };
+    if crate::loop_driver::is_trunk(branch) {
+        return refused(format!("{PUSH_REFUSED}: the loop never pushes {branch}"));
+    }
+    match git_branch(project) {
+        Ok(Some(now)) if now == branch => {}
+        Ok(Some(now)) => {
+            return refused(format!(
+                "{PUSH_REFUSED}: the project is on {now} now, not {branch}"
+            ))
+        }
+        Ok(None) => return refused(format!("{PUSH_REFUSED}: HEAD is detached")),
+        Err(e) => return refused(format!("{PUSH_REFUSED}: {e}")),
+    }
+    let target = format!("HEAD:refs/heads/{branch}");
+    run_limited(
+        git_remote(project, &["push", "--no-follow-tags", "origin", &target]),
+        None,
+        CHECK_LIMIT,
+    )
+}
+
+/// How a push `git_push` would not even try begins.
+pub const PUSH_REFUSED: &str = "not pushed";
+
+/// Whether `path` has a staged change.
+pub fn git_has_staged(project: &Path, path: &Path) -> bool {
+    let mut cmd = git(project, &["diff", "--cached", "--quiet", "--"]);
+    cmd.arg(path);
+    run_limited(cmd, None, QUICK_LIMIT).code == Some(1)
+}
+
+/// `git_commit_with` for exactly `paths`: anything else in the index stays
+/// there, staged and not committed.
+pub fn git_commit_only(project: &Path, message: &str, paths: &[&Path], limit: Duration) -> ToolRun {
+    let mut cmd = git(project, &["commit", "-F", "-", "--only", "--"]);
+    cmd.args(paths);
+    run_limited(cmd, Some(message), limit)
+}
+
+/// Take exactly `paths` out of the index again; everything else staged stays.
+pub fn git_unstage_paths(project: &Path, paths: &[&Path]) -> ToolRun {
+    let mut cmd = git(project, &["reset", "-q", "--"]);
+    cmd.args(paths);
+    run_limited(cmd, None, QUICK_LIMIT)
+}
+
+/// What a host tool's answer may reach: a run's jobs list every step.
+const HOST_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
+
+/// How the answer of a host tool that is not there ends.
+pub const NOT_INSTALLED: &str = "is not installed or not on PATH";
+
+/// One call of a host's command line tool: `args` (already filled) as they are,
+/// no shell, in the project folder.
+pub fn host_run(project: &Path, entry: &HostEntry, args: &[String], limit: Duration) -> ToolRun {
+    let mut cmd = Command::new(&entry.program);
+    cmd.args(args).current_dir(project);
+    cmd.envs(entry.env.iter().map(|(name, value)| (name, value)));
+    match run_started(cmd, None, limit, true, Keep::Tail(HOST_OUTPUT_LIMIT)) {
+        Ok((run, _, _)) => run,
+        Err(e) => ToolRun {
+            ok: false,
+            code: None,
+            output: if e.kind() == std::io::ErrorKind::NotFound {
+                format!("{} {NOT_INSTALLED}", entry.program)
+            } else {
+                format!("could not start: {e}")
+            },
+        },
+    }
 }
 
 /// The paths `git status --porcelain=v1 -z` lists (renames name the new path).

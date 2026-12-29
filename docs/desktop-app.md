@@ -4,10 +4,12 @@ One window for working with an AI agent. The app opens the Plan2Code dashboard a
 runs your agent (Claude Code, Devin or Codex) in a terminal panel it owns, and has a **New Session**
 button that replaces the agent with a fresh one on a brief the app builds from its own record of the
 session. The fresh agent gets a console session of its own, so the Session meter starts over with it.
-When the session it replaces was a skill part way through, New Session asks first whether to leave a
-handoff (**With a handoff** or **Without a handoff**, neither one suggested). Your work is kept either
-way; a handoff adds a note of where the skill stood and what was next, shown on the dashboard as a
-Handoff chip to pick up later. Without a yes, none is written.
+When the session it replaces was a skill part way through, or a finished one whose next step is a
+Plan2Code skill, New Session asks first whether to leave a handoff (**With a handoff** or **Without a
+handoff**, neither one suggested). The same question comes from **Start a New Session** on a finished
+screen. Your work is kept either way; a handoff adds a note of where the skill stood, or what it
+finished, shown on the dashboard as a Handoff chip to pick up later. After a finished skill the chip
+starts the next step: a finished Plan leaves one that starts Document. Without a yes, none is written.
 It is an addition: `/plan2code` typed inside an agent works exactly as before, with or
 without the app.
 
@@ -154,8 +156,8 @@ agent CLI.
 
 The Implementation Loop builds every remaining phase of a documented spec for you, one after another,
 while you do something else. It is in the app only: with a spec picked, open **Implement** on the
-dashboard, tick its **Loop** checkbox, and press **Set up Implementation Loop**. Answer a short setup,
-press **Start the loop**, and the app confirms it once in its own window before anything runs.
+dashboard, or pick a handoff for it, tick its **Loop** checkbox, and press **Set up Implementation
+Loop**. Answer a short setup, press **Start the loop**, and the app confirms it once in its own window before anything runs.
 
 ![The Implementation Loop setup screen.](screenshots/loop-setup-dark.webp)
 
@@ -165,8 +167,8 @@ press **Start the loop**, and the app confirms it once in its own window before 
 
 **How it runs.** Each phase gets a fresh agent session, so a long spec never grows one tired
 conversation. The app, not the agent, decides when a phase counts: it reads the spec's marks, runs the
-quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on and never
-pushes. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
+quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on, and it
+pushes only with **Push and wait for checks** on. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
 not), so your own edits never end up inside a phase's commit.
 
 **The setup.** The fields and their defaults:
@@ -189,6 +191,9 @@ not), so your own edits never end up inside a phase's commit.
   address with the message in its query string or a JSON body. With an address set, **Also tell me when each
   phase is complete** (off) adds a message after every phase that passes.
 - **Commit each phase** (on): one local commit per phase, with the subject and `AI Assisted`.
+- **Push and wait for checks** (off): the app pushes your branch and waits for the host's checks on each phase
+  that has a `Loop:` task (see **Pushing and checks** below). It needs **Commit each phase**. While it is
+  ticked, **Wait for checks up to** (60 minutes) limits each wait.
 
 The last setup is remembered per project in `~/.plan2code/console/loop-setup.json`, so the next loop
 starts from it. The quick check is typed text the page never runs: the app reads it from that file
@@ -276,18 +281,47 @@ the same day). After a stop, **Read why, and the report so far** shows it on the
 is unfinished it lives in `~/.plan2code/console/loop-reports.json`, not the project, because Continue building needs a
 clean tree. The in-app **Help** has a matching topic, **Implementation Loop**, linked as **How the loop works** on the loop setup screen.
 
+**Pushing and checks.** With **Push and wait for checks** on, a task with a `Loop:` line is left open by the
+phase's agent, and the app does it itself after the phase's commit. The agent never runs git. The app pushes
+the feature branch (never main, never a force push), starts the workflow the line names, if it names one, and
+waits for the checks. When they are green it writes one line with the run's address into the phase's Notes,
+ticks the task, marks the phase done and makes a second commit holding only the phase file and `overview.md`.
+That spec commit is not pushed by itself: it goes up with the next phase's push or your own, and it is
+skipped when `specs/` is gitignored. On GitHub the app uses `gh`, installed and signed in by you.
+
+It looks for a started run, or a pull request's first checks, for 5 minutes, and waits for the checks up to
+the wait limit. The loop stops when:
+
+- a run is red or canceled: **Fix together with an agent** is recommended;
+- the wait times out, the tool has a problem, the started run is not found, two runs match, or there are no
+  checks: **Continue building** is recommended.
+
+The stop screen also says why when a push is refused, or when a task needs a pull request or a remote branch
+that is not there. After a stop that came after the push, **Continue building** goes back to the wait.
+Before the push, it starts the phase's agent again.
+
+Before the loop starts, the app checks that the tool is signed in. When it is not, the confirm offers
+**Check again** and **Start without it**, which turns the pushes off for that run only.
+
+The line goes directly under the task line in the phase file, indented by two spaces, with no checkbox:
+
+- `- Loop: push and check`: push, then wait on the pull request's checks.
+- `- Loop: push and check, start app.yml, jobs: app`: push, start `app.yml` by hand, and only the `app` job
+  must be green.
+
 ## Review Loop
 
 The Review Loop reviews and fixes a finished change for you, round after round, while you do something
-else. Like the Implementation Loop it is in the app only: open **Review** on the dashboard and tick its
-**Loop** checkbox to reach the setup screen. The checkbox is disabled while either loop runs (one loop per window).
+else. Like the Implementation Loop it is in the app only: open **Review** on the dashboard, or pick a
+handoff for it, and tick its **Loop** checkbox to reach the setup screen. The checkbox is disabled while
+either loop runs (one loop per window).
 
 **How rounds work.** Round 1 reviews everything you chose. Every later round reviews only what the round
 before it changed, so the work shrinks as it goes. Each round's reviewer is a fresh one that never saw the
 code being written. An agent that can start its own reviewer runs the round in one session; any other agent
 gets two, a reviewer and then a separate fixer. Each round fixes Critical and Warning findings, runs the
 tests for what it touched, and is committed (or, with commits off, snapshotted) before the next begins. The
-app, not the agent, decides whether a round was clean: it needs the reviewer's report, tests that ran and
+app, not the agent, decides whether a round left no Critical or Warning: it needs the reviewer's report, tests that ran and
 passed, and no Critical or Warning left.
 
 **The setup.** The fields and their defaults:
@@ -314,10 +348,11 @@ counts on hover, the current step, the time so far and any retries; the Suggesti
 are named as such. **Stop after this round** lets the round finish, be judged and committed; **Stop now**
 ends the agent at once and then asks whether to **Keep** or **Discard** what the unfinished round changed.
 
-**When it ends.** The run stops on a clean round, at the round cap, when you stop it, or on a failure it
+**When it ends.** The run stops on a round with no Critical or Warning, at the round cap, when you stop it, or on a failure it
 cannot repair (a second crash, failing tests, a refused commit). The end screen says which, and **Read the
 full report** shows every round: what it found, fixed and left, its tests and its commit, plus any
-findings still open, including ones an earlier round could not fix. From there:
+findings still open, including ones an earlier round could not fix. A round with nothing serious found is
+not proof: use the change for real before you rely on it. From there:
 
 - **Continue** runs one more round from where it stopped, one at a time past the cap, never above 6 in all.
 - Pick the Suggestions you want applied, and, when every round was committed and nothing else landed on top,
@@ -381,6 +416,13 @@ the top bar says so while that agent runs. Untick it before pressing Start agent
 New Session keeps the same choice. Started from `plan2code`, the app skips the card and uses your answer to
 the launcher's own permission question instead. Work in a folder you are happy for the agent to change, and keep it under
 version control.
+
+## XSI (experimental)
+
+XSI is a separate optional program that runs your agent on your projects on a schedule, with nobody
+watching. The app and XSI work side by side: a turn of XSI waits while an Implementation Loop or a Review
+Loop is running on the same project, and if XSI is working on the project when you start
+either loop, the app says so before it begins. Setting it up, judging runs and removing it: [xsi.md](xsi.md).
 
 ## Remove it
 

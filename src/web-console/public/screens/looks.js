@@ -123,6 +123,10 @@ export function wireLooks() {
     looks.randomTheme = e.target.checked;
     hooks.markSaved(e.target.closest(".prefs-random-each"), saveLooks());
   });
+  $("looks-hide-rating").addEventListener("change", (e) => {
+    looks.hideRating = e.target.checked;
+    hooks.markSaved(fieldsetOf(e.target), saveLooks());
+  });
   $("looks-skip-intro").addEventListener("change", (e) => {
     looks.skipIntro = e.target.checked;
     hooks.markSaved(fieldsetOf(e.target), saveLooks());

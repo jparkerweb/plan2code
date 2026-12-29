@@ -7,10 +7,13 @@
 use crate::review_loop::{BatchRecord, Mode, ReviewRun, ReviewScope, RoundRecord, Shape, Squash};
 use crate::round_logic::{Finding, StopReason, Verdict};
 
+/// Said under the first line when the run stopped on a round with no Critical or Warning.
+pub const NOT_PROOF: &str = "A quiet round is not proof: reading does not replace using it.";
+
 /// The stop reason in the words the report and the end screen lead with.
 pub fn reason_words(reason: Option<&StopReason>) -> &'static str {
     match reason {
-        Some(StopReason::Clean) => "Clean",
+        Some(StopReason::Clean) => "No Critical or Warning left",
         Some(StopReason::Cap) => "Stopped at the round cap",
         Some(StopReason::Person) => "Stopped by you",
         Some(StopReason::Failed(_)) => "Failed",
@@ -56,7 +59,7 @@ fn scope_words(run: &ReviewRun) -> String {
 
 fn verdict_words(verdict: Option<&Verdict>, critical: u32, warning: u32) -> String {
     match verdict {
-        Some(Verdict::Clean) => "clean".to_string(),
+        Some(Verdict::Clean) => "no Critical or Warning".to_string(),
         Some(Verdict::Findings { .. }) => format!("{critical} Critical, {warning} Warning"),
         Some(Verdict::Failed(reason)) => format!("did not finish ({})", one_line(reason)),
         None => "not checked".to_string(),
@@ -180,6 +183,9 @@ fn batch_section(md: &mut String, batch: &BatchRecord, mode: Mode, title: &str) 
 pub fn review_report_markdown(run: &ReviewRun) -> String {
     let reason = run.stop_reason.as_ref();
     let mut md = format!("# Review Loop: {}\n\n", reason_words(reason));
+    if let Some(StopReason::Clean) = reason {
+        md.push_str(&format!("{NOT_PROOF}\n\n"));
+    }
     if let Some(StopReason::Failed(why)) = reason {
         md.push_str(&format!("Why it failed: {}\n\n", one_line(why)));
     }
@@ -370,7 +376,10 @@ mod tests {
     #[test]
     fn every_stop_reason_leads_the_report_in_words() {
         let cases = [
-            (Some(StopReason::Clean), "# Review Loop: Clean"),
+            (
+                Some(StopReason::Clean),
+                "# Review Loop: No Critical or Warning left",
+            ),
             (
                 Some(StopReason::Cap),
                 "# Review Loop: Stopped at the round cap",
@@ -391,6 +400,35 @@ mod tests {
         assert!(failed.contains("Why it failed: tests failed"), "{failed}");
         let clean = review_report_markdown(&run_with(Some(StopReason::Clean)));
         assert!(clean.contains("Rounds run: 0 of at most 3"), "{clean}");
+    }
+
+    #[test]
+    fn a_run_that_stopped_with_no_critical_or_warning_never_says_clean() {
+        let mut quiet = run_with(Some(StopReason::Clean));
+        quiet.rounds.push(round(1, 0, 0));
+        quiet.suggestions_batch = Some(BatchRecord {
+            briefed: vec![finding("Name the timer", "src/d.rs", None)],
+            final_check: Some(Verdict::Clean),
+            ..BatchRecord::default()
+        });
+        let mut open = run_with(Some(StopReason::Clean));
+        let mut first = round(1, 1, 0);
+        first.unfixed = vec![finding("Missing check", "src/b.rs", Some(40))];
+        open.rounds.push(first);
+        open.rounds.push(round(2, 0, 0));
+        for run in [quiet, open] {
+            let md = review_report_markdown(&run);
+            assert!(
+                md.starts_with(&format!(
+                    "# Review Loop: No Critical or Warning left\n\n{NOT_PROOF}\n\n"
+                )),
+                "{md}"
+            );
+            assert!(md.contains("(no Critical or Warning)"), "{md}");
+            assert!(!md.to_lowercase().contains("clean"), "{md}");
+        }
+        let cap = review_report_markdown(&run_with(Some(StopReason::Cap)));
+        assert!(!cap.contains(NOT_PROOF), "{cap}");
     }
 
     #[test]
@@ -486,7 +524,7 @@ mod tests {
             "{md}"
         );
         assert!(
-            md.contains("Final check by a fresh reviewer: clean"),
+            md.contains("Final check by a fresh reviewer: no Critical or Warning"),
             "{md}"
         );
         assert!(md.contains("Commit: `abcdef0`"), "{md}");

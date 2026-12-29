@@ -3,9 +3,21 @@
 // sanitizer, the gap banner, the footer stamp and the page itself. Every
 // drawn element a check counts carries data-ov (its kind) and data-ov-src
 // (its source id). The page has no script, no link and no request.
+//
+// The briefing frame: every picture draws inside one page frame (a sticky
+// title row with an optional progress ring, a sticky tab strip, one panel per
+// tab). A picture entry may carry:
+//   tabs: [{ id, label }]   ids match /^[a-z][a-z-]{0,30}$/, Glossary last
+//   ring(data, model)       returns { done, of, label } or null
+//   knows(src, model)       true when the picture's sources hold `src`; every src in
+//                           diagrams, explain and glossary is walked
+//   sourceName              "the plan": how a gap names the sources
+// and puts a block on a tab by wrapping it as { tab, block }. A block with no
+// tab goes on the picture's first tab; a tab with nothing on it is not drawn.
 
 import { stamp } from "./common.mjs";
 import { layoutFlow, CARD_W, CARD_H } from "./overview-layout.mjs";
+import { diagramBlock } from "./overview-diagram.mjs";
 
 // The flow is laid out in px at the default 16 px font and drawn in rem, so the
 // cards, their places and the arrows grow with the reader's font setting along
@@ -102,13 +114,36 @@ const words = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /* --------------------------------------------------------------------- css */
 
+export const GLOSSARY_TAB = Object.freeze({ id: "glossary", label: "Glossary" });
+const TAB_ID_RE = /^[a-z][a-z-]{0,30}$/;
+const SOLO_TAB = Object.freeze({ id: "overview", label: "Overview" });
+const RING_R = 24;
+const RING_C = 2 * Math.PI * RING_R;
+
 const tokenLines = (set) =>
   Object.entries(set)
     .map(([k, v]) => `${k}:${v};`)
     .join("");
 
-/** The page's whole stylesheet. Font sizes in rem so the page reads at 200 percent zoom. */
-export function pageCss() {
+/**
+ * The tab rules for a page with these tabs (ids only): a panel is hidden
+ * only where :has() works, so an old browser shows every panel stacked.
+ */
+function tabCss(ids) {
+  if (ids.length < 2) return "";
+  const show = ids.map((id) => `body:has(#ov-tab-${id}:checked) #ov-panel-${id}{display:block}`).join("\n");
+  const on = ids.map((id) => `body:has(#ov-tab-${id}:checked) label[for="ov-tab-${id}"]{color:var(--accent);border-bottom-color:var(--accent);background:var(--accent-soft)}`).join("\n");
+  const focus = ids.map((id) => `body:has(#ov-tab-${id}:focus-visible) label[for="ov-tab-${id}"]{outline:2px solid var(--focus);outline-offset:-2px}`).join("\n");
+  return `@supports selector(:has(*)){
+.ov-multi .ov-tabpanel{display:none}
+${show}
+${on}
+${focus}
+}`;
+}
+
+/** The page's whole stylesheet. Font sizes in rem so the page reads at 200 percent zoom. `tabIds` adds the tab rules. */
+export function pageCss(tabIds = []) {
   const light = `${tokenLines(TOKENS.light)}color-scheme:light;`;
   const dark = `${tokenLines(TOKENS.dark)}color-scheme:dark;`;
   return `
@@ -120,13 +155,25 @@ html{font-size:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:0.9375rem/1.55 var(--sans)}
 .ov-wrap{max-width:94rem;margin:0 auto;padding:1.75rem 1.75rem 2.5rem}
 .ov-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;margin:-1px;padding:0;border:0}
-.ov-flip-label{position:absolute;top:1rem;right:1.25rem;font-size:0.8125rem;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);border-radius:999px;padding:0.375rem 0.875rem;cursor:pointer;user-select:none}
+.ov-flip-label{position:absolute;top:1rem;right:1.25rem;z-index:7;font-size:0.8125rem;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);border-radius:999px;padding:0.375rem 0.875rem;cursor:pointer;user-select:none}
 #ov-flip:focus-visible+.ov-flip-label{outline:2px solid var(--focus);outline-offset:2px}
-.ov-head{margin:0 0 1.125rem;padding-right:12rem}
-.ov-eyebrow{font-size:0.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 0.125rem}
+.ov-eyebrow{font-size:0.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 0.375rem;padding-right:12rem}
+.ov-pin{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 -1.75rem 1.125rem;padding:0.25rem 1.75rem 0;border-bottom:1px solid var(--rule)}
+.ov-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:3.5rem;margin:0 0 0.375rem}
 h1{font-size:1.75rem;line-height:1.2;margin:0}
 h2{font-size:0.9375rem;margin:0 0 0.625rem}
-.ov-note{color:var(--ink-2);margin:0.375rem 0 0}
+.ov-note{color:var(--ink-2);margin:0 0 1.125rem}
+.ov-ring{display:flex;align-items:center;gap:0.625rem;flex:none}
+.ov-ring svg{display:block;width:3.5rem;height:3.5rem}
+.ov-ring-track{fill:none;stroke:var(--rule-2);stroke-width:5}
+.ov-ring-arc{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round}
+.ov-ring-text{display:flex;flex-direction:column;line-height:1.25}
+.ov-ring-text b{font-size:1.125rem}
+.ov-ring-text span{font-size:0.75rem;color:var(--ink-2)}
+.ov-tabs{display:flex;gap:0.25rem;overflow-x:auto}
+.ov-tabs label{flex:none;cursor:pointer;user-select:none;font-size:0.84375rem;font-weight:600;color:var(--ink-2);padding:0.5rem 0.875rem;border-bottom:3px solid transparent;border-radius:6px 6px 0 0}
+.ov-tabs label:hover{color:var(--ink);background:var(--panel-2)}
+.ov-tabpanel{display:block}
 .ov-block{margin:0 0 1.125rem}
 .ov-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:0.875rem;margin:0 0 1.125rem;align-items:start}
 .ov-row>.ov-block{margin:0}
@@ -146,6 +193,7 @@ h2{font-size:0.9375rem;margin:0 0 0.625rem}
 .ov-gauge-top{display:flex;justify-content:space-between;gap:0.5rem;font-size:0.8125rem}
 .ov-gauge-top b{font-weight:600}
 .ov-gauge svg{display:block;width:100%;height:0.75rem;margin:0.375rem 0}
+.ov-phbar svg{display:block;width:100%;height:0.75rem;margin:0.375rem 0}
 .ov-gauge .ov-verdict{font-size:0.8125rem}
 .ov-meets .ov-verdict{color:var(--ok)}
 .ov-below .ov-verdict{color:var(--warn);font-weight:600}
@@ -169,6 +217,12 @@ h2{font-size:0.9375rem;margin:0 0 0.625rem}
 .ov-link-fails-to,.ov-link-blocked-by{stroke:var(--warn)}
 .ov-link-changes-with{stroke:var(--accent)}
 .ov-link.ov-dashed{stroke-dasharray:5 4}
+@keyframes ov-flow{to{stroke-dashoffset:-25}}
+@keyframes ov-flow-dash{to{stroke-dashoffset:-9}}
+@media (prefers-reduced-motion: no-preference){
+.ov-link{stroke-dasharray:22 3;animation:ov-flow 1.6s linear infinite}
+.ov-link.ov-dashed{stroke-dasharray:5 4;animation-name:ov-flow-dash}
+}
 .ov-arrowhead{fill:var(--ink-3)}
 .ov-step{font:700 12px var(--sans);fill:var(--ink)}
 .ov-step-dot{fill:var(--panel);stroke:var(--ink-3)}
@@ -206,6 +260,23 @@ h2{font-size:0.9375rem;margin:0 0 0.625rem}
 .ov-rail{background:var(--panel-2);border:1px solid var(--rule);border-radius:10px;padding:0.875rem}
 .ov-rail-item{background:var(--panel);border:1px solid var(--rule);border-left:4px solid var(--rule-2);border-radius:6px;padding:0.5rem 0.625rem;margin-bottom:0.5rem;font-size:0.8125rem}
 .ov-placeholder{background:var(--panel-2);border:1px dashed var(--rule-2);border-radius:10px;padding:0.75rem 1rem;color:var(--ink-3);margin-bottom:0.5rem}
+.ov-explain{margin:0 0 0.75rem;max-width:48rem}
+.ov-own-explain{margin:0 0 1.125rem}
+.ov-diagram{margin:0;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:1rem 1.125rem}
+.ov-diagram figcaption{font-weight:600;margin:0 0 0.625rem}
+.ov-diagram svg{display:block;max-width:none}
+.ov-dg-node rect{fill:var(--panel-2);stroke:var(--accent-line);stroke-width:1.5}
+.ov-dg-label{font:600 13px var(--sans);fill:var(--ink)}
+.ov-dg-detail{font:11.5px var(--sans);fill:var(--ink-2)}
+.ov-dg-arrow-label{font:11px var(--sans);fill:var(--ink-2);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.ov-dg-band rect{fill:var(--bg);stroke:var(--rule)}
+.ov-dg-band-label{font:700 12px var(--sans);fill:var(--ink-2)}
+.ov-dg-line{stroke:var(--rule-2);stroke-width:3}
+.ov-dg-dot{fill:var(--accent);stroke:var(--panel);stroke-width:2}
+.ov-glossary{margin:0;display:grid;gap:0.5rem}
+.ov-glossary>div{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:0.5rem 0.75rem}
+.ov-glossary dt{font-weight:700}
+.ov-glossary dd{margin:0.125rem 0 0;color:var(--ink-2)}
 .ov-freehand{margin:0 0 1.125rem;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:1rem}
 .ov-freehand figcaption{font-weight:600;margin:0 0 0.5rem}
 .ov-freehand svg{max-width:100%;height:auto}
@@ -217,11 +288,17 @@ h2{font-size:0.9375rem;margin:0 0 0.625rem}
 @media print{
 :root,html:has(#ov-flip:checked),html:not(:has(#ov-flip:checked)){${light}}
 .ov-flip-label{display:none}
-.ov-head{padding-right:0}
+.ov-eyebrow{padding-right:0}
+.ov-pin{position:static;margin:0 0 1.125rem;padding:0}
+.ov-tabs{display:none}
+.ov-tabpanel{display:block!important}
+.ov-link{animation:none!important}
+.ov-link:not(.ov-dashed){stroke-dasharray:none!important}
 .ov-main{grid-template-columns:minmax(0,1fr)}
 .ov-scroll{overflow:visible}
 .ov-full,.ov-fold-body{display:none}
 }
+${tabCss(tabIds)}
 `.trim();
 }
 
@@ -395,6 +472,7 @@ export function defaultBlocks(data) {
 
 /** One block entry (a standard name, a row, or a picture's own block) as HTML. */
 export function renderBlock(entry, data) {
+  if (entry && typeof entry === "object" && "block" in entry && "tab" in entry) return renderBlock(entry.block, data);
   const warned = new Set((data.warnings || []).filter((w) => w.on).map((w) => w.on));
   if (typeof entry === "string") {
     switch (entry) {
@@ -432,6 +510,65 @@ export function renderBlock(entry, data) {
     return `<section class="ov-block ov-own-${esc(entry.kind)}">${entry.html}</section>`;
   }
   throw new Error(`A block entry must be a name, { row }, or { kind, html }.`);
+}
+
+/**
+ * The blocks gathered onto their tabs: [{ tab, html }] in the picture's tab
+ * order, tabs with no html left out. An entry with no tab, or one the picture
+ * does not list, goes on the first tab.
+ */
+export function groupByTab(blocks, tabs, data) {
+  const list = tabs && tabs.length ? tabs : [SOLO_TAB];
+  for (const t of list) if (!TAB_ID_RE.test(t.id)) throw new Error(`A tab id must match ${TAB_ID_RE}, got "${t.id}".`);
+  const html = new Map(list.map((t) => [t.id, []]));
+  for (const b of blocks) {
+    const wanted = b && typeof b === "object" && "block" in b ? b.tab : undefined;
+    const id = html.has(wanted) ? wanted : list[0].id;
+    const h = renderBlock(b, data);
+    if (h) html.get(id).push(h);
+  }
+  return list.map((tab) => ({ tab, html: html.get(tab.id).join("\n") })).filter((g) => g.html);
+}
+
+/**
+ * The explanatory blocks every picture shares, as { tab, block } entries: each
+ * tab's explain paragraphs (one block per tab, numbered explain:<n> in data
+ * order), then each diagram, then the glossary on the glossary tab. The page
+ * puts these before the picture's own blocks, so explanations lead their tab.
+ */
+export function sharedBlocks(data) {
+  const out = [];
+  const paras = new Map();
+  (data.explain || []).forEach((e, i) => {
+    if (!paras.has(e.tab)) paras.set(e.tab, []);
+    paras.get(e.tab).push(`<p class="ov-explain"${tag("para", `explain:${i + 1}`)}>${esc(e.text)}</p>`);
+  });
+  for (const [tab, list] of paras) out.push({ tab, block: { kind: "explain", html: list.join("") } });
+  for (const d of data.diagrams || []) out.push({ tab: d.tab, block: { kind: "diagram", html: diagramBlock(d) } });
+  const terms = data.glossary || [];
+  if (terms.length) {
+    const items = terms.map((g, i) => `<div${tag("term", `term:${i + 1}`)}><dt>${esc(g.term)}</dt><dd>${esc(g.means)}</dd></div>`).join("");
+    out.push({ tab: GLOSSARY_TAB.id, block: { kind: "glossary", html: `<dl class="ov-glossary">${items}</dl>` } });
+  }
+  return out;
+}
+
+/** Each freehand drawing as a { tab, block } entry on its tab (the picture's first tab when it names none). */
+function freehandBlocks(data) {
+  return freehandList(data)
+    .map((f, i) => ({ tab: f.tab, html: freehandBlock(f, i + 1) }))
+    .filter((x) => x.html)
+    .map((x) => ({ tab: x.tab, block: { kind: "freehand", html: x.html } }));
+}
+
+/** The progress ring: a track and an arc for done of `of`, with its number and label beside it. */
+export function ringBlock(ring) {
+  if (!ring || !(ring.of > 0)) return "";
+  const frac = Math.max(0, Math.min(1, ring.done / ring.of));
+  const number = ring.of === 100 ? `${Math.round(ring.done)}%` : `${ring.done} of ${ring.of}`;
+  const label = `${ring.label}: ${number}`;
+  const arc = (frac * RING_C).toFixed(1);
+  return `<div class="ov-ring"${tag("ring", "ring")}><svg viewBox="0 0 56 56" role="img"><title>${esc(label)}</title><circle class="ov-ring-track" cx="28" cy="28" r="${RING_R}"/><circle class="ov-ring-arc" cx="28" cy="28" r="${RING_R}" transform="rotate(-90 28 28)" stroke-dasharray="${arc} ${RING_C.toFixed(1)}"/></svg><div class="ov-ring-text"><b>${esc(number)}</b><span>${esc(ring.label)}</span></div></div>`;
 }
 
 /* --------------------------------------------------------------- freehand */
@@ -629,8 +766,19 @@ export function sanitizeSvg(svg) {
   return { svg: out, problems: [] };
 }
 
-/** The freehand slot: the cleaned SVG in a figure, with the data's title and desc as its accessible name. */
-export function freehandBlock(freehand) {
+/** The data's freehand drawings as a list: one object (the first form) is a list of one. */
+export function freehandList(data) {
+  const f = data && data.freehand;
+  if (Array.isArray(f)) return f.filter((x) => x && typeof x === "object");
+  return f && typeof f === "object" ? [f] : [];
+}
+
+/**
+ * One freehand slot: the cleaned SVG in a figure, with the data's title and
+ * desc as its accessible name. `n` (1-based) numbers its tag, freehand:<n>;
+ * each slot ends with its own end marker, so the check knows its range.
+ */
+export function freehandBlock(freehand, n = 1) {
   if (!freehand) return "";
   const { svg } = sanitizeSvg(freehand.svg);
   if (!svg) return "";
@@ -639,7 +787,7 @@ export function freehandBlock(freehand) {
     const a = /\brole=/.test(attrs) ? attrs : `${attrs} role="img"`;
     return self ? `<svg${a}>${named}</svg>` : `<svg${a}>${named}`;
   });
-  return `<figure class="ov-freehand"${tag("freehand", "freehand")}><figcaption>${esc(freehand.title)}</figcaption>${inner}</figure><!--/ov-freehand-->`;
+  return `<figure class="ov-freehand"${tag("freehand", `freehand:${n}`)}><figcaption>${esc(freehand.title)}</figcaption>${inner}</figure><!--/ov-freehand-->`;
 }
 
 /* ------------------------------------------------------ gap banner, stamp */
@@ -665,15 +813,21 @@ export function footerStamp({ drawn, sources = [], gaps = [], fromConversation =
 
 /* -------------------------------------------------------------------- page */
 
-const PICTURE_WORDS = { map: "Pathfinder map", plan: "Plan", "xray-explain": "X-ray answer", "xray-spots": "X-ray rough spots", diagnose: "Diagnosis" };
+const PICTURE_WORDS = { map: "Pathfinder map", plan: "Plan", build: "Build", "xray-explain": "X-ray answer", "xray-spots": "X-ray rough spots", diagnose: "Diagnosis" };
 
 /**
  * The whole page. `blocks` is the picture module's ordered list; `stamp` is
  * { drawn, sources, fromConversation }; `gaps` the check's list (the banner
  * and the stamp's count).
  */
-export function renderPage({ data, blocks, stamp: st = {}, gaps = [] }) {
-  const body = blocks.map((b) => renderBlock(b, data)).filter(Boolean).join("\n");
+export function renderPage({ data, blocks, stamp: st = {}, gaps = [], entry, model }) {
+  const groups = groupByTab([...sharedBlocks(data), ...blocks, ...freehandBlocks(data)], entry && entry.tabs, data);
+  const multi = groups.length > 1;
+  const ids = groups.map((g) => g.tab.id);
+  const ring = ringBlock(entry && typeof entry.ring === "function" ? entry.ring(data, model) : null);
+  const radios = multi ? groups.map((g, i) => `<input type="radio" name="ov-tab" id="ov-tab-${g.tab.id}" class="ov-sr"${i === 0 ? " checked" : ""}>`).join("") : "";
+  const strip = multi ? `<nav class="ov-tabs" aria-label="Sections">${groups.map((g) => `<label for="ov-tab-${g.tab.id}">${esc(g.tab.label)}</label>`).join("")}</nav>` : "";
+  const panels = groups.map((g) => `<section class="ov-tabpanel" id="ov-panel-${g.tab.id}">\n${g.html}\n</section>`).join("\n");
   const note = data.note ? `<p class="ov-note">Asked to stress: ${esc(data.note)}</p>` : "";
   return `<!DOCTYPE html>
 <html lang="en">
@@ -683,16 +837,18 @@ export function renderPage({ data, blocks, stamp: st = {}, gaps = [] }) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>${esc(data.title)}</title>
 <style>
-${pageCss()}
+${pageCss(multi ? ids : [])}
 </style>
 </head>
 <body>
 <input type="checkbox" id="ov-flip" class="ov-sr"><label for="ov-flip" class="ov-flip-label">Switch light or dark</label>
-<div class="ov-wrap">
+${radios}
+<div class="ov-wrap${multi ? " ov-multi" : ""}">
 ${gapBanner(gaps)}
-<header class="ov-head"><p class="ov-eyebrow">Plan2Code · Visual overview · ${esc(PICTURE_WORDS[data.picture] || data.picture)}</p><h1>${esc(data.title)}</h1>${note}</header>
-${body}
-${freehandBlock(data.freehand)}
+<p class="ov-eyebrow">Plan2Code · Visual overview · ${esc(PICTURE_WORDS[data.picture] || data.picture)}</p>
+<div class="ov-pin"><header class="ov-head"><h1>${esc(data.title)}</h1>${ring}</header>${strip}</div>
+${note}
+${panels}
 ${footerStamp({ drawn: st.drawn, sources: st.sources || [], gaps, fromConversation: st.fromConversation })}
 </div>
 </body>

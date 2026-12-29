@@ -368,6 +368,22 @@ test("a pick-up comes with the stored skill's resume command, handoffFile, and f
       assert.equal(res.json.handoffFile, h.path);
       assert.equal(res.json.fallback, fallback);
     }
+    // The preview's Review box picks Implement or Implement + Review, whichever the
+    // handoff names; anything but a boolean, or another skill, changes nothing.
+    const plain = " --spec specs/lunch-vote";
+    const reviewed = { workflow: "implement-review", skill: "plan2code-3-implement-review", spec: "specs/lunch-vote" };
+    for (const [rec, review, workflow] of [
+      [{ spec: "specs/lunch-vote" }, true, "implement-review"],
+      [{ spec: "specs/lunch-vote" }, false, "implement"],
+      [reviewed, false, "implement"],
+      [reviewed, true, "implement-review"],
+      [reviewed, "no", "implement-review"],
+      [{ workflow: "review", skill: "plan2code-review", spec: "specs/lunch-vote" }, true, "review"],
+    ]) {
+      const h = make(rec);
+      assert.equal((await s.send("/submit", { actions: [{ i: "__pickup", type: "pickup", handoff: h.id, review }], reply: "pick up" })).status, 200);
+      assert.equal(waitFor(s).json.resume, resumeOf(workflow, plain));
+    }
     // A stored spec with shell characters never reaches `resume`: Quick Task, flagged.
     const hostile = make({ spec: "specs/x;touch pwned" });
     assert.equal((await s.send("/submit", { actions: [{ i: "__pickup", type: "pickup", handoff: hostile.id }], reply: "pick up" })).status, 200);

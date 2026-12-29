@@ -1044,6 +1044,34 @@ test("the git prompt never instructs a forbidden command, stays under 20,000 cha
   }
 });
 
+test("the git prompt and its notes hold the Save form's rules: a suggestion, a sent message and push, Back to the files, a failure with no op", () => {
+  const read = (...p) => fs.readFileSync(path.join(ROOT, "src", ...p), "utf8");
+  const prompt = read("plan2code-git.md");
+  const notes = read("web-console", "notes", "git.md");
+  for (const [file, text] of [["src/plan2code-git.md", prompt], ["notes/git.md", notes]]) {
+    for (const rule of [/\bsuggest\b/, /\bsubject\b/, /\bpush\b/, /Back to the files/, /after a branch step or a commit|after it, or after a commit, with `reread: true`/, /\bno `op`/, /ignore\[\]/]) assert.match(text, rule, `${file} names ${rule}`);
+    assert.doesNotMatch(text, /Start a branch and commit/, `${file} names no button the board lost`);
+  }
+  // The rules themselves, so dropping one fails here.
+  assert.match(prompt, /suggest: \{ subject, files/);
+  assert.match(prompt, /`push: true` runs `plan push`[^\n]*without its `confirm`/);
+  assert.match(prompt, /with `push: true`, no \*\*Commit only\*\*/);
+  assert.match(prompt, /`options` hold `bring`: run its `command` without asking/);
+  assert.match(prompt, /A `card` without `bring`: run nothing/);
+  assert.match(prompt, /commit that landed always reports `op: "commit"`/);
+  assert.match(prompt, /post a waiting `suggest` again when the commit took none of its files/);
+  assert.match(notes, /"suggest":\{"subject"/);
+  // The hand-off asks nothing, and an unticked file never rides along because it was staged.
+  const between = (from, to) => prompt.slice(prompt.indexOf(from), prompt.indexOf(to));
+  assert.match(between("### Hand-off", "### A commit from the board"), /no card/);
+  assert.match(between("### A commit from the board", "### The steps"), /never ask them again/);
+  assert.match(prompt, /staged that is not in `files`, run `git reset -q` first/);
+  // Whoever hands over to Git sends the agent to the same place.
+  for (const file of [["web-console", "console-finish.md"], ["web-console", "notes", "changelog.md"], ["plan2code-changelog.md"]]) {
+    assert.match(read(...file), /follow its Hand-off/, `${file.join("/")} hands over to the Hand-off`);
+  }
+});
+
 test("commit-msg has no add-everything option: --add-all is refused, and no prompt, reference or script names it", () => {
   const r = runScript("plan2code-git", "commit-msg.mjs", ["--subject", "Fix", "--add-all"]);
   assert.equal(r.code, 2, r.stdout);
@@ -1054,4 +1082,13 @@ test("commit-msg has no add-everything option: --add-all is refused, and no prom
   const sources = [...walk(path.join(ROOT, "src")), ...walk(path.join(ROOT, "plan2code-app", "src-tauri", "src"))];
   const found = sources.filter((f) => !/[\\/]public[\\/]vendor[\\/]/.test(f) && fs.readFileSync(f, "utf8").includes("--add-all"));
   assert.deepEqual(found.map((f) => path.relative(ROOT, f)), [], "--add-all is retired: stage the work's own files with --files");
+});
+
+// The page's subjectProblem() is held to the same table (test-web-console-git.mjs).
+test("commit-msg agrees with the shared table of subjects", () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "commit-subjects.json"), "utf8"));
+  for (const { subject, ok } of rows) {
+    const r = runScript("plan2code-git", "commit-msg.mjs", ["--subject", subject]);
+    assert.equal(r.code, ok ? 0 : 4, `${JSON.stringify(subject)}: ${r.stdout}`);
+  }
 });

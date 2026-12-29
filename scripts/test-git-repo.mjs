@@ -291,8 +291,25 @@ test("snapshot: an untracked folder is one row, and a .env inside a new folder i
   assert.equal(dirs["cfg/"], 1);
   assert.equal(s.changes.count, 3, "two folders and one file");
   assert.equal(s.changes.heldBack, 1);
-  assert.deepEqual(s.changes.files, [{ path: "loose.txt", state: "new", risky: false, staged: false }]);
+  assert.deepEqual(s.changes.files, [{ path: "loose.txt", state: "new", risky: false, staged: false, untracked: true }]);
   assert.equal(countPending(repo), 3, "the dashboard count agrees");
+});
+
+test("snapshot: untracked files are marked, staged new files and edits are not", () => {
+  const { repo, g } = repoWithCommit("gr-untracked-flag");
+  write(repo, "a.txt", "changed\n");
+  write(repo, "new.txt", "x\n");
+  write(repo, "staged.txt", "x\n");
+  g("add", "staged.txt");
+  write(repo, ".env", "SECRET=1\n");
+  const s = snapshot(repo);
+  const byPath = [...s.changes.files].sort((a, b) => (a.path < b.path ? -1 : 1));
+  assert.deepEqual(byPath, [
+    { path: ".env", state: "new", risky: true, staged: false, untracked: true },
+    { path: "a.txt", state: "modified", risky: false, staged: false },
+    { path: "new.txt", state: "new", risky: false, staged: false, untracked: true },
+    { path: "staged.txt", state: "new", risky: false, staged: true },
+  ]);
 });
 
 test("snapshot: the pull-request link for a pushed feature branch", () => {
@@ -445,3 +462,14 @@ test("snapshot reports an error, not a clean tree, when git status fails in a re
   assert.ok(snap.error, "the failure is reported");
   assert.equal(snap.changes, undefined, "no change list is drawn from an empty status");
 });
+
+test("snapshot: only an untracked folder with a held-back file inside is marked held", () => {
+  const { repo } = repoWithCommit("gr-held-dir");
+  write(repo, "cfg/.env", "SECRET=1\n");
+  write(repo, "plain/a.txt", "x");
+  assert.deepEqual(snapshot(repo).changes.untrackedDirs, [
+    { path: "cfg/", files: 1, held: true },
+    { path: "plain/", files: 1 },
+  ]);
+});
+

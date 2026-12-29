@@ -34,8 +34,10 @@ test("every skill with scripts ships common.mjs and version.json; the dashboard 
   for (const s of withScripts) {
     for (const f of ["common.mjs", "version.json"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
   }
-  // The dashboard runs the approval step (lessons.mjs) and nothing else.
-  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["common.mjs", "glob.mjs", "lessons.mjs", "test-map.mjs", "version.json"]);
+  // The dashboard runs the approval step (lessons.mjs, with its secret list) and nothing else.
+  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["common.mjs", "glob.mjs", "lessons.mjs", "secrets.mjs", "test-map.mjs", "version.json"]);
+  const agentList = (...p) => fs.readFileSync(path.join(...p, "agents.json"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(agentList(SKILLS, "plan2code-init-update", "scripts"), agentList(ROOT, "src", "launcher"), "the memory step ships the agent list as it is");
   const v = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;
   assert.equal(JSON.parse(fs.readFileSync(path.join(SKILLS, "plan2code-4-finalize", "scripts", "version.json"), "utf8")).version, v);
 });
@@ -103,7 +105,8 @@ test("scripts are self-contained: built-ins and siblings only", () => {
         // A skill's own script may import a shared script too: the build lays
         // both in one scripts/ folder, and the check below holds the skill to
         // shipping it.
-        const sibling = /^\.\/[\w-]+\.mjs$/.test(m[1]) && (fs.existsSync(path.join(dir, m[1])) || fs.existsSync(path.join(shared, m[1])));
+        // The agent lookup is one of its dataFiles, copied from the console.
+        const sibling = /^\.\/[\w-]+\.mjs$/.test(m[1]) && (fs.existsSync(path.join(dir, m[1])) || fs.existsSync(path.join(shared, m[1])) || m[1] === "./agent-lookup.mjs");
         assert.ok(m[1].startsWith("node:") || m[1] === "./common.mjs" || sibling, `${f} imports ${m[1]}`);
       }
       assert.ok(!/[\u0000-\u0008]/.test(t), `${f} contains a control character (an escape lost in an edit?)`);
@@ -286,6 +289,47 @@ test("specs status: a plain `  - Test:` sub-bullet under a task is not counted o
   assert.deepEqual(b.phases.map((p) => p.tasks), a.phases.map((p) => p.tasks));
   assert.deepEqual(b.totals, a.totals);
   assert.deepEqual(b.checks, a.checks);
+});
+
+test("specs status: a reviews/ folder of round records leaves the phases, list and check as they were", () => {
+  const plain = cleanSpec(specFixture());
+  const withReviews = cleanSpec(specFixture());
+  const line = "Round 1 · 2026-12-24 · Implement + Review: 0 found (0 Critical, 0 Warning, 0 Suggestion), 0 common, 0 from fixes. Recommended: Stop. Chosen: Stop.\n";
+  for (const spec of ["lunch-vote", "clean"]) {
+    write(withReviews, `specs/${spec}/reviews/rounds.md`, line);
+    write(withReviews, `specs/${spec}/reviews/round-01.md`, `${line}\n## Findings\n\nNone.\n`);
+  }
+  for (const spec of ["lunch-vote", "clean"]) {
+    const status = (root) => runScript("plan2code-3-implement", "specs.mjs", ["status", spec, "--root", root]).json;
+    const a = status(plain);
+    const b = status(withReviews);
+    assert.deepEqual(b.phases, a.phases, `${spec}: the same phases`);
+    assert.deepEqual([b.state, b.stateDetail, b.totals, b.checks], [a.state, a.stateDetail, a.totals, a.checks], `${spec}: the same state and checks`);
+  }
+  const check = (root) => runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]).json;
+  assert.deepEqual(check(withReviews).problems, check(plain).problems);
+  const list = (root) => runScript("plan2code-1-plan", "specs.mjs", ["list", "--root", root]).json.specs.map(({ touched, ...s }) => s).sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(list(withReviews), list(plain));
+  const archived = runScript("plan2code-4-finalize", "specs.mjs", ["archive", "lunch-vote", "--root", withReviews]);
+  assert.equal(archived.code, 0, archived.stderr);
+  assert.ok(["reviews/round-01.md", "reviews/rounds.md"].every((f) => archived.json.files.includes(f)), "archive moves the round records with the spec");
+  assert.ok(fs.existsSync(path.join(withReviews, "specs--completed/lunch-vote/reviews/rounds.md")));
+});
+
+test("specs check and status: a `  - Loop: push and check, start app.yml, jobs: app` sub-bullet is not a task and is not flagged", () => {
+  // The shape Document writes for a task that must push and get the host's checks green.
+  const loopLine = "  - Loop: push and check, start app.yml, jobs: app";
+  const root = cleanSpec(specFixture());
+  write(root, "specs/clean/phase-1.md", read(root, "specs/clean/phase-1.md").replace("**Task 1.2:** Do 1.2\n", `**Task 1.2:** Do 1.2\n${loopLine}\n`));
+  assert.match(read(root, "specs/clean/phase-1.md"), /\n  - Loop: push and check, start app\.yml, jobs: app\n/);
+  const check = runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]);
+  assert.equal(check.code, 0, check.stdout);
+  assert.equal(check.json.errors, 0);
+  assert.deepEqual(check.json.problems, []);
+  const status = runScript("plan2code-3-implement", "specs.mjs", ["status", "clean", "--root", root]).json;
+  const one = status.phases.find((p) => p.number === 1);
+  assert.equal(one.tasks.total, 2, "the Loop sub-bullet adds no task: Task 1.1 and Task 1.2 are the only two");
+  assert.ok(!status.checks.some((c) => /Loop/.test(c.message)), JSON.stringify(status.checks));
 });
 
 test("specs status: the implement selection table", () => {
@@ -569,6 +613,87 @@ test("agents-md: structure, budget, orphans, broken links, inline rules", () => 
   assert.equal(fn.json.link, "Details: [Development Commands](./.agents-docs/AGENTS-development-commands.md)");
 });
 
+test("agents-md: the personal file alone does not make a single-file AGENTS.md progressive", () => {
+  const root = tmp("personal-only");
+  write(root, "AGENTS.md", "# AGENTS.md\n\n## Code Style\n\nThing.\n");
+  write(root, ".agents-docs/AGENTS-personal.md", "# Personal notes\n");
+  const structure = () => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.structure;
+  assert.equal(structure(), "single-file");
+  write(root, ".agents-docs/AGENTS-testing.md", "# Testing\n");
+  assert.equal(structure(), "progressive");
+  const orphans = () => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.orphans;
+  assert.ok(orphans().includes(".agents-docs/AGENTS-personal.md"), "a file git would see is like any other");
+  write(root, ".gitignore", ".agents-docs/AGENTS-personal.md\n");
+  assert.deepEqual(orphans(), [".agents-docs/AGENTS-testing.md"]);
+});
+
+test("agents-md: inline triple backticks hide no section, and a repeated hard line is listed once", () => {
+  const root = tmp("fences");
+  write(root, "AGENTS.md", "# AGENTS.md\n\n## A\n\n```npm test``` runs it.\n\n## B\n\n- Never do x.\n- Never do x.\n");
+  const run = (cmd) => runScript("plan2code-init-update", "agents-md.mjs", [cmd, "--root", root]).json;
+  assert.deepEqual(run("inspect").sections.map((s) => s.name), ["A", "B"]);
+  assert.deepEqual(run("hard-lines").lines.map((l) => [l.line, l.also]), [[9, [10]]]);
+});
+
+test("agents-md: a missing personal file is a broken link only when it is not gitignored", () => {
+  const personal = ".agents-docs/AGENTS-personal.md";
+  const agents = `# AGENTS.md\n\n## Code Style\n\n[Personal](./${personal}) (read it if it exists).\n`;
+  const broken = (root) => runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", root]).json.brokenLinks;
+  const repo = tmp("personal");
+  gitInit(repo);
+  write(repo, "AGENTS.md", agents);
+  assert.deepEqual(broken(repo), [personal], "not gitignored");
+  write(repo, ".gitignore", ".agents-docs/*personal*\n");
+  assert.deepEqual(broken(repo), [], "gitignored, by a pattern only git can read");
+  assert.deepEqual(runScript("plan2code-init-update", "agents-md.mjs", ["inspect", "--root", repo]).json.problems, []);
+  write(repo, "AGENTS.md", `${agents}[Testing](./.agents-docs/AGENTS-testing.md)\n`);
+  write(repo, ".gitignore", ".agents-docs/\n");
+  assert.deepEqual(broken(repo), [".agents-docs/AGENTS-testing.md"], "only the personal file is excused");
+
+  const plain = tmp("personal-nogit");
+  write(plain, "AGENTS.md", agents);
+  assert.deepEqual(broken(plain), [personal], "no git, no .gitignore");
+  write(plain, ".gitignore", `node_modules\r\n${personal}\r\n`);
+  assert.deepEqual(broken(plain), [], "no git, the exact line");
+});
+
+test("agents-md hard-lines: hard words by file and section, fences and headings skipped, stable ids", () => {
+  const root = tmp("hardlines");
+  write(root, "AGENTS.md", [
+    "# AGENTS.md", "Always read this first.", "", "## Never a heading", "",
+    "- never push to main.", "Cleanup never offers it, and you must not mind.", "Run it. do not skip it.",
+    "You MUST NEVER do that.", "CRITICAL: back up.", "PLEASE READ THIS first.", "The API and URL, a must-have.",
+    "Set `NEVER DO THIS` and `Always`.", "",
+    "````md", "```", "Never inside a fence.", "````", "",
+    "| Must | Note |", "|------|------|", "| x | don't |", "", "```npm test``` runs it.", "Never two.", "",
+  ].join("\n"));
+  write(root, ".agents-docs/AGENTS-git.md", "# Git\n\n## Commits\n\n### Always a heading\n\nIMPORTANT: Don't amend.\n");
+  const run = () => runScript("plan2code-init-update", "agents-md.mjs", ["hard-lines", "--root", root]);
+  const first = run();
+  assert.equal(first.code, 0, first.stderr);
+  const lines = first.json.lines;
+  assert.deepEqual(lines.map((l) => [l.line, l.words]), [
+    [2, ["Always"]],
+    [6, ["never"]],
+    [8, ["do not"]],
+    [9, ["MUST", "NEVER"]],
+    [10, ["CRITICAL"]],
+    [11, ["PLEASE READ THIS"]],
+    [22, ["don't"]],
+    [25, ["Never"]],
+    [7, ["IMPORTANT", "Don't"]],
+  ]);
+  assert.equal(lines[0].section, null);
+  assert.equal(lines[1].section, "Never a heading");
+  assert.deepEqual({ ...lines.at(-1), id: "" }, { id: "", file: ".agents-docs/AGENTS-git.md", section: "Commits", line: 7, text: "IMPORTANT: Don't amend.", words: ["IMPORTANT", "Don't"] });
+  assert.equal(new Set(lines.map((l) => l.id)).size, lines.length);
+  assert.deepEqual(run().json, first.json, "an unchanged run");
+  write(root, "AGENTS.md", `New first line.\n${read(root, "AGENTS.md")}`);
+  const moved = run().json.lines;
+  assert.deepEqual(moved.map((l) => l.id), lines.map((l) => l.id), "an edit above keeps the ids");
+  assert.equal(moved[0].line, lines[0].line + 1);
+});
+
 /* ============================================================ review-scope.mjs */
 
 test("review-scope: base detection, committed + staged + untracked, doc share", () => {
@@ -681,6 +806,20 @@ test("specs check: a well-formed spec passes", () => {
   assert.equal(r.json.errors, 0);
   assert.deepEqual(r.json.checked, ["specs/clean/overview.md", "specs/clean/phase-1.md", "specs/clean/phase-2.md"]);
   assert.deepEqual(r.json.problems, []);
+});
+
+test("specs check: an Interruptions test line under a task and a Later slices section pass under format 2", () => {
+  const root = cleanSpec(specFixture());
+  const testLine = '  - Test: A limit or timeout at while a vote is open: waits, sees "Paused: usage limit"';
+  write(root, "specs/clean/phase-2.md", read(root, "specs/clean/phase-2.md").replace("**Task 2.1:** Do 2.1\n", `**Task 2.1:** Do 2.1\n${testLine}\n`));
+  write(root, "specs/clean/overview.md", read(root, "specs/clean/overview.md") + "\n## Success Criteria\n\n- Votes count\n\n## Later slices\n\n- FR-12 to FR-31: results by email\n- NFR-4: a thousand voters\n\n<!-- plan2code-format: 2 -->\n");
+  assert.ok(read(root, "specs/clean/phase-2.md").includes(testLine));
+  const r = runScript("plan2code-2-document", "specs.mjs", ["check", "clean", "--root", root]);
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(r.json.format, 2);
+  assert.deepEqual(r.json.problems, []);
+  const two = runScript("plan2code-3-implement", "specs.mjs", ["status", "clean", "--root", root]).json.phases.find((p) => p.number === 2);
+  assert.equal(two.tasks.total, 1, "the Test line adds no task");
 });
 
 test("specs check: the format rules warn on an unmarked spec and fail one carrying the format marker", () => {
@@ -836,6 +975,58 @@ test("specs check-draft: a missing section, a bad status, no metrics, a loop tok
   assert.equal(runScript("plan2code-1-plan", "specs.mjs", ["check-draft", "idea-only", "--root", root]).json.error, "no-draft");
 });
 
+const INTERRUPTIONS = (rows, header = "| What interrupts | At which step | Then | What the person sees | Sure? |") =>
+  `### 2.5 Interruptions\n\n${header}\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n\n`;
+const withInterruptions = (draft, rows, header) => draft.replace("## 3. Tech Stack", `${INTERRUPTIONS(rows, header)}## 3. Tech Stack`);
+const ROW_YES = "| A limit or timeout | while a vote is open | waits | \"Paused: usage limit\" | yes |";
+const ROW_YOU = "| Crash | after the vote is saved | carries on: the vote is read again | \"Picked the vote up again\" | you |";
+const ROW_ASK = "| Stop | while counting | ends | \"Stopped\" | ask |";
+
+test("specs check-draft: a present 2.5 Interruptions is shape-checked, an absent one passes", () => {
+  const root = specFixture();
+  const run = (text) => {
+    write(root, "specs/lunch-vote/PLAN-DRAFT-20260801.md", text);
+    return runScript("plan2code-1-plan", "specs.mjs", ["check-draft", "lunch-vote", "--root", root]);
+  };
+  assert.equal(run(COMPLETE_DRAFT).code, 0, "no 2.5 passes");
+  const good = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_YOU]));
+  assert.equal(good.code, 0, good.stdout);
+  assert.deepEqual(good.json.problems, []);
+  const errors = (r) => r.json.problems.filter((p) => p.level === "error");
+  const ask = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_ASK]));
+  assert.equal(ask.code, 4, ask.stdout);
+  assert.deepEqual(errors(ask).map((p) => p.code), ["interruptions-ask"]);
+  assert.match(errors(ask)[0].message, /row 2 still says ask/);
+  const stops = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("| waits |", "| stops |")]));
+  assert.equal(stops.code, 4);
+  assert.deepEqual(errors(stops).map((p) => p.code), ["interruptions-then"]);
+  assert.match(errors(stops)[0].message, /row 1/);
+  const columns = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES], "| What interrupts | At which step | Then | Sure? |"));
+  assert.equal(columns.code, 4);
+  assert.ok(errors(columns).some((p) => p.code === "interruptions-columns"), columns.stdout);
+  const sure = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("| yes |", "| maybe |")]));
+  assert.deepEqual(errors(sure).map((p) => p.code), ["interruptions-sure"]);
+  const empty = run(COMPLETE_DRAFT.replace("## 3. Tech Stack", "### 2.5 Interruptions\n\nNone yet.\n\n## 3. Tech Stack"));
+  assert.deepEqual(errors(empty).map((p) => p.code), ["interruptions-empty"]);
+  const noRows = run(withInterruptions(COMPLETE_DRAFT, []));
+  assert.deepEqual(errors(noRows).map((p) => p.code), ["interruptions-empty"], "a header with no rows is empty too");
+  const piped = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES.replace("Paused: usage limit", "Paused \\| usage limit")]));
+  assert.equal(piped.code, 0, `an escaped pipe stays inside its cell: ${piped.stdout}`);
+  const bare = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES, ROW_ASK.replace(/^\| /, "")]));
+  assert.deepEqual(errors(bare).map((p) => p.code), ["interruptions-ask"], "a row with no leading pipe is still checked");
+  const short = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace("| --- | --- | --- | --- | --- |", "| - | :- | - | -: | - |"));
+  assert.equal(short.code, 0, `a short separator row is no data row: ${short.stdout}`);
+  const prose = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace("### 2.5 Interruptions\n\n", "### 2.5 Interruptions\n\nThen is carries on | waits | ends, and Sure? is yes | you.\n\n").replace("## 3. Tech Stack", "A row reads a | b when it has two cells.\n\n## 3. Tech Stack"));
+  assert.equal(prose.code, 0, `prose with pipes around the table is not the table: ${prose.stdout}`);
+  const under = run(withInterruptions(COMPLETE_DRAFT, [ROW_YES]).replace(` | yes |\n\n`, ` | yes |\nNothing else can interrupt a vote.\n\n`));
+  assert.equal(under.code, 0, `a sentence right under the table is no row: ${under.stdout}`);
+  // A draft saved at the Large checkpoint may still hold ask rows.
+  const checkpoint = "# Lunch vote\n\n**Status:** Phase 3 Complete - Resume at Phase 4\n\n## 2. Requirements\n\n" + INTERRUPTIONS([ROW_YES, ROW_ASK]);
+  const saved = run(checkpoint);
+  assert.equal(saved.code, 0, saved.stdout);
+  assert.deepEqual(saved.json.problems, []);
+});
+
 test("specs check-draft: a pathfinder draft at Resume at Phase 4 is checked lightly", () => {
   const root = specFixture();
   const draft = "# Idea - Implementation Plan\n\n*Written by /plan2code-0-pathfinder.*\n\n**Status:** Phase 3 Complete - Resume at Phase 4\n\n## 1. Executive Summary\n\nTBD\n";
@@ -875,13 +1066,16 @@ test("Learning: fifteen skills read lessons, seven note them, and each ships the
     for (const f of ["lessons.mjs", "glob.mjs", "test-map.mjs"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
     assert.ok(fs.existsSync(path.join(SKILLS, s, "references", "lessons.md")), `${s}/references/lessons.md`);
   };
-  for (const s of skillNames()) if (skillMd(s).includes("lessons.mjs")) ships(s);
+  const inits = ["plan2code-init", "plan2code-init-update"];
+  for (const s of skillNames()) if (!inits.includes(s) && skillMd(s).includes("lessons.mjs")) ships(s);
   for (const s of [...reading, "plan2code"]) ships(s);
   for (const s of reading) assert.ok(skillMd(s).includes("references/lessons.md"),`${s} reads the lessons reference`);
   const withEnd = skillNames().filter((s) => skillMd(s).includes("lessons.md` → End")).sort();
   assert.deepEqual(withEnd, [...noting].sort(), "exactly the seven noting skills run End");
-  for (const s of ["plan2code-init", "plan2code-init-update"]) {
-    assert.ok(!skillMd(s).includes("lessons.mjs") && !skillMd(s).includes("references/lessons.md"), `${s} is unchanged`);
+  // Init and Init Update only keep the pointer line in AGENTS.md: the script, no lessons run.
+  for (const s of inits) {
+    for (const f of ["lessons.mjs", "glob.mjs", "test-map.mjs"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
+    assert.ok(skillMd(s).includes("lessons.mjs\" agents") && !skillMd(s).includes("references/lessons.md"), `${s} runs lessons.mjs agents only`);
     assert.ok(!fs.existsSync(path.join(SKILLS, s, "references", "lessons.md")), `${s} ships no lessons reference`);
   }
 });

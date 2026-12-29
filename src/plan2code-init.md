@@ -25,6 +25,7 @@ The FIRST thing you do, before anything else in this file — before exploring t
 - `node "<S>/agents-md.mjs" inspect`: does AGENTS.md exist, its line count against 500, `structure` (`progressive` or `single-file`), sections, `.agents-docs/` files, broken links, orphans. Run it first. Any `notices` it returns (such as `specs--completed/` being gitignored, so finished specs are not backed up): tell the user once, in your closing summary.
 - `node "<S>/agents-md.mjs" filename "<Section Name>"`: a section's detail file name, its `Details:` link line and its two header lines.
 - `node "<S>/agent-files.mjs" detect` / `apply <id> ... [--dry-run]`: AI Agent File Sync (below).
+- `node "<S>/lessons.mjs" agents`: the Lessons Pointer (below).
 
 ## Content
 
@@ -40,6 +41,7 @@ The FIRST thing you do, before anything else in this file — before exploring t
 - Include relevant content from: `README.md`, `PROJECT.md`, `.cursorrules`, `.cursor/rules/`, `GEMINI.md`, `.github/copilot-instructions.md`
 - Omit: obvious instructions, generic dev practices, easily discoverable file structures, made-up sections
 - Keep under 500 lines with focused, actionable, scoped rules
+- Every AGENTS.md or Failure log line you write follows the wording step in Keeping this file current (in the template below)
 
 Prefix the file with:
 
@@ -83,13 +85,14 @@ The `Failure log` section below is a recording of mistakes made by previous AI A
 
 When you make a mistake, get corrected, or discover something about this codebase that wasn't written down:
 
-1. Add one line to the `Failure log` below, in the imperative, describing the correct behavior.
-2. Keep it specific to this repo. General advice belongs nowhere.
-3. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
-4. Include the change in the same commit and mention it in your summary.
-5. A rule broken twice becomes an automated check (a test, a lint rule or a script), not more prose.
-6. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
-7. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
+1. Add one line to the `Failure log` below, describing the correct behavior and why.
+2. A rule is a suggestion with its reason; word it hard ("Never", "Always") only where breaking it loses data or work, leaks a secret, or breaks the build or a shipped contract, and give the reason there too.
+3. Keep it specific to this repo. General advice belongs nowhere.
+4. If this fix is a workflow rather than a rule, put it in `.claude/skills/` and link it from here.
+5. Include the change in the same commit and mention it in your summary.
+6. A rule broken twice becomes an automated check (a test, a lint rule or a script), not more prose.
+7. Before adding a line, look for one on the same topic: sharpen or extend that one rather than adding a near-duplicate.
+8. Keep the log to 17 entries at most. Over the cap, first merge entries that share a cause, then drop the lowest-value ones: one-offs unlikely to recur, rules a test or script now enforces, and entries about code that no longer exists.
 
 ## Failure log
 
@@ -111,6 +114,12 @@ When you make a mistake, get corrected, or discover something about this codebas
 ### Existing AGENTS.md Without `.agents-docs/`
 
 If `inspect` reports `structure: "single-file"`, offer to restructure: "Your AGENTS.md uses a single-file format. Want to restructure it for progressive discovery? This splits detailed sections into `.agents-docs/` files and converts AGENTS.md to a lightweight index." Only restructure if the user confirms — never auto-restructure.
+
+---
+
+## Lessons Pointer
+
+After every write or restructure of `AGENTS.md`, run `lessons.mjs agents`. When the project has Learning on, it adds the line that sends every agent, not only a Plan2Code skill, to the saved lessons in `.plan2code/lessons/`; otherwise it adds nothing. Never write, reword or move that line yourself, and never copy lessons into `AGENTS.md`. `written` names `AGENTS.md`: say in your closing summary that it now points at the project's lessons. Empty: say nothing. A failed call: say "The lessons pointer could not be checked." once and carry on.
 
 ---
 

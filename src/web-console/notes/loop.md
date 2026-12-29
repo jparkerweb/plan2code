@@ -33,14 +33,17 @@ approve.
 
 ## What changes in loop mode
 
-- Build the phase `--phase` names, without asking (Choosing the phase).
 - No sign-off card, no "Approve this phase", no Show me it working, no Continue
   offer. A loop run notes lessons and never lists them: no `lessons` card.
 - Take the `changes.mjs start` snapshot as `notes/implement.md` says, but run
   no `diff` and post no Changes tab: a loop phase has no sign-off.
 - Never run `specs.mjs mark --to done`, and never set `[x]` on the phase in
   `overview.md`. Tasks inside the phase file are still checked off as they
-  finish: `[x]`, `[!]` when blocked, `[?]` when assumed.
+  finish: `[x]`, `[!]` when blocked, `[?]` when assumed. A task with a
+  `  - Loop:` line under it is for the app: if `loopExpect.pushChecks` (in
+  `state.json`, in the folder `open` printed as `session`), leave it `[ ]`, do
+  the rest, list its id in `tasks.forLoop`, report `passed`; else mark it `[!]`,
+  as blocked.
 - Never run `git` in any form (no add, commit, stash, checkout), and never
   `commit-msg.mjs`.
 - No Stop-with-handoff, no `__dashboard`, no finish screen: the app ends the
@@ -64,7 +67,7 @@ approve.
 
 Post `headline.stage` as each begins, using only these words: `Build`, `Review`,
 `Fixes`, `Re-check`, `Reporting` (the app's strip shows any other word as
-Build). Keep `cleared` and `total` as in any build.
+Build).
 
 ## Choosing the phase
 
@@ -74,7 +77,7 @@ pick. Never post the "Resume?" question or the parallel-phase pick. Run
 
 - Its `checklist` is `pending` or `in-progress`: build it. Set it in progress with
   `specs.mjs mark <spec> --phase N --to in-progress`, exactly as an ordinary run
-  does: that mark is allowed, and only `--to done` is the app's.
+  does.
 - It is `blocked` (`[!]`): build nothing; post a `loopOutcome` with
   `result: "failed"`, `reason: "blocked"`, its `blockedTasks` ids (like `2.4`)
   in `tasks.blocked` and `summary: "Phase N is marked blocked in overview.md"`.
@@ -108,7 +111,12 @@ reviewer helper (a new subagent with no memory of the fix round, or a fresh read
 when helpers are off) that re-checks only the fixes: each finding at a chosen
 level is fixed, and nothing new was introduced. Count what is left, by level,
 after the re-check. Suggestions left or newly found on the re-check are listed
-but never fail the phase. Do not run a second fix round.
+but never fail the phase.
+
+Write the round record (`references/review-after-fixes.md`, Round records only);
+Chosen names the loop.
+
+The review keeps one helper: `summary` says it was a single read of N files, and a split review is in Finalize. Tasks marked `[!]` lead `nextStep`: "N checks that need you are still open (ids). A review reads the code; it does not replace them."
 
 ## Triage (`--fix smart`)
 
@@ -119,15 +127,14 @@ findings, the phase's tasks in `phase-X.md` and the project's `AGENTS.md`. For
 each finding it answers `fix` or `skip` with one line of reason, at most 200
 characters. Skip is for a finding that is not real once the code is read, is
 outside this phase's tasks, contradicts `AGENTS.md` or the spec, or asks for a
-change out of proportion to the gain. Every skip carries a reason.
+change out of proportion to the gain.
 
 The app stops the phase on any skipped Critical, so the triage must not skip a
 Critical it merely dislikes: skip one only when it is plainly not a defect, and
 say why. Post the triage's answers for the record as the settled `fixes` item (its `ks` are the findings marked `fix`, posted before the fix round)
 (`handledBy: "loop"`), with one `thread` entry per skip carrying its reason.
 
-Then run the one fix round on the findings marked `fix`, and the fresh re-check
-of only those fixes, as above. `left` counts the picked findings still open after
+Then run the fix round and re-check on the findings marked `fix`, as above. `left` counts the picked findings still open after
 the re-check. Smart pick always reports `triage.ran: true` and `review.recheck: true`, even when no finding was raised or none was picked (an empty re-check). The triage runs under the `Review` stage.
 
 ## Reporting the outcome
@@ -150,7 +157,8 @@ At the end of the run, post once a top-level `loopOutcome`:
   "subject": "Add the loop setup screen" } }
 ```
 
-- `result` is `"passed"` only when every task is `[x]` (or `[?]` with `--guess`),
+- `result` is `"passed"` only when every task is `[x]` (or `[?]` with `--guess`, or
+  `[ ]` and in `tasks.forLoop`),
   the named tests pass, and, with review, no Critical or Warning is left at a
   chosen level (every level in Smart pick) after the re-check, and, in Smart pick,
   the triage skipped no Critical (otherwise `failed`, reason `findings`). Otherwise `"failed"`, with the first matching
@@ -159,8 +167,7 @@ At the end of the run, post once a top-level `loopOutcome`:
   (300 characters) with the one thing to do, naming a file or command.
 - `review.triage` is present only with `--fix smart`: `ran: true` and `skipped` listing
   every skipped finding with its reason (an empty list when nothing was skipped).
-  A picked Critical or Warning still left after the re-check fails the phase with
-  reason `findings`. `unfixed` lists only picked findings still open after the
+  `unfixed` lists only picked findings still open after the
   re-check; skipped findings go only in `triage.skipped` (the app adds them to the
   summary), and the 50-entry limits of the two lists are separate.
 - `review.fixed` lists every finding the fix round fixed (an empty list when none,
@@ -168,25 +175,24 @@ At the end of the run, post once a top-level `loopOutcome`:
 - `decisions` lists, at most 50, one line of at most 200 characters each, every
   other judgment call this run made on the person's behalf that the spec did not
   settle and the `Assumed:` notes do not already cover: a library or approach
-  chosen between real options, scope left out or added, a behavior changed outside
+  chosen between options, scope left out or added, a behavior changed outside
   the task. The person reads these to check the work, so say what you chose and
-  why, and leave nothing out because it seems small. Do not list the routine steps
-  of building. An empty list means you made none.
+  why, and leave nothing out because it seems small. Skip routine build steps. An empty list means you made none.
 - `review.ran` and `review.recheck` are `false` when the run did no review or no
   re-check (plain Implement, or no `--fix` level; never with `--fix smart`). `tasks.blocked` and
   `tasks.assumed` list task ids like `"2.4"`. `conflicts` holds one line per
   spec conflict.
+- `tasks.forLoop` (optional): the `Loop:` ids left `[ ]`.
 - `subject` is one imperative line under 100 characters saying what changed (it
   becomes the commit subject). `summary` is one line under 200 characters.
 
 The app stamps `loopExpect` into the session as the phase starts: the criteria
 it will judge the report by (`review`, `fix` as `"smart"` or the level list,
-`guess`). It is the app's field, never yours to post. The console holds every
+`guess`). Never post it. The console holds every
 `loopOutcome` to it, so a report missing a required piece (`review.ran: false`
 on a review run, no `review.triage.ran` under Smart pick, a skipped Critical in
 the triage, no re-check with fixes chosen, assumed tasks without `--guess`) is
-refused at post time with the field named, while the run can still do that
-step and repost.
+refused at post time with the field named.
 
 Then post `{"agent":{"status":"waiting"}}` and keep waiting with the usual
 bounded `wait` slices until the app ends the session. Never end the turn on text.

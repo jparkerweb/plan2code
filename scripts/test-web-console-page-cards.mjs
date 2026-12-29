@@ -503,6 +503,38 @@ test("a sign-off card's verdicts expose aria-pressed, kept in step with each cli
   assert.deepEqual(await pressed(), ["false", "false"], "a second click takes the pick back");
 });
 
+// What a person sees break: the recommended way out of "Sign off the fixes"
+// looks like any other button, or the mark lands on the wrong one.
+test("a recommended verdict wears the Suggested mark on its button only, and stages like any other", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task" });
+  const accent = await accentOf(s.page);
+  const verdicts = [
+    { id: "approve", label: "The fixes look right" },
+    { id: "again", label: "Review again", recommended: true },
+    { id: "changes", label: "I want changes" },
+  ];
+  const signOff = (id, list) => ({ id, kind: "review", title: "Sign off the fixes", body: "Recommended: another round.", nothingYet: false, verdicts: list });
+
+  let card = await ask(s, signOff("cf1", verdicts));
+  assert.equal(await card.locator(".btn-row button").count(), 3, "three verdicts, three buttons");
+  assert.equal(await card.locator(".btn-row .pill.suggested").count(), 1, "one mark on the card");
+  const again = card.getByRole("button", { name: /^Review again/ });
+  assert.equal(await again.locator(".pill.suggested").count(), 1, "the mark sits on Review again");
+  assert.match(await again.textContent(), /Suggested/, "a screen reader hears it in the button's name");
+  assert.equal(await outlineOf(again), accent, "the recommended verdict is outlined in the accent");
+  assert.notEqual(await outlineOf(card.getByRole("button", { name: "The fixes look right" })), accent, "approve gives up its outline to the recommended one");
+
+  await again.click();
+  await s.page.waitForFunction(() => document.querySelector('[data-item="cf1"] button[aria-pressed="true"]')?.textContent.startsWith("Review again"));
+  assert.equal(await styleOf(again, "backgroundColor"), accent, "picked, it fills like any picked verdict");
+  assert.deepEqual(answerTo(await sendAndCollect(s), "cf1"), { verdict: "again" });
+
+  card = await ask(s, signOff("cf2", [...verdicts.map(({ recommended, ...v }) => v), { id: "fixesonly", label: "Check only the fixes", recommended: true }]));
+  assert.equal(await card.locator(".btn-row button").count(), 4, "with fixesonly, four buttons");
+  assert.equal(await card.getByRole("button", { name: /^Check only the fixes/ }).locator(".pill.suggested").count(), 1);
+  assert.equal(await card.getByRole("button", { name: "Review again", exact: true }).locator(".pill.suggested").count(), 0, "the mark moved off Review again");
+});
+
 // What a person sees break: Skip this one turns into a full-size button, or
 // the quick answer under a note box does.
 test("Skip this one and a comment box's quick answer are the same small accent button", async (t) => {

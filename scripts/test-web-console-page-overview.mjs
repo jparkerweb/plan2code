@@ -95,7 +95,7 @@ test("diagnose: hidden until the doc `cause` carries `saved`, then shown", async
   assert.match((await buttonState(s)).title, /the diagnosis/);
 });
 
-for (const workflow of ["implement", "quick-task", "dashboard"]) {
+for (const workflow of ["implement", "implement-review", "finalize", "quick-task", "dashboard"]) {
   test(`${workflow}: the button is hidden`, async (t) => {
     // The dashboard draws no question cards: it opens on its menu alone.
     const s = await openSession(await suite.browser(), { t, workflow, payload: workflow === "dashboard" ? undefined : QUESTION });
@@ -213,6 +213,37 @@ test("setup: the button is hidden on the agent-less page", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "setup" });
   await s.page.locator(".setup-screen").first().waitFor();
   assert.equal((await buttonState(s)).hidden, true);
+});
+
+for (const workflow of ["implement", "implement-review", "finalize"]) {
+  test(`${workflow}: with a spec the button offers the build picture and its popover says when it is drawn`, async (t) => {
+    const s = await openSession(await suite.browser(), { t, workflow, payload: QUESTION, open: ["--spec", "specs/demo"] });
+    const opened = await stubOverviews(s, { files: [{ name: "build.html", where: "spec", picture: "build", saved: DRAWN }] });
+    await waitFor(s, shown, "the button");
+    assert.match((await buttonState(s)).title, /the build so far/);
+    await button(s).click();
+    await pop(s).waitFor();
+    assert.equal(await textOf(s.page.locator("#overview-later")), "Drawn when the agent next hands you the turn.");
+    await s.page.locator("#overview-existing").waitFor();
+    await s.page.locator("#overview-open").click();
+    await waitFor(s, () => /Opened the build picture/.test(document.getElementById("banner").textContent), "the opened notice");
+    assert.deepEqual(opened, [{ spec: "specs/demo", where: "spec", name: "build.html" }]);
+  });
+}
+
+test("document: the button is hidden even with a spec", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "document", payload: QUESTION, open: ["--spec", "specs/demo"] });
+  await s.page.locator("#views .view-tab").first().waitFor();
+  await quiet(s.page);
+  assert.equal((await buttonState(s)).hidden, true);
+});
+
+test("a plan popover does not carry the build line", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: QUESTION, open: ["--spec", "specs/demo"] });
+  await stubOverviews(s);
+  await button(s).click();
+  await pop(s).waitFor();
+  assert.equal(await s.page.locator("#overview-later").isVisible(), false);
 });
 
 test("the popover opens, shows Open with the drawn time for an existing picture, and closes on Escape", async (t) => {
@@ -341,6 +372,24 @@ test("the Overviews group lists spec and machine rows, opens one, and shows the 
   await rows.nth(1).locator("button").click();
   await waitFor(s, () => /Opened the X-ray picture/.test(document.getElementById("banner").textContent), "the opened notice");
   assert.deepEqual(opened, [{ spec: "", where: "machine", name: "xray-the-loop.html" }]);
+});
+
+test("the Overviews group labels a build.html row Build picture and opens it", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement-review", payload: QUESTION, open: ["--spec", "specs/demo"] });
+  const opened = await stubOverviews(s, {
+    files: [{ name: "build.html", where: "spec", picture: "build", saved: DRAWN }],
+  });
+  await s.page.reload({ waitUntil: "domcontentloaded" });
+  const tab = s.page.locator(".view-tab", { hasText: "Prototypes" });
+  await tab.waitFor();
+  await tab.click();
+  const row = s.page.locator(".overviews-group .overview-row");
+  await row.first().waitFor();
+  assert.match(await textOf(row.first()), /Build picture/);
+  assert.doesNotMatch(await textOf(row.first()), /on this machine/);
+  await row.first().locator("button").click();
+  await waitFor(s, () => /Opened the build picture/.test(document.getElementById("banner").textContent), "the opened notice");
+  assert.deepEqual(opened, [{ spec: "specs/demo", where: "spec", name: "build.html" }]);
 });
 
 test("a failed prototype open shows its reason, the path and Copy", async (t) => {

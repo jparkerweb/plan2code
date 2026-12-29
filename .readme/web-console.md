@@ -92,7 +92,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 
 - **The document taking shape**, in a tab, with the parts that are still guesses marked as guesses. A spec's **Overview**, **Map**, **Plan draft** and **Prototypes** tabs appear when the files exist: read-only, and read fresh from disk each time you open one.
 - **A brief, on demand** (Pathfinder). *Write a brief*, choose how far back, and a plain-English report of what is decided, open and next opens in its own tab with Print and Save. It is the thing you take to a meeting.
-- **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose). *Visual overview*, right before the *Ask* tab and only when there is something to draw, draws one picture of the work in front of you: the Pathfinder map, the plan, an X-ray answer or its rough spots, or a diagnosis. It shows in Pathfinder, Plan and Revise plan, in X-ray once an answer is up and in Diagnose once the diagnosis is saved, until the session ends; anywhere else it is not shown. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec). On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
+- **Visual overviews** (Pathfinder, Plan, Revise plan, X-ray, Diagnose, Implement, Implement + Review and Finalize). *Visual overview*, right before the *Ask* tab and only when there is something to draw, draws the work in front of you as an explanatory page: a header with an optional progress ring, the picture's own tabs, diagrams, short explanations and an optional glossary, every part of it drawn from the work's own files and checked against them, with anything the check cannot match flagged at the top. Pathfinder, Plan and Revise plan draw the map or the plan, X-ray an answer or its rough spots once one is up, Diagnose the diagnosis once it is saved, and Implement, Implement + Review and Finalize the build picture, what the spec has done so far and what is left; anywhere else it is not shown. Each picture has its own tabs: a plan's are Overview, How it works, Requirements and risks, Phases and Glossary, a build's Overview, Done so far, Still to do, How it works and Glossary. The popover takes an optional note on what to stress, then **Draw**; when a picture is already drawn it says when, with **Open**, so a second press never redraws by accident. In a build skill the drawing waits for your next turn, after the task in hand; the popover says *Drawn when the agent next hands you the turn*. The button reads *Drawing…* until the picture is done, and the page then opens it in your browser once, by itself. Every picture is saved with the work, in `specs/<spec>/overviews/`, or in `~/.plan2code/overviews/` until there is a spec folder, and the Prototypes tab lists them in an **Overviews** group ("on this machine" for the ones not yet in a spec), a build picture under the name *Build picture*. Like every page Plan2Code draws, it runs no script and loads nothing from the network. On a machine with no browser (over SSH, in a remote container, or with `NO_BROWSER` or `PLAN2CODE_NO_BROWSER` set), a notice says why it could not open, with the full path and a **Copy** button; a prototype or a link that cannot open says so the same way.
 - **It tells you when the other half stops listening.** The terminal and the page fail separately, so the page says so and what to do; answering anyway still works, because what you send is held on disk until something comes for it.
 - **Whose turn it is, at a glance.** A chime plays when new questions arrive or a tab joins (a *Play sounds* switch and a box per moment are in User Preferences, with a menu of 19 sounds for seven of them). The tab icon's bar is dashed amber while Plan2Code works, solid green on your move and solid red when it has gone quiet or the connection is lost. After about 30 silent seconds, Planny asks whether it is still working or waiting on an approval in your terminal.
 - **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px), Wide (1080px) or Ultra wide (1440px, the default; on a smaller window it simply fills the space), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
@@ -120,9 +120,9 @@ The **Ask** tab is a chat beside the cards, for a quick question at any point. W
 The easy way in is the dashboard: type `/plan2code` in your agent, or run `plan2code` in your project. A page opens with every skill as a card (the setup pair, the pipeline in order, the utilities alongside), a note about what it made of your project, and a *Suggested* flag on the card it would pick. Click a card and the same page becomes that skill's console, already running.
 
 - **Local skills.** When your repository keeps skills of its own, in `.claude/skills/` or `.agents/skills/`, a **Local skills** group comes last on the dashboard and at the bottom of the left rail, one card per skill (a name found in both folders shows once; a skill marked `user-invocable: false` is left out). Its **Start** pane has an optional **Starting input** box: what you type there reaches the skill as if typed after its command. A local skill always runs as your repository's own, even when it shares a name with a Plan2Code skill, and runs on the page: its questions come as cards. When it asks for a password, token or key, the page tells you to type it in the terminal, and it never appears on the page. Only the repository's folders are read: skills installed for your whole machine (your home folder's skills) are not listed. Stopped with a handoff, a local skill is picked up in Quick task with the note, since a handoff cannot find the skill's folder again.
-- **Specs and their states.** The picker at the top chooses the spec. A diagnosed bug reads *Bug diagnosed* (Quick task suggested, Plan lit), then *Bug fixed* once Quick task has fixed it; a held-back upgrade from Update dependencies reads *Upgrade ready*, then *Upgrade done*. A finished one can be archived, or deleted from its chip. The delete dialog's **Folder** value is a link that shows that folder in File Explorer, Finder or your file manager.
-- **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below), by the Handoff skill, and by the desktop app's **New Session** when you pick **With a handoff** in its confirm.
-- **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete; outside a repository it offers to start one. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
+- **Specs and their states.** The picker at the top chooses the spec. A diagnosed bug reads *Bug diagnosed* (Quick task suggested, Plan lit), then *Bug fixed* once Quick task has fixed it; a held-back upgrade from Update dependencies reads *Upgrade ready*, then *Upgrade done*. A finished one can be archived, or deleted from its chip. Once Finalize has written the next slice of a large plan, its folder reads *Next slice ready*, with Plan suggested. The delete dialog's **Folder** value is a link that shows that folder in File Explorer, Finder or your file manager.
+- **Handoffs.** Handoffs this folder has not picked up follow the specs as dashed chips. Select one to preview it, then **Pick it up here**, **Read it all**, **Copy for a new conversation** or **Delete**. A handoff for Implement or Review also has that card's **Review** and **Loop** checkboxes: Review decides whether the phase is reviewed before sign-off, and Loop (desktop app only) opens the loop's setup for the handoff's spec. A loop does not read the handoff's notes, and the handoff counts as picked up once the loop has started. They live in `~/.plan2code/handoffs/`, written by *Stop with a handoff* (below), by the Handoff skill, and by the desktop app's **New Session** when you pick **With a handoff** in its confirm.
+- **Git and the utilities.** **Git** opens a board with three tabs (Changes, Branches, Sync) and asks before every push, publish and delete (**Commit and push** is the exception: pressing it is the yes). Its Save step is a form with the commit message, where to commit, your files and an **Add to .gitignore** box on each new one; after **Commit it now** the suggested message and its files are waiting there, ready to change. Outside a repository it offers to start one. On either the Save step or the Changes tab, the name of a modified or renamed file opens a side by side view of the last commit and the file on disk now, which is what Commit takes. It folds unchanged stretches, marks changed words, can ignore whitespace, steps through changes (`n`, `p`) and files (`]`, `[`) and carries the file's commit tick. It only reads, and a file that may hold a secret shows its line counts and never its lines. **Codebase X-ray**, **Diagnose a bug** and **Update dependencies** are always available too.
 - **Learning.** A row shows *Not set up*, *Off*, *On* or *Paused for you*; **Pause for me** pauses it for you alone. A banner offers **Review** while lessons are waiting. Before you see them, each waiting lesson is checked against the code by a separate reader, and the card shows any Doubt or Fail with its reason (and, where it helps, a better wording to use); you still decide. The lessons reader shows how often each lesson was followed. **More, Tidy up lessons** (and a banner nudge once general lessons reach 22 of 25, or an area file 30) has the agent propose merges, rewords, retires and moves, one change each, checked like any lesson and applied only on your **Apply**. Kept lessons go to `.plan2code/lessons/` in the project; waiting lessons and your pause stay on this machine, and nothing is committed for you.
 - **Planny wakes up.** A fresh dashboard starts with him asleep; click to wake him (**Skip** or Escape skips it, and reduced motion shows the awake dashboard at once).
 
@@ -329,8 +329,8 @@ working in.
   Markdown (saved as the tab's `note.md`, up to 1 MB).
 - **Pictures beside it.** Paste a screenshot, drop files on the dialog or press
   **Add picture**: each becomes a thumbnail in a strip under the text (up to 200
-  per tab). Click one for a full-screen preview (arrow keys step through, Esc
-  closes); its **X** asks before it deletes.
+  per tab). Click one for a full-screen preview (arrow keys step through; Esc or a
+  click off the picture closes); its **X** asks before it deletes.
 - **It saves itself**, about a second after you stop typing, when you close the
   dialog and before you switch tabs. If a tab's text cannot be saved, switching
   is refused ("Not saved yet, so staying on this tab") rather than losing it.
@@ -435,8 +435,9 @@ The *Approve this phase* card carries a **Review the code first** button beside
 the approval. Press it and the same session runs a focused code review of
 exactly the files the phase changed, before you are asked to approve anything.
 The findings come back as a tab, and a *Which to fix* card lists every one with
-its severity: tick the ones to fix (or use the *Critical and warnings* / *All
-of them* quick picks), press Send, and it fixes and re-checks them before the
+its severity: tick the ones to fix (or use the *Critical and warnings (not
+rare)* / *All of them* quick picks), press Send, and it fixes them,
+re-checking the fixes when they were more than a small change, before the
 approval card comes back.
 
 A quick task has no approval step, so its offer sits on the finished screen
@@ -448,12 +449,14 @@ Implement + Review shows neither: it reviews every phase before sign-off
 already.
 
 Where fixes land outside a sign-off (Review, a quick task's review, and the
-final reviews in Finalize and Dead code), a *Check the fixes* card asks whether
-they look right. Its **Review again** button runs a new review round over the
-same files, fixes included: pick what to fix, and the card comes back, with
-anything you left open carried forward. Keep pressing it until a round comes
-back clean or you are happy. In the terminal, `/plan2code-review` takes a reply
-of `review` instead of `approved`.
+final reviews in Finalize and Dead code), a fresh helper re-checks only the
+fixes when they were more than a small change (more than two files, or a
+Critical or Warning). The *Sign off the fixes* card then says what was fixed,
+what the re-check found, and what it recommends: stop, check only the fixes, or
+another round over the areas it names, with the suggested button marked. You
+always decide. **Review again** runs that round, with anything you left open
+carried forward. In the terminal, the replies are `approved`, `review` and, when
+offered, `check fixes`.
 
 ### When a session ends
 
@@ -469,6 +472,8 @@ A finished session says so, and ends in one of three shapes:
 - **All done.** Nothing is left to run, so there is no command to copy:
   *"All done, nothing left to run."* Init, Init update and Handoff end this
   way, and so do Review and Finalize when nothing landed that needs committing.
+  After one slice of a large plan, Finalize's card reads *"This slice is
+  finished."* and offers the next one (below).
 - **Stopped.** You pressed *Stop*. The card names what was saved and
   gives the command that picks it up later. Nothing else is offered.
 
@@ -487,9 +492,12 @@ conversation, as a dashboard card would. It disappears once the session meter is
 red, when a fresh conversation is the better choice. A finished Quick task or
 Finalize that ends on a commit can also offer **Update CHANGELOG first**, beside
 **Commit it now**: it opens Changelog right there, and Changelog's yes to
-*Commit this now?* carries on to Git.
+*Commit this now?* carries on to Git. Either way, the suggested message and
+its files wait in the Save step, ready to change.
 
-The first two also carry a **Back to the dashboard** button (beside the next
+A finished Finalize that wrote a next slice shows a **Plan the next slice** button above the next step, after the commit offers. It starts Plan on the new `specs/<feature>-slice-<N>/` folder in the same conversation, as Continue here does. Where that is not possible (the session has ended, or the meter is red), a copy of the command `/plan2code-1-plan specs/<folder>` takes its place. In the terminal the same is said in words, with that command. If you commit or close first, the folder waits on the dashboard as Next slice ready.
+
+**A next step** and **All done** also carry a **Back to the dashboard** button (beside the next
 step, or as the main button under "All done"). Press it and the same page turns
 back into the skill menu, in the same conversation, so the next skill starts
 right there. The agent keeps listening for it for about ten minutes after the
@@ -498,18 +506,18 @@ the `/plan2code` command instead. That command is on both of these screens
 anyway, for starting the dashboard in a fresh conversation — the better choice
 after a long skill, since a fresh conversation starts with a clean context.
 
-The Implementation Loop is app only: with a spec picked, open **Implement** on the dashboard, tick its
-**Loop** checkbox, and press **Set up Implementation Loop**. Its setup asks how many review rounds
+The Implementation Loop is app only: with a spec picked, open **Implement** on the dashboard, or pick
+a handoff for it, tick its **Loop** checkbox, and press **Set up Implementation Loop**. Its setup asks how many review rounds
 per phase to allow (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers
 run up to that many more rounds before the phase is committed. Its own end screen works the same way:
 finished or stopped, its actions sit beside a **Back to the dashboard** button that opens
 a fresh dashboard in the frame, no agent needed, and its status line marks it
 as your move rather than leaving a stale "starting" line behind.
 
-The **Review Loop** is app only too: open **Review** on the dashboard, tick its **Loop** checkbox, and
-press **Set up Review Loop**. It reviews and fixes a
+The **Review Loop** is app only too: open **Review** on the dashboard, or pick a handoff for it,
+tick its **Loop** checkbox, and press **Set up Review Loop**. It reviews and fixes a
 finished change in rounds while you are away (round 1 the whole change, each later round only the last
-round's fixes, a fresh reviewer every time), stops on a clean round, the round cap, your stop or a failure,
+round's fixes, a fresh reviewer every time), stops on a round with no Critical or Warning, the round cap, your stop or a failure,
 and ends on its own screen with the report, **Continue**, the Suggestions pick, an optional squash, **PR
 Prep**, **Fix what's left by hand** and **Back to the dashboard**. The desktop app's guide covers it under
 "Review Loop".
@@ -547,8 +555,11 @@ types it for you. Those words tell the agent to collect what is waiting before
 anything else. Claude Code, Codex, Gemini CLI and Devin are also reminded on
 their own: the installer adds a small prompt hook to each one it finds (Codex
 asks you once to trust it), which tells the agent, out of sight, that a send is
-waiting. The hook only reads Plan2Code's own session files and stays silent
-otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes it and leaves
+waiting. In Claude Code a second hook runs when the agent ends its turn: if the
+page still waits for you and nobody is listening, it sends the agent back to
+wait, so you need not type anything. It cannot help after you press Esc or
+close the terminal. The hooks only read Plan2Code's own session files and stay
+silent otherwise. Uninstalling Plan2Code (`plan2code uninstall`) removes them and leaves
 your other hooks and settings alone.
 
 A session that has ended stays ended: its finish shows read only, with no
@@ -680,13 +691,16 @@ Welcome. A release with nothing to tell shows nothing. Help's first topic has
 The check uses your own git login to read the repo's release tags, once an
 hour at most. If git cannot reach the repo (no git, no access, offline), you
 simply see no banner, and nothing waits on it. The version in Help always
-links to the Releases page.
+links to the Releases page. The small card beside **Close** in Help links to
+[Highwater](https://highwater.equilllabs.com), a free app from the maker of
+Plan2Code that shows how much of your AI allowance is left. It loads nothing
+until you click it.
 
 ### Themes
 
 The console page and the desktop app's window can wear a **theme** — a full look, not just a highlight color. *User Preferences → Appearance → Theme* shows one card per theme, drawn as a little page in that theme, so you see the real thing: the built-ins (Default first) and, under **Yours**, any you have made or imported. Click a card and the theme applies and saves at once, with an **Undo** offer for a few seconds. **Random** at the top of Appearance rolls Light or Dark and another theme on each press, leaving the dialog open to roll again (Undo takes back the last roll). Tick **Pick a random theme each time the console opens**, just below it, and every new session opens in another working theme (yours included, never a broken one), drawn that way from the first paint; your Mode is kept, a note names the theme with an **Undo**, and a theme you pick by hand stays until the next session. **Use Default** — or `Ctrl` + `Shift` + `D` (`⌘` + `Shift` + `D` on a Mac) anywhere — puts Default back.
 
-The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts preview live on the page while you decide. The first-run Welcome also picks a theme from the same cards, for a person still on Default.
+The selected card's detail offers **Make a copy** and **Delete** (Yours only; a delete asks first and keeps the file in `.previous/` under `~/.plan2code/themes/`). **Export** writes the theme file to your Downloads to share, and a broken theme shows its reason with a **Fix it with the Themes skill** button. **Make a theme** and **Import** at the top do what they say — all four open the [Themes](../README.md#themes) skill right in the session (it asks first while another skill is running), and its drafts show on the question card one to a row, each with a large picture of the theme: click one (or use the arrow keys) to see it on the whole page at once, next to your current theme, and send the one to keep. The first-run Welcome also picks a theme from the same cards, for a person still on Default.
 
 ### Keyboard
 
@@ -709,7 +723,7 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 
 | Tab | What it holds |
 | --- | --- |
-| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role and Intro (skip the wake-up intro) |
+| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role, Feedback (hide Finalize's "Rate this run" question) and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
 | **System** | Cleanup, Suggestions, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |

@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.4.4 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.5.0 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -120,6 +120,10 @@ Use the installer rather than calling `skills add` against the repository root: 
 would also find maintainer-only skills under `.claude/skills/`. The installer targets `skills/`
 explicitly.
 
+### XSI (experimental)
+
+The installer also offers **XSI** (off by default): a background program that runs your agent on your projects on a schedule, with nobody watching, and leaves each change on an `XSI` branch for you to approve or reject. Read its warning before you add a project: [docs/xsi.md](docs/xsi.md).
+
 <details>
 <summary>Prefer to clone?</summary>
 
@@ -175,8 +179,9 @@ as read-only context and point at them by `@name`. The **Notebook** in the top b
 folder, in Markdown with pictures, that the agent reads only when you start a skill from one of its tabs on
 the dashboard and send the box it fills. The **die** beside it opens **Activities**,
 thirteen small games to play through a long wait, which pause the moment it is your turn. **Visual overview**, in the
-second row and shown only when there is something to draw, draws the work in front of you as one picture — the Pathfinder map, the plan, an X-ray answer
-or a diagnosis — saved with the work and opened in your browser. The session meter in the top bar turns from green
+second row and shown only when there is something to draw, draws the work in front of you as an explanatory page with tabs, diagrams and an optional glossary,
+saved with the work and opened in your browser. It is offered in Pathfinder, Plan, Revise plan, X-ray and Diagnose, and in Implement, Implement + Review
+and Finalize it draws the build picture: what the spec has done so far and what is left. The session meter in the top bar turns from green
 to red as a session grows long and suggests a fresh one. **Stop** saves your place and gives
 you the command to carry on later, and **Dashboard**, which stays in its place through the finished
 screen, takes you home to pick the next step in the same session.
@@ -236,7 +241,7 @@ moves it to `specs--completed/`. The layout and progress marks are on the
 Add `specs/` to your project's `.gitignore`: it's your working
 drawing, not a deliverable. Share a folder deliberately with `git add -f` when you want to.
 
-`.plan2code/` is what Plan2Code saves with the repository: the project's lessons and the Learning switch. It's shared with your team, so commit it and don't add it to `.gitignore`.
+`.plan2code/` is what Plan2Code saves with the repository: the project's lessons and the Learning switch. It's shared with your team, so commit it and don't add it to `.gitignore`. While Learning is on, a line in `AGENTS.md` tells every AI agent to read those lessons before changing code, so they help outside Plan2Code too; Init and Init Update keep that line in place.
 
 Step 2 marks which phases don't share files. Open a second agent on one of those, and the `[/]` marks
 keep the two out of each other's way.
@@ -257,7 +262,7 @@ Each one is a card on the dashboard and a command in your agent. Which cards lig
 |---------|--------------|
 | `/plan2code` | Open the dashboard: every skill below as a card, launched on the page |
 | `/plan2code-init` | Set up this project: reads it and writes AGENTS.md, the guide every later step works from |
-| `/plan2code-init-update` | Refresh AGENTS.md with what the project has learned lately |
+| `/plan2code-init-update` | Refresh AGENTS.md with what the project has learned lately, and sort the notes agents keep about it on this machine |
 | `/plan2code-0-pathfinder` | Pathfinder: turn a foggy idea into decisions, one question at a time, and hand a plan draft to Plan |
 | `/plan2code-1-plan` | Plan: requirements, technical design and your approval |
 | `/plan2code-2-document` | Document: turn the plan into phase files of small tasks |
@@ -290,7 +295,7 @@ web console) my default". Add `--web` (`/plan2code-1-plan --web plan a REST API 
 
 ## Themes
 
-A theme changes how the console page and the desktop app's own window look, without moving anything on the page. It is one data-only JSON file: colors, fonts, corners, spacing density, a color or gradient background, optional SVG art (the page background, a repeating pattern, Planny's column, waiting screens, a corner figure) and the sky behind Planny. Forty-eight come built in: **Default** (today's look), **Campfire**, **Arcade**, **Pixel Garden** and forty-four more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen, Groove, Mirage, Blueprint and Skyline), nature ones (Meadow, Tidepool, Canopy, Maplewood and Bamboo Grove), cozy ones (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber Duck, Toadstool, Lo-Fi, Up and Away and Lanterns) and fantasy ones (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower, Alchemist, Crypt, Faerie Ring, Tavern and Old Map) to livelier ones (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora, Orbit and Outrun). The first time you open the console, the Welcome offers a short setup: Light or dark, then a theme you can try on live, then the card width (Ultra wide by default), then your highlight color, Moving art, sounds and whether to skip the wake-up intro; skip it and Default stays. After each update, a **What's new** note on the first dashboard says what changed.
+A theme changes how the console page and the desktop app's own window look, without moving anything on the page. It is one data-only JSON file: colors, fonts, corners, spacing density, a color or gradient background, optional SVG art (the page background, a repeating pattern, Planny's column, waiting screens, a corner figure) and the sky behind Planny. Fifty-two come built in: **Default** (today's look), **Campfire**, **Arcade**, **Pixel Garden** and forty-eight more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen, Groove, Mirage, Blueprint and Skyline), nature ones (Meadow, Tidepool, Canopy, Maplewood, Bamboo Grove and Harbor Day), cozy ones (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber Duck, Toadstool, Lo-Fi, Up and Away, Lanterns and Moonlit Apothecary) and fantasy ones (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower, Alchemist, Crypt, Faerie Ring, Tavern and Old Map) to livelier ones (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora, Orbit, Outrun, South Beach and Sunset Limited). The first time you open the console, the Welcome offers a short setup: Light or dark, then a theme you can try on live, then the card width (Ultra wide by default), then your highlight color, Moving art, sounds and whether to skip the wake-up intro; skip it and Default stays. After each update, a **What's new** note on the first dashboard says what changed.
 
 Pick one in User Preferences (the gear), Appearance, in the **Theme** section: a card drawn in each theme, grouped Built-in then Yours. A click applies and saves it at once, with Undo. A theme that lets you pick the highlight color starts it at its own default; a few bring a locked one instead. A theme that fails the safety checks (body text under 3:1 contrast, art the rules refuse) shows as broken with its reason and is never applied. A **Moving art** switch holds theme art still.
 

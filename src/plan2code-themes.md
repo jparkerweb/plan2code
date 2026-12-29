@@ -27,7 +27,7 @@ The FIRST thing you do, before anything else in this file: **terminal** or **web
 
 ## Rules
 
-- Where themes live: the built-ins (Default, Campfire, Arcade, Pixel Garden and forty-four more; `list` names them) are read-only; the person's own ("Yours") are the `*.json` files in `~/.plan2code/themes/`, with older versions kept in `~/.plan2code/themes/.previous/`, which the picker never lists. Drafts live only in the console session's folder (the `session` path `open` printed) or, in the terminal, the OS temp folder: never in Yours, never in the project.
+- Where themes live: the built-ins (Default, Campfire, Arcade, Pixel Garden and forty-eight more; `list` names them) are read-only; the person's own ("Yours") are the `*.json` files in `~/.plan2code/themes/`, with older versions kept in `~/.plan2code/themes/.previous/`, which the picker never lists. Drafts live only in the console session's folder (the `session` path `open` printed) or, in the terminal, the OS temp folder: never in Yours, never in the project.
 - A built-in is never changed: starting from one means starting from a copy (`template --from <id>`), which always saves as a new theme.
 - Read the shape from `template` and the limits from `check`, rather than from memory. In short:
   - `format` (the newest number `template` writes), `name` (1 to 40 characters), optional `author` and `description`.
@@ -52,8 +52,8 @@ Without a picker `task`, ask what they want: make a theme, change one of Yours, 
 
 1. **Starting point.** Ask where to start: plain words ("calm, low contrast, green, rounded"); one of Yours, to change it; a copy of a built-in; or a picture they attach (a screenshot, a palette, a photo), which you open with your file-read tool and pick colors from. Ask only what the words leave open (light, dark or both; how much art; fonts).
 2. **Drafts.** Run `template` (with `--from <id>` for one of Yours or a built-in). Write two or three different drafts, each as a new file whose name starts with `draft-` (`draft-1.json`, `draft-2.json`, never reusing a name), and run `check` on each. Fix every broken reason and every warning you can, and check again; never show a broken draft.
-3. **Preview.** On the console, put the first up with `node "<D>/console.mjs" theme --session <sid> --draft draft-1.json` and ask: Keep, Try another or Back to my theme. Try another puts up the next draft (or writes a new one from what they said). Back to my theme runs `theme --session <sid> --clear-draft`. In the terminal, offer to open the console page for the preview (run `/plan2code-themes` again, add `--web` for the web console); without it, describe each draft's colors, fonts and art, and they can apply the saved theme from the picker later.
-4. **Save.** On Keep, run `save <draft>`. Exit 5 (`clash`): ask **Replace** (the old version is kept in `.previous/`) or **Save as a new theme** (ask its name), then run `save <draft> --replace <id>` or `save <draft> --as-new "<name>"`. Then `--clear-draft` on the console.
+3. **Preview.** On the console, ask once with every draft on the card as picture tiles, one to a row, with their current theme, as notes/themes.md says: they click between them and the page changes at once, then send the one to keep. Write new drafts writes more from what they said; My current theme keeps nothing. In the terminal, offer to open the console page for the preview (run `/plan2code-themes` again, add `--web` for the web console); without it, describe each draft's colors, fonts and art, and they can apply the saved theme from the picker later.
+4. **Save.** On a draft picked, run `save <draft>`. Exit 5 (`clash`): ask **Replace** (the old version is kept in `.previous/`) or **Save as a new theme** (ask its name), then run `save <draft> --replace <id>` or `save <draft> --as-new "<name>"`. Then `--clear-draft` on the console.
 
 ### Change one of Yours
 

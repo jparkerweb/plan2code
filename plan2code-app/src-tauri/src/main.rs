@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use plan2code_app_lib::agent_manager::{AgentEvent, AgentManager, AgentState, BeforeFresh, Sink};
@@ -16,8 +16,10 @@ use plan2code_app_lib::console_supervisor::{
 use plan2code_app_lib::console_supervisor::{
     find_console_dir, stop_announced_on_end, stop_console_session,
 };
+use plan2code_app_lib::handoff;
 use plan2code_app_lib::log;
 use plan2code_app_lib::loop_driver::{self, Hooks, LastLoop, LoopFacts, LoopSlot};
+use plan2code_app_lib::loop_mark::{LoopMark, MarkKind};
 use plan2code_app_lib::models;
 use plan2code_app_lib::node_check;
 use plan2code_app_lib::project::{self, ProjectDir};
@@ -30,6 +32,7 @@ use plan2code_app_lib::settings;
 use plan2code_app_lib::task_dialog;
 use plan2code_app_lib::ui_confirm;
 use plan2code_app_lib::versions;
+use plan2code_app_lib::xsi_busy;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -72,6 +75,9 @@ struct AppState {
     // kept after the running record is gone so Resume, Fix together with an agent and
     // Finalize still work. Memory only.
     last_loop: Mutex<Option<LastLoop>>,
+    // The branch the last loop started to push with Push and wait for checks
+    // on: a Resume that would push another one shows the Start confirm.
+    confirmed_push: Mutex<Option<String>>,
     // The version this app was running before an "Update and restart" brought it up: read
     // from app.json once at launch (and cleared there), for the page to say "Updated to vX".
     updated_from: Option<String>,
@@ -79,6 +85,12 @@ struct AppState {
     // whether the page has begun listening for requests (until then the OS box asks instead).
     confirms: ui_confirm::Pending,
     confirm_ready: AtomicBool,
+    // The mark XSI reads while a loop runs here (loop_mark.rs): taken once a
+    // loop has begun, kept between phases, dropped when it ends, stops or the
+    // app exits. `loop_ends` counts the loops' last events, so a mark taken
+    // just as its loop ended is let go at once.
+    loop_mark: Mutex<Option<LoopMark>>,
+    loop_ends: AtomicU64,
 }
 
 /// What the Node check found, as the page reads it (`app_state` and the
@@ -376,7 +388,6 @@ fn agent_for_project(state: &AppState) -> Result<Arc<AgentManager>, String> {
 }
 
 // The session the window's console supervisor follows, if any.
-#[cfg(unix)]
 fn followed_sid(console: &Mutex<Option<ConsoleSupervisor>>) -> Option<String> {
     console
         .lock()
@@ -722,7 +733,7 @@ fn spawn_restart(plan: &RestartPlan) -> Result<(), String> {
 fn ask_in_window(
     app: &tauri::AppHandle,
     build: impl FnOnce(String) -> ui_confirm::ConfirmRequest,
-) -> Option<bool> {
+) -> Option<ui_confirm::Answer> {
     let state = app.state::<AppState>();
     if !state.confirm_ready.load(Ordering::SeqCst) || app.get_webview_window("main").is_none() {
         return None;
@@ -733,17 +744,19 @@ fn ask_in_window(
         state.confirms.forget(&id);
         return None;
     }
-    let yes = ui_confirm::wait_for(&rx, ui_confirm::ANSWER_TIMEOUT);
+    let answer = ui_confirm::wait_for(&rx, ui_confirm::ANSWER_TIMEOUT);
     state.confirms.forget(&id);
     // Whatever the page still shows for this request goes away with it.
     let _ = app.emit("confirm-cancel", &id);
-    Some(yes)
+    Some(answer)
 }
 
 // The modal's answer, by the id the request carried. A stale or invented id changes nothing.
 #[tauri::command]
-fn confirm_answer(state: State<'_, AppState>, id: String, yes: bool) {
-    state.confirms.answer(&id, yes);
+fn confirm_answer(state: State<'_, AppState>, id: String, answer: String) {
+    state
+        .confirms
+        .answer(&id, ui_confirm::Answer::from_word(&answer));
 }
 
 // The page is listening for `confirm-request` from now on.
@@ -833,8 +846,8 @@ fn confirm_quit(app: &tauri::AppHandle) {
                     &prompt.stay,
                 )
             });
-            if let Some(quit) = asked {
-                if quit {
+            if let Some(answer) = asked {
+                if answer == ui_confirm::Answer::Yes {
                     quit_app(&app);
                 }
                 return;
@@ -914,6 +927,7 @@ fn shutdown_now(app: &tauri::AppHandle) {
 fn shutdown_with(state: &AppState) {
     loop_driver::abandon(&state.loop_run);
     review_loop::abandon(&state.review_run);
+    drop_loop_mark(state);
     if let Some(agent) = current_agent(state) {
         agent.stop();
     }
@@ -1236,17 +1250,32 @@ struct UpdateOutcome {
     status: versions::VersionStatus,
 }
 
+/// The run XSI has going (its project and step), or null when it has none or is not running,
+/// asked through its door's `status` in two seconds at most. The page asks before an update, so
+/// it can ask the person whether to update after the run or now (Task 14.11).
+#[tauri::command]
+async fn xsi_run_going() -> Option<xsi_busy::XsiRun> {
+    tauri::async_runtime::spawn_blocking(xsi_busy::xsi_run)
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Run the existing installer's update, pinned to this app's own release tag. Only the bar's
 /// button asks for it: never silently. `progress` carries each line of the installer's own
-/// output live, for the bar to show while it runs.
+/// output live, for the bar to show while it runs. `xsi` is the person's answer while an XSI
+/// run is going, `after` or `now`, passed on as `--xsi`; any other word is ignored, and without
+/// one the update runs exactly as it always did.
 #[tauri::command]
 async fn update_skills(
     app: tauri::AppHandle,
     progress: Channel<String>,
+    xsi: Option<String>,
 ) -> Result<UpdateOutcome, String> {
     let version = app.package_info().version.to_string();
+    let xsi = xsi.as_deref().and_then(versions::XsiAnswer::from_word);
     let message = tauri::async_runtime::spawn_blocking(move || {
-        versions::run_update(&version, |line| {
+        versions::run_update_answering(&version, xsi, |line| {
             let _ = progress.send(line.to_string());
         })
     })
@@ -1261,14 +1290,17 @@ async fn update_skills(
 
 /// "Update and restart", step one: the installer unpinned (the newest release, not this app's
 /// own tag), with its output live on `progress`. On success the old app keeps running until
-/// `restart_app`; on failure it stays as it was and the error is a readable reason.
+/// `restart_app`; on failure it stays as it was and the error is a readable reason. `xsi` is
+/// read as `update_skills` reads it.
 #[tauri::command]
 async fn update_to_newest(
     app: tauri::AppHandle,
     progress: Channel<String>,
+    xsi: Option<String>,
 ) -> Result<UpdateOutcome, String> {
+    let xsi = xsi.as_deref().and_then(versions::XsiAnswer::from_word);
     let message = tauri::async_runtime::spawn_blocking(move || {
-        versions::run_update_newest(|line| {
+        versions::run_update_newest_answering(xsi, |line| {
             let _ = progress.send(line.to_string());
         })
     })
@@ -1497,6 +1529,67 @@ fn console_start_impl(state: &AppState) -> Result<serde_json::Value, String> {
     serde_json::to_value(sup.session()).map_err(|e| e.to_string())
 }
 
+/// Tells the announce server which session the window shows, after the app
+/// moved it there itself. Without this an agent's `open` joins the page an
+/// agent announced last (a review round's) and pulls the window back to it.
+fn mark_window_session(state: &AppState) {
+    let page = state.console.lock().ok().and_then(|guard| {
+        guard.as_ref().map(|sup| PageNotice {
+            url: sup.session().url.clone(),
+            sid: sup.session().sid.clone(),
+            workflow: String::new(),
+        })
+    });
+    if let (Some(page), Ok(guard)) = (page, state.announce.lock()) {
+        if let Some(server) = guard.as_ref() {
+            server.set_current(page);
+        }
+    }
+}
+
+/// A loop ended and wrote its stop or finish card to `sid`: the window shows
+/// that session. A phase's extra review rounds leave the window on the
+/// round's own page, while the end goes to the phase's page, so without this
+/// the card was never seen: the round's page sat on "Starting Review" with no
+/// agent and nothing to press. The session already followed goes through
+/// `console_start` (opened again only when dead, an ended one kept as it is).
+#[tauri::command(async)]
+fn console_show(state: State<'_, AppState>, sid: String) -> Result<serde_json::Value, String> {
+    console_show_impl(&state, &sid, session_on_disk)
+}
+
+fn console_show_impl(
+    state: &AppState,
+    sid: &str,
+    on_disk: impl Fn(&str) -> bool,
+) -> Result<serde_json::Value, String> {
+    if followed_sid(&state.console).as_deref() == Some(sid) {
+        let session = console_start_impl(state)?;
+        mark_window_session(state);
+        return Ok(session);
+    }
+    if !on_disk(sid) {
+        return Err(format!("no console session {sid} to show"));
+    }
+    let session = {
+        let mut guard = state.console.lock().map_err(|e| e.to_string())?;
+        let sup = guard.as_mut().ok_or(NO_DASHBOARD_YET)?;
+        sup.show(sid)?;
+        serde_json::to_value(sup.session()).map_err(|e| e.to_string())?
+    };
+    mark_window_session(state);
+    // On macOS and Linux the round's console outlives its agent: the window
+    // has moved on from it, so it stops, as `take_announced` does.
+    #[cfg(unix)]
+    {
+        let project_dir = project_folder(state);
+        state
+            .announced
+            .stop_left(sid, move |left| stop_announced_console(&project_dir, left));
+    }
+    Ok(session)
+}
+
 /// The bar's poll: none (never started or stopped on purpose), running, dead
 /// (started but not answering) or ended (not answering, or stopped, and its
 /// session ended: a Done press or a stop after a real finish, never reopened).
@@ -1646,10 +1739,83 @@ fn loop_hooks(app: &tauri::AppHandle) -> Hooks {
     let for_attention = app.clone();
     Hooks {
         emit: Box::new(move |event| {
+            if !event.running {
+                drop_loop_mark(&for_strip.state::<AppState>());
+            }
             let _ = for_strip.emit("loop-state", &event);
         }),
         attention: Box::new(move || apply_signal(&for_attention, Signal::Attention)),
     }
+}
+
+// Leave the mark XSI reads for a loop that has begun on `project`, off the
+// window's thread (it asks git for the common folder). No mark is fine: the
+// loop goes on exactly as it would without one.
+fn hold_loop_mark(app: &tauri::AppHandle, project: PathBuf, kind: MarkKind) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        settle_loop_mark(&app.state::<AppState>(), kind, || {
+            LoopMark::take(&project, kind)
+        });
+    });
+}
+
+// Takes a mark with `take` for a loop of `kind` that runs now, and keeps it
+// unless that loop ended meanwhile or a mark is already held. A mark not kept
+// is dropped here, which removes its files.
+fn settle_loop_mark(state: &AppState, kind: MarkKind, take: impl FnOnce() -> Option<LoopMark>) {
+    let ends = state.loop_ends.load(Ordering::SeqCst);
+    let running = match kind {
+        MarkKind::Implementation => loop_driver::is_running(&state.loop_run),
+        MarkKind::Review => review_loop::is_running(&state.review_run),
+    };
+    if !running {
+        return;
+    }
+    let Some(mark) = take() else {
+        return;
+    };
+    let Ok(mut slot) = state.loop_mark.lock() else {
+        return;
+    };
+    if keeps_new_mark(ends, state.loop_ends.load(Ordering::SeqCst), slot.is_some()) {
+        *slot = Some(mark);
+    }
+}
+
+// A new mark is kept only when no loop ended while it was made (`ends_before`
+// against `ends_now`) and no mark is held already (a Continue of the same run).
+fn keeps_new_mark(ends_before: u64, ends_now: u64, held: bool) -> bool {
+    ends_before == ends_now && !held
+}
+
+// The loop ended, stopped or was abandoned: the mark goes.
+fn drop_loop_mark(state: &AppState) {
+    state.loop_ends.fetch_add(1, Ordering::SeqCst);
+    let mark = state.loop_mark.lock().ok().and_then(|mut slot| slot.take());
+    drop(mark);
+}
+
+// Whether XSI is running on `project`, asked off the window's thread: two
+// seconds at most, and `None` for anything but a clear yes.
+async fn xsi_busy_off_thread(project: &Path) -> Option<String> {
+    let project = project.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || xsi_busy::xsi_busy(&project))
+        .await
+        .ok()
+        .flatten()
+}
+
+// The Start check, off the async thread: it runs the host's tool.
+async fn start_check(
+    record: loop_driver::RunningRecord,
+) -> Result<(loop_driver::RunningRecord, Option<loop_driver::Preflight>), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pre = loop_driver::preflight(&record);
+        (record, pre)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 // Starts a loop on `spec`: checks, the app's own confirm, then the first phase.
@@ -1704,12 +1870,24 @@ async fn start_loop(
     )?;
     let check = record.setup.quick_check.clone();
     let notify = loop_driver::confirmed_notify(&record.setup);
+    // With Push and wait for checks on, the host's tool is tried first.
+    let (mut record, mut pre) = start_check(record).await?;
     // A Resume that rebuilds a phase or takes uncommitted files into its commit
-    // is asked again: the confirm is where the person is told.
+    // is asked again: the confirm is where the person is told. So is one that
+    // would push for the first time, or whose Start check fails.
     let unchanged = skip_confirm_if_same
         && record.rebuilt.is_empty()
         && record.resumed_files.is_none()
         && !loop_driver::commits_to_trunk(&record)
+        && !loop_driver::push_needs_confirm(
+            &record,
+            pre.as_ref(),
+            state
+                .confirmed_push
+                .lock()
+                .map_err(|e| e.to_string())?
+                .as_deref(),
+        )
         && state
             .last_loop
             .lock()
@@ -1722,40 +1900,83 @@ async fn start_loop(
                     && last.confirmed_notify == notify
             });
     if !unchanged {
-        // The shell's modal: the quick check in a code block, the trunk warning as a callout.
-        let lines = loop_driver::confirm_lines(&record);
-        let asker = app.clone();
-        let asked = tauri::async_runtime::spawn_blocking(move || {
-            ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
-                id,
-                title: "Start the Implementation Loop?".to_string(),
-                lines,
-                primary: "Start".to_string(),
-                cancel: "Cancel".to_string(),
-                danger: false,
-                safe_first: true,
+        // XSI running on this project adds one line; otherwise the confirm is as it was.
+        let busy = xsi_busy_off_thread(&project).await;
+        let notice = busy.as_ref().map(|step| xsi_busy::notice_line(step));
+        loop {
+            let asker = app.clone();
+            let (asked_record, asked_pre, asked_notice) =
+                (record.clone(), pre.clone(), notice.clone());
+            // Off the async thread: the lines run git, and the modal blocks.
+            let (answer, text) = tauri::async_runtime::spawn_blocking(move || {
+                // The shell's modal: the quick check in a code block, the trunk warning as a callout.
+                let mut lines = loop_driver::confirm_lines_with(&asked_record, asked_pre.as_ref());
+                if let Some(notice) = &asked_notice {
+                    lines.push(ui_confirm::ConfirmLine::text(notice.clone()));
+                }
+                let (primary, secondary) = loop_driver::start_buttons(asked_pre.as_ref());
+                let answer = ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
+                    id,
+                    title: "Start the Implementation Loop?".to_string(),
+                    lines,
+                    primary: primary.to_string(),
+                    secondary: secondary.map(str::to_string),
+                    cancel: "Cancel".to_string(),
+                    danger: false,
+                    safe_first: true,
+                });
+                // The page cannot show it: the OS box, with the same words as one paragraph.
+                let text = answer.is_none().then(|| {
+                    let mut text =
+                        loop_driver::confirm_text_with(&asked_record, asked_pre.as_ref());
+                    if let Some(notice) = &asked_notice {
+                        text.push(' ');
+                        text.push_str(notice);
+                    }
+                    text
+                });
+                (answer, text)
             })
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        let go = match asked {
-            Some(go) => go,
-            // The page cannot show it: the OS box, with the same words as one paragraph.
-            None => app
-                .dialog()
-                .message(loop_driver::confirm_text(&record))
-                .title("Implementation Loop")
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Start".to_string(),
-                    "Cancel".to_string(),
-                ))
-                .blocking_show(),
-        };
-        if !go {
-            return Ok(false);
+            .await
+            .map_err(|e| e.to_string())?;
+            let answer = match answer {
+                Some(answer) => answer,
+                None => {
+                    // Two buttons only: a failed check offers no Check again here.
+                    let (primary, _) = loop_driver::start_buttons(pre.as_ref());
+                    let go = app
+                        .dialog()
+                        .message(text.unwrap_or_default())
+                        .title("Implementation Loop")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            primary.to_string(),
+                            "Cancel".to_string(),
+                        ))
+                        .blocking_show();
+                    if go {
+                        ui_confirm::Answer::Yes
+                    } else {
+                        ui_confirm::Answer::No
+                    }
+                }
+            };
+            match answer {
+                ui_confirm::Answer::No => return Ok(false),
+                ui_confirm::Answer::Secondary => {
+                    (record, pre) = start_check(record).await?;
+                }
+                ui_confirm::Answer::Yes => {
+                    if pre.as_ref().is_some_and(|p| !p.ok) {
+                        loop_driver::start_without_checks(&mut record);
+                    }
+                    break;
+                }
+            }
         }
     }
+    *state.confirmed_push.lock().map_err(|e| e.to_string())? =
+        record.branch.clone().filter(|_| record.setup.push_checks);
     loop_driver::reopen_rebuilt(&record)?;
     loop_driver::begin(
         &state.loop_run,
@@ -1764,6 +1985,7 @@ async fn start_loop(
         launch.clone(),
         loop_hooks(app),
     )?;
+    hold_loop_mark(app, project.clone(), MarkKind::Implementation);
     if let Ok(mut last) = state.last_loop.lock() {
         *last = Some(LastLoop {
             project,
@@ -1781,8 +2003,29 @@ async fn loop_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     spec: String,
+    handoff: Option<String>,
 ) -> Result<bool, String> {
-    start_loop(&app, &state, spec, false).await
+    let started = start_loop(&app, &state, spec, false).await?;
+    if started {
+        handoff_picked_up(handoff.as_deref());
+    }
+    Ok(started)
+}
+
+// A loop set up from a handoff's preview uses that handoff up, like Pick it up
+// here, but only once the loop has started: a Cancel or a refused start leaves
+// it on the dashboard. The page cannot do this itself, since the start may take
+// its server down with the agent. The loop runs either way, so a failure is
+// only logged.
+fn handoff_picked_up(id: Option<&str>) {
+    let (Some(id), Some(dir)) = (id, handoff::handoffs_dir()) else {
+        return;
+    };
+    if let Err(e) = handoff::mark_used(&dir, id, handoff::now()) {
+        log::line(&format!(
+            "plan2code: handoff {id} was not marked picked up: {e}"
+        ));
+    }
 }
 
 // Send a test: the setup screen saved first, and the address comes from
@@ -1916,17 +2159,63 @@ async fn review_loop_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     setup: review_loop::ReviewRequest,
+    handoff: Option<String>,
 ) -> Result<bool, String> {
     let (project, agent, launch) = review_target(&state)?;
+    // Refused before XSI is asked, so its confirm never shows for a loop that
+    // could not start anyway.
+    if loop_driver::is_running(&state.loop_run) || review_loop::is_running(&state.review_run) {
+        return Err("A loop is already running in this window.".to_string());
+    }
+    // The Review Loop starts without a confirm of its own; only while XSI is
+    // running on this project does the app ask first, with the one line.
+    if let Some(step) = xsi_busy_off_thread(&project).await {
+        let line = xsi_busy::notice_line(&step);
+        let lines = vec![ui_confirm::ConfirmLine::text(line.clone())];
+        let asker = app.clone();
+        let asked = tauri::async_runtime::spawn_blocking(move || {
+            ask_in_window(&asker, |id| ui_confirm::ConfirmRequest {
+                id,
+                title: "Start the Review Loop?".to_string(),
+                lines,
+                primary: "Start".to_string(),
+                secondary: None,
+                cancel: "Cancel".to_string(),
+                danger: false,
+                safe_first: true,
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let go = match asked {
+            Some(answer) => answer == ui_confirm::Answer::Yes,
+            None => app
+                .dialog()
+                .message(line)
+                .title("Review Loop")
+                .kind(MessageDialogKind::Info)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Start".to_string(),
+                    "Cancel".to_string(),
+                ))
+                .blocking_show(),
+        };
+        if !go {
+            return Ok(false);
+        }
+    }
     let loop_setup = loop_driver::read_setup(&project).unwrap_or_default();
     let setup = setup.into_setup(&loop_setup);
     let (slot, phases) = (state.review_run.clone(), state.loop_run.clone());
     let hooks = loop_hooks(&app);
+    let marked = project.clone();
     tauri::async_runtime::spawn_blocking(move || {
         review_loop::start_review_loop(&slot, &phases, agent, launch, project, setup, hooks)
     })
     .await
     .map_err(|e| e.to_string())??;
+    hold_loop_mark(&app, marked, MarkKind::Review);
+    handoff_picked_up(handoff.as_deref());
     Ok(true)
 }
 
@@ -1987,7 +2276,7 @@ async fn review_loop_sign_off(
     let home = session_reader::console_home().ok_or("no home folder found")?;
     let (slot, phases) = (state.review_run.clone(), state.loop_run.clone());
     let hooks = loop_hooks(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    let signed = tauri::async_runtime::spawn_blocking(move || {
         review_loop::sign_off(
             &slot,
             &phases,
@@ -2001,7 +2290,12 @@ async fn review_loop_sign_off(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    // The Suggestions fix, when one was picked, runs as the loop again.
+    if signed.is_ok() {
+        hold_loop_mark(&app, project, MarkKind::Review);
+    }
+    signed
 }
 
 // The finished screen's PR Prep and Fix what's left by hand: an ordinary
@@ -2046,7 +2340,9 @@ async fn review_loop_continue(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    hold_loop_mark(&app, project, MarkKind::Review);
+    Ok(())
 }
 
 // The last loop, for the stop and finish screens' buttons.
@@ -2076,9 +2372,9 @@ fn last_loop(state: &AppState) -> Result<LastLoop, String> {
 // spec's marks afresh; the Start dialog is skipped only while the quick check
 // is the one the person last confirmed.
 #[tauri::command]
-async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn loop_resume(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let last = last_loop(&state)?;
-    start_loop(&app, &state, last.spec, true).await.map(|_| ())
+    start_loop(&app, &state, last.spec, true).await
 }
 
 // Fix together with an agent: an ordinary Implement session on the stopped phase, with no
@@ -2138,6 +2434,8 @@ fn loop_dashboard(state: State<'_, AppState>) -> Result<serde_json::Value, Strin
     let sup = ConsoleSupervisor::start(dir, origin)?;
     let session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
     *guard = Some(sup);
+    drop(guard);
+    mark_window_session(&state);
     Ok(session)
 }
 
@@ -2290,6 +2588,7 @@ fn main() {
             check_new_release,
             update_skills,
             update_to_newest,
+            xsi_run_going,
             restart_app,
             get_copy_on_select,
             set_copy_on_select,
@@ -2298,6 +2597,7 @@ fn main() {
             open_recent_folder,
             change_project,
             console_start,
+            console_show,
             console_status,
             console_stop,
             console_setup_start,
@@ -3035,6 +3335,111 @@ mod tests {
         Some((guard, sup))
     }
 
+    /// A throwaway repository with one commit, for a real loop mark.
+    fn mark_repo(name: &str) -> Option<PathBuf> {
+        let root =
+            std::env::temp_dir().join(format!("plan2code-main-mark-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "first",
+            ][..],
+        ] {
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                assert!(
+                    std::env::var_os("CI").is_none(),
+                    "git could not make the fixture repository"
+                );
+                return None;
+            }
+        }
+        Some(repo)
+    }
+
+    #[test]
+    fn a_new_mark_is_kept_only_when_no_loop_ended_and_none_is_held() {
+        assert!(keeps_new_mark(3, 3, false));
+        assert!(
+            !keeps_new_mark(3, 4, false),
+            "the loop ended while it was made"
+        );
+        assert!(
+            !keeps_new_mark(3, 3, true),
+            "a Continue keeps the mark it holds"
+        );
+        assert!(!keeps_new_mark(3, 4, true));
+    }
+
+    #[test]
+    fn the_mark_is_held_while_a_loop_runs_and_goes_when_it_ends_or_the_app_quits() {
+        let Some(repo) = mark_repo("held") else {
+            return;
+        };
+        let home = repo.parent().unwrap().join("console");
+        let take = || LoopMark::take_in(&home, &repo, MarkKind::Implementation);
+        let held = || plan2code_app_lib::loop_mark::held_marks(&home).len();
+
+        // No loop running: nothing is taken.
+        let idle = state_with_loop(false);
+        let mut asked = false;
+        settle_loop_mark(&idle, MarkKind::Implementation, || {
+            asked = true;
+            take()
+        });
+        assert!(!asked && idle.loop_mark.lock().unwrap().is_none());
+
+        // A running loop keeps it, and a second take (a Continue) changes nothing.
+        let state = state_with_loop(true);
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert!(state.loop_mark.lock().unwrap().is_some());
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert_eq!(held(), 1, "the extra mark went at once");
+
+        // The loop's last event drops it, files and all.
+        drop_loop_mark(&state);
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+
+        // A loop that ends while its mark is made keeps none.
+        settle_loop_mark(&state, MarkKind::Implementation, || {
+            let mark = take();
+            drop_loop_mark(&state);
+            mark
+        });
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+
+        // Quitting drops it too.
+        settle_loop_mark(&state, MarkKind::Implementation, take);
+        assert_eq!(held(), 1);
+        shutdown_with(&state);
+        assert!(state.loop_mark.lock().unwrap().is_none());
+        assert_eq!(held(), 0);
+        let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+    }
+
     fn state_with_loop(running: bool) -> AppState {
         let state = state_for("project-a");
         if running {
@@ -3100,6 +3505,133 @@ mod tests {
         );
         assert_eq!(console_status_impl(&state)["state"], "running");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    #[test]
+    fn a_loops_end_moves_the_window_to_the_session_its_card_went_to() {
+        // The phase's page (`phase`) went down with its agent when an extra
+        // review round started; the window then followed the round's page.
+        // The loop's end is written to the phase's page, so the window must
+        // move there, not stay on the round's.
+        let Some((_env, phase)) = real_console() else {
+            return;
+        };
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        let phase_sid = phase.session().sid.clone();
+        let phase_probe = phase.probe();
+        plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &phase_sid,
+        )
+        .expect("stop the phase's console");
+        drop(phase);
+        let round = plan2code_app_lib::console_supervisor::ConsoleSupervisor::start(
+            project.clone(),
+            plan2code_app_lib::console_supervisor::app_origin().to_string(),
+        )
+        .expect("start the round's console");
+        let round_sid = round.session().sid.clone();
+        let round_url = round.session().url.clone();
+        let state = state_for("project-a");
+        *state.console.lock().unwrap() = Some(round);
+
+        let refused = console_show_impl(&state, "no-such-session", |_| false);
+        assert!(refused.is_err(), "a session not on disk is refused");
+        assert_eq!(
+            followed_sid(&state.console).as_deref(),
+            Some(round_sid.as_str())
+        );
+
+        let session =
+            console_show_impl(&state, &phase_sid, session_on_disk).expect("show the phase");
+        assert_eq!(session["sid"].as_str(), Some(phase_sid.as_str()));
+        assert_ne!(session["url"].as_str(), Some(round_url.as_str()));
+        assert_eq!(
+            followed_sid(&state.console).as_deref(),
+            Some(phase_sid.as_str())
+        );
+        assert_eq!(console_status_impl(&state)["state"], "running");
+        assert!(!phase_probe.alive(), "a new server, not the old address");
+
+        // Shown again while it answers: nothing moves, the same address.
+        let again = console_show_impl(&state, &phase_sid, session_on_disk).unwrap();
+        assert_eq!(again["url"], session["url"]);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+        let _ = plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &round_sid,
+        );
+    }
+
+    #[test]
+    fn a_session_the_window_is_moved_to_is_what_the_next_agent_joins() {
+        // The loop's end moves the window from the review round's page to the
+        // phase's. Ask a question then starts an agent whose `open --web`
+        // asks `GET /session` which session is on screen: naming the round's
+        // still, it pulled the window back off the stop card.
+        let Some((_env, phase)) = real_console() else {
+            return;
+        };
+        let announce = AnnounceServer::start(Arc::new(|_| true)).unwrap();
+        let round = serde_json::to_string(&notice("round")).unwrap();
+        let address = announce.url();
+        let address = address
+            .trim_start_matches("http://")
+            .trim_end_matches("/page");
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        std::io::Write::write_all(
+            &mut stream,
+            format!(
+                "POST /page HTTP/1.1\r\nHost: {address}\r\nx-plan2code-token: {}\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{round}",
+                announce.token(),
+                round.len()
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut answer = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+
+        let phase_sid = phase.session().sid.clone();
+        let state = state_for("project-a");
+        let console_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/web-console");
+        let project =
+            std::env::temp_dir().join(format!("p2c-main-test-project-{}", std::process::id()));
+        // The phase's console went down with its agent; the window then
+        // followed the round's page.
+        plan2code_app_lib::console_supervisor::stop_console_session(
+            &console_dir,
+            &project,
+            &phase_sid,
+        )
+        .expect("stop the phase's console");
+        let mut shown = phase;
+        shown.follow("http://127.0.0.1:5555/s/t/", "round");
+        *state.console.lock().unwrap() = Some(shown);
+        *state.announce.lock().unwrap() = Some(announce);
+
+        let joined = |state: &AppState| {
+            let page = state.announce.lock().unwrap().as_ref().unwrap().current();
+            page.map(|page| page.sid)
+        };
+        console_show_impl(&state, &phase_sid, session_on_disk).expect("show the phase");
+        let moved = joined(&state);
+        // Shown again while the window already follows it: still the phase's.
+        let round_page = notice("round");
+        if let Some(server) = state.announce.lock().unwrap().as_ref() {
+            server.set_current(round_page);
+        }
+        console_show_impl(&state, &phase_sid, session_on_disk).expect("show it again");
+        let again = joined(&state);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+        assert_eq!(moved.as_deref(), Some(phase_sid.as_str()));
+        assert_eq!(again.as_deref(), Some(phase_sid.as_str()));
     }
 
     #[test]

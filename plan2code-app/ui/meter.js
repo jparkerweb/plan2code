@@ -802,13 +802,82 @@ export function newSessionAsk({ running, offer }) {
   return running ? 'plain' : 'none';
 }
 
+// Card titles that do not read as the subject of a sentence, with the skill's short name.
+const STEP_NAMES = {
+  'Set up this project': 'Init',
+  'Refresh AGENTS.md': 'Init update',
+  'Revise the plan': 'Revise plan',
+  'Codebase X-ray': 'X-ray',
+  'Diagnose a bug': 'Diagnose',
+};
+const stepName = (label) => (Object.hasOwn(STEP_NAMES, label) ? STEP_NAMES[label] : label);
+
 /**
- * The handoff question's answer from confirmModal: true for With a handoff (the primary), false
- * for Without a handoff (the middle button), null for Cancel or Escape, which starts nothing.
+ * The handoff question's words: the line under the title, and what each choice does. An offer with
+ * `finished` (the step that is done, '' when it has no name to show) starts `label`, the step after
+ * it; without one, `label` itself is part way through.
+ */
+export function handoffWords({ label, skill, spec, finished }) {
+  const name = label || skill;
+  const on = spec ? ` on ${spec.replace(/^specs\//, '')}` : '';
+  if (typeof finished !== 'string') {
+    return {
+      line: `${stepName(name)} is part way through${on}.`,
+      with: `The dashboard offers ${name}, with notes on where it stands.`,
+      without: 'A clean start. You pick what to do next.',
+    };
+  }
+  // One phase of Implement is done and the next one is Implement again.
+  const again = finished === name;
+  const done = stepName(finished);
+  return {
+    line: `${again ? `This part of ${stepName(name)}` : done || 'This step'} is done${on}.`,
+    with: `The dashboard offers ${name}${again ? ' again' : ''}, with notes on what ${again || !done ? 'was' : done} finished.`,
+    without: 'A clean start. You run the next step yourself.',
+  };
+}
+
+/**
+ * The handoff question's answer from confirmModal: true for With a handoff, false
+ * for Without a handoff, null for Cancel or Escape, which starts nothing.
  */
 export function handoffChoice(answer) {
   if (answer === true) return true;
   if (answer === 'secondary') return false;
+  return null;
+}
+
+/**
+ * The confirm an update asks while an XSI run is going (Task 14.11), or null when `run`
+ * (xsi_run_going's answer, `{ project, step }` or null) says no run is going: then nothing is
+ * asked. After the run is the default, the primary button with the focus; Now is the middle one.
+ */
+export function xsiUpdateAsk(run) {
+  if (!run || typeof run !== 'object') return null;
+  const project = typeof run.project === 'string' ? run.project.trim() : '';
+  const step = (typeof run.step === 'string' && run.step.trim()) || 'starting';
+  return {
+    title: 'Update while XSI is running?',
+    lines: [
+      { kind: 'text', text: `XSI has a run going${project ? ` on ${project}` : ''} (step: ${step}).` },
+      { kind: 'text', text: 'After the run: XSI starts no new turns and quits when the run ends, then the update goes ahead.' },
+      { kind: 'text', text: 'Now: the run is cut off and carries on later from its last finished step.' },
+    ],
+    primary: 'After the run',
+    secondary: 'Now',
+    cancel: 'Cancel',
+    safeFirst: false,
+  };
+}
+
+/**
+ * The XSI question's answer from confirmModal, as the update's `xsi` word: 'after' for After the
+ * run (the primary), 'now' for Now (the middle button), null for Cancel or Escape, which updates
+ * nothing.
+ */
+export function xsiUpdateChoice(answer) {
+  if (answer === true) return 'after';
+  if (answer === 'secondary') return 'now';
   return null;
 }
 

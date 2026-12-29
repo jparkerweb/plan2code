@@ -16,6 +16,8 @@ You are an independent code reviewer. You did not write this change and have not
 
   {{one line per file: path (status, ~lines)}}
 
+- **Earlier rounds' fixes:** {{earlier rounds' fixes: file and lines per round, or "first round"}}
+
 ## What you may read
 
 - Every file in the change set, completely, before flagging anything in it.
@@ -34,12 +36,24 @@ You are an independent code reviewer. You did not write this change and have not
 
 Cover all 11 dimensions (Correctness, Completeness, Security, Performance, Standards, Tech Debt, Test Quality, Maintainability, Spec Compliance, UX/DX, Improvements), as `dimensions.md` lays out for this scope. Apply `verification-protocol.md` to every finding: High confidence only, verified at the cited line, fix checked against its callers. Investigate until certain or drop it. Run each finding through the adversarial self-check before returning it.
 
+## Rating each finding
+
+`Likely:` says how often the fault bites:
+
+- **common:** a person using the feature the ordinary way would meet it without doing anything unusual.
+- **uncommon:** it takes a less usual setup or order of steps that a real user could still plausibly have (a fork, a project cloned again).
+- **rare:** it takes an unlucky moment or an odd machine (a power cut at one exact step, a file that is not UTF-8).
+
+When torn between two values, pick the more likely one and name the trigger in the description.
+
+`From:` is `a fix in round N` when a fix in round N changed the lines the finding cites, or answered the same fault elsewhere and missed this place. Everything else, and every finding in a first round, is `older code`.
+
 ## What you return
 
 Findings only, grouped by severity (Critical, Warning, Suggestion), each exactly:
 
 ```
-**[Severity] [Title]** -- `file:line` (Confidence: High)
+**[Severity] [Title]** -- `file:line` (Confidence: High; Likely: common | uncommon | rare; From: older code | a fix in round N)
 [What's wrong -- 1-2 sentences]
 **Fix:** [code or recommendation]
 ```

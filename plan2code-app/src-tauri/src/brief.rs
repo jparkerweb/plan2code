@@ -46,6 +46,72 @@ pub fn skill_for_workflow(workflow: &str) -> Option<&'static str> {
     })
 }
 
+/// Every workflow `skill_for_workflow` maps, for the way back from a command.
+const WORKFLOWS: [&str; 16] = [
+    "init",
+    "init-update",
+    "pathfinder",
+    "plan",
+    "revise-plan",
+    "quick-task",
+    "document",
+    "implement",
+    "implement-review",
+    "review",
+    "finalize",
+    "handoff",
+    "git",
+    "changelog",
+    "xray",
+    "diagnose",
+];
+
+/// The workflow a command starts: `/plan2code-2-document specs/x` is
+/// `document`. `None` for any other command (a git commit, `/plan2code`).
+fn workflow_for_command(command: &str) -> Option<&'static str> {
+    let skill = command.split_whitespace().next()?.strip_prefix('/')?;
+    WORKFLOWS
+        .into_iter()
+        .find(|w| skill_for_workflow(w) == Some(skill))
+}
+
+/// The session's `finish`, unless it is a pause. A pause's headline starts
+/// with "Paused" (the page's `finishPaused`) and keeps a place worth picking up.
+pub fn finish_of(state: &Value) -> Option<&Value> {
+    let finish = state.get("finish").filter(|f| f.is_object())?;
+    let headline = str_field(finish, "headline").unwrap_or("").trim_start();
+    let paused = headline
+        .get(..6)
+        .is_some_and(|word| word.eq_ignore_ascii_case("paused"));
+    (!paused).then_some(finish)
+}
+
+/// The workflow a finished session names as its next step, from the command on
+/// its finished screen. `None` while it is not finished, or names no skill.
+pub fn next_workflow(state: &Value) -> Option<&'static str> {
+    workflow_for_command(str_field(finish_of(state)?, "command")?)
+}
+
+/// The spec a pick-up is about: the one a finished screen's command names
+/// (`specs/x/overview.md` is `specs/x`), as the page's Continue here reads it,
+/// else the session's own `specDir`.
+pub fn spec_of(state: &Value) -> Option<String> {
+    let named = finish_of(state)
+        .and_then(|f| str_field(f, "command"))
+        .and_then(|command| {
+            command.split_whitespace().find_map(|word| {
+                let word = word.trim_matches(['"', '\'']);
+                let name = word.strip_prefix("specs/")?.split('/').next()?;
+                (!name.is_empty()).then(|| format!("specs/{name}"))
+            })
+        });
+    named.or_else(|| {
+        str_field(state, "specDir")
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    })
+}
+
 /// What the repository looks like now: `git status --short`, and the last
 /// commits. `None` when the folder is not a git repository.
 pub struct GitSummary {
@@ -114,7 +180,8 @@ pub fn build_brief(
 ) -> String {
     let workflow = str_field(state, "workflow").unwrap_or("");
     let skill = skill_for_workflow(workflow);
-    let spec = str_field(state, "specDir");
+    let spec = spec_of(state);
+    let finish = finish_of(state);
     let mut out = String::new();
 
     out.push_str("## Where you were\n\n");
@@ -122,11 +189,31 @@ pub fn build_brief(
         Some(skill) => out.push_str(&format!("- Skill: {skill} (workflow `{workflow}`)\n")),
         None => out.push_str(&format!("- Workflow: `{workflow}`\n")),
     }
-    match spec {
+    match &spec {
         Some(spec) => out.push_str(&format!("- Spec: {spec}\n")),
         None => out.push_str("- Spec: none yet\n"),
     }
     out.push('\n');
+
+    if let Some(finish) = finish {
+        out.push_str("## What was finished\n\n");
+        let headline = str_field(finish, "headline").unwrap_or("").trim();
+        if !headline.is_empty() {
+            out.push_str(&format!("{headline}\n\n"));
+        }
+        // Quoted, so a heading in the note is never read as one of the brief's.
+        let body = str_field(finish, "body").unwrap_or("").trim();
+        if !body.is_empty() {
+            for line in body.lines() {
+                out.push_str(format!("> {line}").trim_end());
+                out.push('\n');
+            }
+            out.push('\n');
+        }
+        if let Some(command) = str_field(finish, "command").filter(|c| !c.trim().is_empty()) {
+            out.push_str(&format!("Next command: `{}`\n\n", command.trim()));
+        }
+    }
 
     out.push_str("## Progress\n\n");
     let headline = state.get("headline");
@@ -143,7 +230,7 @@ pub fn build_brief(
         .get("agent")
         .and_then(|a| str_field(a, "activity"))
         .map(str::trim)
-        .filter(|a| !a.is_empty());
+        .filter(|a| !a.is_empty() && finish.is_none());
     if !stage.is_empty() {
         out.push_str(&format!("{stage}: {cleared} of {total} done.\n"));
         if let Some(activity) = activity {
@@ -223,7 +310,14 @@ pub fn build_brief(
     }
 
     out.push_str("## Next task\n\n");
-    out.push_str(&next_step(spec_dir, skill));
+    // A finished session's next task belongs to the step after it, and only a
+    // build step works through the spec's open tasks.
+    let next = next_workflow(state);
+    let tasks_in = spec_dir.filter(|_| next.unwrap_or(workflow).starts_with("implement"));
+    out.push_str(&next_step(
+        tasks_in,
+        next.and_then(skill_for_workflow).or(skill),
+    ));
     out.push('\n');
     out
 }
@@ -531,6 +625,20 @@ mod tests {
     fn no_events_means_no_recent_activity_section() {
         let state = json!({ "schema": 1, "workflow": "implement" });
         assert!(!build_brief(&state, None, None, &[]).contains("## Recent activity"));
+    }
+
+    #[test]
+    fn a_command_maps_back_to_its_workflow() {
+        for workflow in WORKFLOWS {
+            let skill = skill_for_workflow(workflow).expect(workflow);
+            assert_eq!(
+                workflow_for_command(&format!("/{skill} specs/x --web")),
+                Some(workflow)
+            );
+        }
+        assert_eq!(workflow_for_command("/plan2code"), None);
+        assert_eq!(workflow_for_command("git push"), None);
+        assert_eq!(workflow_for_command(""), None);
     }
 
     #[test]

@@ -218,8 +218,9 @@ pub fn has_effort(id: &str) -> bool {
 }
 
 /// The extra arguments `effort` becomes for this agent, or none: Claude's own
-/// flag, Codex's config override.
-fn effort_args(id: &str, effort: &str) -> Vec<String> {
+/// flag, Codex's config override. Public so XSI bakes the same words into the
+/// agents it starts.
+pub fn effort_args(id: &str, effort: &str) -> Vec<String> {
     match id {
         "claude" => vec!["--effort".to_string(), effort.to_string()],
         "codex" => vec!["-c".to_string(), format!("model_reasoning_effort={effort}")],
@@ -1346,6 +1347,20 @@ const CMD_LINE_ENV: &str = "PLAN2CODE_AGENT_LINE";
 /// One argument of a `cmd` line, quoted when `cmd` would otherwise read it: the
 /// launcher's `quoteForCmd`.
 fn quote_for_cmd(arg: &str) -> String {
+    // `cmd` ends its command line at the first line feed, losing the rest of
+    // this argument and every one after it (a loop host's extra prompt line,
+    // then the bypass and model flags): each run of line breaks becomes one space.
+    let joined;
+    let arg = if arg.contains(['\n', '\r']) {
+        joined = arg
+            .split(['\n', '\r'])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        joined.as_str()
+    } else {
+        arg
+    };
     let special = |c: char| c.is_whitespace() || "\"&|<>^%!()".contains(c);
     if !arg.is_empty() && !arg.chars().any(special) {
         return arg.to_string();
@@ -2194,6 +2209,37 @@ mod tests {
             true,
         );
         assert_eq!(spec.env[1].1, "goose.cmd \"--filter=a|b\" \"/p & x\"");
+    }
+
+    #[test]
+    fn a_line_break_cmd_cannot_carry_becomes_one_space() {
+        assert_eq!(quote_for_cmd("first\n\nXSI line"), "\"first XSI line\"");
+        assert_eq!(quote_for_cmd("a\r\nb"), "\"a b\"");
+        assert_eq!(quote_for_cmd("\nalone\n"), "alone");
+        assert_eq!(quote_for_cmd("one line"), "\"one line\"");
+    }
+
+    /// The whole way an argument takes through `cmd /d /c %PLAN2CODE_AGENT_LINE%`:
+    /// a two-line prompt arrives whole, and the argument after it too.
+    #[cfg(windows)]
+    #[test]
+    fn a_two_line_prompt_and_the_flags_after_it_reach_a_program_started_through_cmd() {
+        let script = "process.stdout.write(JSON.stringify(process.argv.slice(1)))";
+        let args = [
+            "node",
+            "-e",
+            script,
+            "/plan2code-3-implement x --loop\n\nXSI line",
+            "--yolo",
+        ];
+        let line: Vec<String> = args.iter().map(|arg| quote_for_cmd(arg)).collect();
+        let out = std::process::Command::new("cmd")
+            .args(["/d", "/c", &format!("%{CMD_LINE_ENV}%")])
+            .env(CMD_LINE_ENV, line.join(" "))
+            .output()
+            .expect("run cmd");
+        let seen: Vec<String> = serde_json::from_slice(&out.stdout).expect("node's arguments");
+        assert_eq!(seen, ["/plan2code-3-implement x --loop XSI line", "--yolo"]);
     }
 
     #[cfg(windows)]

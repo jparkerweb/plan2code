@@ -503,10 +503,11 @@ fn build_path(fresh: bool) -> Resolved {
     // This process's PATH is whatever its parent had, which is stale when
     // that parent (a terminal, the launcher) started before an installer
     // added a folder: a custom agent was then offered only some of the time.
-    // A refresh puts the saved PATH first; at start it only fills in after
-    // the inherited one, so that keeps its order.
+    // The saved PATH adds only the folders the inherited one lacks: a refresh
+    // puts those first, and at start they fill in after it. The inherited
+    // PATH keeps its order either way.
     #[cfg(windows)]
-    let saved = saved_windows_path();
+    let saved = saved_not_listed(saved_windows_path(), &inherited);
     #[cfg(windows)]
     if fresh {
         parts.extend(saved.clone());
@@ -522,6 +523,34 @@ fn build_path(fresh: bool) -> Resolved {
         path: parts.join(if cfg!(windows) { ";" } else { ":" }),
         shell_timed_out,
     }
+}
+
+/// What two spellings of one Windows folder share: no case, no quotes around
+/// it, no trailing slash.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn path_key(entry: &str) -> String {
+    entry
+        .trim()
+        .trim_matches('"')
+        .trim()
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase()
+}
+
+/// The folders of the saved Windows PATH that `listed` (this process's PATH)
+/// does not name already, each once. The same folder twice finds nothing
+/// more, and cmd.exe finds no program at all once PATH passes about 8,191
+/// characters: a doubled PATH plus the folders npm puts in front crossed it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn saved_not_listed(saved: Vec<String>, listed: &str) -> Vec<String> {
+    let mut seen: std::collections::HashSet<String> = listed.split(';').map(path_key).collect();
+    seen.insert(String::new());
+    saved
+        .iter()
+        .flat_map(|part| part.split(';'))
+        .filter(|entry| seen.insert(path_key(entry)))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The system then the user PATH as saved in the registry, with `%NAME%`
@@ -804,6 +833,49 @@ mod tests {
         refresh_path();
         let inherited = std::env::var("PATH").unwrap_or_default();
         assert!(resolved_path().ends_with(&inherited));
+    }
+
+    /// cmd.exe finds no program at all once PATH passes about 8,191
+    /// characters, so the saved PATH must not repeat this process's own.
+    #[cfg(windows)]
+    #[test]
+    fn the_built_path_adds_no_folder_this_process_path_already_lists() {
+        let inherited = std::env::var("PATH").unwrap_or_default();
+        let listed: Vec<String> = inherited.split(';').map(path_key).collect();
+        for fresh in [false, true] {
+            let built = build_path(fresh).path;
+            let added = built.replacen(&inherited, "", 1);
+            let twice: Vec<&str> = added
+                .split(';')
+                .filter(|entry| !entry.is_empty() && listed.contains(&path_key(entry)))
+                .collect();
+            assert!(twice.is_empty(), "fresh {fresh}: listed twice: {twice:?}");
+        }
+    }
+
+    #[test]
+    fn the_saved_path_adds_only_folders_not_listed_already() {
+        let saved = vec![
+            r"C:\Windows\system32;C:\Program Files\nodejs\;C:\Tools".to_string(),
+            r"c:\tools\;C:\Users\sam\bin;;C:\Users\sam\bin".to_string(),
+        ];
+        let inherited = r"C:\Users\sam\first;c:\program files\NODEJS;C:\WINDOWS\System32\";
+        assert_eq!(
+            saved_not_listed(saved, inherited),
+            vec![r"C:\Tools".to_string(), r"C:\Users\sam\bin".to_string()]
+        );
+        assert_eq!(
+            saved_not_listed(vec![r"C:\a;C:\b".to_string()], ""),
+            vec![r"C:\a".to_string(), r"C:\b".to_string()]
+        );
+        // A quoted entry is the same folder.
+        assert_eq!(
+            saved_not_listed(
+                vec![r#""C:\Program Files\nodejs";"C:\New Tool\""#.to_string()],
+                r"C:\Program Files\nodejs\"
+            ),
+            vec![r#""C:\New Tool\""#.to_string()]
+        );
     }
 
     #[test]

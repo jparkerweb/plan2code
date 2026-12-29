@@ -31,7 +31,8 @@ use crate::models::StrengthRow;
 use crate::review_loop::round_prompt;
 use crate::round_boundary::{self, Boundary};
 use crate::round_logic::{
-    self, Finding, Next, Role, RoundOutcome, RoundReview, RunView, StopReason, Verdict, MAX_ROUNDS,
+    self, Finding, Next, Role, RoundLists, RoundOutcome, RoundReview, RunView, StopReason, Verdict,
+    MAX_ROUNDS,
 };
 use crate::session_reader;
 
@@ -50,12 +51,14 @@ pub struct RoundsInput {
     pub unfixed: Vec<PhaseFinding>,
     /// Where each round's scope file and diff are written.
     pub dir: PathBuf,
+    /// The host's extra line for each round's first prompt (`HostOptions`).
+    pub prompt_line: Option<String>,
 }
 
 /// How the rounds ended.
 #[derive(Debug)]
 pub enum RoundsEnd {
-    /// A clean round, or the cap: the last round's counts judge the phase.
+    /// A clean round, or the cap: what the rounds left judges the phase.
     Done(Done),
     /// Stop now was pressed.
     Person { rounds: Vec<RoundEntry> },
@@ -72,7 +75,11 @@ pub struct Done {
     pub critical: u32,
     pub warning: u32,
     pub suggestion: u32,
+    /// The last round's own unfixed findings.
     pub unfixed: Vec<Finding>,
+    /// What earlier rounds left unfixed and no later round named
+    /// (`round_logic::rounds_left`), read as Warnings.
+    pub carried: Vec<Finding>,
 }
 
 /// How one session of a round ended.
@@ -204,7 +211,10 @@ fn start_one(
     let scope_file = dir.join("scope.md");
     std::fs::write(&scope_file, scope)
         .map_err(|err| format!("could not write {}: {err}", scope_file.display()))?;
-    let prompt = round_prompt(round, role, &scope_file);
+    let prompt = loop_driver::with_prompt_line(
+        round_prompt(round, role, &scope_file),
+        input.prompt_line.as_deref(),
+    );
     // A running session (the phase's own, a silent one being retried) ends first.
     ctx.agent.stop();
     if let Some(rec) = loop_driver::lock(&ctx.slot)
@@ -499,6 +509,7 @@ fn entry_of(round: u32, played: &Played) -> RoundEntry {
         ended: clock(),
         strength: played.strength.clone(),
         retried: played.retried,
+        briefed: Vec::new(),
     }
 }
 
@@ -520,6 +531,8 @@ pub fn run_rounds(ctx: &Ctx, input: &RoundsInput) -> RoundsEnd {
             }
         }
     };
+    // Each played round's report, for what the rounds leave at the end.
+    let mut reviews: Vec<RoundReview> = Vec::new();
     let mut from = input.start.clone();
     let mut to = round_before.clone();
     let mut round = 1;
@@ -535,7 +548,12 @@ pub fn run_rounds(ctx: &Ctx, input: &RoundsInput) -> RoundsEnd {
                 }
             }
         };
-        entries.push(entry_of(round, &played));
+        let mut entry = entry_of(round, &played);
+        if round == 1 {
+            entry.briefed = input.unfixed.iter().map(|f| f.title.clone()).collect();
+        }
+        entries.push(entry);
+        reviews.push(played.outcome.review.clone());
         loop_driver::keep_rounds(ctx, &entries);
         let stop_now = loop_driver::stop_requested(ctx);
         let view = RunView {
@@ -578,20 +596,38 @@ pub fn run_rounds(ctx: &Ctx, input: &RoundsInput) -> RoundsEnd {
             // check do not exist inside a phase.
             Next::Stop(_) | Next::Retry | Next::SuggestionsBatch | Next::FinalCheck => {
                 let review = &played.outcome.review;
+                let lists: Vec<RoundLists> = reviews
+                    .iter()
+                    .zip(&entries)
+                    .map(|(r, entry)| RoundLists {
+                        critical: r.critical,
+                        warning: r.warning,
+                        fixed: r.fixed.iter().map(|f| f.title.as_str()).collect(),
+                        unfixed: r.unfixed.iter().map(|f| f.title.as_str()).collect(),
+                        briefed: entry.briefed.iter().map(String::as_str).collect(),
+                    })
+                    .collect();
+                let left = round_logic::rounds_left(&lists);
+                let carried = left
+                    .carried
+                    .iter()
+                    .map(|&(r, e)| reviews[r].unfixed[e].clone())
+                    .collect();
                 return RoundsEnd::Done(Done {
                     rounds: entries,
-                    critical: review.critical,
-                    warning: review.warning,
+                    critical: left.critical,
+                    warning: left.warning,
                     suggestion: review.suggestion,
                     unfixed: review.unfixed.clone(),
+                    carried,
                 });
             }
         }
     }
 }
 
-/// The phase agent's report with the last round's counts in place of its own
-/// `review.left`, so `judge_outcome` decides on what is left after the rounds.
+/// The phase agent's report with what the rounds left (`Done`) in place of its
+/// own `review.left`, so `judge_outcome` decides on what is left after them.
 /// A phase that reported `failed` only for its findings reads as passed once
 /// they are gone; the judge still checks the spec, the tests and the rest.
 pub fn judged_after(mut outcome: loop_driver::Outcome, done: &Done) -> loop_driver::Outcome {
@@ -604,8 +640,9 @@ pub fn judged_after(mut outcome: loop_driver::Outcome, done: &Done) -> loop_driv
         suggestion: done.suggestion,
     };
     // The agent's own Critical and Warning entries are replaced by the last
-    // round's; Suggestions it left stay. The round's list has no levels: its
-    // first `critical` entries read as Critical, the rest as Warning.
+    // rounds'; Suggestions it left stay. The lists have no levels: the last
+    // round's first `critical` entries read as Critical, the rest and every
+    // carried finding as Warning.
     review.unfixed.retain(|f| f.level == FixLevel::Suggestion);
     let mut critical_left = done.critical;
     for finding in &done.unfixed {
@@ -622,10 +659,77 @@ pub fn judged_after(mut outcome: loop_driver::Outcome, done: &Done) -> loop_driv
             reason: None,
         });
     }
+    for finding in &done.carried {
+        review.unfixed.push(PhaseFinding {
+            level: FixLevel::Warning,
+            title: finding.title.clone(),
+            file: finding.file.clone(),
+            reason: None,
+        });
+    }
     outcome.review = Some(review);
     if outcome.result == "failed" && outcome.reason.as_deref() == Some("findings") {
         outcome.result = "passed".to_string();
         outcome.reason = None;
     }
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finding(title: &str) -> Finding {
+        Finding {
+            title: title.to_string(),
+            file: "work.txt".to_string(),
+            line: None,
+        }
+    }
+
+    #[test]
+    fn a_carried_finding_is_always_a_warning_after_the_last_rounds_criticals() {
+        // Round 1 leaves "Close the handle"; round 2 found a Critical and left
+        // it unfixed. The carried finding must not take the Critical's place.
+        let rounds = [
+            RoundLists {
+                critical: 0,
+                warning: 1,
+                fixed: vec![],
+                unfixed: vec!["Close the handle"],
+                briefed: vec![],
+            },
+            RoundLists {
+                critical: 1,
+                warning: 0,
+                fixed: vec![],
+                unfixed: vec!["Free the buffer"],
+                briefed: vec![],
+            },
+        ];
+        let left = round_logic::rounds_left(&rounds);
+        assert_eq!(left.carried, vec![(0, 0)]);
+        let done = Done {
+            critical: left.critical,
+            warning: left.warning,
+            unfixed: vec![finding("Free the buffer")],
+            carried: vec![finding("Close the handle")],
+            ..Done::default()
+        };
+        let judged = judged_after(loop_driver::Outcome::default(), &done);
+        let review = judged.review.unwrap();
+        let levels: Vec<(FixLevel, &str)> = review
+            .unfixed
+            .iter()
+            .map(|f| (f.level, f.title.as_str()))
+            .collect();
+        assert_eq!(
+            levels,
+            vec![
+                (FixLevel::Critical, "Free the buffer"),
+                (FixLevel::Warning, "Close the handle"),
+            ]
+        );
+        assert_eq!((review.left.critical, review.left.warning), (1, 1));
+    }
 }

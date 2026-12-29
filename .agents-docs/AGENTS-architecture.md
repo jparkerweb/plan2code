@@ -6,6 +6,7 @@ This file is an index. The architecture notes are split by area so each file sta
 | Area | File | Holds |
 |---|---|---|
 | Layout, prompts, install | [AGENTS-architecture-install.md](./AGENTS-architecture-install.md) | Directory Structure, Key Files, the Agents file, Workflow Prompts, Naming Convention, Reference Files, Repo-Local Skills, the Global `plan2code` Command (launcher) |
+| XSI | [AGENTS-architecture-xsi.md](./AGENTS-architecture-xsi.md) | the XSI program: modules, files on disk, local door, loop host, existing code changed for it |
 | Skill scripts | [AGENTS-architecture-skill-scripts.md](./AGENTS-architecture-skill-scripts.md) | the Node scripts shipped in each skill's `scripts/` |
 | Status line | [AGENTS-architecture-statusline.md](./AGENTS-architecture-statusline.md) | the Claude Code status bar |
 | Web console: server and contract | [AGENTS-architecture-console.md](./AGENTS-architecture-console.md) | overview and the files table for the server, the CLI and the agent-facing contract files |

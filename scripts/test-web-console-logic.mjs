@@ -16,7 +16,7 @@ import { PassThrough } from "node:stream";
 // The page's pure answer-shaping logic. app.js itself cannot be imported here
 // (it touches `document` at module scope and starts a session on import), which
 // is exactly why this lives in its own file.
-import {
+import { previewWanted,
   ALL_DONE_LEAD,
   ALL_DONE_REST,
   APPROVAL_HINT,
@@ -77,6 +77,7 @@ import {
   commitOffer,
   changelogOffer,
   continueOffer,
+  nextSliceOffer,
   continueReply,
   pendingNote,
   reviewOffer,
@@ -733,6 +734,12 @@ test("undoClearStaged brings Clear's answers back over a list's fresh seed, and 
   assert.deepEqual(undoClearStaged({ q2: { type: "answer", kind: "text", text: "old" } }, {}, { q2: typed }, {}).staged, { q2: typed });
 });
 
+test("undoClearStaged brings a sort card's picks back over the stage it opened with", () => {
+  const mine = { type: "answer", kind: "sort", sorted: [{ id: "a", choice: "personal" }] };
+  const opened = { type: "answer", kind: "sort", sorted: [{ id: "a", choice: "leave" }] };
+  assert.deepEqual(undoClearStaged({ s: mine }, {}, { s: opened }, { s: "sort" }), { staged: { s: mine }, seeded: {} });
+});
+
 test("listUntouched compares ids, order and names, and answerLines says Kept as it is for an untouched list", () => {
   const rows = [{ id: "a", title: "Read the data" }, { id: "b", title: "Write the file" }];
   const item = { id: "l1", kind: "list", rows };
@@ -866,6 +873,8 @@ test("the stop request cannot be mistaken for a brief request", () => {
 test("handoff helpers: actions carry only the id, replies and copy text are plain, ages round at the boundaries", () => {
   const h = { id: "2026-10-17-1152-handoff", title: "Lunch vote" };
   assert.deepEqual(pickupAction(h), { i: "__pickup", type: "pickup", handoff: h.id });
+  assert.deepEqual(pickupAction(h, true), { i: "__pickup", type: "pickup", handoff: h.id, review: true }, "a Review box rides along");
+  assert.deepEqual(pickupAction(h, false), { i: "__pickup", type: "pickup", handoff: h.id, review: false });
   assert.deepEqual(deleteHandoffAction(h), { i: "__delete", type: "delete", handoff: h.id });
   assert.equal(pickupReply(h), 'Pick up the handoff "Lunch vote" right here in this session.');
   assert.equal(deleteHandoffReply(h), 'Delete the handoff "Lunch vote" for good, right here in this session.');
@@ -1043,6 +1052,95 @@ test("the project scan reads each spec's pipeline stage off its files", () => {
     const scan3 = scanProject(empty);
     assert.equal(scan3.hasAgents, false);
     assert.deepEqual(scan3.specs, []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const sliceBrief = (names) =>
+  ["# Next slice of canvas", "**Status:** Ready", "## Where the earlier work is", "- a folder", "## What is left", ...names.flatMap((n) => [`### ${n}`, "- FR-2: a group"])].join("\n\n") + "\n";
+const OLD_LIST = "Later slices of canvas, left out of the slice finalized on 2026-12-01.\n\n- **Keeping**: FR-2 to FR-4\n- **Sharing**: FR-5\n";
+
+test("the project scan reads a next slice's folder, unless planning has started", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-scan-slice-"));
+  try {
+    fakeSpec(root, "canvas-slice-2", { "NEXT-SLICE-20261227.md": sliceBrief(["Keeping", "Live project files", "Sharing"]) });
+    fakeSpec(root, "one-group", { "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]) });
+    fakeSpec(root, "no-names", { "NEXT-SLICE-20261227.md": "# Next slice of x\n\n## What is left\n" });
+    fakeSpec(root, "newest-brief", {
+      "NEXT-SLICE-20261101.md": sliceBrief(["Old"]),
+      "NEXT-SLICE-20261227.md": sliceBrief(["New", "Two"]),
+    });
+    fakeSpec(root, "brief-and-draft", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "PLAN-DRAFT-20261228.md": "**Status:** Complete\n",
+    });
+    fakeSpec(root, "brief-and-conversation", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "PLAN-CONVERSATION-20261228.md": "# conversation\n",
+    });
+    fakeSpec(root, "brief-and-map", {
+      "NEXT-SLICE-20261227.md": sliceBrief(["Keeping"]),
+      "pathfinder/map.md": "**Status:** Cleared\n",
+    });
+    fakeSpec(root, "canvas-next", { "later-slices.md": OLD_LIST });
+    const byNumber = "Later slices of canvas, left out of the slice finalized on 2026-12-01.\n\n";
+    fakeSpec(root, "numbered-next", { "later-slices.md": `${byNumber}- FR-12 to FR-31\n- NFR-4\n` });
+    fakeSpec(root, "prose-next", { "later-slices.md": `${byNumber}FR-12 and NFR-4 wait.\n` });
+    fakeSpec(root, "part-named", { "NEXT-SLICE-20261227.md": sliceBrief(["Group 1", "Keeping", "Group 3"]) });
+    fakeSpec(root, "planned-next", { "later-slices.md": OLD_LIST, "PLAN-DRAFT-20261228.md": "**Status:** Complete\n" });
+    fakeSpec(root, "other-next", { "later-slices.md": "# Ideas for later\n\n- one\n" });
+    fakeSpec(root, "deeper-next", { "notes/later-slices.md": OLD_LIST });
+    fakeSpec(root, "not-a-next-folder", { "later-slices.md": OLD_LIST });
+
+    const byName = Object.fromEntries(scanProject(root).specs.map((s) => [s.name, s]));
+    const got = (name) => [byName[name].state, byName[name].detail];
+    assert.deepEqual(got("canvas-slice-2"), ["next-slice", "left: Keeping, Live project files and 1 more"]);
+    assert.deepEqual(got("one-group"), ["next-slice", "left: Keeping"]);
+    assert.deepEqual(got("no-names"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("newest-brief"), ["next-slice", "left: New, Two"]);
+    assert.deepEqual(got("canvas-next"), ["next-slice", "left: Keeping, Sharing"]);
+    assert.deepEqual(got("numbered-next"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("prose-next"), ["next-slice", "more of the plan is left"]);
+    assert.deepEqual(got("part-named"), ["next-slice", "left: Keeping and 2 more"]);
+    assert.equal(byName["brief-and-draft"].state, "planned");
+    assert.equal(byName["brief-and-conversation"].state, "mapped");
+    assert.equal(byName["brief-and-map"].state, "mapped");
+    assert.equal(byName["planned-next"].state, "planned");
+    for (const name of ["other-next", "deeper-next", "not-a-next-folder"]) assert.equal(byName[name].state, "unrecognized", name);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the project scan says a sliced spec has more slices to come", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-scan-more-"));
+  try {
+    const list = "\n## Later slices\n\n- **Keeping**: FR-2\n";
+    const phases = { planned: null, documented: "- [ ] Task one\n", building: "- [x] Task one\n- [ ] Task two\n", built: "- [x] Task one\n" };
+    for (const [state, phase] of Object.entries(phases)) {
+      for (const [suffix, extra] of [["sliced", list], ["whole", ""]]) {
+        fakeSpec(root, `${state}-${suffix}`, phase ? { "overview.md": `# spec\n${extra}`, "phase-1.md": phase } : { "PLAN-DRAFT-20261227.md": `**Status:** Complete\n${extra}` });
+      }
+    }
+    // The overview wins over the draft; a -prev draft is not the live one.
+    fakeSpec(root, "list-only-in-draft", { "overview.md": "# spec\n", "phase-1.md": "- [ ] Task one\n", "PLAN-DRAFT-20261227.md": list });
+    fakeSpec(root, "list-only-in-prev", { "PLAN-DRAFT-20261227.md": "**Status:** Complete\n", "PLAN-DRAFT-20261227-prev.md": list });
+    fakeSpec(root, "with-prototype", { "PLAN-DRAFT-20261227.md": `**Status:** Complete\n${list}`, "prototypes/a.html": "<p>a</p>" });
+
+    const byName = Object.fromEntries(scanProject(root).specs.map((s) => [s.name, s]));
+    for (const state of Object.keys(phases)) {
+      const whole = byName[`${state}-whole`];
+      const sliced = byName[`${state}-sliced`];
+      assert.equal(whole.state, state);
+      assert.equal(sliced.state, state);
+      assert.doesNotMatch(whole.detail, /slices/, `${state} with no list`);
+      assert.equal(sliced.detail, `${whole.detail} · more slices to come`);
+    }
+    assert.equal(byName["planned-whole"].detail, "plan drafted");
+    assert.equal(byName["list-only-in-draft"].detail, "1 phase, 1 tasks ready");
+    assert.equal(byName["list-only-in-prev"].detail, "plan drafted");
+    assert.equal(byName["with-prototype"].detail, "plan drafted · more slices to come · 1 prototype");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -1310,6 +1408,15 @@ test("Continue here is offered for a skill command, with the spec it names, and 
   assert.equal(continueOffer(null), null);
 });
 
+test("Plan the next slice is offered for a finish that carries the folder, and never for a pause", () => {
+  const offer = nextSliceOffer({ headline: "Done", nextSlice: "specs/canvas-slice-2" });
+  assert.deepEqual(offer, { skill: "plan2code-1-plan", workflow: "plan", spec: "specs/canvas-slice-2" });
+  assert.equal(continueReply(offer), "Start Plan (/plan2code-1-plan) for specs/canvas-slice-2, right here in this session.");
+  assert.equal(nextSliceOffer({ headline: "Paused at Step 2", nextSlice: "specs/canvas-slice-2" }), null);
+  assert.equal(nextSliceOffer({ headline: "Done" }), null);
+  assert.equal(nextSliceOffer(null), null);
+});
+
 test("the Continue here reply names the skill and its spec like a dashboard launch, in plain words", () => {
   const reply = continueReply({ skill: "plan2code-3-implement", workflow: "implement", spec: "specs/lunch-vote" });
   assert.equal(reply, "Start Implement (/plan2code-3-implement) for specs/lunch-vote, right here in this session.");
@@ -1339,6 +1446,25 @@ test("a verdict's button text never renders blank", () => {
   const item = { verdicts: [{ id: "changes", text: "Needs changes" }] };
   assert.equal(verdictLabel(item, "changes"), "Needs changes");
   assert.equal(verdictLabel({}, "approve"), "Looks good, go ahead");
+});
+
+test("validate: a review card marks at most one verdict recommended, and only with true", () => {
+  const verdicts = (marks = {}) =>
+    [
+      { id: "approve", label: "The fixes look right" },
+      { id: "again", label: "Review again" },
+      { id: "changes", label: "I want changes" },
+    ].map((v) => (v.id in marks ? { ...v, recommended: marks[v.id] } : v));
+  const one = (list) => validate({ items: [{ id: "checkfixes", kind: "review", title: "Sign off the fixes", status: "open", doc: "review", verdicts: list }] });
+  assert.deepEqual(one(verdicts({ again: true })), [], "one recommended verdict passes");
+  const two = one(verdicts({ approve: true, again: true }));
+  assert.ok(two.some((p) => p.includes("verdicts") && p.includes("at most one")), two.join(" | "));
+  for (const value of ["yes", false]) {
+    const word = one(verdicts({ approve: value }));
+    assert.ok(word.some((p) => p.includes("verdicts") && p.includes("only value is true")), `${value}: ${word.join(" | ")}`);
+  }
+  const four = [...verdicts({ approve: true }), { id: "fixesonly", label: "Check only the fixes" }];
+  assert.deepEqual(one(four), [], "four verdicts with fixesonly pass");
 });
 
 test("the dashboard matrix lights only the cards a spec state allows", () => {
@@ -1811,6 +1937,111 @@ test("validate: a lessons item takes rows each with a type and its own choices, 
   assert.ok(two.some((p) => p.includes("2 lessons cards are open at once")), two.join(" | "));
   const answered = validate({ items: [item({ rows: [row()], status: "answered" }), item({ id: "lessons-2", rows: [row()] })] });
   assert.deepEqual(answered, [], "an answered card does not count");
+});
+
+test("validate: a sort card takes groups, spots and rows, and refuses a bad shape", () => {
+  const group = (extra = {}) => ({ id: "g1", title: "Repeats of a rule", bulk: "Select the suggested", ...extra });
+  const row = (extra = {}) => ({
+    id: "s1",
+    group: "g1",
+    text: "Run a page test alone first.",
+    agent: "AGENTS.md",
+    file: "AGENTS.md",
+    evidence: "A note from the last run.",
+    suggested: "leave",
+    choices: ["repo", "personal", "leave", "delete"],
+    ...extra,
+  });
+  const card = (extra = {}) => ({
+    id: "sort",
+    kind: "sort",
+    title: "Notes to sort",
+    status: "open",
+    groups: [group()],
+    spots: ["AGENTS.md", "Failure log", ".plan2code/lessons/general.md"],
+    rows: [row()],
+    ...extra,
+  });
+  const one = (extra) => validate({ items: [card(extra)] });
+  const refused = (extra, field) => {
+    const problems = one(extra);
+    assert.ok(problems.some((p) => p.includes(field)), `${field}: ${problems.join(" | ")}`);
+  };
+
+  // A valid card with all four note groups and a hard-line group.
+  const groups = [group({ id: "g1" }), group({ id: "g2", title: "Stale" }), group({ id: "g3", title: "Personal" }), group({ id: "g4", title: "Keep" }), group({ id: "hard", title: "Hard lines", bulk: "Keep hard" })];
+  const spot = { suggested: "repo", spot: "AGENTS.md", choices: ["repo", "leave", "delete"] };
+  const valid = [
+    row({ id: "s1", group: "g1", ...spot }),
+    row({ id: "s2", group: "g2", suggested: "delete", choices: ["delete", "leave"], noCloseFit: true }),
+    row({ id: "s3", group: "g3", suggested: "personal", choices: ["personal", "leave"], flag: { kind: "private", reason: "Names a person." } }),
+    row({ id: "s4", group: "g4", suggested: "keep", choices: ["keep", "soften", "leave-for-now"], more: "The rest of the note.", evidence: "" }),
+    row({ id: "s5", group: "hard", suggested: "keep", choices: ["keep", "reword"], proposal: "Keep it as written.", reason: "A hard line." }),
+    row({ id: "s6", group: "g1", suggested: "reword", choices: ["reword", "leave"], secret: { kind: "aws-access-key", part: "AKIA" } }),
+  ];
+  assert.deepEqual(one({ groups, rows: valid }), [], "a full card with all four groups and a hard-line group");
+  assert.deepEqual(one({ rows: [row({ id: "s1", group: "g1", suggested: "repo", spot: "Failure log", choices: ["repo", "leave"] })] }), [], "the Failure log spot");
+
+  refused({ groups: [] }, "groups: must be a non-empty array");
+  refused({ rows: [row({ group: "g9" })] }, 'row "s1" group: must name a listed group');
+  refused({ rows: [row({ suggested: "keep" })] }, 'row "s1" suggested: must be one of that row');
+  refused({ rows: [row({ suggested: "repo", spot: undefined })] }, 'row "s1" spot: is needed');
+  refused({ rows: [row({ suggested: "repo", spot: "Other.md" })] }, 'row "s1" spot: must be one of the card');
+  refused({ rows: [row({ id: "s1" }), row({ id: "s1" })] }, 'row "s1": is used twice');
+  refused({ rows: [row({ choices: ["repo", "shelve"] })] }, 'row "s1" choices');
+  refused({ rows: [row({ flag: { kind: "private" } })] }, 'row "s1" flag');
+  refused({ rows: [row({ flag: { kind: "private", reason: "x", extra: "y" } })] }, 'row "s1" flag');
+  refused({ rows: [row({ secret: { kind: "aws-access-key", part: "AKIA1234567890" }, choices: ["reword", "leave"], suggested: "leave" })] }, 'row "s1" secret part');
+  refused({ rows: [row({ secret: { kind: "aws-access-key", part: "AKIA" }, choices: ["repo", "leave"], suggested: "leave" })] }, 'row "s1" choices: a secret row cannot offer "repo"');
+
+  // The spot list: project-relative paths or the literal Failure log only.
+  refused({ spots: ["/etc/hosts"] }, "spots[0]");
+  refused({ spots: ["..\\outside.md"] }, "spots[0]");
+  refused({ spots: ["notes/../../x.md"] }, "spots[0]");
+  refused({ spots: ["C:/x.md"] }, "spots[0]");
+  refused({ spots: [""] }, "spots[0]");
+  refused({ spots: undefined }, "spots: must be an array");
+
+  refused({ rows: [] }, "rows: must be a non-empty array");
+
+  // A row quoting internal vocabulary passes: its text, more, proposal and evidence are the notes' own words.
+  const quoting = row({
+    id: "s7",
+    group: "g1",
+    text: "Grilling the Risk 3 wording was a Locked: note.",
+    more: "Blocked by: the durable store. Requirements 12.",
+    proposal: "Drop the frontier line, Integration 4.",
+    evidence: "AFK fog HITL " + "TASK_" + "COMPLETE",
+    suggested: "leave",
+    choices: ["leave", "delete"],
+  });
+  assert.deepEqual(one({ rows: [quoting] }), [], "a row quoting internal vocabulary passes the scan");
+  refused({ rows: [row({ file: "Risk 3" })] }, "rows[0].file");
+  assert.ok(one({ title: "Grilling notes", rows: [row()] }).some((p) => p.includes("internal vocabulary")), "the card title is still scanned");
+});
+
+test("previewWanted: the pick on an open card, until the session finishes or the person leaves it", () => {
+  const card = { id: "q1", kind: "choice", status: "open", options: [{ k: "A", preview: "draft-1.json" }, { k: "B", preview: "current" }, { k: "C" }] };
+  const wanted = (pick, extra = {}, item = card) => previewWanted([item], { answerOf: () => pick, ...extra });
+  assert.deepEqual(wanted({ k: "A" }), { id: "q1", name: "draft-1.json" });
+  assert.deepEqual(wanted({ k: "B" }), { id: "q1", name: "current" });
+  assert.equal(wanted({ k: "C" }), null, "a plain row");
+  assert.equal(wanted({ text: "something else" }), null, "their own words");
+  assert.equal(wanted(undefined), null, "nothing picked");
+  assert.equal(wanted({ k: "A" }, { finished: true }), null, "a finished session");
+  assert.equal(wanted({ k: "A" }, { muted: "q1:draft-1.json" }), null, "left for a theme picked elsewhere");
+  assert.deepEqual(wanted({ k: "A" }, { muted: "q1:draft-2.json" }), { id: "q1", name: "draft-1.json" });
+  assert.equal(wanted({ k: "A" }, {}, { ...card, status: "answered" }), null, "an answered card");
+});
+
+test("validate: a choice option may name a draft to preview, or current", () => {
+  const ask = (preview, kind = "choice") => validate({ items: [{ id: "q1", kind, title: "This one", body: "Which?", status: "open", options: [{ k: "A", text: "Draft 1", preview }, { k: "B", text: "Other" }], thread: [] }] });
+  assert.deepEqual(ask("draft-1.json"), []);
+  assert.deepEqual(ask("current"), []);
+  for (const preview of ["state.json", "../draft-1.json", "draft.json", "", 5]) {
+    assert.ok(ask(preview).some((p) => p.includes('"preview"')), JSON.stringify(preview));
+  }
+  assert.ok(ask("draft-1.json", "multi").some((p) => p.includes('"preview"')), "choice cards only");
 });
 
 test("validate: a theme patch takes a reset (an ISO time) and a draft (null or a bare .json name)", () => {
@@ -3175,6 +3406,75 @@ test("defaults: a new item gets status, required and allowOther filled, and a gi
   assert.equal(b.allowOther, false);
 });
 
+// An agent re-posted a lessons card under the id of one the person had
+// already answered. Same kind, same title, new rows: it merged into the
+// answered card, the post came back { ok, open: 0 } and the page showed
+// nothing, while the agent waited for an answer that could never come.
+const answeredLessons = () => ({
+  ...wireState(),
+  items: [{
+    id: "lessons", kind: "lessons", title: "Keep lessons?", body: "Pick what to keep.", status: "answered",
+    rows: [{ id: "w1", type: "lesson", text: "Run one page test alone.", choices: ["Keep", "Drop"] }],
+    answer: { decisions: [{ id: "w1", choice: "Keep" }] }, submitted: { at: "t1", decisions: [{ id: "w1", choice: "Keep" }] },
+    thread: [], options: [], required: true, allowOther: true,
+  }],
+});
+const newRows = [{ id: "w2", type: "lesson", text: "Stub a route with a regex.", choices: ["Keep", "Drop"] }];
+
+test("an answered card given new things to answer under its id is refused, naming the item and the fix", () => {
+  const refused = (entry, why) =>
+    assert.throws(
+      () => applyPatch(answeredLessons(), { items: [{ id: "lessons", ...entry }] }),
+      (e) => /item "lessons"/.test(e.message) && /new id/.test(e.message) && /"reopened"/.test(e.message),
+      why,
+    );
+  refused({ kind: "lessons", title: "Keep lessons?", rows: newRows }, "new rows, same title");
+  refused({ rows: newRows }, "new rows alone");
+  refused({ options: [{ text: "Yes" }, { text: "No" }] }, "new options");
+  refused({ firstAsk: { lesson: { text: "x" } } }, "a new first ask");
+  refused({ steps: ["Do it"] }, "new steps");
+  refused({ doc: "report" }, "a new doc to review");
+  refused({ verdicts: [{ id: "ok", label: "OK" }] }, "new verdicts");
+  refused({ summary: "- new" }, "a new summary");
+  refused({ title: "Something else", body: "A different question" }, "a new title and body, as before");
+  refused({ status: "answered", rows: newRows }, "a copied answered status does not let new rows through");
+  refused({ status: "skipped", rows: newRows }, "nor does a copied skipped status");
+  const skipped = answeredLessons();
+  skipped.items[0].status = "skipped";
+  assert.throws(() => applyPatch(skipped, { items: [{ id: "lessons", rows: newRows }] }), /item "lessons"/, "a skipped card too");
+});
+
+test("an answered card still takes the updates that ask nothing new", () => {
+  // Applies the patch, checks the card's status and returns it.
+  const ok = (patch, why, status = "answered", state = answeredLessons()) => {
+    const item = applyPatch(state, patch).items.find((i) => i.id === "lessons");
+    assert.equal(item?.status, status, why);
+    return item;
+  };
+  const same = answeredLessons().items[0];
+  ok({ items: [{ id: "lessons", thread: [{ who: "agent", text: "Saved." }] }] }, "thread reply");
+  ok({ items: [{ id: "lessons", answer: { decisions: [] } }] }, "recording an answer");
+  ok({ items: [{ id: "lessons", status: "answered", answer: { decisions: [] } }] }, "settling it");
+  // A settle in the same post as a send on another card leaves this one as it was.
+  const withSent = answeredLessons();
+  withSent.items.push({ id: "q2", kind: "text", title: "Name", status: "open", submitted: { at: "t2", text: "Ada" }, thread: [], options: [] });
+  const settled = applyPatch(withSent, { settle: ["q2"], items: [{ id: "lessons", thread: [{ who: "agent", text: "Noted." }] }] });
+  assert.equal(settled.items.find((i) => i.id === "q2").status, "answered", "settle reached the sent card");
+  ok({ settle: ["q2"], items: [{ id: "lessons", thread: [{ who: "agent", text: "Noted." }] }] }, "settle beside an answered card", "answered", withSent);
+  ok({ items: [{ id: "lessons", stands: true }] }, "stands");
+  assert.equal(applyPatch(answeredLessons(), { items: [{ id: "lessons", _delete: true }] }).items.length, 0, "_delete");
+  ok({ items: [{ id: "lessons", kind: same.kind, title: same.title, body: same.body, rows: same.rows }] }, "an identical re-send");
+  ok({ items: [{ id: "lessons", body: "Pick which to keep." }] }, "a body typo fix");
+  assert.deepEqual(ok({ items: [{ id: "lessons", status: "reopened", rows: newRows }] }, "an explicit reopen", "reopened").rows, newRows);
+  ok({ items: [{ id: "lessons", status: "open", rows: newRows }] }, "status open", "open");
+  ok({ items: [{ id: "lessons", kind: "confirm", title: "Go on?", body: "Continue?" }] }, "a change of kind reopens on its own, so nothing is hidden", "open");
+  // An identical re-send of lettered options: the stored keys came from letterOptions().
+  const choice = applyPatch(wireState(), { items: [wireItem("choice", [{ text: "CSV" }, { text: "Excel" }])] });
+  choice.items[0].status = "answered";
+  choice.items[0].answer = { k: "A" };
+  assert.equal(applyPatch(choice, { items: [wireItem("choice", [{ text: "CSV" }, { text: "Excel" }])] }).items[0].status, "answered");
+});
+
 test("readPatch: indented, minified, BOM and UTF-16 patches all read the same", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-readpatch-"));
   try {
@@ -3457,4 +3757,15 @@ test("cardModel layers a pattern over the background, takes only data: art and k
   assert.equal(model.bgImage, "none");
   assert.equal(model.headingFont, "monospace");
   assert.equal(model.textFont, "system-ui");
+});
+
+test("sort card: staged picks that no longer fit a re-posted card are dropped, the note kept", () => {
+  const item = { id: "s", kind: "sort", spots: ["AGENTS.md"], rows: [{ id: "a", choices: ["leave", "delete"] }] };
+  const staged = (sorted) => ({ s: { type: "answer", kind: "sort", sorted, text: "note" } });
+  assert.deepEqual(pruneStaged([item], staged([{ id: "a", choice: "leave" }])).dropped, []);
+  for (const sorted of [[{ id: "a", choice: "repo" }], [{ id: "b", choice: "leave" }], [{ id: "a", choice: "leave", spot: "x.md" }]]) {
+    const out = pruneStaged([item], staged(sorted));
+    assert.deepEqual(out.dropped, ["s"]);
+    assert.deepEqual(out.staged.s, { type: "answer", kind: "sort", text: "note" });
+  }
 });

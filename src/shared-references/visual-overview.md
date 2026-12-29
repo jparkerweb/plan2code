@@ -1,9 +1,13 @@
 # Visual overview: drawing a picture
-> Read by Pathfinder, Plan, Revise plan, X-ray and Diagnose when a send carries an `__overview` action, and by the helper that draws for them. Never invoked as a skill.
+> Read by Pathfinder, Plan, Revise plan, X-ray, Diagnose, Implement, Implement + Review and Finalize when a send carries an `__overview` action, and by the helper that draws for them. Never invoked as a skill.
+
+## The job
+
+A teammate who has never seen this spec opens the page and, in about five minutes, knows what it is for, how it works and where it stands. Diagrams carry most of that; short paragraphs say what a diagram cannot. Every fact on the page cites something the sources hold (`src`), so a reader can check it, and nothing is added that the sources do not say. Write plain words for a newcomer: no insider names left unexplained, no filler, nothing the person did not ask to show.
 
 ## When
 
-A send whose `session` holds `{"i":"__overview","picture":"<p>","note":"..."}`: the person pressed Draw on the Visual overview button. `picture` is `map`, `plan`, `xray-explain`, `xray-spots` or `diagnose`; `note` is what they want shown (may be empty; it steers emphasis, never adds facts). It is no hop and answers no question: draw, then go back to what you were doing.
+A send whose `session` holds `{"i":"__overview","picture":"<p>","note":"..."}`: the person pressed Draw on the Visual overview button. `picture` is `map`, `plan`, `xray-explain`, `xray-spots`, `diagnose` or `build`; `note` is what they want shown (may be empty; it steers emphasis, never adds facts). It is no hop and answers no question: draw, then go back to what you were doing.
 
 ## First
 
@@ -32,6 +36,7 @@ Give the helper, and nothing it must guess:
 One JSON object. `overview.mjs` refuses unknown fields (exit 4 lists each problem with its path). The envelope every picture shares:
 
 - `picture` (the `--picture` value), `title` (120 characters at most), `note` (optional, 400).
+- `tab` (a diagram, paragraph or freehand drawing, below): must be one of the picture's own tab ids.
 - `banner`: `{ "kind", "text", "detail"? }`; the kind each picture takes is in its section.
 - `cards`: `{ "id", "src", "state", "title", "gist"?, "badge"?, "lane"?, "who"?, "dashed"?, "outlined"?, "column"?, "rank"?, "fold"?: { "title", "items": [...] } }`. `id` is lowercase letters, digits and hyphens, unique; `src` names what the card stands for in the sources (its form is per picture). `state` is one of `decided`, `done`, `open`, `blocked`, `in-progress`, `warn`, `faulty`, `guess`, `revised`, `added`, `not-reached`, `info`.
 - `links`: `{ "from", "to", "kind"?, "step"?, "label"?, "dashed"? }` between card ids, with no loops.
@@ -40,6 +45,47 @@ One JSON object. `overview.mjs` refuses unknown fields (exit 4 lists each proble
 Plain text only: no HTML, no markdown links. Copy names and wording from the sources; never invent a fact, a gist or a number.
 
 **Problems visible.** Open items, gaps, missing scores, odd shapes (everything waiting on one question, a requirement nothing delivers, a step with no test) are drawn as `warnings` or `warn` cards. Never smooth them over to make the page look finished.
+
+## Tabs
+
+The page is a briefing: a header, then one tab at a time. Every picture has its own tabs; a tab with nothing on it is not drawn, so never pad one. Put each block on the tab where a newcomer would look for it. `tab` must be one of the picture's ids below, or the data is refused (exit 4).
+
+| Picture | Tab ids (in order) | What goes on each |
+| --- | --- | --- |
+| `plan` | `overview`, `how`, `requirements`, `phases`, `glossary` | the point and the gauges; how it works (the steps and a diagram); requirements, risks and criteria; the phases |
+| `build` | `overview`, `done`, `left`, `how`, `glossary` | the point and the phase bars; finished phases; phases with work left; how the parts fit |
+| `map` | `overview`, `decided`, `open`, `glossary` | the destination and gauges; decided questions; questions still open |
+| `xray-explain` | `answer`, `how`, `files`, `glossary` | the answer in short; how the traced use runs; the files it cites |
+| `xray-spots` | `overview`, `spots`, `glossary` | the summary and files; the ranked spots |
+| `diagnose` | `symptom`, `cause`, `fix`, `glossary` | expected against actual; the code path to the cause; the fix |
+
+The `glossary` tab holds the `glossary` terms: put no diagram or paragraph on it.
+
+## Diagrams
+
+`diagrams`: up to 6, each `{ "id", "tab", "shape", "title", "desc"?, "nodes", "arrows"? }`, at most 30 nodes (split a bigger one in two). A node is `{ "id", "src", "label", "detail"?, "layer"? }`; an arrow is `{ "from", "to", "label"? }` between two different node ids. The script lays it out; you never place anything.
+
+- `flow`: a path or pipeline, left to right by arrow. Arrows may not form a loop.
+- `layers`: a stack or a system in its surroundings. Every node names its `layer` (a band, top to bottom in first-seen order); arrows are optional.
+- `timeline`: phases or history, nodes read in order. No `arrows`.
+
+```json
+{"id":"request-path","tab":"how","shape":"flow","title":"A vote, start to finish","nodes":[{"id":"vote","src":"step-1","label":"Person votes"},{"id":"tally","src":"step-2","label":"Tally updates"}],"arrows":[{"from":"vote","to":"tally","label":"one per day"}]}
+{"id":"stack","tab":"how","shape":"layers","title":"Where it sits","nodes":[{"id":"page","src":"step-2","label":"Page","layer":"Browser"},{"id":"route","src":"step-1","label":"vote.js","layer":"Server"}]}
+{"id":"order","tab":"phases","shape":"timeline","title":"The build order","nodes":[{"id":"p1","src":"phase-1","label":"Voting"},{"id":"p2","src":"phase-2","label":"Results"}]}
+```
+
+## Explanations
+
+`explain`: `{ "tab", "src", "text" }`, up to 24. `text` is one short paragraph of 400 characters at most, in plain words, saying what its diagram or card cannot. One source each: the `src` is the thing the paragraph is about, and every sentence must hold up against it.
+
+## Glossary
+
+`glossary`: `{ "term", "means", "src" }`, optional, up to 12. Each term must be used elsewhere on the page (a term nothing uses is a gap), `means` is 300 characters at most, and `src` is where the sources define or use it. Leave the glossary out when nothing needs defining.
+
+## Freehand
+
+`freehand`: up to three drawings, `{ "svg", "title", "desc", "tags", "tab"? }`, only for what the shapes above cannot say. The SVG is sanitized (no script, no outside links, no event handlers). `tags` lists every fact the drawing shows as `{ "kind", "src" }`, so the check can count it; a drawn fact missing from `tags` is a gap. One object alone is read as a list of one.
 
 ## The pictures
 
@@ -98,6 +144,18 @@ First write the answer (Step 2a) or the ranked list (Step 2b) exactly as shown t
 
 ```json
 {"picture":"diagnose","title":"Why the CSV export drops rows","banner":{"kind":"report","text":"Expected 12 rows; the file holds 9.","detail":"node scripts/repro-export.mjs"},"cards":[{"id":"build","src":"step-1","state":"info","title":"Builds the rows","badge":"src/export/build.mjs buildRows()"},{"id":"parse","src":"step-2","state":"faulty","title":"Splits each line","badge":"src/export/csv.mjs readRow()"},{"id":"fix","src":"fix:1","state":"info","title":"Respect quotes when splitting","badge":"Small"}],"links":[{"from":"build","to":"parse","kind":"calls"},{"from":"fix","to":"parse"}]}
+```
+
+### build (Implement, Implement + Review, Finalize)
+
+`--spec specs/<name> --source specs/<name>/overview.md` (the spec's own overview.md only). Drawn mid-build or built: what is done so far, what is left and how it fits together. The progress ring (tasks done of total) and every phase's done of total come from the phase files, never from your data.
+
+- `banner`: `kind` `summary` (what the spec builds, from its Summary) or `report`.
+- `cards`: one per phase, `src` `phase-N`, `state` `done` for a finished phase and anything else for one with work left; `gist` the phase's goal as written. A phase shown as done with tasks left, or the reverse, is a gap.
+- Done so far: the finished phase cards. Still to do: the others, with a waiting plan change flagged. How it works: a `flow` or `layers` diagram of the parts the spec builds, nodes citing `phase-N`, `FR-N`, `NFR-N`, `risk-N` or `sc-N`. No `gauges`, `links`, `rail`, `progress` or `sections`.
+
+```json
+{"picture":"build","title":"Lunch Vote: what is built","banner":{"kind":"summary","text":"People pick a place each morning; the winner shows at noon."},"cards":[{"id":"p1","src":"phase-1","state":"done","title":"Voting","gist":"A person can vote once a day."},{"id":"p2","src":"phase-2","state":"open","title":"Results"}],"diagrams":[{"id":"parts","tab":"how","shape":"flow","title":"How the parts fit","nodes":[{"id":"vote","src":"phase-1","label":"Voting"},{"id":"results","src":"phase-2","label":"Results"}],"arrows":[{"from":"vote","to":"results"}]}]}
 ```
 
 ## The check

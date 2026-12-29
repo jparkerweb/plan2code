@@ -87,7 +87,7 @@ Three levels -- auto-detected, always respect explicit user override:
 
 ### Step 2: Context
 
-1. **Specs?** `specs.mjs list` (it reads gitignored `specs/`, which file search skips), then read `overview.md` + recent `phase-X.md`.
+1. **Specs?** `specs.mjs list` (it reads gitignored `specs/`, which file search skips), then read `overview.md` + recent `phase-X.md`. If the spec has `reviews/rounds.md`, read it and the last round's file.
 2. **AGENTS.md** for conventions.
 3. **Tech stack** -- check for deprecations, CVEs, breaking changes.
 4. **Classify:** >70% docs = doc review. >70% code = verify docs match.
@@ -120,15 +120,19 @@ Review ALL dimensions. Report every dimension -- even if clean or N/A. Present e
 
 **Confidence:** High only -- verified in source code. Investigate until High or drop.
 
+**Likely:** how often it bites: one guidance sentence per value is in references/reviewer-brief.md.
+
+**From:** older code, or a fix in round N when that fix changed the cited lines or missed this place; rule in references/reviewer-brief.md.
+
 **Finding format:**
 
 ```
-**[Severity] [Title]** -- `file:line` (Confidence: High)
+**[Severity] [Title]** -- `file:line` (Confidence: High; Likely: common | uncommon | rare; From: older code | a fix in round N)
 [What's wrong -- 1-2 sentences]
 **Fix:** [code or recommendation]
 ```
 
-Group by severity (Critical first). For 15+ findings, present top 10 by severity, list rest as one-line bullets.
+Group by severity (Critical first); findings rated `rare` come after all others, under their own short heading ("Rare"), severity order kept inside it. For 15+ findings, present top 10 by severity in the same grouping (rare still last), list rest as one-line bullets.
 
 **Adversarial self-check:**
 
@@ -138,7 +142,7 @@ Read references/false-positives.md (Full scope only; fallback rules below apply 
 
 Run every finding through the false-positive detection shortcuts before presenting. Drop findings that fail.
 
-**Helper's findings:** when a helper ran the analysis, open every finding's cited `file:line` yourself and confirm it with verification-protocol.md and the false-positive shortcuts (fallback above). Drop any you cannot confirm; adjust severity if needed, never add unverified findings. Note how many you dropped for the report.
+**Helper's findings:** when a helper ran the analysis, open every finding's cited `file:line` yourself and confirm it with verification-protocol.md and the false-positive shortcuts (fallback above). Drop any you cannot confirm; adjust severity if needed, never add unverified findings. Confirm each finding's `Likely:` and `From:` while confirming it, and correct them when the code says otherwise. Note how many you dropped for the report.
 
 ### Step 4: Spec & Test Assessment
 
@@ -158,11 +162,15 @@ Run every finding through the false-positive detection shortcuts before presenti
 
 **Dimension Coverage:** Report all 11. Clean dimensions grouped on one summary line.
 
-**Findings Summary:** Table with columns: #, Severity, Issue (~10 words), Resolution (~10 words), File.
+**Findings Summary:** Table with columns: #, Severity, Issue (~10 words), Resolution (~10 words), File, Likely, From. Rare findings last, under a "Rare" row.
 
 > **Totals:** X Critical · Y Warning · Z Suggestion
 
-**Fix options:** Reply `H` to fix Critical + Warning findings, `A` to fix all findings, or `S 1,3,5` to fix specific findings.
+Then one counts line, for example `9 findings, 3 common, 4 from fixes` (from fixes: `From:` is a fix in any round).
+
+**Fix options:** Reply `H` to fix every Critical and the Warnings that are not rare, `A` to fix all findings, or `S 1,3,5` to fix specific findings. Unfixed rare findings are written up as still open with their rating.
+
+**Round record:** with a spec in scope, write it now, as references/review-after-fixes.md → Round records says (read before any fix).
 
 **Zero findings:** Skip table and fix options. Dimension Coverage justifies each clean dimension.
 
@@ -172,9 +180,7 @@ Run every finding through the false-positive detection shortcuts before presenti
 2. **Apply** -- read target files completely, implement precisely, update related docs. Track: `**Fix Progress: X/Y addressed**`.
 3. **Verify** -- build and run the tests covering the fixed files (per `references/test-runs.md`; ask the person when you cannot tell which tests cover a fix), re-read every modified file, check for introduced issues.
 
-> Reply **approved** to commit, **review** for another round, or request changes. Never auto-approve.
-
-**Another round** (`review`): back to Step 3 over the same scope, this round's fixes included, without asking about scope again. Name last round's still-open findings so they are not reported as new, and list them at the end of the new summary as still open; then Step 5 and this flow as usual. It repeats for as long as the person replies `review`, and Session End counts every round.
+Then read references/review-after-fixes.md and follow it (the re-check, the recommendation, the replies). Another round goes back to Step 3 and names last round's still-open findings so they are not reported as new; Session End counts every round.
 
 ## Session End
 

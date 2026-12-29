@@ -78,6 +78,17 @@ test("the screen asks the app for its facts and lists its fields in order, with 
   assert.match(await textOf(s.page.locator("label", { has: rounds })), /Also tell me when each round finishes/);
 });
 
+test("the screen says when a run stops without calling a round clean", async (t) => {
+  const s = await openReview(t);
+  const lines = await s.page.locator(".loop-lines .loop-line").allInnerTexts();
+  assert.ok(
+    lines.includes("It stops on a round with no Critical or Warning, at the round cap, or when you press a stop button on the banner at the top of the window. It never pushes."),
+    lines.join(" | "),
+  );
+  const screen = s.page.locator(".loop-lines").locator("xpath=..");
+  assert.doesNotMatch(await textOf(screen), /clean/i);
+});
+
 test("a spec picked on the dashboard fills the picker and the spec scope", async (t) => {
   const s = await openReview(t, { spec: { dir: "specs/ready" } });
   assert.deepEqual(await radios(s, "reviewscope"), [["loop-reviewscope-branch", false], ["loop-reviewscope-uncommitted", false], ["loop-reviewscope-spec", true]]);
@@ -234,7 +245,7 @@ const buttons = (s) => s.page.locator(".review-end button").evaluateAll((all) =>
 
 test("the end screen heads each reason in words, with the line under it and the report behind a button", async (t) => {
   const s = await openEnd(t, END);
-  const headings = { clean: "Clean", cap: "Stopped at the round cap", person: "Stopped by you", failed: "Failed" };
+  const headings = { clean: "No Critical or Warning left", cap: "Stopped at the round cap", person: "Stopped by you", failed: "Failed" };
   for (const [reason, words] of Object.entries(headings)) {
     s.post({ loopEnd: { ...END, reason, line: `Line for ${reason}` } });
     await s.page.getByText(`Line for ${reason}`).waitFor();
@@ -242,6 +253,17 @@ test("the end screen heads each reason in words, with the line under it and the 
   }
   await s.page.getByRole("button", { name: "Read the full report" }).click();
   await s.page.getByText("Two rounds ran.").waitFor();
+});
+
+test("an ending with no Critical or Warning never says clean and says a quiet round is not proof", async (t) => {
+  const s = await openEnd(t, END);
+  const card = s.page.locator(".review-end");
+  await card.locator(".review-end-heading").waitFor();
+  assert.equal(await textOf(card.locator(".review-end-not-proof")), "A quiet round is not proof: reading does not replace using it.");
+  assert.doesNotMatch(await textOf(card), /clean/i);
+  s.post({ loopEnd: { ...END, reason: "cap", line: "The cap was reached" } });
+  await s.page.getByText("The cap was reached").waitFor();
+  assert.equal(await card.locator(".review-end-not-proof").count(), 0, "only a quiet ending carries the sentence");
 });
 
 test("Continue shows only when allowed, says Run one more round at the cap, and is held while the app answers", async (t) => {

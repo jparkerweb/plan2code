@@ -30,33 +30,50 @@ pub struct BriefOffer {
     pub skill: String,
     pub label: String,
     pub spec: Option<String>,
+    /// The step that finished, by its label, when `skill` is the one after it.
+    /// `None` while `skill` itself is part way through.
+    pub finished: Option<String>,
 }
 
 /// The handoff a New Session on session `sid` could leave, without writing
-/// it. `None` when there is nothing worth picking up: a workflow with no
-/// mapped skill (the dashboard, or one not yet known), whose only next step
-/// would be "Open the dashboard" where the fresh agent lands anyway, a session
-/// that finished, whose finished screen already named what comes next, and
-/// one that has posted nothing yet (no spec, progress, activity or questions),
-/// whose brief would only repeat the skill's name.
+/// it. A finished session offers the step its finished screen names next, so
+/// the handoff starts that step and not the one just done. `None` when there is
+/// nothing worth picking up: a workflow with no mapped skill (the dashboard, or
+/// one not yet known), a finished session whose next command starts no
+/// Plan2Code skill, and one that has posted nothing yet (no spec, progress,
+/// activity or questions), whose brief would only repeat the skill's name.
 pub fn brief_offer(console_home: &Path, sid: &str) -> Result<Option<BriefOffer>, String> {
     let session = session_reader::load(console_home, sid).map_err(|e| e.to_string())?;
     Ok(offer_in(&session.state))
 }
 
 fn offer_in(state: &Value) -> Option<BriefOffer> {
-    let workflow = text(state, "workflow").unwrap_or("");
+    let current = text(state, "workflow").unwrap_or("");
+    let finished = brief::finish_of(state).is_some();
+    let workflow = offered_workflow(state)?;
     let skill = brief::skill_for_workflow(workflow)?;
-    if finished(state) || empty(state) {
+    if !finished && empty(state) {
         return None;
     }
     Some(BriefOffer {
         skill: skill.to_string(),
         label: workflow_label(workflow).to_string(),
-        spec: text(state, "specDir")
-            .filter(|s| valid_spec(s))
-            .map(str::to_string),
+        spec: brief::spec_of(state).filter(|s| valid_spec(s)),
+        // Empty for a step with no label of its own (Test, Themes).
+        finished: finished.then(|| match brief::skill_for_workflow(current) {
+            Some(_) => workflow_label(current).to_string(),
+            None => String::new(),
+        }),
     })
+}
+
+/// The workflow a handoff would start: the next step of a finished session,
+/// else the session's own.
+fn offered_workflow(state: &Value) -> Option<&str> {
+    if brief::finish_of(state).is_some() {
+        return brief::next_workflow(state);
+    }
+    text(state, "workflow")
 }
 
 /// A workflow's name as the dashboard shows it: its card's `title` in
@@ -98,21 +115,24 @@ pub fn leave_brief(
 ) -> Result<Option<String>, String> {
     let session = session_reader::load(console_home, sid).map_err(|e| e.to_string())?;
     let state = &session.state;
-    let workflow = text(state, "workflow").unwrap_or("");
-    let Some(offer) = offer_in(state) else {
+    let (Some(offer), Some(workflow)) = (offer_in(state), offered_workflow(state)) else {
         return Ok(None);
     };
     let skill = offer.skill.as_str();
     let worktree = text(state, "worktree").ok_or("the session names no worktree")?;
     let project = text(state, "project").unwrap_or(worktree);
-    let spec = text(state, "specDir").filter(|s| valid_spec(s));
+    let spec = offer.spec.as_deref();
     let spec_dir = spec.map(|s| Path::new(worktree).join(s));
     let git = brief::git_summary(Path::new(worktree));
     let events = session_reader::read_ndjson(&session.dir.join("events.ndjson"));
     let body = brief::build_brief(state, spec_dir.as_deref(), git.as_ref(), &events);
-    let title = match spec {
-        Some(spec) => format!("Restart of {skill} on {spec}"),
+    let what = match &offer.finished {
+        Some(_) => format!("Next: {}", offer.label),
         None => format!("Restart of {skill}"),
+    };
+    let title = match spec {
+        Some(spec) => format!("{what} on {spec}"),
+        None => what,
     };
     let record = handoff::Record {
         title: &title,
@@ -126,7 +146,7 @@ pub fn leave_brief(
 }
 
 /// The spec session `sid` was on, if the fresh dashboard's picker can offer
-/// it: a skill's `specDir`, or, from the dashboard itself, the spec its picker
+/// it: the one a skill's handoff would name (`brief::spec_of`), or, from the dashboard itself, the spec its picker
 /// had selected (the page's draft keeps it as `specSel`).
 pub fn spec_in(console_home: &Path, sid: &str) -> Option<String> {
     let session = session_reader::load(console_home, sid).ok()?;
@@ -135,7 +155,7 @@ pub fn spec_in(console_home: &Path, sid: &str) -> Option<String> {
         let draft: Value = serde_json::from_str(&draft).ok()?;
         text(&draft, "specSel")?.to_string()
     } else {
-        text(&session.state, "specDir")?.to_string()
+        brief::spec_of(&session.state)?
     };
     valid_spec(&spec).then_some(spec)
 }
@@ -205,22 +225,6 @@ fn text<'a>(state: &'a Value, key: &str) -> Option<&'a str> {
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-}
-
-/// The session posted a `finish` that is not a pause. A pause's headline starts
-/// with "Paused" (the page's `finishPaused`) and keeps a place worth picking up.
-fn finished(state: &Value) -> bool {
-    let Some(finish) = state.get("finish").filter(|f| f.is_object()) else {
-        return false;
-    };
-    let headline = finish
-        .get("headline")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim_start();
-    !headline
-        .get(..6)
-        .is_some_and(|word| word.eq_ignore_ascii_case("paused"))
 }
 
 /// Nothing a fresh agent could pick up beyond the skill's name.
@@ -431,6 +435,214 @@ mod tests {
         assert_eq!(offer.label, "Implement + Review");
         assert_eq!(offer.spec.as_deref(), Some("specs/feature"));
         assert!(!handoffs.exists());
+    }
+
+    /// The session `name` leaves after `finish`, whose spec is `spec`.
+    fn finished_session(
+        name: &str,
+        workflow: &str,
+        spec: Option<&str>,
+        finish: Value,
+    ) -> (PathBuf, PathBuf, PathBuf) {
+        let (home, project, handoffs) = session(name, workflow, spec);
+        let file = home.join("sessions").join("s1").join("state.json");
+        let mut state: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        state["finish"] = finish;
+        fs::write(&file, state.to_string()).unwrap();
+        (home, project, handoffs)
+    }
+
+    fn record(handoffs: &Path, id: &str) -> Value {
+        let text = fs::read_to_string(handoffs.join(format!("{id}.json"))).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn a_finished_plan_offers_its_next_step() {
+        let (home, _, handoffs) = finished_session(
+            "next-offer",
+            "plan",
+            Some("specs/feature"),
+            serde_json::json!({ "headline": "The plan is ready", "command": "/plan2code-2-document specs/feature --web" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.skill, "plan2code-2-document");
+        assert_eq!(offer.label, "Document");
+        assert_eq!(offer.finished.as_deref(), Some("Plan"));
+        assert_eq!(offer.spec.as_deref(), Some("specs/feature"));
+        assert!(!handoffs.exists());
+    }
+
+    #[test]
+    fn a_finished_plan_leaves_a_handoff_that_starts_document() {
+        let (home, _, handoffs) = finished_session(
+            "next-brief",
+            "plan",
+            Some("specs/feature"),
+            serde_json::json!({
+                "headline": "The plan is ready",
+                "body": "Saved to disk.\n\n## Next task\n\nNot this one.",
+                "command": "/plan2code-2-document specs/feature",
+            }),
+        );
+        let id = leave_brief(&home, &handoffs, "s1", when())
+            .unwrap()
+            .expect("a handoff");
+        let record = record(&handoffs, &id);
+        assert_eq!(record["workflow"], "document");
+        assert_eq!(record["title"], "Next: Document on specs/feature");
+        assert_eq!(record["skill"], "plan2code-2-document");
+        assert_eq!(record["spec"], "specs/feature");
+        let doc = fs::read_to_string(handoffs.join(format!("{id}.md"))).unwrap();
+        assert!(doc.contains("- Skill: plan2code-1-plan (workflow `plan`)"));
+        assert!(doc.contains("## What was finished\n\nThe plan is ready\n"));
+        assert!(doc.contains("> Saved to disk."));
+        assert!(doc.contains("Next command: `/plan2code-2-document specs/feature`"));
+        // The dashboard reads the first Next task heading, so the finish note must not add one.
+        assert_eq!(doc.matches("\n## Next task").count(), 1);
+        assert!(doc.contains("\n## Next task\n\nContinue with plan2code-2-document"));
+    }
+
+    #[test]
+    fn a_next_step_on_the_same_skill_is_offered_too() {
+        let (home, _, _) = finished_session(
+            "next-phase",
+            "implement",
+            Some("specs/feature"),
+            serde_json::json!({ "headline": "Phase 3 is done", "command": "/plan2code-3-implement specs/feature/overview.md" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.skill, "plan2code-3-implement");
+        assert_eq!(offer.finished.as_deref(), Some("Implement"));
+    }
+
+    #[test]
+    fn the_command_names_the_spec_when_the_session_does_not() {
+        let (home, _, _) = finished_session(
+            "next-spec",
+            "document",
+            None,
+            serde_json::json!({ "headline": "Written", "command": "/plan2code-3-implement specs/feature/overview.md" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.spec.as_deref(), Some("specs/feature"));
+    }
+
+    #[test]
+    fn the_spec_the_command_names_wins_over_the_session_s() {
+        let (home, _, _) = finished_session(
+            "next-other-spec",
+            "plan",
+            Some("specs/old"),
+            serde_json::json!({ "headline": "Planned", "command": "/plan2code-2-document \"specs/new/overview.md\"" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.spec.as_deref(), Some("specs/new"));
+        // The fresh dashboard preselects the same one.
+        assert_eq!(spec_in(&home, "s1").as_deref(), Some("specs/new"));
+    }
+
+    #[test]
+    fn only_a_build_step_is_handed_the_spec_s_open_task() {
+        for (name, command, next) in [
+            (
+                "next-build",
+                "/plan2code-3-implement specs/feature/overview.md",
+                "Task 5.1: Create the reader",
+            ),
+            (
+                "next-revise",
+                "/plan2code-1b-revise-plan specs/feature",
+                "Continue with plan2code-1b-revise-plan",
+            ),
+        ] {
+            let (home, project, handoffs) = finished_session(
+                name,
+                "revise-plan",
+                Some("specs/feature"),
+                serde_json::json!({ "headline": "Done", "command": command }),
+            );
+            let spec = project.join("specs").join("feature");
+            fs::create_dir_all(&spec).unwrap();
+            fs::write(
+                spec.join("overview.md"),
+                "- [/] [Phase 5: Restart](./phase-5.md)\n",
+            )
+            .unwrap();
+            fs::write(
+                spec.join("phase-5.md"),
+                "- [ ] **Task 5.1:** Create the reader\n",
+            )
+            .unwrap();
+            let id = leave_brief(&home, &handoffs, "s1", when())
+                .unwrap()
+                .expect("a handoff");
+            let doc = fs::read_to_string(handoffs.join(format!("{id}.md"))).unwrap();
+            assert!(doc.contains(&format!("## Next task\n\n{next}")), "{doc}");
+
+            // The same goes for a step left part way through.
+            let file = home.join("sessions").join("s1").join("state.json");
+            let mut state: Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            state["finish"] = Value::Null;
+            state["workflow"] = Value::from(record(&handoffs, &id)["workflow"].as_str().unwrap());
+            fs::write(&file, state.to_string()).unwrap();
+            let id = leave_brief(&home, &handoffs, "s1", when())
+                .unwrap()
+                .expect("a handoff");
+            let doc = fs::read_to_string(handoffs.join(format!("{id}.md"))).unwrap();
+            assert!(!doc.contains("## What was finished"));
+            assert!(doc.contains(&format!("## Next task\n\n{next}")), "{doc}");
+        }
+    }
+
+    #[test]
+    fn a_finished_step_with_no_label_still_offers_its_next_step() {
+        let (home, _, handoffs) = finished_session(
+            "next-unmapped",
+            "test",
+            None,
+            serde_json::json!({ "headline": "A test found a bug", "command": "/plan2code-diagnose" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().expect("an offer");
+        assert_eq!(offer.finished.as_deref(), Some(""));
+        let id = leave_brief(&home, &handoffs, "s1", when())
+            .unwrap()
+            .expect("a handoff");
+        assert_eq!(record(&handoffs, &id)["workflow"], "diagnose");
+    }
+
+    #[test]
+    fn a_finish_with_no_next_skill_offers_nothing() {
+        for command in [
+            Value::Null,
+            Value::from("git commit -m \"fix: x\""),
+            Value::from("/plan2code"),
+            Value::from("/some-other-skill"),
+        ] {
+            let (home, _, handoffs) = finished_session(
+                "next-none",
+                "quick-task",
+                None,
+                serde_json::json!({ "headline": "Done", "command": command }),
+            );
+            assert!(brief_offer(&home, "s1").unwrap().is_none(), "{command}");
+            assert_eq!(leave_brief(&home, &handoffs, "s1", when()).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn a_step_part_way_through_or_paused_is_not_finished() {
+        let (home, _, _) = session("mid-offer", "implement", Some("specs/feature"));
+        assert_eq!(brief_offer(&home, "s1").unwrap().unwrap().finished, None);
+        let (home, _, _) = finished_session(
+            "paused-offer",
+            "plan",
+            Some("specs/feature"),
+            serde_json::json!({ "headline": "Paused at the questions", "command": "/plan2code-1-plan specs/feature" }),
+        );
+        let offer = brief_offer(&home, "s1").unwrap().unwrap();
+        assert_eq!((offer.label.as_str(), offer.finished), ("Plan", None));
     }
 
     #[test]

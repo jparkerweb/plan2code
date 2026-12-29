@@ -7,7 +7,10 @@
 //! one to commit each phase. When the last phase is built it is written to
 //! `specs/<feature>/LOOP-SUMMARY-<date>.md` and its entry here goes away.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -15,6 +18,13 @@ use serde_json::{json, Value};
 use crate::loop_driver::{fold_key, write_atomic, Finding, Outcome};
 
 pub const REPORTS_FILE: &str = "loop-reports.json";
+/// The lock `save()` and `remove()` hold while they read, change and rename
+/// `REPORTS_FILE`. A file of its own: the reports file is replaced by a
+/// rename, which would leave a lock on the old one.
+pub const LOCK_FILE: &str = "loop-reports.lock";
+/// How long a save waits for the lock, and how often it tries.
+const LOCK_WAIT: Duration = Duration::from_millis(500);
+const LOCK_STEP: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -59,6 +69,92 @@ pub struct RoundEntry {
     /// "Balanced" and so on, or empty for an agent run as launched.
     pub strength: String,
     pub retried: bool,
+    /// An Implementation Loop phase's round 1 only: the titles of the phase
+    /// agent's unfixed findings its fixer was also given. Listing them proves
+    /// nothing about what the round itself found (`round_logic::rounds_left`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub briefed: Vec<String>,
+}
+
+/// How the checks a phase waited on came out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChecksResult {
+    Green,
+    Red,
+    Canceled,
+    #[default]
+    Stopped,
+}
+
+impl ChecksResult {
+    pub fn word(self) -> &'static str {
+        match self {
+            ChecksResult::Green => "green",
+            ChecksResult::Red => "red",
+            ChecksResult::Canceled => "canceled",
+            ChecksResult::Stopped => "stopped",
+        }
+    }
+}
+
+/// A phase's push and wait for checks, as its entry keeps it. The wait itself
+/// is never saved, so everything Continue building needs is here too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChecksPart {
+    pub result: ChecksResult,
+    pub waited_seconds: u64,
+    pub branch: String,
+    /// The commits the push sent.
+    pub pushed: Vec<String>,
+    /// "hand start <file>" or "pull request checks".
+    pub source: String,
+    pub run_url: String,
+    pub task: String,
+    pub failed_jobs: Vec<String>,
+    /// A spec commit that stayed on this machine.
+    pub local_commit: Option<String>,
+    /// What Continue building needs to pick the wait up again.
+    #[serde(flatten)]
+    pub resume: ResumePart,
+}
+
+impl ChecksPart {
+    /// Whether waiting on the same commit's checks leads nowhere, so commits
+    /// made since are pushed instead.
+    pub fn went_wrong(&self) -> bool {
+        matches!(self.result, ChecksResult::Red | ChecksResult::Canceled) || self.resume.push_first
+    }
+}
+
+/// Where a wait that did not end green can be picked up. Old entries have none
+/// of it, and a phase whose entry has no `head` starts from its agent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ResumePart {
+    /// The commit the branch was pushed at, in full; empty when nothing was pushed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub head: String,
+    /// The workflow the task's line named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<u64>,
+    /// When the workflow was started by hand (RFC 3339): it is not started again
+    /// for the same commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dispatched_at: Option<String>,
+    /// Nothing more is to come of the checks on `head` (they had failed, or
+    /// never showed up), so commits made since go first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub push_first: bool,
+    /// They were red the last time they were read.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub red: bool,
+    /// The page the stop was told on. A wait picked up again opens none of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 /// One thing that happened to a phase, in the order it happened.
@@ -97,6 +193,9 @@ pub struct ReportEntry {
     pub strength: String,
     /// The model it ran on, with the effort folded in ("sonnet, low").
     pub model: String,
+    /// The push and wait, for a phase with a `Loop:` task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<ChecksPart>,
 }
 
 impl ReportEntry {
@@ -173,6 +272,15 @@ impl LoopReport {
         self.marked_not_committed = None;
     }
 
+    /// Keep how `phase`'s wait came out on the entry of its latest pass: the
+    /// phase was committed, and recorded, before the wait began.
+    pub fn note_checks(&mut self, phase: u32, part: &ChecksPart) {
+        let passed = |e: &&mut ReportEntry| e.phase == phase && e.result == EntryResult::Passed;
+        if let Some(entry) = self.entries.iter_mut().rev().find(passed) {
+            entry.checks = Some(part.clone());
+        }
+    }
+
     /// Each phase's latest pass, by phase number.
     pub fn passed(&self) -> Vec<&ReportEntry> {
         let mut seen: Vec<&ReportEntry> = Vec::new();
@@ -209,21 +317,55 @@ pub fn load(home: &Path, project: &Path, spec: &str) -> Option<LoopReport> {
     serde_json::from_value(store["reports"].get(key(project, spec))?.clone()).ok()
 }
 
+/// The exclusive lock on `LOCK_FILE`, tried for up to `LOCK_WAIT` in small
+/// steps; `None` when it cannot be had or the lock file cannot be made, and the
+/// caller then writes as it would with no lock at all. Freed when dropped.
+fn take_lock(home: &Path) -> Option<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(home.join(LOCK_FILE))
+        .ok()?;
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => thread::sleep(LOCK_STEP),
+            Err(_) => return None,
+        }
+    }
+}
+
+/// `change` run under the lock, when it can be had.
+fn locked<T>(home: &Path, change: impl FnOnce() -> T) -> T {
+    let held = take_lock(home);
+    let out = change();
+    if let Some(file) = held {
+        let _ = file.unlock();
+    }
+    out
+}
+
 pub fn save(home: &Path, project: &Path, report: &LoopReport) -> Result<(), String> {
-    let mut store = read_store(home);
-    store["reports"][key(project, &report.spec)] = json!(report);
-    write_atomic(&home.join(REPORTS_FILE), &store.to_string())
+    locked(home, || {
+        let mut store = read_store(home);
+        store["reports"][key(project, &report.spec)] = json!(report);
+        write_atomic(&home.join(REPORTS_FILE), &store.to_string())
+    })
 }
 
 pub fn remove(home: &Path, project: &Path, spec: &str) -> Result<(), String> {
-    let mut store = read_store(home);
-    let gone = store["reports"]
-        .as_object_mut()
-        .and_then(|all| all.remove(&key(project, spec)));
-    if gone.is_none() {
-        return Ok(());
-    }
-    write_atomic(&home.join(REPORTS_FILE), &store.to_string())
+    locked(home, || {
+        let mut store = read_store(home);
+        let gone = store["reports"]
+            .as_object_mut()
+            .and_then(|all| all.remove(&key(project, spec)));
+        if gone.is_none() {
+            return Ok(());
+        }
+        write_atomic(&home.join(REPORTS_FILE), &store.to_string())
+    })
 }
 
 // ------------------------------------------------------ the phase file
@@ -299,6 +441,65 @@ fn section(md: &mut String, title: &str, lines: &[String], none: &str) {
     }
 }
 
+/// "14 minutes", for how long a wait took.
+fn waited(seconds: u64) -> String {
+    match seconds / 60 {
+        0 => "less than a minute".to_string(),
+        1 => "1 minute".to_string(),
+        n => format!("{n} minutes"),
+    }
+}
+
+/// A phase's push and wait: what was sent, what ran, and how it came out.
+fn checks_markdown(md: &mut String, c: &ChecksPart) {
+    let commits: Vec<String> = c.pushed.iter().map(|sha| format!("`{sha}`")).collect();
+    let pushed = if commits.is_empty() {
+        "nothing".to_string()
+    } else {
+        commits.join(", ")
+    };
+    let mut lines = vec![
+        format!("- Branch: `{}`, pushed: {pushed}", cell(&c.branch)),
+        format!("- Source: {}", cell(&c.source)),
+    ];
+    if !c.run_url.is_empty() {
+        lines.push(format!("- Run: {}", cell(&c.run_url)));
+    }
+    let ticked = if c.result == ChecksResult::Green {
+        "ticked"
+    } else {
+        "left open"
+    };
+    lines.push(format!("- Task {}: {ticked}", cell(&c.task)));
+    if !c.failed_jobs.is_empty() {
+        lines.push(format!(
+            "- Failed jobs: {}",
+            cell(&c.failed_jobs.join(", "))
+        ));
+    }
+    if let Some(sha) = &c.local_commit {
+        lines.push(format!(
+            "- The spec commit {sha} is on this computer only; it goes up with your next push."
+        ));
+    }
+    md.push_str(&format!(
+        "\n**Checks:** {} after {}\n\n{}\n",
+        c.result.word(),
+        waited(c.waited_seconds),
+        lines.join("\n")
+    ));
+}
+
+/// The Checks column's cell: the result, linked to its run; blank for a phase
+/// that waited on none.
+fn checks_cell(checks: Option<&ChecksPart>) -> String {
+    match checks {
+        None => String::new(),
+        Some(c) if c.run_url.is_empty() => c.result.word().to_string(),
+        Some(c) => format!("[{}]({})", c.result.word(), cell(&c.run_url)),
+    }
+}
+
 fn entry_markdown(md: &mut String, e: &ReportEntry) {
     let word = match e.result {
         EntryResult::Passed => "built",
@@ -331,11 +532,28 @@ fn entry_markdown(md: &mut String, e: &ReportEntry) {
         md.push_str(&format!("- Retries: {}\n", e.retries));
     }
     if let Some(last) = e.rounds.last() {
+        // The same rule the judge reads, so this line agrees with the stop line.
+        let lists: Vec<crate::round_logic::RoundLists> = e
+            .rounds
+            .iter()
+            .map(|r| crate::round_logic::RoundLists {
+                critical: r.critical,
+                warning: r.warning,
+                fixed: r.fixed.iter().map(String::as_str).collect(),
+                unfixed: r.left_open.iter().map(String::as_str).collect(),
+                briefed: r.briefed.iter().map(String::as_str).collect(),
+            })
+            .collect();
+        let left = crate::round_logic::rounds_left(&lists);
+        let (critical, warning) = (left.critical, left.warning);
+        let unchecked = match last.fixed.len() {
+            0 => String::new(),
+            1 => "; the last round's 1 fix was not re-checked".to_string(),
+            n => format!("; the last round's {n} fixes were not re-checked"),
+        };
         md.push_str(&format!(
-            "- Extra review rounds: {} (left after: {} Critical, {} Warning)\n",
+            "- Extra review rounds: {} (left after: {critical} Critical, {warning} Warning{unchecked})\n",
             e.rounds.len(),
-            last.critical,
-            last.warning
         ));
         for round in &e.rounds {
             md.push_str(&format!(
@@ -352,9 +570,12 @@ fn entry_markdown(md: &mut String, e: &ReportEntry) {
         md.push_str(&format!("- Warnings: {}\n", notes.join("; ")));
     }
     if !e.reported {
-        md.push_str(
-            "- The agent ended before reporting, so its review and decisions are unknown.\n",
-        );
+        // A wait picked up again runs no agent, so there is no report to miss.
+        if e.checks.is_none() {
+            md.push_str(
+                "- The agent ended before reporting, so its review and decisions are unknown.\n",
+            );
+        }
     } else {
         md.push_str(&format!("- Summary: {}\n", cell(&e.summary)));
         md.push_str(&format!("- Tests: {}\n", cell(&e.tests)));
@@ -364,6 +585,9 @@ fn entry_markdown(md: &mut String, e: &ReportEntry) {
     }
     for conflict in &e.conflicts {
         md.push_str(&format!("- Spec conflict: {}\n", cell(conflict)));
+    }
+    if let Some(checks) = &e.checks {
+        checks_markdown(md, checks);
     }
     let assumed: Vec<String> = e
         .assumed
@@ -425,12 +649,23 @@ pub fn body_markdown(report: &LoopReport) -> String {
     );
     let passed = report.passed();
     if !passed.is_empty() {
-        md.push_str(
-            "\n## Phases\n\n| Phase | Commit | Subject | Fixed | Not fixed | Left open | Assumed | Other decisions | Retries |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
-        );
+        let any_checks = passed.iter().any(|e| e.checks.is_some());
+        let (heading, rule) = if any_checks {
+            (" Checks |", " --- |")
+        } else {
+            ("", "")
+        };
+        md.push_str(&format!(
+            "\n## Phases\n\n| Phase | Commit | Subject | Fixed | Not fixed | Left open | Assumed | Other decisions | Retries |{heading}\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |{rule}\n",
+        ));
         for e in &passed {
+            let checks = if any_checks {
+                format!(" {} |", checks_cell(e.checks.as_ref()))
+            } else {
+                String::new()
+            };
             md.push_str(&format!(
-                "| Phase {}: {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+                "| Phase {}: {} | {} | {} | {} | {} | {} | {} | {} | {} |{checks}\n",
                 e.phase,
                 cell(&e.name),
                 e.commit.as_deref().unwrap_or("not committed"),
@@ -654,5 +889,275 @@ mod tests {
         assert_eq!(md.matches("Ran on").count(), 3, "toggle off adds nothing");
         let old: ReportEntry = serde_json::from_str(r#"{"phase":4,"name":"P4"}"#).unwrap();
         assert!(old.strength.is_empty() && old.model.is_empty());
+    }
+
+    // ------------------------------------------------ pins, box off
+
+    #[test]
+    fn the_body_of_a_passed_and_a_stopped_phase_reads_as_before() {
+        let mut report = LoopReport::new("specs/x", "2026-11-01 10:00");
+        let mut built = entry(1, EntryResult::Passed);
+        built.reported = true;
+        built.review_ran = true;
+        built.commit = Some("abc1234".into());
+        built.subject = "Add votes".into();
+        built.summary = "Built it".into();
+        built.tests = "14 pass".into();
+        let mut stopped = entry(2, EntryResult::Stopped);
+        stopped.line = "Phase 2 stopped: the agent crashed".into();
+        report.entries = vec![built, stopped];
+        assert_eq!(
+            body_markdown(&report),
+            concat!(
+                "Everything below comes from each phase's report, as its agent wrote it, except the ",
+                "task marks, the quick check and the commits, which the app checked or made itself. ",
+                "An agent can only report the decisions it noticed making.\n",
+                "\n## Phases\n\n",
+                "| Phase | Commit | Subject | Fixed | Not fixed | Left open | Assumed | Other decisions | Retries |\n",
+                "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+                "| Phase 1: P1 | abc1234 | Add votes | 0 | 0 | 0 | 0 | 0 | 0 |\n",
+                "\n## What happened, in order\n",
+                "\n### Phase 1: P1 (built, 2026-11-01 10:00)\n\n",
+                "- Commit: `abc1234` Add votes\n",
+                "- Summary: Built it\n",
+                "- Tests: 14 pass\n",
+                "\n**Assumptions it made**\n\nNone.\n",
+                "\n**Other decisions it reported**\n\nNone reported.\n",
+                "\n**Findings it fixed**\n\nNone.\n",
+                "\n**Findings it chose not to fix**\n\nNone.\n",
+                "\n**Findings left open**\n\nNone.\n",
+                "\n### Phase 2: P2 (stopped, 2026-11-01 10:00)\n\n",
+                "Phase 2 stopped: the agent crashed\n\n",
+                "- The agent ended before reporting, so its review and decisions are unknown.\n",
+            )
+        );
+    }
+
+    #[test]
+    fn an_entry_written_without_checks_reads_and_writes_back_without_them() {
+        let text = r#"{"kind":"implementation","rounds":[],"at":"2026-11-01 10:00","phase":1,"name":"P1","result":"passed","line":"","commit":"abc1234","subject":"Add votes","summary":"Built it","tests":"14 pass","reported":true,"reviewRan":true,"fixed":[],"skipped":[],"leftOpen":[],"assumed":[],"blocked":[],"conflicts":[],"decisions":[],"warnings":[],"retries":0,"strength":"","model":""}"#;
+        let entry: ReportEntry = serde_json::from_str(text).unwrap();
+        let back = serde_json::to_value(&entry).unwrap();
+        assert!(back.get("checks").is_none(), "{back}");
+        assert_eq!(back, serde_json::from_str::<Value>(text).unwrap());
+    }
+
+    #[test]
+    fn a_checks_part_goes_round_through_the_store_shape() {
+        let mut built = entry(7, EntryResult::Stopped);
+        built.checks = Some(ChecksPart {
+            result: ChecksResult::Red,
+            waited_seconds: 840,
+            branch: "feature/x".into(),
+            pushed: vec!["abc1234".into()],
+            source: "hand start app.yml".into(),
+            run_url: "https://github.com/o/r/actions/runs/1".into(),
+            task: "7.3".into(),
+            failed_jobs: vec!["windows".into()],
+            local_commit: Some("def5678".into()),
+            ..ChecksPart::default()
+        });
+        let value = serde_json::to_value(&built).unwrap();
+        assert_eq!(value["checks"]["result"], "red");
+        assert_eq!(value["checks"]["waitedSeconds"], 840);
+        assert_eq!(value["checks"]["failedJobs"], json!(["windows"]));
+        assert_eq!(value["checks"]["localCommit"], "def5678");
+        assert_eq!(serde_json::from_value::<ReportEntry>(value).unwrap(), built);
+        let bare: ChecksPart = serde_json::from_str("{}").unwrap();
+        assert_eq!(bare.result, ChecksResult::Stopped);
+    }
+
+    #[test]
+    fn a_green_and_a_red_wait_read_as_a_checks_block_and_a_linked_column() {
+        let url = "https://github.com/o/r/actions/runs/1";
+        let passed = |phase: u32, checks: Option<ChecksPart>| ReportEntry {
+            reported: true,
+            checks,
+            ..entry(phase, EntryResult::Passed)
+        };
+        let green = ChecksPart {
+            result: ChecksResult::Green,
+            waited_seconds: 14 * 60 + 20,
+            branch: "feature/x".into(),
+            pushed: vec!["abc1234".into(), "bcd2345".into()],
+            source: "hand start app.yml".into(),
+            run_url: url.into(),
+            task: "1.3".into(),
+            local_commit: Some("def5678".into()),
+            ..ChecksPart::default()
+        };
+        let red = ChecksPart {
+            result: ChecksResult::Red,
+            waited_seconds: 60,
+            source: "pull request checks".into(),
+            task: "3.2".into(),
+            failed_jobs: vec!["app (windows-latest)".into(), "lint".into()],
+            local_commit: None,
+            ..green.clone()
+        };
+        let mut report = LoopReport::new("specs/x", "2026-11-01 10:00");
+        report.entries = vec![
+            passed(1, Some(green)),
+            passed(2, None),
+            passed(3, None),
+            // Stopped in a wait picked up again: no agent ran.
+            ReportEntry {
+                checks: Some(red.clone()),
+                ..entry(3, EntryResult::Stopped)
+            },
+        ];
+        report.note_checks(3, &red);
+        let md = body_markdown(&report);
+        assert!(
+            md.contains(&format!(
+                "\n**Checks:** green after 14 minutes\n\n\
+                 - Branch: `feature/x`, pushed: `abc1234`, `bcd2345`\n\
+                 - Source: hand start app.yml\n\
+                 - Run: {url}\n\
+                 - Task 1.3: ticked\n\
+                 - The spec commit def5678 is on this computer only; it goes up with your next push.\n"
+            )),
+            "{md}"
+        );
+        let block = format!(
+            "\n**Checks:** red after 1 minute\n\n\
+             - Branch: `feature/x`, pushed: `abc1234`, `bcd2345`\n\
+             - Source: pull request checks\n\
+             - Run: {url}\n\
+             - Task 3.2: left open\n\
+             - Failed jobs: app (windows-latest), lint\n"
+        );
+        assert_eq!(md.matches(&block).count(), 2, "{md}");
+        assert!(!md.contains("ended before reporting"), "{md}");
+        let rows: Vec<&str> = md.lines().filter(|l| l.starts_with("| ")).collect();
+        assert!(rows[0].ends_with("| Retries | Checks |"), "{md}");
+        assert_eq!(rows[1].matches("---").count(), 10);
+        assert!(
+            rows[2].ends_with(&format!("| 0 | [green]({url}) |")),
+            "{md}"
+        );
+        assert!(rows[3].ends_with("| 0 |  |"), "{md}");
+        assert!(rows[4].ends_with(&format!("| 0 | [red]({url}) |")), "{md}");
+    }
+
+    #[test]
+    fn what_continue_needs_is_saved_beside_the_checks_and_an_old_part_has_none() {
+        let part = ChecksPart {
+            task: "7.3".into(),
+            resume: ResumePart {
+                head: "a".repeat(40),
+                workflow: Some("app.yml".into()),
+                run_id: Some(7),
+                dispatched_at: Some("2026-12-18T10:00:00+00:00".into()),
+                push_first: true,
+                red: true,
+                session: Some("s1".into()),
+            },
+            ..ChecksPart::default()
+        };
+        let value = serde_json::to_value(&part).unwrap();
+        assert_eq!(value["dispatchedAt"], "2026-12-18T10:00:00+00:00");
+        assert_eq!(value["runId"], 7);
+        assert_eq!(serde_json::from_value::<ChecksPart>(value).unwrap(), part);
+        let old: ChecksPart = serde_json::from_str(r#"{"result":"red","task":"7.3"}"#).unwrap();
+        assert_eq!(old.resume, ResumePart::default());
+    }
+
+    // ------------------------------------------------ the lock
+
+    /// A fresh console home for one lock test.
+    fn lock_home(name: &str) -> std::path::PathBuf {
+        let home = std::env::temp_dir().join(format!(
+            "plan2code-report-lock-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        home
+    }
+
+    #[test]
+    fn two_loops_saving_at_once_lose_no_entry() {
+        let home = lock_home("two");
+        let project = Path::new("C:/one");
+        let writers: Vec<_> = ["specs/a", "specs/b"]
+            .into_iter()
+            .map(|spec| {
+                let home = home.clone();
+                std::thread::spawn(move || {
+                    let mut report = LoopReport::new(spec, "2026-12-17 10:00");
+                    for n in 0..50 {
+                        report.entries.push(entry(n, EntryResult::Passed));
+                        save(&home, project, &report).unwrap();
+                        // Its turn for the other: no loop saves without a pause.
+                        thread::sleep(LOCK_STEP * 2);
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        for spec in ["specs/a", "specs/b"] {
+            let saved = load(&home, project, spec).expect("its report");
+            assert_eq!(saved.entries.len(), 50, "{spec}");
+            let phases: Vec<u32> = saved.entries.iter().map(|e| e.phase).collect();
+            assert_eq!(phases, (0..50).collect::<Vec<_>>(), "{spec}");
+        }
+        assert!(home.join(LOCK_FILE).is_file());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_held_lock_delays_a_save_by_at_most_half_a_second_and_the_entry_is_still_written() {
+        let home = lock_home("held");
+        let project = Path::new("C:/one");
+        let held = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(home.join(LOCK_FILE))
+            .unwrap();
+        held.try_lock().expect("the test holds the lock");
+        let mut report = LoopReport::new("specs/x", "2026-12-17 10:00");
+        report.entries.push(entry(3, EntryResult::Passed));
+        let began = Instant::now();
+        save(&home, project, &report).unwrap();
+        let waited = began.elapsed();
+        assert!(
+            waited >= Duration::from_millis(400),
+            "the save waited for the lock first: {waited:?}"
+        );
+        assert!(
+            waited < Duration::from_millis(1500),
+            "the save gave up waiting after half a second: {waited:?}"
+        );
+        assert_eq!(load(&home, project, "specs/x").unwrap(), report);
+        // remove() waits the same way, then writes.
+        let began = Instant::now();
+        remove(&home, project, "specs/x").unwrap();
+        assert!(began.elapsed() < Duration::from_millis(1500));
+        assert_eq!(load(&home, project, "specs/x"), None);
+        held.unlock().unwrap();
+        // Free again: no wait.
+        let began = Instant::now();
+        save(&home, project, &report).unwrap();
+        assert!(began.elapsed() < Duration::from_millis(400));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_lock_file_that_cannot_be_made_still_saves_as_before() {
+        let home = lock_home("unmade");
+        let project = Path::new("C:/one");
+        // A folder where the lock file goes: it can never be opened as a file.
+        std::fs::create_dir_all(home.join(LOCK_FILE)).unwrap();
+        let mut report = LoopReport::new("specs/x", "2026-12-17 10:00");
+        report.entries.push(entry(1, EntryResult::Passed));
+        save(&home, project, &report).unwrap();
+        assert_eq!(load(&home, project, "specs/x").unwrap(), report);
+        remove(&home, project, "specs/x").unwrap();
+        assert_eq!(load(&home, project, "specs/x"), None);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

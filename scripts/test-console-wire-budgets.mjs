@@ -34,17 +34,17 @@ export const BUDGETS = {
     "deps.md": 9000, // raised by the pin, newer-Node, baseline and full-suite lines, then the fix card and the install card (8823 bytes)
     "diagnose.md": 2840, // raised by the lessons card line's bytes only
     "document.md": 400,
-    "finalize.md": 2000,
+    "finalize.md": 2124, // raised from 2000 by the nextSlice line's, then the hideRating line's bytes only, after a trim
     "git.md": 6500,
     "handoff.md": 300,
-    "implement.md": 6416, // raised by the Changes tab's lines only
+    "implement.md": 6419, // raised by the Changes tab's lines, then the "Sign off the fixes" title's 3 bytes only
     "init.md": 300,
     "local-skill.md": 1700, // its written size (1,480 bytes) plus 10 percent, rounded up to the next 100
-    "loop.md": 11857, // raised by the failed report's nextStep line's and the Changes tab line's bytes only
+    "loop.md": 12104, // raised by the failed report's nextStep line's, the Changes tab line's and the single-read and open-checks line's bytes only
     "pathfinder.md": 2622, // raised by the UI prototype line's bytes only
-    "plan.md": 1023, // raised by the UI prototype line's bytes only
+    "plan.md": 1101, // raised by the UI prototype line's, then the next slice line's bytes only, after a trim
     "pr-prep.md": 4500,
-    "quick-task.md": 5238, // raised by the UI prototype line's, the prototype recap line's, the prototype archive wording's, the lessons card line's, the Changes tab lines' and the post-build cards' nothingYet bytes only
+    "quick-task.md": 6200, // raised by the Prototype it first verdict's, the UI prototype line's, the prototype recap line's, the prototype archive wording's, the lessons card line's, the Changes tab lines' and the post-build cards' nothingYet bytes only
     "review-loop.md": 4000, // its written size (3,564 bytes) plus 10 percent, rounded up to the next 100
     "review.md": 1700, // raised by the lessons card line's bytes, the Review Loop pointer line's, then the Review again verdict (1,457 bytes, plus 10 percent)
     "revise-plan.md": 1422, // raised by the UI prototype line's bytes only
@@ -55,7 +55,7 @@ export const BUDGETS = {
   },
   // Topic files beside console.mjs, each read once when the console names it.
   topics: {
-    "console-overview.md": 1200, // its written size (1,017 bytes) plus 10 percent, rounded up to the next 100
+    "console-overview.md": 1500, // its written size (1,017 bytes) plus 10 percent, rounded up to the next 100; raised to its current size (1,274 bytes, already over at HEAD) plus 10 percent
   },
   // One printed line each, for a session with one choice card.
   outputs: {

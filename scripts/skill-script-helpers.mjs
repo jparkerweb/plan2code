@@ -75,7 +75,7 @@ const learningDirFor = (env) => {
 };
 
 export function runScript(skill, script, args, { cwd, env, input } = {}) {
-  const r = spawnSync(process.execPath, [path.join(SKILLS, skill, "scripts", script), ...args], {
+  const r = spawnSync(process.execPath, [path.resolve(SKILLS, skill, "scripts", script), ...args], {
     cwd: cwd || ROOT,
     encoding: "utf8",
     input,

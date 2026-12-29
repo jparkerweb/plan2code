@@ -275,6 +275,91 @@ test("Update CHANGELOG first shows beside Commit it now only when the finish ask
   assert.equal(await main.getByRole("button", { name: "Commit it now" }).isDisabled(), true, "one press locks the other buttons");
 });
 
+// Finalize's next slice: its own section under the commit, one press to Plan.
+const SLICE = "specs/audit-export-slice-2";
+const SLICE_FINISH = { headline: "The feature is finished", nextSlice: SLICE, dashboard: true };
+const SLICE_COMMAND = /^\/plan2code-1-plan specs\/audit-export-slice-2 --web$/;
+const finalizing = async (t, finish) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "finalize", payload: { agent: { status: "working", activity: "Finishing" } } });
+  s.post({ finish });
+  await s.page.locator("#main").getByRole("heading", { name: finish.headline }).waitFor();
+  return s;
+};
+const primaries = (s) => s.page.locator("#main .card.handoff button.primary").allTextContents();
+
+test("with a commit offered Commit is the only main button beside Plan the next slice, which launches Plan", async (t) => {
+  const s = await finalizing(t, { ...SLICE_FINISH, command: "git add -A && git commit -m x -m y", commit: true });
+  const main = s.page.locator("#main");
+  const go = main.getByRole("button", { name: "Plan the next slice" });
+  await go.waitFor();
+  assert.deepEqual(await primaries(s), ["Commit it now"]);
+  assert.match(await textOf(main), new RegExp(`The next slice is saved in ${SLICE} and waits on the dashboard`));
+
+  await go.click();
+  const got = collect(s);
+  assert.deepEqual(got.actions, [{ i: "__launch", type: "launch", skill: "plan2code-1-plan", workflow: "plan", spec: SLICE }]);
+  assert.match(got.resume, /--workflow plan --spec specs\/audit-export-slice-2$/);
+  await main.getByRole("button", { name: "Starting the next skill…" }).waitFor();
+  assert.equal(await main.getByRole("button", { name: "Commit it now" }).isDisabled(), true, "one press locks the other buttons");
+
+  // The launch's resume clears the finish, so the field cannot block later posts.
+  cli(["open", "--resume", s.sid, "--no-open", "--workflow", "plan", "--spec", SLICE], { cwd: s.project });
+  s.post({ agent: { status: "working", activity: "Reading the brief" } });
+});
+
+test("with nothing to commit the slice button is the main one, and the lead says the slice is finished", async (t) => {
+  const s = await finalizing(t, SLICE_FINISH);
+  await s.page.locator("#main").getByRole("button", { name: "Plan the next slice" }).waitFor();
+  assert.deepEqual(await primaries(s), ["Plan the next slice"]);
+  const done = await textOf(s.page.locator(".handoff-done-text"));
+  assert.match(done, /^This slice is finished\. To start something else/);
+  assert.equal(await textOf(s.page.locator("#footer-summary")), "All done. The next slice waits on the dashboard.");
+});
+
+test("an ended session shows the next slice's command after the finish's own, with no button", async (t) => {
+  const s = await finalizing(t, { ...SLICE_FINISH, command: "git add -A && git commit -m x -m y", commit: true });
+  const main = s.page.locator("#main");
+  await s.page.route(/\/submit$/, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "ended" }) }));
+  await main.getByRole("button", { name: "Plan the next slice" }).click();
+  await main.locator(".handoff-ended").waitFor();
+  assert.equal(await main.getByRole("button", { name: "Plan the next slice" }).count(), 0);
+  const codes = await main.locator(".handoff-code").allTextContents();
+  assert.match(codes[0], /^git add -A/);
+  assert.match(codes[1], SLICE_COMMAND);
+  assert.equal(await main.locator("button.primary").count(), 1);
+});
+
+test("at the red meter level the slice is a command to copy, not a button", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "finalize", payload: { agent: { status: "working", activity: "Finishing" } } });
+  s.post({ run: { event: "implement-phase", id: "phase-1", tasks: 30 } });
+  await s.page.locator("#meter-pill[data-level='red']").waitFor();
+  s.post({ finish: SLICE_FINISH });
+  const main = s.page.locator("#main");
+  await main.getByRole("heading", { name: SLICE_FINISH.headline }).waitFor();
+  assert.equal(await main.getByRole("button", { name: "Plan the next slice" }).count(), 0);
+  assert.equal(await main.locator(".handoff-code").filter({ hasText: SLICE_COMMAND }).count(), 1);
+  assert.match(await textOf(main), /To plan it, run this in the terminal, in a new conversation:/);
+});
+
+test("a server that is gone leaves the slice's command, and the next step's Copy stays the main one", async (t) => {
+  const s = await finalizing(t, { ...SLICE_FINISH, command: "git add -A && git commit -m x -m y", commit: true });
+  const main = s.page.locator("#main");
+  await crashServer(s);
+  await main.locator(".handoff-code").filter({ hasText: SLICE_COMMAND }).waitFor({ timeout: 30000 });
+  assert.equal(await main.getByRole("button", { name: "Plan the next slice" }).count(), 0);
+  const main1 = main.locator(".card.handoff button.primary");
+  assert.equal(await main1.count(), 1);
+  assert.equal(await main.locator(".handoff-step button.primary").count(), 1);
+});
+
+test("a finalize finish without the field has no next slice and keeps its all-done lead", async (t) => {
+  const s = await finalizing(t, { headline: "The feature is finished", dashboard: true });
+  assert.equal(await s.page.getByRole("button", { name: "Plan the next slice" }).count(), 0);
+  assert.equal(await s.page.getByText("Next slice", { exact: true }).count(), 0);
+  assert.match(await textOf(s.page.locator(".handoff-done-text")), /^All done, nothing left to run\./);
+  assert.deepEqual(await primaries(s), ["Back to the dashboard"]);
+});
+
 // Pressed, then left: the agent's turn had ended, so nothing collects the
 // press. The line stops promising it is opening and offers continue instead.
 test("a finished screen's press that nothing collects says Plan2Code is not running, with continue as a button under the app", async (t) => {
@@ -544,6 +629,28 @@ test("under the app, a finish with a skill command offers Start a New Session; o
   assert.equal(await plain.page.getByRole("button", { name: "Start a New Session" }).count(), 0);
 });
 
+// A skill that pauses stops its server, and the app starts it again by itself.
+// The page that comes back is still the paused one, with its way on.
+test("under the app, a paused screen is still there after the app restarts the stopped console", async (t) => {
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    payload: { agent: { status: "working", activity: "Saving the plan" } },
+    env: { PLAN2CODE_IN_APP: "1" },
+    init: FAKE_APP_FRAME,
+  });
+  s.post({ finish: { headline: "Paused: the plan is saved", command: "/plan2code-1-plan specs/x" } });
+  cli(["stop", "--session", s.sid], { cwd: s.project });
+  const back = cli(["open", "--resume", s.sid, "--no-open"], { cwd: s.project, env: { PLAN2CODE_APP_SERVER: "1" } }).json;
+  s.url = back.url;
+  await s.page.goto(back.url, { waitUntil: "domcontentloaded" });
+  await drawn(s.page);
+  await s.page.getByRole("heading", { name: "Paused: the plan is saved" }).waitFor();
+  assert.doesNotMatch(await textOf(s.page.locator("body")), /On it!/, "nothing claims an agent is working");
+  await s.page.getByRole("button", { name: "Start a New Session" }).click();
+  await until(async () => (await toApp(s, "new-session")).length === 1, 5000);
+});
+
 test("under the app, the not running line's continue is a button that asks the app to type it, and the page hands the app its highlight", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,
@@ -564,6 +671,30 @@ test("under the app, the not running line's continue is a button that asks the a
   await press.click();
   await until(async () => (await toApp(s, "agent-continue")).length === 1, 5000);
   assert.ok(await press.isDisabled(), "held off, so a double press does not type it twice");
+});
+
+test("the waiting note goes away while Plan2Code is not running, and comes back with it", async (t) => {
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "plan",
+    clock: true,
+    payload: {
+      items: [{ id: "q1", kind: "choice", title: "Export format", body: "Which format?", options: [{ text: "CSV" }, { text: "JSON" }], status: "answered", answer: { k: "A" } }],
+      agent: { status: "waiting" },
+    },
+  });
+  const note = s.page.locator("#main .card-lead");
+  await note.waitFor();
+  assert.match(await textOf(note), /On it! We'll let you know when we need your help/);
+  assert.doesNotMatch(await textOf(note), /your answers/, "a loop may have answered, so it thanks nobody");
+
+  await s.page.clock.fastForward(200_000);
+  await lineSays(s, /^Plan2Code is not running right now\./);
+  await note.waitFor({ state: "detached" });
+
+  await s.page.clock.setSystemTime(Date.now());
+  s.post({ agent: { status: "waiting" } });
+  await note.waitFor();
 });
 
 // The app's word on its terminal panel, from a real window standing in as the

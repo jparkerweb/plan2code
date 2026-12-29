@@ -24,9 +24,12 @@ use serde_json::{json, Value};
 use crate::agent_manager::{AgentManager, AgentState};
 use crate::agents::{Agent, PermissionMode};
 use crate::console_supervisor::find_console_dir;
+use crate::hosts::{self, HostEntry};
+use crate::loop_checks::{self, CheckWait, ExitKind, GreenRun, ResumeWait, StepResult};
 use crate::loop_commit;
+use crate::loop_line::{self, LoopTask};
 use crate::loop_notify::{self, NotifyKind};
-use crate::loop_report::{self, EntryResult, LoopReport, ReportEntry};
+use crate::loop_report::{self, ChecksResult, EntryResult, LoopReport, ReportEntry};
 use crate::loop_shared::notify as notify_call;
 use crate::loop_shared::report_list::{load_reports, save_report};
 use crate::loop_shared::retry::{next_strength_word, should_retry};
@@ -170,6 +173,14 @@ pub struct LoopSetup {
     pub phase_strength: bool,
     /// The picks per spec folder (`specs/<name>`), only for phases not yet done.
     pub strengths: BTreeMap<String, Vec<PhasePick>>,
+    /// Push and wait for checks: the app does each `Loop:` task itself after
+    /// the phase's commit. Written only when on, as `checks_minutes` is only
+    /// when changed, so a setup with the box off keeps the shape it had.
+    #[serde(skip_serializing_if = "is_off")]
+    pub push_checks: bool,
+    /// How long one wait for checks may take, within `CHECKS_MINUTES`.
+    #[serde(skip_serializing_if = "is_default_wait")]
+    pub checks_minutes: u32,
 }
 
 impl Default for LoopSetup {
@@ -191,8 +202,23 @@ impl Default for LoopSetup {
             notify_phases: false,
             phase_strength: false,
             strengths: BTreeMap::new(),
+            push_checks: false,
+            checks_minutes: CHECKS_MINUTES_DEFAULT,
         }
     }
+}
+
+/// The shortest and longest wait for checks a setup may ask for, in minutes.
+const CHECKS_MINUTES: (u32, u32) = (5, 240);
+/// The wait a setup without the field takes.
+const CHECKS_MINUTES_DEFAULT: u32 = 60;
+
+fn is_off(on: &bool) -> bool {
+    !*on
+}
+
+fn is_default_wait(minutes: &u32) -> bool {
+    *minutes == CHECKS_MINUTES_DEFAULT
 }
 
 /// The Review rounds per phase a setup without the field takes.
@@ -266,6 +292,9 @@ pub struct ReviewPart {
 pub struct TasksPart {
     pub blocked: Vec<String>,
     pub assumed: Vec<String>,
+    /// The `Loop:` tasks the agent left open for the app (`forLoop` on the wire).
+    #[serde(rename = "forLoop")]
+    pub for_loop: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -314,6 +343,8 @@ pub enum Step {
     WaitingOnYou,
     Checking,
     Commit,
+    /// The app's own push and wait for a `Loop:` task; no agent runs.
+    Checks,
 }
 
 impl Step {
@@ -327,6 +358,7 @@ impl Step {
             Step::WaitingOnYou => "Waiting on you",
             Step::Checking => "Checking",
             Step::Commit => "Commit",
+            Step::Checks => "Waiting for checks",
         }
     }
 }
@@ -366,6 +398,22 @@ pub struct PhaseRecord {
     pub strength: Option<Strength>,
 }
 
+/// What a host program running the loop in the library (XSI) may add to one
+/// run: held only on the running record, never in the saved `LoopSetup`, and
+/// off by default, so a loop the app starts behaves exactly as before. A
+/// caller sets it between `prepare_with()` and `begin()`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostOptions {
+    /// One more line at the end of each phase's and each extra review round's
+    /// first prompt, after one blank line. One line of at most 500 characters.
+    pub prompt_line: Option<String>,
+    /// A phase refused only for leftover Warnings goes on, marked (`judge_for_host`).
+    pub warnings_go_on: bool,
+}
+
+/// The longest `HostOptions::prompt_line` `begin()` takes.
+pub const PROMPT_LINE_MAX: usize = 500;
+
 #[derive(Clone, Debug)]
 pub struct RunningRecord {
     /// Tells a watch thread whether the record is still its own loop's.
@@ -373,6 +421,9 @@ pub struct RunningRecord {
     pub project: PathBuf,
     pub spec: String,
     pub setup: LoopSetup,
+    /// The host's options for this run; the default (nothing, off) unless a
+    /// caller in the library changed it before `begin()`.
+    pub host: HostOptions,
     pub phases: Vec<PhaseRecord>,
     pub current: usize,
     pub step: Step,
@@ -451,6 +502,16 @@ pub struct RunningRecord {
     pub phase_start: Option<Boundary>,
     /// The extra review rounds the current phase has run, for its report entry.
     pub phase_rounds: Vec<loop_report::RoundEntry>,
+    /// The leftover Warnings the host's Warning rule let go on, per phase that
+    /// passed with them, for the end detail (`LoopEnded::warnings`).
+    pub warnings_left: Vec<PhaseWarnings>,
+    /// The push and wait under way for the current phase's `Loop:` task.
+    pub check_wait: Option<CheckWait>,
+    /// The stopped wait this run picks up in place of its first phase's agent.
+    pub resume_wait: Option<ResumeWait>,
+    /// The person chose Start without it: Push and wait for checks is on in the
+    /// saved setup and off for this run.
+    pub checks_off_for_run: bool,
 }
 
 /// An extra review round session a phase is waiting on.
@@ -514,6 +575,7 @@ impl RunningRecord {
             project,
             spec,
             setup,
+            host: HostOptions::default(),
             phases,
             current: 0,
             step: Step::Starting,
@@ -550,6 +612,10 @@ impl RunningRecord {
             round_wait: None,
             phase_start: None,
             phase_rounds: Vec::new(),
+            warnings_left: Vec::new(),
+            check_wait: None,
+            resume_wait: None,
+            checks_off_for_run: false,
         }
     }
 
@@ -623,6 +689,10 @@ pub struct LoopStateEvent {
     pub effort: Option<String>,
     /// `"phases"` for the Implementation Loop, `"rounds"` for the Review Loop.
     pub kind: &'static str,
+    /// Why an Implementation Loop ended, on its last event only (left out of
+    /// the JSON otherwise): for a caller in the library such as XSI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<LoopEnded>,
     /// A Review Loop's current round and its cap (0 for the phases kind).
     pub round: u32,
     pub rounds: u32,
@@ -633,6 +703,71 @@ pub struct LoopStateEvent {
     /// What a Review Loop runs after its rounds ("Suggestions batch" or
     /// "Final check"), empty while a round runs and for the phases kind.
     pub after_rounds: &'static str,
+}
+
+/// How an Implementation Loop ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EndKind {
+    /// Every phase was built.
+    Finished,
+    /// A stop: its cause says why.
+    Stopped,
+}
+
+/// The detail of a loop's last `loop-state` event (`LoopStateEvent::ended`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopEnded {
+    pub kind: EndKind,
+    /// One plain word per `StopCause` (`cause_word`); left out when finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<&'static str>,
+    /// The phase the loop was on when it ended (its number in the spec).
+    pub phase: u32,
+    /// The line the end screen leads with.
+    pub line: String,
+    /// The leftover Warnings the host's Warning rule let go on, per phase.
+    pub warnings: Vec<PhaseWarnings>,
+    /// The session the end screen is written to (`post_end`'s): the window
+    /// shows it, since it may be following another page by then (an extra
+    /// review round's), which would leave the stop or finish card unseen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
+}
+
+/// The leftover Warnings one phase passed with, as their texts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PhaseWarnings {
+    pub phase: u32,
+    pub warnings: Vec<String>,
+}
+
+/// The plain word `LoopEnded::cause` carries for a stop's cause.
+pub fn cause_word(cause: &StopCause) -> &'static str {
+    match cause {
+        StopCause::Crash => "crash",
+        StopCause::Silence => "silence",
+        StopCause::Refused(_) => "refused",
+        StopCause::QuickCheck => "quick-check",
+        StopCause::Commit => "commit",
+        StopCause::MarkedNotCommitted(_) => "marked-not-committed",
+        StopCause::UnsafeFiles(_) => "unsafe-files",
+        StopCause::Question => "question",
+        StopCause::StoppedByPerson => "person",
+        StopCause::NoSession => "no-session",
+        StopCause::WatcherFailed(_) => "watcher",
+        StopCause::ChecksRed { .. } => "checks-red",
+        StopCause::ChecksCanceled { .. } => "checks-canceled",
+        StopCause::ChecksTimeout { .. } => "checks-timeout",
+        StopCause::HostTool { .. } => "host-tool",
+        StopCause::RunMissing { .. } => "run-missing",
+        StopCause::RunsAmbiguous { .. } => "runs-ambiguous",
+        StopCause::NoChecks { .. } => "no-checks",
+        StopCause::PushRefused(_) => "push-refused",
+        StopCause::NoPullRequest { .. } => "no-pull-request",
+        StopCause::NoRemoteBranch { .. } => "no-remote-branch",
+    }
 }
 
 /// What one finished Review Loop round found, for the banner's dots.
@@ -664,11 +799,20 @@ impl LoopStateEvent {
             model: None,
             effort: None,
             kind: "phases",
+            ended: None,
             round: 0,
             rounds: 0,
             round_counts: Vec::new(),
             stop_after_round: false,
             after_rounds: "",
+        }
+    }
+
+    /// `ended()` with the detail of why the loop ended, for its last event.
+    pub fn ended_with(detail: LoopEnded) -> LoopStateEvent {
+        LoopStateEvent {
+            ended: Some(detail),
+            ..LoopStateEvent::ended()
         }
     }
 }
@@ -710,6 +854,7 @@ pub fn state_event(rec: &RunningRecord) -> LoopStateEvent {
         model: run.as_ref().and_then(|r| r.model.clone()),
         effort: run.as_ref().and_then(|r| r.effort.clone()),
         kind: "phases",
+        ended: None,
         round: 0,
         rounds: 0,
         round_counts: Vec::new(),
@@ -791,6 +936,28 @@ pub fn phase_prompt(spec: &str, phase: u32, setup: &LoopSetup) -> String {
         prompt.push_str(" --guess");
     }
     prompt
+}
+
+/// `prompt` with the host's extra line after one blank line, when one is set
+/// (`HostOptions::prompt_line`); unchanged otherwise.
+pub(crate) fn with_prompt_line(prompt: String, line: Option<&str>) -> String {
+    match line {
+        Some(line) if !line.is_empty() => format!("{prompt}\n\n{line}"),
+        _ => prompt,
+    }
+}
+
+/// Why `begin()` refuses the host's extra prompt line, or `None` when it
+/// takes it: one line, at most `PROMPT_LINE_MAX` characters.
+pub fn prompt_line_problem(host: &HostOptions) -> Option<String> {
+    let line = host.prompt_line.as_deref()?;
+    if line.contains(['\n', '\r']) {
+        return Some("The extra prompt line must be one line: it holds a line break".to_string());
+    }
+    let length = line.chars().count();
+    (length > PROMPT_LINE_MAX).then(|| {
+        format!("The extra prompt line is {length} characters long; at most {PROMPT_LINE_MAX} are allowed")
+    })
 }
 
 fn count(tasks: &Value, key: &str) -> u64 {
@@ -887,6 +1054,35 @@ fn expect_patch(setup: &LoopSetup) -> Value {
     })
 }
 
+/// `expect_patch` for a phase whose `loop_ids` tasks are the app's to do: with
+/// Push and wait for checks on and any such task, the stamp also says so and
+/// names them; otherwise it is `expect_patch` itself.
+fn expect_patch_with(setup: &LoopSetup, loop_ids: &[String]) -> Value {
+    let mut patch = expect_patch(setup);
+    if setup.push_checks && !loop_ids.is_empty() {
+        patch["loopExpect"]["pushChecks"] = json!(true);
+        patch["loopExpect"]["loopTasks"] = json!(loop_ids);
+    }
+    patch
+}
+
+/// The open `Loop:` tasks of the phase whose `specs.mjs status` row is `entry`;
+/// none, and nothing read, with Push and wait for checks off.
+fn open_loop_tasks(
+    project: &Path,
+    spec: &str,
+    entry: &Value,
+    setup: &LoopSetup,
+) -> Result<Vec<String>, String> {
+    if !setup.push_checks {
+        return Ok(Vec::new());
+    }
+    let file = loop_commit::phase_file(project, spec, entry)?;
+    let text = std::fs::read_to_string(&file)
+        .map_err(|e| format!("the phase file could not be read ({e})"))?;
+    loop_line::open_loop_ids(&text)
+}
+
 /// Whether to take the skill's report at its word, cross-checked against the
 /// spec's own marks (`phase_status` is the phase's entry from `specs.mjs
 /// status`). The quick check runs after an Approve, not here.
@@ -900,6 +1096,39 @@ fn excused_failures(tests: &TestsPart) -> bool {
 }
 
 pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup) -> Verdict {
+    judge_outcome_with(outcome, phase_status, setup, &[])
+}
+
+/// How many open tasks the app may take on itself: all of them or none. With
+/// Push and wait for checks on, the report must list exactly as many tasks as
+/// are open, each once and each one of `loop_ids`, with none blocked.
+fn left_for_loop(outcome: &Outcome, tasks: &Value, setup: &LoopSetup, loop_ids: &[String]) -> u64 {
+    let listed = &outcome.tasks.for_loop;
+    let open = count(tasks, "open");
+    let all_marked = listed
+        .iter()
+        .enumerate()
+        .all(|(at, id)| loop_ids.contains(id) && !listed[..at].contains(id));
+    let fits = setup.push_checks
+        && count(tasks, "blocked") == 0
+        && all_marked
+        && u64::try_from(listed.len()).is_ok_and(|n| n == open);
+    if fits {
+        open
+    } else {
+        0
+    }
+}
+
+/// `judge_outcome` for a phase whose `loop_ids` tasks carry a `Loop:` line and
+/// are still open: with the box on, the phase may leave exactly those the report
+/// lists in `tasks.forLoop` for the app.
+pub fn judge_outcome_with(
+    outcome: &Outcome,
+    phase_status: &Value,
+    setup: &LoopSetup,
+    loop_ids: &[String],
+) -> Verdict {
     let refuse = |why: String| Verdict::Refuse(why);
     if outcome.result == "failed" {
         return refuse(failed_words(outcome));
@@ -952,7 +1181,8 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
     let blocked = count(tasks, "blocked");
     // `open` already holds pending, in-progress, blocked and unknown tasks.
     let open = count(tasks, "open");
-    if blocked > 0 || open > 0 {
+    let for_loop = left_for_loop(outcome, tasks, setup, loop_ids);
+    if blocked > 0 || open > for_loop {
         return refuse(format!(
             "the spec disagrees: {blocked} blocked, {open} still open"
         ));
@@ -961,7 +1191,7 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
     if assumed > 0 && setup.on_question != OnQuestion::Guess {
         return refuse("assumed tasks without best guess".to_string());
     }
-    let done = count(tasks, "complete") + assumed;
+    let done = count(tasks, "complete") + assumed + for_loop;
     if done != total {
         return refuse(format!("the spec shows {done} of {total} tasks done"));
     }
@@ -1006,6 +1236,105 @@ pub fn judge_outcome(outcome: &Outcome, phase_status: &Value, setup: &LoopSetup)
     Verdict::Approve { warnings }
 }
 
+/// The text a leftover Warning the Warning rule let go on is shown with, one
+/// per leftover: its title and file from `unfixed`, or a plain line for a
+/// count the list does not name.
+fn warning_texts(review: &ReviewPart) -> Vec<String> {
+    let named: Vec<String> = review
+        .unfixed
+        .iter()
+        .filter(|f| f.level == FixLevel::Warning)
+        .map(|f| {
+            let title = one_line(&f.title);
+            let file = one_line(&f.file);
+            match (title.is_empty(), file.is_empty()) {
+                (false, false) => format!("Warning left: {title} ({file})"),
+                (false, true) => format!("Warning left: {title}"),
+                (true, false) => format!("Warning left in {file}"),
+                (true, true) => "Warning left: not named in the report".to_string(),
+            }
+        })
+        .collect();
+    let unnamed = usize::try_from(leftover(review, FixLevel::Warning))
+        .unwrap_or(usize::MAX)
+        .saturating_sub(named.len());
+    named
+        .into_iter()
+        .chain(std::iter::repeat_n(
+            "Warning left: not named in the report".to_string(),
+            unnamed,
+        ))
+        .collect()
+}
+
+/// `judge_outcome` with the host's Warning rule on top (`HostOptions::
+/// warnings_go_on`; off, this is `judge_outcome` itself). A phase that
+/// `judge_outcome` refused ONLY because of leftover Warnings is approved,
+/// with one warning per leftover. That also covers a report that failed with
+/// reason `findings` and nothing else wrong: tests passed (or failed only as
+/// expected), no conflict, and every task done by the spec's marks. A leftover
+/// Critical, failed tests and blocked, open or skipped work still refuse, with
+/// `judge_outcome`'s own words. Returns the verdict and the texts of the
+/// Warnings it let go on (empty when the rule did not apply).
+pub fn judge_for_host(
+    outcome: &Outcome,
+    phase_status: &Value,
+    setup: &LoopSetup,
+    host: &HostOptions,
+) -> (Verdict, Vec<String>) {
+    judge_for_host_with(outcome, phase_status, setup, host, &[])
+}
+
+/// `judge_for_host` with the phase's open `Loop:` tasks (`judge_outcome_with`).
+fn judge_for_host_with(
+    outcome: &Outcome,
+    phase_status: &Value,
+    setup: &LoopSetup,
+    host: &HostOptions,
+    loop_ids: &[String],
+) -> (Verdict, Vec<String>) {
+    let verdict = judge_outcome_with(outcome, phase_status, setup, loop_ids);
+    if !host.warnings_go_on || matches!(verdict, Verdict::Approve { .. }) {
+        return (verdict, Vec::new());
+    }
+    let Some(review) = outcome.review.as_ref().filter(|r| r.ran) else {
+        return (verdict, Vec::new());
+    };
+    if leftover(review, FixLevel::Critical) > 0 || leftover(review, FixLevel::Warning) == 0 {
+        return (verdict, Vec::new());
+    }
+    let findings_only = outcome.result == "failed"
+        && outcome.reason.as_deref() == Some("findings")
+        && outcome.conflicts.is_empty()
+        && outcome
+            .tests
+            .as_ref()
+            .is_some_and(|t| t.passed || excused_failures(t));
+    if outcome.result != "passed" && !findings_only {
+        return (verdict, Vec::new());
+    }
+    // The same report with its Warnings gone: if that holds, the Warnings were
+    // the only reason for the refusal.
+    let mut cleared = outcome.clone();
+    let mut left = review.clone();
+    left.left.warning = 0;
+    left.unfixed.retain(|f| f.level != FixLevel::Warning);
+    cleared.review = Some(left);
+    if findings_only {
+        cleared.result = "passed".to_string();
+        cleared.reason = None;
+    }
+    match judge_outcome_with(&cleared, phase_status, setup, loop_ids) {
+        Verdict::Approve { mut warnings } => {
+            let texts = warning_texts(review);
+            let mut all = texts.clone();
+            all.append(&mut warnings);
+            (Verdict::Approve { warnings: all }, texts)
+        }
+        Verdict::Refuse(_) => (verdict, Vec::new()),
+    }
+}
+
 /// Why a loop ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StopCause {
@@ -1026,6 +1355,63 @@ pub enum StopCause {
     /// The watcher thread panicked (the panic's text, on one line). Never
     /// retried: the loop's own code failed, not the agent.
     WatcherFailed(String),
+    /// From here on, stops of the push and wait (`loop_checks`, which has their
+    /// words): the phase's commit is made and its `Loop:` task is still open.
+    ChecksRed {
+        failed: Vec<String>,
+        url: String,
+    },
+    ChecksCanceled {
+        url: String,
+    },
+    ChecksTimeout {
+        minutes: u32,
+        url: String,
+    },
+    /// The host's command line tool (or git, talking to the remote) could not
+    /// do its part; `message` is the first line it printed.
+    HostTool {
+        program: String,
+        problem: HostProblem,
+        message: String,
+        pushed: bool,
+    },
+    /// The workflow was started by hand and no run of it showed up.
+    RunMissing {
+        page: String,
+    },
+    RunsAmbiguous {
+        urls: Vec<String>,
+    },
+    /// No check to wait for: none at all, or none for the jobs in `missing`.
+    /// `pr` is empty for a run started by hand.
+    NoChecks {
+        pr: Option<u64>,
+        missing: Vec<String>,
+        url: String,
+    },
+    PushRefused(String),
+    /// `pushed` when an earlier `Loop:` task of the phase already pushed.
+    NoPullRequest {
+        pushed: bool,
+    },
+    NoRemoteBranch {
+        branch: String,
+    },
+}
+
+/// What was wrong with the host's tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostProblem {
+    SignedOut,
+    Missing,
+    /// It kept failing for as long as it was tried again.
+    Unreachable,
+    /// No host entry knows the remote.
+    UnknownHost,
+    Unreadable,
+    /// The checks it shows are for another commit than the one pushed.
+    OtherCommit,
 }
 
 /// Whether the session state holds a question for the person: an item still
@@ -1119,6 +1505,16 @@ pub fn stop_line(cause: &StopCause, phase: u32, detail: &str, retried: bool) -> 
                 "The loop's watcher failed: {text}. Nothing more was committed; Continue building starts again"
             )
         }
+        StopCause::ChecksRed { .. }
+        | StopCause::ChecksCanceled { .. }
+        | StopCause::ChecksTimeout { .. }
+        | StopCause::HostTool { .. }
+        | StopCause::RunMissing { .. }
+        | StopCause::RunsAmbiguous { .. }
+        | StopCause::NoChecks { .. }
+        | StopCause::PushRefused(_)
+        | StopCause::NoPullRequest { .. }
+        | StopCause::NoRemoteBranch { .. } => loop_checks::line(cause, phase),
     }
 }
 
@@ -1165,8 +1561,12 @@ fn read_setup_from(file: &Path, project: &Path) -> Result<LoopSetup, String> {
     let entry = store["projects"]
         .get(fold_key(project))
         .ok_or_else(|| NONE.to_string())?;
-    serde_json::from_value(entry.clone())
-        .map_err(|e| format!("The saved loop setup could not be read: {e}"))
+    let mut setup: LoopSetup = serde_json::from_value(entry.clone())
+        .map_err(|e| format!("The saved loop setup could not be read: {e}"))?;
+    setup.checks_minutes = setup
+        .checks_minutes
+        .clamp(CHECKS_MINUTES.0, CHECKS_MINUTES.1);
+    Ok(setup)
 }
 
 // ------------------------------------------------------------ the facts
@@ -1299,6 +1699,14 @@ pub fn prepare_with(
         Err(e) if setup.commit => return Err(e),
         Err(_) => None,
     };
+    // The page grays Start for this; Continue building never passes there.
+    if setup.commit && setup.push_checks {
+        if let Some(trunk) = branch.as_deref().filter(|b| is_trunk(b)) {
+            return Err(format!(
+                "Push and wait for checks never pushes {trunk}: switch to a feature branch, or untick it."
+            ));
+        }
+    }
     let own_dirty = loop_tools::git_status_porcelain(project).unwrap_or_default();
     let mut resumed_files = None;
     if setup.commit {
@@ -1334,7 +1742,70 @@ pub fn prepare_with(
     // On a resumed run this holds the stopped phase's work too, by design: it
     // is listed as the person's own, the known limit of a baseline.
     rec.own_dirty = own_dirty;
+    if resuming {
+        rec.resume_wait = wait_to_resume(&rec, &status, report);
+        if rec.resume_wait.is_some() {
+            // The phase is committed already: nothing in the tree goes along.
+            rec.resumed_files = None;
+        }
+    }
     Ok(rec)
+}
+
+/// The stopped wait the first phase left goes back to `CheckWait`, when all it
+/// has open is `Loop:` tasks and the remote still holds the commit it pushed.
+/// Anything else, or anything that cannot be read, is `None`: the phase then
+/// starts with its agent, as ever.
+fn wait_to_resume(rec: &RunningRecord, status: &Value, report: &LoopReport) -> Option<ResumeWait> {
+    if !rec.setup.push_checks || !rec.setup.commit {
+        return None;
+    }
+    let phase = rec.phases.first()?.n;
+    let last = report.entries.iter().rev().find(|e| e.phase == phase)?;
+    let part = last.checks.clone()?;
+    let pushed = part.resume.head.as_str();
+    if pushed.is_empty() || rec.branch.as_deref() != Some(part.branch.as_str()) {
+        return None;
+    }
+    let entry = status["phases"]
+        .as_array()?
+        .iter()
+        .find(|p| p["number"].as_u64() == Some(u64::from(phase)))?
+        .clone();
+    let file = loop_commit::phase_file(&rec.project, &rec.spec, &entry).ok()?;
+    let open = loop_line::open_loop_tasks(&std::fs::read_to_string(file).ok()?).ok()?;
+    let tasks = &entry["tasks"];
+    let only_loop = count(tasks, "blocked") == 0
+        && u64::try_from(open.len()).is_ok_and(|n| n == count(tasks, "open"));
+    let task = open.into_iter().next().filter(|t| t.id == part.task)?;
+    if !only_loop {
+        return None;
+    }
+    let project = rec.project.as_path();
+    let remote = loop_tools::git_remote_head(project, &part.branch).ok()??;
+    let local = loop_tools::git_head_full(project).ok()?;
+    // Moved on is fine when it was with commits of this branch, on top of the
+    // phase's: the person pushed their fix.
+    let holds = remote == pushed
+        || (loop_tools::git_is_ancestor(project, pushed, &remote)
+            && loop_tools::git_is_ancestor(project, &remote, &local));
+    if !holds {
+        return None;
+    }
+    let new_work = part.went_wrong()
+        && (remote != pushed
+            || !loop_tools::git_unpushed(project, &part.branch)
+                .ok()?
+                .is_empty());
+    Some(ResumeWait {
+        phase,
+        part,
+        task,
+        entry,
+        local,
+        remote,
+        new_work,
+    })
 }
 
 /// The strength the person picked for phase `n` called `name` of `spec`, only
@@ -1400,8 +1871,251 @@ pub fn agent_work(now: Vec<String>, own: &[String]) -> Vec<String> {
         .collect()
 }
 
+// ------------------------------------------------------ the Start check
+
+/// What the Start confirm found out about the host's tool, with Push and wait
+/// for checks on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preflight {
+    pub ok: bool,
+    /// The host's tool by name, as the lines say it.
+    pub program: String,
+    /// `owner/name`, from the remote's address.
+    pub repo: String,
+    pub problem: String,
+    /// What to do about it; empty when there is nothing to name.
+    pub fix: String,
+    /// The tool's own words.
+    pub message: String,
+}
+
+/// How long one call of the Start check may take.
+const PREFLIGHT_LIMIT: Duration = Duration::from_secs(20);
+
+/// The longest message of the tool's the confirm shows.
+const PREFLIGHT_MESSAGE_MAX: usize = 500;
+
+/// Signs in to the branch's host and reads it once, before anything is built.
+/// `None` with Push and wait for checks off. Blocks on the network.
+pub fn preflight(rec: &RunningRecord) -> Option<Preflight> {
+    if !rec.setup.push_checks {
+        return None;
+    }
+    let url = loop_tools::git_remote_url(&rec.project, "origin").unwrap_or_default();
+    let entry = hosts::host_for_remote(&url);
+    Some(preflight_with(rec, &url, entry.as_ref()))
+}
+
+/// `preflight` for the remote address `url` and its host entry, if any.
+pub(crate) fn preflight_with(
+    rec: &RunningRecord,
+    url: &str,
+    entry: Option<&HostEntry>,
+) -> Preflight {
+    let remote = hosts::remote_page(url).unwrap_or_default();
+    let repo = remote
+        .split_once('/')
+        .map_or(remote.as_str(), |(_, path)| path)
+        .to_string();
+    let program = entry.map_or_else(String::new, |e| {
+        Path::new(&e.program)
+            .file_stem()
+            .map_or_else(|| e.program.clone(), |n| n.to_string_lossy().into_owned())
+    });
+    let failed = |problem: String, fix: String, message: &str| Preflight {
+        ok: false,
+        program: program.clone(),
+        repo: repo.clone(),
+        problem,
+        fix,
+        message: message.trim().chars().take(PREFLIGHT_MESSAGE_MAX).collect(),
+    };
+    let Some(entry) = entry else {
+        return failed(
+            "The app does not know how to read checks on this remote".to_string(),
+            String::new(),
+            "",
+        );
+    };
+    let branch = rec.branch.as_deref().unwrap_or_default();
+    let values = [("branch", branch), ("remote", remote.as_str())];
+    let call = |args: &[String]| {
+        let args = hosts::fill(args, &values);
+        let run = loop_tools::host_run(&rec.project, entry, &args, PREFLIGHT_LIMIT);
+        (loop_checks::exit_kind(entry, &run), run.output)
+    };
+    let missing = |message: &str| {
+        let fix = if entry.install_from.is_empty() {
+            "install it".to_string()
+        } else {
+            format!("install it from {}", entry.install_from)
+        };
+        failed(format!("{program} is not installed"), fix, message)
+    };
+    let signed_out = |message: &str| {
+        failed(
+            format!("{program} is signed out"),
+            entry.sign_in_step(),
+            message,
+        )
+    };
+    match call(&entry.sign_in) {
+        (ExitKind::Ok, _) => {}
+        (ExitKind::Missing, message) => return missing(&message),
+        (_, message) => return signed_out(&message),
+    }
+    match call(&entry.commands.pr_lookup) {
+        (ExitKind::Ok, _) => {}
+        // No pull request is fine here: the wait itself decides what that means.
+        (_, message) if message.contains(&entry.says.no_pull_request) => {}
+        (ExitKind::Missing, message) => return missing(&message),
+        (ExitKind::SignedOut, message) => return signed_out(&message),
+        (_, message) => {
+            return failed(
+                format!("{program} could not read {repo}"),
+                String::new(),
+                &message,
+            )
+        }
+    }
+    Preflight {
+        ok: true,
+        program,
+        repo,
+        problem: String::new(),
+        fix: String::new(),
+        message: String::new(),
+    }
+}
+
+/// "2", "2 and 3", "2, 3 and 5".
+fn listed(numbers: &[u32]) -> String {
+    let words: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => words.concat(),
+    }
+}
+
+/// How many `Loop:` tasks the phases left hold, and which phases. A phase file
+/// that cannot be read counts none: the loop says why when it gets there.
+fn loop_task_count(rec: &RunningRecord) -> (usize, Vec<u32>) {
+    let status = loop_tools::specs_status(&rec.project, &rec.spec).unwrap_or_default();
+    let mut count = 0;
+    let mut phases = Vec::new();
+    for entry in status["phases"].as_array().into_iter().flatten() {
+        let Some(phase) = rec
+            .phases
+            .iter()
+            .find(|p| entry["number"].as_u64() == Some(u64::from(p.n)))
+        else {
+            continue;
+        };
+        let found = loop_commit::phase_file(&rec.project, &rec.spec, entry)
+            .ok()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|text| loop_line::open_loop_tasks(&text).ok())
+            .map_or(0, |tasks| tasks.len());
+        if found > 0 {
+            count += found;
+            phases.push(phase.n);
+        }
+    }
+    (count, phases)
+}
+
+/// What Start says about the pushes to come, with the box on.
+fn push_sentences(rec: &RunningRecord) -> Vec<String> {
+    let branch = rec.branch.as_deref().unwrap_or_default();
+    let (count, phases) = loop_task_count(rec);
+    let found = match count {
+        0 => "no such task in the phases left".to_string(),
+        1 => format!("1 such task, in Phase {}", listed(&phases)),
+        _ => format!(
+            "{count} such tasks, in {} {}",
+            if phases.len() == 1 { "Phase" } else { "Phases" },
+            listed(&phases)
+        ),
+    };
+    let mut sentences = vec![format!(
+        "Tasks with a Loop: line push {branch} to origin and wait up to {} minutes for their checks ({found}).",
+        rec.setup.checks_minutes
+    )];
+    // A remote that cannot be read says so through the sign-in check.
+    // With no `Loop:` task left nothing is pushed at all.
+    let earlier = if count == 0 {
+        0
+    } else {
+        loop_tools::git_unpushed(&rec.project, branch).map_or(0, |c| c.len())
+    };
+    match earlier {
+        0 => {}
+        1 => sentences.push("Also pushes 1 earlier commit not yet on origin.".to_string()),
+        n => sentences.push(format!(
+            "Also pushes {n} earlier commits not yet on origin."
+        )),
+    }
+    sentences
+}
+
+/// The Start check's result: the line for a pass, or the fix and the tool's
+/// own words for a failure.
+fn preflight_lines(pre: &Preflight) -> Vec<crate::ui_confirm::ConfirmLine> {
+    use crate::ui_confirm::ConfirmLine;
+    if pre.ok {
+        return vec![ConfirmLine::text(format!(
+            "{} is signed in and can read {}.",
+            pre.program, pre.repo
+        ))];
+    }
+    let problem = if pre.fix.is_empty() {
+        format!("{}.", pre.problem)
+    } else {
+        format!("{}: {}.", pre.problem, pre.fix)
+    };
+    let mut lines = vec![ConfirmLine::callout(problem)];
+    if !pre.message.is_empty() {
+        lines.push(ConfirmLine::text(pre.message.clone()));
+    }
+    lines
+}
+
+/// The confirm's main button and its third one, if it has one: a failed Start
+/// check offers to check again and to start without the pushes.
+pub fn start_buttons(pre: Option<&Preflight>) -> (&'static str, Option<&'static str>) {
+    match pre {
+        Some(pre) if !pre.ok => ("Start without it", Some("Check again")),
+        _ => ("Start", None),
+    }
+}
+
+/// Whether a Resume must ask again because of the pushes: the Start check
+/// failed, or `confirmed` (the branch the person last agreed to push) is not
+/// this one.
+pub fn push_needs_confirm(
+    rec: &RunningRecord,
+    pre: Option<&Preflight>,
+    confirmed: Option<&str>,
+) -> bool {
+    pre.is_some_and(|p| !p.ok) || (rec.setup.push_checks && confirmed != rec.branch.as_deref())
+}
+
+/// Start without it: Push and wait for checks is off for this run only. The
+/// saved setup is never written here.
+pub fn start_without_checks(rec: &mut RunningRecord) {
+    rec.setup.push_checks = false;
+    rec.checks_off_for_run = true;
+    // A stopped wait is picked up only with the box on.
+    rec.resume_wait = None;
+}
+
 /// The app's own Start confirm.
 pub fn confirm_text(rec: &RunningRecord) -> String {
+    confirm_text_with(rec, None)
+}
+
+/// `confirm_text` with the Start check's result.
+pub fn confirm_text_with(rec: &RunningRecord, pre: Option<&Preflight>) -> String {
     let name = rec.spec.strip_prefix("specs/").unwrap_or(&rec.spec);
     let n = rec.phases.len();
     let phases = if n == 1 {
@@ -1415,6 +2129,16 @@ pub fn confirm_text(rec: &RunningRecord) -> String {
     } else {
         format!("Build {phases} of {name}? After each phase the app runs: {check}")
     };
+    if rec.setup.push_checks {
+        let checked = pre.map(preflight_lines).unwrap_or_default();
+        for line in push_sentences(rec)
+            .into_iter()
+            .chain(checked.into_iter().map(|l| l.text))
+        {
+            text.push(' ');
+            text.push_str(&line);
+        }
+    }
     if !rec.rebuilt.is_empty() {
         let list: Vec<String> = rec.rebuilt.iter().map(|n| format!("Phase {n}")).collect();
         text.push_str(&format!(
@@ -1461,6 +2185,14 @@ pub fn confirm_text(rec: &RunningRecord) -> String {
 /// block, the resume notes as text, and the trunk warning as an amber callout, with no literal
 /// backticks (`confirm_text` stays the plain-text form).
 pub fn confirm_lines(rec: &RunningRecord) -> Vec<crate::ui_confirm::ConfirmLine> {
+    confirm_lines_with(rec, None)
+}
+
+/// `confirm_lines` with the Start check's result.
+pub fn confirm_lines_with(
+    rec: &RunningRecord,
+    pre: Option<&Preflight>,
+) -> Vec<crate::ui_confirm::ConfirmLine> {
     use crate::ui_confirm::ConfirmLine;
     let name = rec.spec.strip_prefix("specs/").unwrap_or(&rec.spec);
     let n = rec.phases.len();
@@ -1478,6 +2210,10 @@ pub fn confirm_lines(rec: &RunningRecord) -> Vec<crate::ui_confirm::ConfirmLine>
             "After each phase the app runs this quick check:",
         ));
         lines.push(ConfirmLine::code(check));
+    }
+    if rec.setup.push_checks {
+        lines.extend(push_sentences(rec).into_iter().map(ConfirmLine::text));
+        lines.extend(pre.map(preflight_lines).unwrap_or_default());
     }
     if !rec.rebuilt.is_empty() {
         let list: Vec<String> = rec.rebuilt.iter().map(|n| format!("Phase {n}")).collect();
@@ -1814,6 +2550,9 @@ pub fn begin_with_limits(
     hooks: Hooks,
     limits: Limits,
 ) -> Result<(), String> {
+    if let Some(problem) = prompt_line_problem(&rec.host) {
+        return Err(problem);
+    }
     let console_dir = find_console_dir()?;
     let home = session_reader::console_home().ok_or("no home folder found")?;
     // A build that stopped earlier carries on in the same report.
@@ -1843,7 +2582,7 @@ pub fn begin_with_limits(
         }
         *guard = Some(rec);
     }
-    if let Err(e) = start_phase(&ctx, 0) {
+    if let Err(e) = start_first(&ctx) {
         *lock(slot) = None;
         // start_phase already told the strip "Starting": take it away again.
         (ctx.hooks.emit)(LoopStateEvent::ended());
@@ -1851,6 +2590,55 @@ pub fn begin_with_limits(
     }
     thread::spawn(move || watch(ctx));
     Ok(())
+}
+
+/// Start the run's first phase, or, when it only waits for its checks, go
+/// straight back to that wait with no agent.
+fn start_first(ctx: &Ctx) -> Result<(), String> {
+    let resumed = {
+        let mut guard = lock(&ctx.slot);
+        let rec = guard.as_mut().ok_or("the loop ended")?;
+        let first = rec.phases.first().map(|p| p.n);
+        match rec.resume_wait.take() {
+            Some(at) if first == Some(at.phase) => {
+                resume_checks(rec, at);
+                true
+            }
+            _ => false,
+        }
+    };
+    if !resumed {
+        return start_phase(ctx, 0);
+    }
+    // As a phase start would, end the agent on screen (Ask or Fix together).
+    ctx.agent.stop();
+    emit(ctx);
+    Ok(())
+}
+
+/// Put the record where the stopped wait left it.
+fn resume_checks(rec: &mut RunningRecord, at: ResumeWait) {
+    let now = Instant::now();
+    rec.check_wait = Some(CheckWait::resume(&at, rec.setup.checks_minutes, now));
+    rec.current = 0;
+    rec.step = Step::Checks;
+    rec.phase_started_at = now;
+    // No agent opens a page for this wait: its end goes to the one that told
+    // of the stop.
+    rec.last_sid = at.part.resume.session;
+    let passed = rec
+        .report
+        .passed()
+        .into_iter()
+        .find(|e| e.phase == at.phase)
+        .map(|e| (e.commit.clone(), e.subject.clone()));
+    let phase = &mut rec.phases[0];
+    phase.status = PhaseStatus::Running;
+    if let Some((commit, subject)) = passed {
+        phase.commit = commit;
+        phase.subject = Some(subject);
+    }
+    rec.last_entry = Some(at.entry);
 }
 
 /// A page the app took: while a loop waits for its phase's session, an
@@ -2058,6 +2846,7 @@ fn start_phase(ctx: &Ctx, index: usize) -> Result<(), String> {
         rec.round_wait = None;
         rec.step_text = None;
         rec.page_candidate = None;
+        rec.check_wait = None;
         rec.current = index;
         rec.phases[index].status = PhaseStatus::Running;
         rec.step = Step::Starting;
@@ -2068,7 +2857,10 @@ fn start_phase(ctx: &Ctx, index: usize) -> Result<(), String> {
         rec.phase_started_at = Instant::now();
         rec.activity_checked = Instant::now();
         rec.last_activity = SystemTime::now();
-        let prompt = phase_prompt(&rec.spec, rec.phases[index].n, &rec.setup);
+        let prompt = with_prompt_line(
+            phase_prompt(&rec.spec, rec.phases[index].n, &rec.setup),
+            rec.host.prompt_line.as_deref(),
+        );
         let on = rec.phase_run(index).and_then(|run| {
             let word = run.strength?;
             Some((word, rec.strength_rows.get(word.word())?.clone()))
@@ -2120,6 +2912,7 @@ struct Snapshot {
     project: PathBuf,
     spec: String,
     setup: LoopSetup,
+    host: HostOptions,
     current: usize,
     phase_n: u32,
     sid: Option<String>,
@@ -2140,6 +2933,7 @@ fn take_snapshot(ctx: &Ctx) -> Option<Snapshot> {
             project: rec.project.clone(),
             spec: rec.spec.clone(),
             setup: rec.setup.clone(),
+            host: rec.host.clone(),
             current: rec.current,
             phase_n: rec.phases[rec.current].n,
             sid: rec.sid.clone(),
@@ -2163,6 +2957,11 @@ fn tick(ctx: &Ctx) -> bool {
     if snap.stop_now {
         stop_by_person(ctx, &snap);
         return false;
+    }
+    // The app's own wait: no agent runs, so nothing below (its page, a crash,
+    // silence) applies.
+    if let Some(goes_on) = checks_tick(ctx, &snap, Instant::now()) {
+        return goes_on;
     }
     let adopted = || adopt_candidate(ctx, snap.page_candidate.as_deref());
     let Some(sid) = snap.sid.clone().or_else(adopted) else {
@@ -2280,6 +3079,22 @@ fn valid_expect(e: &Value) -> bool {
     e.is_object() && e["review"].is_boolean() && e["guess"].is_boolean() && fix_ok
 }
 
+/// The current phase's open `Loop:` tasks; nothing is asked with the box off.
+fn current_loop_tasks(snap: &Snapshot) -> Result<Vec<String>, String> {
+    if !snap.setup.push_checks {
+        return Ok(Vec::new());
+    }
+    let status = loop_tools::specs_status(&snap.project, &snap.spec)?;
+    let entry = status["phases"]
+        .as_array()
+        .and_then(|all| {
+            all.iter()
+                .find(|p| p["number"].as_u64() == Some(u64::from(snap.phase_n)))
+        })
+        .ok_or("the spec has no status for this phase")?;
+    open_loop_tasks(&snap.project, &snap.spec, entry, &snap.setup)
+}
+
 /// The judging criteria (`loopExpect`), posted into the session so the
 /// console refuses a report that misses one at post time, while the agent can
 /// still fix and repost, instead of the phase stopping on the verdict later.
@@ -2291,7 +3106,14 @@ fn ensure_expect(ctx: &Ctx, snap: &Snapshot, sid: &str, state: &Value) {
     if !state["loop"]["driving"].as_bool().unwrap_or(false) || valid_expect(&state["loopExpect"]) {
         return;
     }
-    let _ = loop_tools::console_post(&ctx.console_dir, sid, &expect_patch(&snap.setup));
+    // A stamp is taken once, so one that could not read the Loop tasks is not
+    // posted: the next look tries again. A file that never reads is refused
+    // with its reason when the report is judged.
+    let Ok(loop_ids) = current_loop_tasks(snap) else {
+        return;
+    };
+    let patch = expect_patch_with(&snap.setup, &loop_ids);
+    let _ = loop_tools::console_post(&ctx.console_dir, sid, &patch);
 }
 
 /// Count (or clear) the looks that could not read the session.
@@ -2468,8 +3290,20 @@ fn fail(ctx: &Ctx, snap: &Snapshot, cause: StopCause, detail: String) -> bool {
 
 fn stop_by_person(ctx: &Ctx, snap: &Snapshot) {
     let cause = StopCause::StoppedByPerson;
-    let line = stop_line(&cause, snap.phase_n, "", false);
-    stop_loop(ctx, cause, line, &["resume", "fix"]);
+    // During the push and wait the phase is committed and there is nothing to
+    // fix: the wait can only be picked up again.
+    let waiting = lock(&ctx.slot)
+        .as_ref()
+        .filter(|r| r.run_id == ctx.run_id)
+        .and_then(|r| r.check_wait.as_ref())
+        .map(|wait| loop_checks::stopped_line(snap.phase_n, wait));
+    match waiting {
+        Some(line) => stop_loop(ctx, cause, line, &["resume"]),
+        None => {
+            let line = stop_line(&cause, snap.phase_n, "", false);
+            stop_loop(ctx, cause, line, &["resume", "fix"]);
+        }
+    }
 }
 
 /// Stop now came before the commit began: nothing is committed. `staged` is
@@ -2492,7 +3326,7 @@ pub(crate) fn stop_requested(ctx: &Ctx) -> bool {
 /// on, `review_rounds` above zero and a Critical or Warning left in a report
 /// that otherwise could pass, fresh round sessions review the phase's diff
 /// before it is judged. Returns the report to judge (the phase agent's own when
-/// no round ran, else with the last round's counts in its place), or `None`
+/// no round ran, else with what the rounds left in its place), or `None`
 /// when the loop was stopped here and the stop is already recorded.
 fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome> {
     let review = outcome.review.clone().unwrap_or_default();
@@ -2519,10 +3353,10 @@ fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome>
         stop_loop(ctx, cause, line, &["resume", "fix"]);
         None
     };
-    let start = {
+    let (start, prompt_line) = {
         let guard = lock(&ctx.slot);
         let rec = guard.as_ref().filter(|r| r.run_id == ctx.run_id)?;
-        rec.phase_start.clone()
+        (rec.phase_start.clone(), rec.host.prompt_line.clone())
     };
     let Some(start) = start else {
         keep_output(
@@ -2543,6 +3377,7 @@ fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome>
             .home
             .join("loop-phase-rounds")
             .join(format!("{}-phase-{n}", ctx.run_id)),
+        prompt_line,
     };
     let end = phase_rounds::run_rounds(ctx, &input);
     match end {
@@ -2569,7 +3404,9 @@ fn extra_rounds(ctx: &Ctx, snap: &Snapshot, outcome: Outcome) -> Option<Outcome>
 
 /// Judge a phase's report and, when it holds, record it: quick check, mark,
 /// approval line, commit, stop the agent, then the next phase, a stop the
-/// person asked for, or the finish. Returns whether the loop goes on.
+/// person asked for, or the finish. A phase that left a `Loop:` task for the
+/// app is committed unmarked, and the push and wait begin (`checks_tick`).
+/// Returns whether the loop goes on.
 fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
     let n = snap.phase_n;
     let stop = |cause: StopCause, line: String| {
@@ -2606,10 +3443,21 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
         .cloned()
         .unwrap_or(Value::Null);
     keep_report(ctx, &outcome, &entry);
-    let warnings = match judge_outcome(&outcome, &entry, &snap.setup) {
+    let loop_ids = match open_loop_tasks(&snap.project, &snap.spec, &entry, &snap.setup) {
+        Ok(ids) => ids,
+        Err(e) => return refused(one_line(&e)),
+    };
+    let (verdict, let_go) =
+        judge_for_host_with(&outcome, &entry, &snap.setup, &snap.host, &loop_ids);
+    let warnings = match verdict {
         Verdict::Refuse(why) => return refused(why),
         Verdict::Approve { warnings } => warnings,
     };
+    // Every open task is then the app's to do, after the commit.
+    let waits = !loop_ids.is_empty();
+    if waits && !snap.setup.commit {
+        return refused("Push and wait for checks needs Commit each phase".to_string());
+    }
 
     // Everything that can fail before a file changes comes first.
     let prepared = if snap.setup.commit {
@@ -2693,7 +3541,12 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
     }
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let approval = approval_line(&date, &snap.setup);
-    let marked = match loop_commit::mark(&prepared, &snap.project, &snap.spec, n, &approval) {
+    let marked = if waits {
+        loop_commit::unmarked(&prepared, &snap.project, &snap.spec)
+    } else {
+        loop_commit::mark(&prepared, &snap.project, &snap.spec, n, &approval)
+    };
+    let marked = match marked {
         Ok(marked) => marked,
         Err(failure) if failure.put_back_failed => {
             // Both files could not be put back: the spec may say done with
@@ -2733,12 +3586,18 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
                 }
             };
         }
-        match loop_commit::commit(&snap.project, &prepared, &marked, ctx.limits.commit_limit) {
-            Ok(head) => {
-                commit = head;
-                set_marked(ctx, None);
+        // A phase started again only for its push has its work committed: that
+        // commit is the one to push.
+        if waits && loop_commit::nothing_to_commit(&snap.project, &prepared, &marked) {
+            commit = loop_tools::git_head_short(&snap.project);
+        } else {
+            match loop_commit::commit(&snap.project, &prepared, &marked, ctx.limits.commit_limit) {
+                Ok(head) => {
+                    commit = head;
+                    set_marked(ctx, None);
+                }
+                Err(failure) => return commit_failed(ctx, snap, &prepared, &marked, &failure),
             }
-            Err(failure) => return commit_failed(ctx, snap, &prepared, &marked, &failure),
         }
     }
     ctx.agent.stop();
@@ -2761,20 +3620,177 @@ fn handle_outcome(ctx: &Ctx, snap: &Snapshot, raw: &Value) -> bool {
     }
     .with_outcome(&outcome);
     add_entry(ctx, passed);
+    if let Some(rec) = lock(&ctx.slot).as_mut().filter(|r| r.run_id == ctx.run_id) {
+        let phase = &mut rec.phases[snap.current];
+        phase.commit = commit;
+        phase.subject = Some(outcome.subject.clone());
+        if !let_go.is_empty() {
+            rec.warnings_left.push(PhaseWarnings {
+                phase: n,
+                warnings: let_go,
+            });
+        }
+    }
+    if waits {
+        return begin_checks(ctx, snap, &prepared.phase_file);
+    }
+    phase_built(ctx, snap)
+}
+
+/// The phase is committed with its `Loop:` tasks open: start the push and wait
+/// for the first of them. The watcher steps it from here (`checks_tick`).
+fn begin_checks(ctx: &Ctx, snap: &Snapshot, phase_file: &Path) -> bool {
+    let first = || -> Result<CheckWait, String> {
+        let text = std::fs::read_to_string(phase_file)
+            .map_err(|e| format!("the phase file could not be read ({e})"))?;
+        let task: LoopTask = loop_line::open_loop_tasks(&text)?
+            .into_iter()
+            .next()
+            .ok_or("the phase file has no open Loop: task any more")?;
+        let branch = loop_tools::git_branch(&snap.project)?.ok_or("HEAD is detached")?;
+        let sha = loop_tools::git_head_full(&snap.project)?;
+        let minutes = snap.setup.checks_minutes;
+        Ok(CheckWait::new(task, branch, sha, minutes, Instant::now()))
+    };
+    match first() {
+        Ok(wait) => {
+            if let Some(rec) = lock(&ctx.slot).as_mut().filter(|r| r.run_id == ctx.run_id) {
+                rec.check_wait = Some(wait);
+            }
+            set_step(ctx, Step::Checks);
+            true
+        }
+        Err(e) => {
+            let cause = StopCause::PushRefused(one_line(&e));
+            let line = stop_line(&cause, snap.phase_n, "", false);
+            stop_loop(ctx, cause, line, &["resume", "fix"]);
+            false
+        }
+    }
+}
+
+/// One look at the push and wait under way: whether the loop goes on, or `None`
+/// when there is none. `now` is the clock the wait's limits are read on.
+fn checks_tick(ctx: &Ctx, snap: &Snapshot, now: Instant) -> Option<bool> {
+    // Copied out and put back: no lock is held while a tool runs. Stop now is
+    // read with it, so no call is made once it was pressed.
+    let (mut wait, stop_now) = {
+        let guard = lock(&ctx.slot);
+        let rec = guard.as_ref().filter(|r| r.run_id == ctx.run_id)?;
+        (rec.check_wait.clone()?, rec.stop_now)
+    };
+    if stop_now {
+        stop_by_person(ctx, snap);
+        return Some(false);
+    }
+    let result = wait.step(now, &loop_checks::ProjectIo(&snap.project));
+    if let Some(rec) = lock(&ctx.slot).as_mut().filter(|r| r.run_id == ctx.run_id) {
+        rec.check_wait = Some(wait.clone());
+    }
+    match result {
+        StepResult::Waiting => Some(true),
+        StepResult::Green(green) => Some(checks_green(ctx, snap, &wait, &green, now)),
+        // Stop now came during the call: the next look ends the loop as asked.
+        StepResult::Stopped(..) if stop_requested(ctx) => Some(true),
+        StepResult::Stopped(cause, output) => {
+            keep_output(ctx, &output);
+            let line = stop_line(&cause, snap.phase_n, "", false);
+            stop_loop(ctx, cause, line, &["resume", "fix"]);
+            Some(false)
+        }
+    }
+}
+
+/// The checks went green: note it, tick the task, then wait for the phase's
+/// next `Loop:` task or, with none left, mark the phase done and go on.
+fn checks_green(
+    ctx: &Ctx,
+    snap: &Snapshot,
+    wait: &CheckWait,
+    green: &GreenRun,
+    now: Instant,
+) -> bool {
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let note = loop_checks::notes_line(
+        &date,
+        &green.run_url,
+        &green.source,
+        &wait.branch,
+        wait.sha.get(..7).unwrap_or(&wait.sha),
+        &green.counted,
+        &wait.task.jobs,
+        &green.seen,
+    );
+    let entry = lock(&ctx.slot)
+        .as_ref()
+        .filter(|r| r.run_id == ctx.run_id)
+        .and_then(|r| r.last_entry.clone())
+        .unwrap_or(Value::Null);
+    // Hours can pass in a wait: another branch checked out by now is not this
+    // phase's, and nothing is written there.
+    let on_branch = match loop_tools::git_branch(&snap.project) {
+        Ok(Some(now)) if now == wait.branch => Ok(()),
+        Ok(Some(now)) => Err(format!("the project is on {now} now, not {}", wait.branch)),
+        Ok(None) => Err(format!("HEAD is detached now, not on {}", wait.branch)),
+        Err(e) => Err(e),
+    };
+    let file = on_branch.and_then(|()| loop_commit::phase_file(&snap.project, &snap.spec, &entry));
+    let written = file.and_then(|file| {
+        let at = loop_checks::GreenWrite {
+            project: &snap.project,
+            spec: &snap.spec,
+            phase: snap.phase_n,
+            phase_file: file,
+            approval: &approval_line(&date, &snap.setup),
+            limit: ctx.limits.commit_limit,
+        };
+        loop_checks::write_green(&at, &wait.task.id, &note)
+    });
+    let mut part = wait.part(ChecksResult::Green, Some(&green.run_url), &[]);
+    let next = match written {
+        Ok(loop_checks::Written::More(task)) => Some(wait.next(task, now)),
+        Ok(loop_checks::Written::Done { local_commit }) => {
+            part.local_commit = local_commit;
+            None
+        }
+        Err(e) => {
+            keep_output(ctx, &format!("{note}\n\n{e}"));
+            let cause = StopCause::Refused(format!(
+                "its checks went green, but the spec could not be updated ({})",
+                one_line(&e)
+            ));
+            let line = stop_line(&cause, snap.phase_n, "", false);
+            stop_loop(ctx, cause, line, &["resume", "fix"]);
+            return false;
+        }
+    };
+    let more = next.is_some();
+    if let Some(rec) = lock(&ctx.slot).as_mut().filter(|r| r.run_id == ctx.run_id) {
+        rec.check_wait = next;
+        rec.report.note_checks(snap.phase_n, &part);
+    }
+    save_progress(ctx);
+    more || phase_built(ctx, snap)
+}
+
+/// The current phase is built, marked and recorded: tell the person, then the
+/// next phase, a stop they asked for, or the finish. Returns whether the loop
+/// goes on.
+fn phase_built(ctx: &Ctx, snap: &Snapshot) -> bool {
+    let n = snap.phase_n;
     let (next, stop_after, stop_now, told) = {
         let mut guard = lock(&ctx.slot);
         let Some(rec) = guard.as_mut().filter(|r| r.run_id == ctx.run_id) else {
             return false;
         };
-        let phase = &mut rec.phases[snap.current];
-        phase.status = PhaseStatus::Done;
-        phase.commit = commit;
-        phase.subject = Some(outcome.subject.clone());
+        rec.phases[snap.current].status = PhaseStatus::Done;
         let told = (rec.setup.notify_phases && !rec.setup.notify_url.is_empty()).then(|| {
-            let tasks = &entry["tasks"];
             let done = PhaseDone {
-                tasks: counted(tasks, "total"),
-                subject: outcome.subject.clone(),
+                tasks: rec
+                    .last_entry
+                    .as_ref()
+                    .and_then(|entry| counted(&entry["tasks"], "total")),
+                subject: rec.phases[snap.current].subject.clone().unwrap_or_default(),
                 commit: rec.phases[snap.current].commit.clone(),
                 next: rec
                     .phases
@@ -2945,7 +3961,7 @@ fn phase_assumptions(
 /// that fails never stops the loop; the report stays in memory and the end says so.
 fn add_entry(ctx: &Ctx, entry: ReportEntry) {
     let mut entry = entry;
-    let saved = {
+    {
         let mut guard = lock(&ctx.slot);
         let Some(rec) = guard.as_mut().filter(|r| r.run_id == ctx.run_id) else {
             return;
@@ -2958,9 +3974,20 @@ fn add_entry(ctx: &Ctx, entry: ReportEntry) {
             }
         }
         rec.report.entries.push(entry);
-        (rec.project.clone(), rec.report.clone())
+    }
+    save_progress(ctx);
+}
+
+/// Save the report as it is now.
+fn save_progress(ctx: &Ctx) {
+    let saved = lock(&ctx.slot)
+        .as_ref()
+        .filter(|r| r.run_id == ctx.run_id)
+        .map(|rec| (rec.project.clone(), rec.report.clone()));
+    let Some((project, report)) = saved else {
+        return;
     };
-    let result = save_report(&ctx.home, &saved.0, &saved.1);
+    let result = save_report(&ctx.home, &project, &report);
     if let Some(rec) = lock(&ctx.slot).as_mut().filter(|r| r.run_id == ctx.run_id) {
         rec.report_failure = result.err();
     }
@@ -3125,8 +4152,44 @@ fn phase_rows(rec: &RunningRecord) -> Value {
             ));
         }
     }
+    let entries = &rec.report.entries;
+    for (n, row) in &mut rows {
+        // A wait's result is noted on the latest pass (`note_checks`), which a
+        // stop's own entry can follow.
+        let passed = |e: &ReportEntry| e.phase == *n && e.result == EntryResult::Passed;
+        let Some(at) = entries
+            .iter()
+            .rposition(passed)
+            .or_else(|| entries.iter().rposition(|e| e.phase == *n))
+        else {
+            continue;
+        };
+        add_checks(row, &entries[at]);
+        // A later phase's push took the commit with it.
+        let pushed_since = entries[at + 1..]
+            .iter()
+            .any(|e| e.phase != *n && e.checks.as_ref().is_some_and(|c| !c.pushed.is_empty()));
+        if let Some(row) = row.as_object_mut().filter(|_| pushed_since) {
+            row.remove("localCommit");
+        }
+    }
     rows.sort_by_key(|(n, _)| *n);
     Value::Array(rows.into_iter().map(|(_, row)| row).collect())
+}
+
+/// What the end and stop screens say about the checks of a phase's latest
+/// entry: the result with its run's address, and a commit that stayed here.
+fn add_checks(row: &mut Value, entry: &ReportEntry) {
+    let Some(part) = entry.checks.as_ref() else {
+        return;
+    };
+    // The page takes only an https address of this size (patches.mjs).
+    if part.run_url.starts_with("https://") && part.run_url.len() <= 500 {
+        row["checks"] = json!({ "result": part.result.word(), "url": part.run_url });
+    }
+    if let Some(commit) = &part.local_commit {
+        row["localCommit"] = json!(commit.chars().take(7).collect::<String>());
+    }
 }
 
 /// The stop's evidence with the report so far under it, within the size limit.
@@ -3169,7 +4232,7 @@ fn tail(text: &str, max: usize) -> String {
     format!("(earlier output left out)\n{}", &text[start..])
 }
 
-fn fenced(text: &str) -> String {
+pub(crate) fn fenced(text: &str) -> String {
     let body = tail(text.trim_end(), OUTPUT_KEEP).replace("```", "'''");
     format!("```\n{body}\n```\n")
 }
@@ -3259,9 +4322,9 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
     // the page colors (`> [!CAUTION]` red, `> [!TIP]` blue).
     let mut md = format!(
         "> [!CAUTION]\n> **Why it stopped:** {}\n>\n> {}\n\n> [!TIP]\n> **What to do next:** {}\n\n",
-        stop_reason(cause, phase, built),
+        reason_for(cause, rec, phase, built),
         one_line(line),
-        stop_advice(cause, rec.last_outcome.as_ref())
+        advice_for(cause, rec)
     );
     md.push_str(&format!("## What happened\n\n{line}\n"));
     let phase_report = matches!(
@@ -3345,6 +4408,18 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
         StopCause::StoppedByPerson => {
             md.push_str("\nNothing was undone: the project stays as the agent left it.\n");
         }
+        StopCause::ChecksRed { .. }
+        | StopCause::ChecksCanceled { .. }
+        | StopCause::ChecksTimeout { .. }
+        | StopCause::HostTool { .. }
+        | StopCause::RunMissing { .. }
+        | StopCause::RunsAmbiguous { .. }
+        | StopCause::NoChecks { .. }
+        | StopCause::PushRefused(_)
+        | StopCause::NoPullRequest { .. }
+        | StopCause::NoRemoteBranch { .. } => {
+            md.push_str(&loop_checks::evidence(cause, rec.failure_output.as_deref()));
+        }
     }
     if !rec.own_dirty.is_empty() {
         md.push_str(
@@ -3368,14 +4443,21 @@ pub fn evidence_markdown(cause: &StopCause, line: &str, rec: &RunningRecord) -> 
     md
 }
 
+/// The session a loop's end is written to: the phase's own page. Never an
+/// extra review round's (`round_wait`), though the window may be showing one.
+fn end_sid(rec: &RunningRecord) -> Option<String> {
+    rec.sid.clone().or_else(|| rec.last_sid.clone())
+}
+
 /// Tell the page how the loop ended. A session the console no longer holds is
 /// opened again once; a post the console refuses is repeated with the line
 /// alone, so the page always hears the end.
 fn post_end(ctx: &Ctx, rec: &RunningRecord, patch: &Value) {
     // A post writes the session's files, so it works with no server running,
     // and on Windows the agent's server has just ended with the agent. The
-    // window brings the server back when it hears the loop ended.
-    let Some(sid) = rec.sid.clone().or_else(|| rec.last_sid.clone()) else {
+    // window brings the server back when it hears the loop ended, on the
+    // session `LoopEnded::sid` names (this one).
+    let Some(sid) = end_sid(rec) else {
         return;
     };
     if loop_tools::console_post(&ctx.console_dir, &sid, patch).ok {
@@ -3432,9 +4514,17 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
         }
     };
     ctx.agent.stop();
+    let line: String = one_line(&line).chars().take(200).collect();
     // The strip goes at once, so a new Start in the gap while this stop is
     // written is not hidden by this loop's late event.
-    (ctx.hooks.emit)(LoopStateEvent::ended());
+    (ctx.hooks.emit)(LoopStateEvent::ended_with(LoopEnded {
+        kind: EndKind::Stopped,
+        cause: Some(cause_word(&cause)),
+        phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
+        line: line.clone(),
+        warnings: rec.warnings_left.clone(),
+        sid: end_sid(&rec),
+    }));
     let mut rec = rec;
     let at = rec.current;
     // A phase already built and recorded (Stop after this phase) adds only the
@@ -3447,7 +4537,6 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
     // started are the person's own. A file both of them changed is hidden here,
     // a known limit of comparing names.
     let uncommitted = uncommitted_files(&rec.project, &rec.own_dirty);
-    let line: String = one_line(&line).chars().take(200).collect();
     let mut entry = ReportEntry {
         at: report_time(),
         phase: rec.phases[at].n,
@@ -3468,6 +4557,12 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
             entry = entry.with_outcome(outcome);
         }
         entry.rounds.clone_from(&rec.phase_rounds);
+    }
+    if let Some(wait) = &rec.check_wait {
+        let mut part = wait.stopped_part(&cause);
+        part.resume.session = end_sid(&rec);
+        rec.report.note_checks(entry.phase, &part);
+        entry.checks = Some(part);
     }
     // What the phase ran on, as `add_entry` does for every other entry.
     if let Some(run) = rec.phase_run(at) {
@@ -3496,9 +4591,9 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
             "phases": phase_rows(&rec),
             "uncommitted": uncommitted,
             "can": stop_can(can),
-            "reason": stop_reason(&cause, rec.phases[at].n, built),
+            "reason": reason_for(&cause, &rec, rec.phases[at].n, built),
             // The page refuses a longer line, and a refused end is never drawn.
-            "advice": stop_advice(&cause, rec.last_outcome.as_ref())
+            "advice": advice_for(&cause, &rec)
                 .chars()
                 .take(300)
                 .collect::<String>(),
@@ -3557,6 +4652,40 @@ pub fn stop_reason(cause: &StopCause, phase: u32, built: bool) -> String {
             format!("Phase {phase} is built, but some files look unsafe to commit.")
         }
         StopCause::Question => format!("Phase {phase} stopped to ask you something."),
+        StopCause::ChecksRed { .. }
+        | StopCause::ChecksCanceled { .. }
+        | StopCause::ChecksTimeout { .. }
+        | StopCause::HostTool { .. }
+        | StopCause::RunMissing { .. }
+        | StopCause::RunsAmbiguous { .. }
+        | StopCause::NoChecks { .. }
+        | StopCause::PushRefused(_)
+        | StopCause::NoPullRequest { .. }
+        | StopCause::NoRemoteBranch { .. } => loop_checks::reason(cause, phase),
+    }
+}
+
+/// Whether the loop stopped on a red it had stopped on before.
+fn still_red(cause: &StopCause, rec: &RunningRecord) -> bool {
+    matches!(cause, StopCause::ChecksRed { .. })
+        && rec.check_wait.as_ref().is_some_and(CheckWait::still_red)
+}
+
+/// `stop_advice`, or a word on uncommitted changes for a red met again.
+fn advice_for(cause: &StopCause, rec: &RunningRecord) -> String {
+    if still_red(cause, rec) && !rec.own_dirty.is_empty() {
+        loop_checks::STILL_RED_UNCOMMITTED.to_string()
+    } else {
+        stop_advice(cause, rec.last_outcome.as_ref())
+    }
+}
+
+/// `stop_reason`, or its own words for a red the loop had stopped on before.
+fn reason_for(cause: &StopCause, rec: &RunningRecord, phase: u32, built: bool) -> String {
+    if still_red(cause, rec) {
+        loop_checks::still_red_reason(phase)
+    } else {
+        stop_reason(cause, phase, built)
     }
 }
 
@@ -3595,14 +4724,25 @@ pub fn stop_advice(cause: &StopCause, outcome: Option<&Outcome>) -> String {
         StopCause::NoSession => "Press Continue building to try again. If the agent still never opens its page, press Fix together with an agent to see why.".to_string(),
         StopCause::WatcherFailed(_) => "Press Continue building to carry on from the spec. Whatever was committed stays committed.".to_string(),
         StopCause::StoppedByPerson => "Press Continue building when you are ready. Nothing was undone.".to_string(),
+        StopCause::ChecksRed { .. }
+        | StopCause::ChecksCanceled { .. }
+        | StopCause::ChecksTimeout { .. }
+        | StopCause::HostTool { .. }
+        | StopCause::RunMissing { .. }
+        | StopCause::RunsAmbiguous { .. }
+        | StopCause::NoChecks { .. }
+        | StopCause::PushRefused(_)
+        | StopCause::NoPullRequest { .. }
+        | StopCause::NoRemoteBranch { .. } => loop_checks::advice(cause),
     }
 }
 
 /// The one button the stop screen recommends, from `can` (the buttons it
 /// offers). A soft stop (the agent crashed or went quiet, the person stopped
-/// it, the watcher failed) recommends Continue building: nothing in the work
-/// needs changing. A hard stop (a refused phase, failing checks, a refused or
-/// unsafe commit, a question) recommends Fix together with an agent, since
+/// it, the watcher failed, the checks could not be waited out or read)
+/// recommends Continue building: nothing in the work needs changing. A hard
+/// stop (a refused phase, failing checks, a refused or unsafe commit or push, a
+/// question) recommends Fix together with an agent, since
 /// continuing would meet the same wall. When that button is not offered, the
 /// first of Continue building, Fix together and Finalize that is.
 pub fn stop_recommend(cause: &StopCause, can: &[&str]) -> Option<String> {
@@ -3613,6 +4753,11 @@ pub fn stop_recommend(cause: &StopCause, can: &[&str]) -> Option<String> {
             | StopCause::NoSession
             | StopCause::StoppedByPerson
             | StopCause::WatcherFailed(_)
+            | StopCause::ChecksTimeout { .. }
+            | StopCause::HostTool { .. }
+            | StopCause::RunMissing { .. }
+            | StopCause::RunsAmbiguous { .. }
+            | StopCause::NoChecks { .. }
     );
     let first = if soft { "resume" } else { "fix" };
     [first, "resume", "fix", "finalize"]
@@ -3692,6 +4837,14 @@ fn finish(ctx: &Ctx) {
     if let Some(reason) = notify(&rec.setup, &message).or_else(|| rec.notify_failure.clone()) {
         said = format!("{said}; {}", notify_failed(&reason));
     }
+    let ended = LoopEnded {
+        kind: EndKind::Finished,
+        cause: None,
+        phase: rec.phases.get(rec.current).map_or(0, |p| p.n),
+        line: one_line(&said),
+        warnings: rec.warnings_left.clone(),
+        sid: end_sid(&rec),
+    };
     let mut end = json!({
         "kind": "finished",
         "line": one_line(&said),
@@ -3710,7 +4863,7 @@ fn finish(ctx: &Ctx) {
             *guard = None;
         }
     }
-    (ctx.hooks.emit)(LoopStateEvent::ended());
+    (ctx.hooks.emit)(LoopStateEvent::ended_with(ended));
 }
 
 // ----------------------------------------------------- the files it writes
@@ -3800,13 +4953,21 @@ pub fn with_approval_line(text: &str, line: &str) -> String {
     joined
 }
 
-/// A temp file beside the target, then a rename.
-pub(crate) fn write_atomic(file: &Path, text: &str) -> Result<(), String> {
+/// A temp file's place beside `file`. Each has a name of its own: two programs
+/// can save the same file at once.
+fn temp_beside(file: &Path) -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let temp = file.with_file_name(format!("{name}.loop-tmp"));
+    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    file.with_file_name(format!("{name}.{}-{count}.loop-tmp", std::process::id()))
+}
+
+/// A temp file beside the target, then a rename.
+pub(crate) fn write_atomic(file: &Path, text: &str) -> Result<(), String> {
+    let temp = temp_beside(file);
     std::fs::write(&temp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&temp, file).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
@@ -3859,6 +5020,14 @@ pub fn summary_markdown(rec: &RunningRecord, date: &str, finalize: &FinalizeNote
         ));
     }
     md.push_str(&format!("- Commit each phase: {}\n", yes(setup.commit)));
+    if rec.checks_off_for_run {
+        md.push_str("- Push and wait for checks: off for this run\n");
+    } else if setup.push_checks {
+        md.push_str(&format!(
+            "- Push and wait for checks: on (up to {} minutes)\n",
+            setup.checks_minutes
+        ));
+    }
     let on_question = match setup.on_question {
         OnQuestion::Pause => "pause and wait for you",
         OnQuestion::Stop => "stop the loop",
@@ -3905,6 +5074,241 @@ pub fn summary_markdown(rec: &RunningRecord, date: &str, finalize: &FinalizeNote
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The box-off loop's exact output, taken before the loop learned about
+    /// `Loop:` lines: any new word fails these.
+    mod box_off_pins {
+        use super::*;
+
+        fn pinned_record(phases: Vec<PhaseRecord>) -> RunningRecord {
+            let mut rec =
+                RunningRecord::new("p".into(), "specs/x".into(), LoopSetup::default(), phases);
+            rec.report = LoopReport::new("specs/x", "2026-11-01 10:00");
+            rec
+        }
+
+        #[test]
+        fn the_start_confirm_and_prompt_read_as_before() {
+            let rec = pinned_record(vec![phase(1), phase(2)]);
+            assert_eq!(
+                confirm_text(&rec),
+                "Build 2 phases of x? No quick check is set."
+            );
+            let lines: Vec<(&str, String)> = confirm_lines(&rec)
+                .into_iter()
+                .map(|line| (line.kind, line.text))
+                .collect();
+            assert_eq!(
+                lines,
+                vec![
+                    ("text", "Build 2 phases of x?".to_string()),
+                    ("text", "No quick check is set.".to_string()),
+                ]
+            );
+            assert_eq!(
+                phase_prompt("specs/x", 2, &LoopSetup::default()),
+                "/plan2code-3-implement-review specs/x/overview.md --web --loop --phase 2 --fix smart --guess"
+            );
+            assert_eq!(
+                expect_patch(&LoopSetup::default()),
+                json!({ "loopExpect": { "review": true, "fix": "smart", "guess": true } })
+            );
+        }
+
+        #[test]
+        fn open_and_blocked_tasks_are_refused_as_before() {
+            let setup = LoopSetup::default();
+            assert_eq!(
+                refused(judge_outcome(&passed(), &status(12, 0, 1, 0), &setup)),
+                "the spec disagrees: 0 blocked, 1 still open"
+            );
+            assert_eq!(
+                refused(judge_outcome(&passed(), &status(12, 1, 0, 0), &setup)),
+                "the spec disagrees: 1 blocked, 0 still open"
+            );
+        }
+
+        #[test]
+        fn the_summary_of_a_finished_run_reads_as_before() {
+            let mut rec = pinned_record(vec![phase(1)]);
+            rec.report.entries.push(ReportEntry {
+                at: "2026-11-01 10:00".into(),
+                phase: 1,
+                name: "P1".into(),
+                commit: Some("abc1234".into()),
+                subject: "Add votes".into(),
+                summary: "Built it".into(),
+                tests: "14 pass".into(),
+                reported: true,
+                review_ran: true,
+                ..ReportEntry::default()
+            });
+            assert_eq!(
+                summary_markdown(&rec, "2026-11-02", &FinalizeNote::Offer),
+                concat!(
+                    "# Loop report: x\n\n",
+                    "Built by the Implementation Loop, started 2026-11-01 10:00 and finished 2026-11-02.\n\n",
+                    "## Setup of the last run\n\n",
+                    "- Review: on\n",
+                    "- Fixes: smart pick\n",
+                    "- Review rounds per phase: 2\n",
+                    "- Commit each phase: on\n",
+                    "- When a phase asks something: best guess\n",
+                    "- Quick check: none\n",
+                    "- Retry once after a crash or silence: on\n",
+                    "- Send a notification when it stops: off\n\n",
+                    "Everything below comes from each phase's report, as its agent wrote it, except the ",
+                    "task marks, the quick check and the commits, which the app checked or made itself. ",
+                    "An agent can only report the decisions it noticed making.\n",
+                    "\n## Phases\n\n",
+                    "| Phase | Commit | Subject | Fixed | Not fixed | Left open | Assumed | Other decisions | Retries |\n",
+                    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+                    "| Phase 1: P1 | abc1234 | Add votes | 0 | 0 | 0 | 0 | 0 | 0 |\n",
+                    "\n## What happened, in order\n",
+                    "\n### Phase 1: P1 (built, 2026-11-01 10:00)\n\n",
+                    "- Commit: `abc1234` Add votes\n",
+                    "- Summary: Built it\n",
+                    "- Tests: 14 pass\n",
+                    "\n**Assumptions it made**\n\nNone.\n",
+                    "\n**Other decisions it reported**\n\nNone reported.\n",
+                    "\n**Findings it fixed**\n\nNone.\n",
+                    "\n**Findings it chose not to fix**\n\nNone.\n",
+                    "\n**Findings left open**\n\nNone.\n",
+                    "\n## End state\n\nPhases built by this loop: 1.\n\n",
+                    "Next: run Finalize with `/plan2code-4-finalize specs/x/overview.md`.\n",
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_setup_without_the_checks_keys_reads_with_the_box_off() {
+        let home =
+            std::env::temp_dir().join(format!("plan2code-checks-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join("loop-setup.json");
+        let project = Path::new("C:/one");
+        let read = |entry: Value| {
+            let mut store = json!({ "schema": 1, "projects": {} });
+            store["projects"][fold_key(project)] = entry;
+            std::fs::write(&file, store.to_string()).unwrap();
+            read_setup_from(&file, project).unwrap()
+        };
+        let old = read(json!({ "review": true }));
+        assert!(!old.push_checks);
+        assert_eq!(old.checks_minutes, 60);
+        let new = read(json!({ "pushChecks": true, "checksMinutes": 90 }));
+        assert!(new.push_checks);
+        assert_eq!(new.checks_minutes, 90);
+        let written = serde_json::to_value(&new).unwrap();
+        assert_eq!(written["pushChecks"], true);
+        assert_eq!(written["checksMinutes"], 90);
+        assert_eq!(read(json!({ "checksMinutes": 1 })).checks_minutes, 5);
+        assert_eq!(read(json!({ "checksMinutes": 999 })).checks_minutes, 240);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    fn pushing() -> LoopSetup {
+        LoopSetup {
+            push_checks: true,
+            ..setup()
+        }
+    }
+
+    fn left_for_app(ids: &[&str]) -> Outcome {
+        let mut outcome = passed();
+        outcome.tasks.for_loop = ids.iter().map(|id| id.to_string()).collect();
+        outcome
+    }
+
+    #[test]
+    fn a_listed_loop_task_may_stay_open_with_the_box_on() {
+        let ids = ["3.4".to_string()];
+        assert_eq!(
+            judge_outcome_with(
+                &left_for_app(&["3.4"]),
+                &status(13, 0, 1, 0),
+                &pushing(),
+                &ids
+            ),
+            approved()
+        );
+    }
+
+    #[test]
+    fn any_other_open_task_is_refused_with_the_box_on() {
+        let ids = ["3.4".to_string()];
+        let why = |listed: &[&str], status: Value, ids: &[String]| {
+            refused(judge_outcome_with(
+                &left_for_app(listed),
+                &status,
+                &pushing(),
+                ids,
+            ))
+        };
+        let one_open = "the spec disagrees: 0 blocked, 1 still open";
+        // No Loop: line, not listed, or listed but not a Loop: task.
+        assert_eq!(why(&["3.4"], status(13, 0, 1, 0), &[]), one_open);
+        assert_eq!(why(&[], status(13, 0, 1, 0), &ids), one_open);
+        assert_eq!(why(&["3.5"], status(13, 0, 1, 0), &ids), one_open);
+        // A second open task cannot hide behind the listed one.
+        let two_open = "the spec disagrees: 0 blocked, 2 still open";
+        assert_eq!(why(&["3.4"], status(12, 0, 2, 0), &ids), two_open);
+        assert_eq!(why(&["3.4", "3.4"], status(12, 0, 2, 0), &ids), two_open);
+        assert_eq!(
+            why(&["3.4"], status(12, 1, 1, 0), &ids),
+            "the spec disagrees: 1 blocked, 1 still open"
+        );
+    }
+
+    #[test]
+    fn with_the_box_off_an_open_loop_task_is_refused_as_before() {
+        assert_eq!(
+            refused(judge_outcome_with(
+                &left_for_app(&["3.4"]),
+                &status(13, 0, 1, 0),
+                &setup(),
+                &["3.4".to_string()]
+            )),
+            "the spec disagrees: 0 blocked, 1 still open"
+        );
+    }
+
+    #[test]
+    fn the_stamp_names_the_loop_tasks_only_with_the_box_on_and_some_to_name() {
+        let ids = ["3.4".to_string()];
+        let stamp = expect_patch_with(&pushing(), &ids);
+        assert_eq!(
+            stamp,
+            json!({ "loopExpect": { "review": true, "fix": ["critical", "warning", "suggestion"], "guess": false, "pushChecks": true, "loopTasks": ["3.4"] } })
+        );
+        assert!(valid_expect(&stamp["loopExpect"]));
+        assert_eq!(expect_patch_with(&pushing(), &[]), expect_patch(&setup()));
+        assert_eq!(expect_patch_with(&setup(), &ids), expect_patch(&setup()));
+    }
+
+    #[test]
+    fn the_phase_file_is_read_only_with_the_box_on_and_a_bad_line_is_told() {
+        let base = std::env::temp_dir().join(format!("plan2code-loop-ids-{}", std::process::id()));
+        let spec = base.join("specs/x");
+        std::fs::create_dir_all(&spec).unwrap();
+        let entry = json!({ "file": "phase-1.md" });
+        let ids = |setup: &LoopSetup| open_loop_tasks(&base, "specs/x", &entry, setup);
+        // No file at all: with the box off it is never asked for.
+        assert_eq!(ids(&setup()), Ok(Vec::new()));
+        assert!(ids(&pushing()).is_err());
+        let file = spec.join("phase-1.md");
+        std::fs::write(
+            &file,
+            "- [ ] **Task 1.1:** Push\n  - Loop: push and check\n",
+        )
+        .unwrap();
+        assert_eq!(ids(&pushing()), Ok(vec!["1.1".to_string()]));
+        std::fs::write(&file, "- [ ] **Task 1.1:** Push\n  - Loop: push and chek\n").unwrap();
+        let why = ids(&pushing()).expect_err("a misspelled line");
+        assert!(why.starts_with("Task 1.1 has a Loop: line"), "{why}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn the_idle_permission_mode_is_the_last_loops_before_the_launchers() {
@@ -5581,6 +6985,50 @@ second line"
         path
     }
 
+    /// Where `cargo build -p fake-host` leaves the stand-in host tool, built on
+    /// first use.
+    pub(crate) fn fake_host_path() -> PathBuf {
+        static BUILD: std::sync::Once = std::sync::Once::new();
+        BUILD.call_once(|| {
+            let status = std::process::Command::new(env!("CARGO"))
+                .args(["build", "-p", "fake-host"])
+                .status()
+                .expect("run cargo");
+            assert!(status.success(), "could not build the fake host tool");
+        });
+        let exe = std::env::current_exe().unwrap();
+        let path = exe
+            .parent()
+            .and_then(|deps| deps.parent())
+            .unwrap()
+            .join(format!("fake-host{}", std::env::consts::EXE_SUFFIX));
+        assert!(path.exists(), "{} is missing", path.display());
+        path
+    }
+
+    /// The GitHub entry with the stand-in as its tool, answering from `script`
+    /// (the format is in `fake-host/src/main.rs`).
+    pub(crate) fn fake_host_entry(script: &Path) -> crate::hosts::HostEntry {
+        let mut entry = crate::hosts::host_for_remote("https://github.com/acme/lunch")
+            .expect("the GitHub entry");
+        entry.program = fake_host_path().to_string_lossy().into_owned();
+        entry.env = vec![(
+            "FAKE_HOST_SCRIPT".to_string(),
+            script.to_string_lossy().into_owned(),
+        )];
+        entry
+    }
+
+    /// A bare repository beside `repo`, added to it as `origin`: a real push
+    /// target with no network.
+    pub(crate) fn bare_remote(repo: &Path) -> PathBuf {
+        let bare = repo.parent().unwrap().join("remote.git");
+        std::fs::create_dir_all(&bare).unwrap();
+        git_in(&bare, &["init", "-q", "--bare"]);
+        git_in(repo, &["remote", "add", "origin", &bare.to_string_lossy()]);
+        bare
+    }
+
     /// The fake agent as a custom agent. The loop's tests start it this way, not
     /// through `PLAN2CODE_APP_AGENT_BIN`: that variable is process-wide, and
     /// other tests in this process read it.
@@ -5765,6 +7213,40 @@ second line"
             "Add the driver"
         );
         assert_eq!(spec_status(&repo)["phases"][0]["marker"], "x");
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn with_the_box_on_the_stamp_names_the_loop_task_and_the_phase_passes_with_it_open() {
+        if !harness_ready("loop task") {
+            return;
+        }
+        let repo = throwaway_repo("loop-task");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        lock(&ctx.slot).as_mut().unwrap().setup.push_checks = true;
+        let file = repo.join("specs/lunch/phase-2.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.replace("Second\n", "Second\n  - Loop: push and check\n");
+        std::fs::write(&file, &text).unwrap();
+        // A line that does not read yet: nothing is stamped.
+        std::fs::write(&file, text.replace("push and check", "push and chek")).unwrap();
+        write_session(&home, json!({ "loop": { "driving": true } }));
+        assert!(tick(&ctx));
+        assert!(!posts.exists(), "no stamp without the Loop tasks");
+        std::fs::write(&file, &text).unwrap();
+        assert!(tick(&ctx));
+        let posted = std::fs::read_to_string(&posts).expect("the stamp");
+        let stamp: Value = serde_json::from_str(posted.lines().next().unwrap()).unwrap();
+        assert_eq!(stamp["loopExpect"]["pushChecks"], true);
+        assert_eq!(stamp["loopExpect"]["loopTasks"], json!(["2.2"]));
+
+        std::fs::write(&file, text.replace("- [ ] **Task 2.1", "- [x] **Task 2.1")).unwrap();
+        let mut report = good_report(2);
+        report["tasks"]["forLoop"] = json!(["2.2"]);
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(tick(&ctx), "the phase passes, and the app does the task");
+        assert_eq!(lock(&ctx.slot).as_ref().unwrap().step, Step::Checks);
         end_the_test(&ctx);
     }
 
@@ -7859,13 +9341,34 @@ second line"
     }
 
     #[test]
+    fn two_saves_of_one_file_never_share_a_temp_file() {
+        let file = Path::new("home/loop-reports.json");
+        let (one, two) = (temp_beside(file), temp_beside(file));
+        assert_ne!(one, two);
+        for temp in [one, two] {
+            assert_eq!(temp.parent(), file.parent());
+            assert!(temp
+                .to_string_lossy()
+                .contains(&std::process::id().to_string()));
+            // The loop never commits a file with this ending.
+            assert!(temp.to_string_lossy().ends_with(".loop-tmp"));
+        }
+    }
+
+    #[test]
+    fn a_prompt_behind_a_control_code_is_seen_and_a_half_printed_one_is_not() {
+        let seen = Arc::new(Mutex::new(
+            "FAKE-AGENT ready\r\n\u{1b}[?25lARGS one\r\nARGS tw".to_string(),
+        ));
+        assert_eq!(launched_prompts(&seen), ["one"]);
+    }
+
+    #[test]
     fn asking_twice_keeps_the_ask_agent_and_is_never_refused() {
         let (agent, seen) = fake_agent_manager(Path::new("."));
         let launch = fake_agent_launch();
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         // The refusal the stopped screen once showed came from this second press.
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
         assert_eq!(
@@ -7885,17 +9388,13 @@ second line"
         let launch = fake_agent_launch();
 
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         assert_eq!(*lock(&forgets), 0, "Ask must join the session on screen");
 
         // The Ask agent is still running when the next button is pressed, as in
         // the app: Fix together with an agent replaces it and forgets the session.
         start_with(&agent, &launch, fix_prompt("specs/x")).unwrap();
-        wait_until("the fix agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 2
-        });
+        wait_for_generations(&seen, 2);
         assert_eq!(
             *lock(&forgets),
             1,
@@ -7919,9 +9418,7 @@ second line"
         let launch = fake_agent_launch();
 
         start_asking(&agent, &launch, ask_prompt("specs/x")).unwrap();
-        wait_until("the Ask agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 1
-        });
+        wait_for_generations(&seen, 1);
         assert_eq!(*lock(&forgets), 0, "Ask must join the session on screen");
 
         let row = strength_rows()["balanced"].clone();
@@ -7933,9 +9430,7 @@ second line"
             Strength::Balanced,
         )
         .unwrap();
-        wait_until("the resumed agent ready", || {
-            lock(&seen).matches("FAKE-AGENT ready").count() >= 2
-        });
+        wait_for_generations(&seen, 2);
         assert_eq!(*lock(&forgets), 1, "Resume must forget the session");
         assert_eq!(
             launched_prompts(&seen),
@@ -7945,11 +9440,49 @@ second line"
         agent.stop();
     }
 
+    /// Everything the agents printed, escape sequences and carriage
+    /// returns taken out.
+    fn plain_output(seen: &Arc<Mutex<String>>) -> String {
+        let text = lock(seen).clone();
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\u{1b}' => match chars.next() {
+                    Some('[') => {
+                        for c in chars.by_ref() {
+                            if ('@'..='~').contains(&c) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(']') => {
+                        while let Some(c) = chars.next() {
+                            if c == '\u{7}' {
+                                break;
+                            }
+                            if c == '\u{1b}' && chars.peek() == Some(&'\\') {
+                                chars.next();
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                '\r' => {}
+                c => out.push(c),
+            }
+        }
+        out
+    }
+
     /// The `ARGS` lines the fake agent has printed, one per generation, in the
-    /// order they started: the prompts each launch ran with.
+    /// order they started: the prompts each launch ran with. A line still being
+    /// printed does not count yet.
     fn launched_prompts(seen: &Arc<Mutex<String>>) -> Vec<String> {
-        lock(seen)
-            .lines()
+        plain_output(seen)
+            .split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
             .filter_map(|line| {
                 line.trim()
                     .strip_prefix("ARGS")
@@ -8235,7 +9768,13 @@ second line"
         if !harness_ready("extra rounds cap") {
             return;
         }
-        let (ctx, repo, home) = built_phase("extra-rounds-cap");
+        let (mut ctx, repo, home) = built_phase("extra-rounds-cap");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&events);
+        ctx.hooks = Arc::new(Hooks {
+            emit: Box::new(move |event: LoopStateEvent| lock(&kept).push(event)),
+            attention: Box::new(|| {}),
+        });
         lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
         // The phase agent leaves two Warnings; the one round leaves one, so only
         // the last round's count can make the stop line say "1 Warning".
@@ -8271,6 +9810,93 @@ second line"
             "1",
             "nothing was committed"
         );
+        // The window was last on the round's page (r1fixer); the stop card is
+        // on the phase's (s1), so the end must name s1 for the window to show
+        // it. Naming none left the window on the round's page for good.
+        let ended = lock(&events)
+            .iter()
+            .rev()
+            .find_map(|e| e.ended.clone())
+            .expect("the end event");
+        assert_eq!(ended.sid.as_deref(), Some("s1"));
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_last_round_that_fixes_all_it_found_passes_the_phase() {
+        if !harness_ready("extra rounds all fixed") {
+            return;
+        }
+        let (ctx, repo, home) = built_phase("extra-rounds-all-fixed");
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 1;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        // A round counts what it found before fixing; both are listed as fixed.
+        let mut fixer = round_json(1, "fixer", 0, 2);
+        // Both are the round's own: the briefed "Close the handle" would not
+        // count toward what it found.
+        fixer["review"]["fixed"] = json!([
+            { "title": "Name the timer", "file": "work.txt" },
+            { "title": "Free the buffer", "file": "work.txt" },
+        ]);
+        // The reviewer names exactly what the fixer then fixes.
+        let mut reviewer = round_json(1, "reviewer", 0, 2);
+        reviewer["review"]["unfixed"] = json!([
+            { "title": "Name the timer", "file": "work.txt" },
+            { "title": "Free the buffer", "file": "work.txt" },
+        ]);
+        let player = play_rounds(&ctx, vec![(1, "reviewer", reviewer), (1, "fixer", fixer)]);
+        assert!(tick(&ctx), "nothing is left, so the phase passes");
+        player.join().unwrap();
+        let entry = last_entry_saved(&home, &repo);
+        assert_eq!(entry.result, EntryResult::Passed, "{}", entry.line);
+        let md = loop_report::body_markdown(&lock(&ctx.slot).as_ref().unwrap().report);
+        assert!(
+            md.contains(
+                "(left after: 0 Critical, 0 Warning; the last round's 2 fixes were not re-checked)"
+            ),
+            "{md}"
+        );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_finding_an_earlier_round_left_unfixed_still_stops_the_phase() {
+        if !harness_ready("extra rounds carried") {
+            return;
+        }
+        let (ctx, repo, home) = built_phase("extra-rounds-carried");
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 2;
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        // Round 1 cannot fix its Warning; round 2 looks only at round 1's diff,
+        // finds another and fixes it, so it never sees the first again.
+        let mut fixer1 = round_json(1, "fixer", 0, 1);
+        fixer1["review"]["unfixed"] = json!([{ "title": "Close the handle", "file": "work.txt" }]);
+        let mut reviewer2 = round_json(2, "reviewer", 0, 1);
+        reviewer2["review"]["unfixed"] = json!([{ "title": "Name the timer", "file": "work.txt" }]);
+        let mut fixer2 = round_json(2, "fixer", 0, 1);
+        fixer2["review"]["fixed"] = json!([{ "title": "Name the timer", "file": "work.txt" }]);
+        let player = play_rounds(
+            &ctx,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", fixer1),
+                (2, "reviewer", reviewer2),
+                (2, "fixer", fixer2),
+            ],
+        );
+        assert!(!tick(&ctx), "the Warning round 1 left is still open");
+        player.join().unwrap();
+        let entry = last_entry_saved(&home, &repo);
+        assert_eq!(entry.result, EntryResult::Stopped);
+        assert!(
+            entry.line.contains("1 Warning left after the re-check"),
+            "{}",
+            entry.line
+        );
+        // The stop clears the record, so the report is read back from disk.
+        let saved = loop_report::load(&home, &repo, "specs/lunch").expect("a saved report");
+        let md = loop_report::body_markdown(&saved);
+        assert!(md.contains("(left after: 0 Critical, 1 Warning;"), "{md}");
         end_the_test(&ctx);
     }
 
@@ -8302,5 +9928,3274 @@ second line"
         assert!(last_entry_saved(&home, &repo).rounds.is_empty());
         assert!(!home.join("loop-phase-rounds").exists());
         end_the_test(&ctx);
+    }
+
+    // ------------------------------------------------ pinned behavior
+    //
+    // What the loop does today, written out in full: a change to any of it must
+    // show up here as a deliberate edit.
+
+    mod pinned_prompts {
+        use super::*;
+        use FixLevel::{Critical, Suggestion, Warning};
+        use FixMode::{Levels, Smart};
+        use OnQuestion::{Guess, Pause, Stop};
+
+        /// Review, fix mode, fix levels, on question, the whole prompt.
+        type Row = (bool, FixMode, &'static [FixLevel], OnQuestion, &'static str);
+
+        const ROWS: &[Row] = &[
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart --guess",
+            ),
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart",
+            ),
+            (
+                true,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix smart",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning",
+            ),
+            (
+                true,
+                Levels,
+                &[Warning],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix warning",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion --guess",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+            ),
+            (
+                true,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Smart,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Warning],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Guess,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2 --guess",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Stop,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+            (
+                false,
+                Levels,
+                &[Critical, Warning, Suggestion],
+                Pause,
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2",
+            ),
+        ];
+
+        #[test]
+        fn every_mix_of_review_fix_and_question_has_this_exact_prompt() {
+            assert_eq!(ROWS.len(), 30);
+            for &(review, fix_mode, fix, on_question, expected) in ROWS {
+                let setup = LoopSetup {
+                    review,
+                    fix_mode,
+                    fix: fix.to_vec(),
+                    on_question,
+                    ..LoopSetup::default()
+                };
+                assert_eq!(
+                    phase_prompt("specs/lunch", 2, &setup),
+                    expected,
+                    "review {review}, {fix_mode:?} {fix:?}, {on_question:?}"
+                );
+            }
+        }
+    }
+
+    // The judge, one row per case.
+
+    fn judge_setup(review: bool, fix_mode: FixMode, fix: &[FixLevel]) -> LoopSetup {
+        LoopSetup {
+            review,
+            fix_mode,
+            fix: fix.to_vec(),
+            on_question: OnQuestion::Pause,
+            ..LoopSetup::default()
+        }
+    }
+
+    /// A passed report whose review ran, triage included.
+    fn triaged() -> Outcome {
+        let mut outcome = passed();
+        outcome.review.as_mut().unwrap().triage = Some(Triage {
+            ran: true,
+            skipped: Vec::new(),
+        });
+        outcome
+    }
+
+    fn with_left(level: FixLevel) -> Outcome {
+        let mut outcome = triaged();
+        let left = &mut outcome.review.as_mut().unwrap().left;
+        match level {
+            FixLevel::Critical => left.critical = 1,
+            FixLevel::Warning => left.warning = 1,
+            FixLevel::Suggestion => left.suggestion = 1,
+        }
+        outcome
+    }
+
+    fn with_tests(summary: &str, expected: &[&str]) -> Outcome {
+        let mut outcome = triaged();
+        outcome.tests = Some(TestsPart {
+            ran: true,
+            passed: false,
+            summary: summary.into(),
+            failing: vec!["a".into(), "b".into()],
+            expected_failures: expected.iter().map(|s| s.to_string()).collect(),
+        });
+        outcome
+    }
+
+    fn failed_for(reason: &str, summary: &str) -> Outcome {
+        let mut outcome = triaged();
+        outcome.result = "failed".into();
+        outcome.reason = Some(reason.into());
+        outcome.summary = summary.into();
+        outcome
+    }
+
+    #[test]
+    fn pinned_decisions() {
+        use FixLevel::{Critical, Suggestion, Warning};
+        use FixMode::{Levels, Smart};
+
+        let ok = || Verdict::Approve { warnings: vec![] };
+        let warns = |text: &str| Verdict::Approve {
+            warnings: vec![text.to_string()],
+        };
+        let no = |text: &str| Verdict::Refuse(text.to_string());
+        let clean = || status(4, 0, 0, 0);
+        let all: &[FixLevel] = &[Critical, Warning, Suggestion];
+        let smart = || judge_setup(true, Smart, all);
+        let asking = |on_question| LoopSetup {
+            on_question,
+            ..smart()
+        };
+
+        let mut rows: Vec<(&str, Outcome, Value, LoopSetup, Verdict)> =
+            vec![("passed and clean", triaged(), clean(), smart(), ok())];
+
+        // Leftovers: smart pick, then each level list.
+        let crit = || no("1 Critical left after the re-check");
+        let warn = || no("1 Warning left after the re-check");
+        let sugg = || warns("1 Suggestion left unfixed");
+        let lists: [(&str, FixMode, &[FixLevel], [Verdict; 3]); 5] = [
+            ("smart", Smart, all, [crit(), warn(), sugg()]),
+            (
+                "levels critical",
+                Levels,
+                &[Critical],
+                [crit(), ok(), sugg()],
+            ),
+            ("levels warning", Levels, &[Warning], [ok(), warn(), sugg()]),
+            (
+                "levels suggestion",
+                Levels,
+                &[Suggestion],
+                [ok(), ok(), sugg()],
+            ),
+            ("levels all", Levels, all, [crit(), warn(), sugg()]),
+        ];
+        for (name, fix_mode, fix, expected) in lists {
+            for (level, verdict) in [Critical, Warning, Suggestion].into_iter().zip(expected) {
+                rows.push((
+                    name,
+                    with_left(level),
+                    clean(),
+                    judge_setup(true, fix_mode, fix),
+                    verdict,
+                ));
+            }
+        }
+
+        let mut both = with_left(Critical);
+        both.review.as_mut().unwrap().left.warning = 2;
+        rows.push((
+            "two levels left",
+            both.clone(),
+            clean(),
+            smart(),
+            no("1 Critical / 2 Warning left after the re-check"),
+        ));
+
+        // Tests.
+        rows.push((
+            "failed tests",
+            with_tests("2 of 9 failed", &[]),
+            clean(),
+            smart(),
+            no("its tests ran and failed: 2 of 9 failed"),
+        ));
+        rows.push((
+            "failed tests, not all expected, no summary",
+            with_tests("", &["a"]),
+            clean(),
+            smart(),
+            no("its tests ran and failed"),
+        ));
+        rows.push((
+            "failed tests, all expected",
+            with_tests("2 of 9 failed", &["a", "b"]),
+            clean(),
+            smart(),
+            warns("2 test(s) failed as the phase's Notes expect: a, b"),
+        ));
+
+        // The report's own failure, by reason.
+        for (reason, words) in [
+            ("tests", "its tests failed"),
+            ("findings", "the review left findings it had to fix"),
+            ("blocked", "a task is blocked"),
+            ("conflict", "the spec conflicts with the code"),
+            ("other", "it reported a failure"),
+        ] {
+            rows.push((reason, failed_for(reason, ""), clean(), smart(), no(words)));
+        }
+        rows.push((
+            "failed with a summary",
+            failed_for("tests", "All 4 tasks done"),
+            clean(),
+            smart(),
+            no("its tests failed. The agent said: All 4 tasks done"),
+        ));
+        rows.push((
+            "failed for another reason with a summary",
+            failed_for("other", "Ran out"),
+            clean(),
+            smart(),
+            no("it reported a failure: Ran out"),
+        ));
+        let mut counted_findings = failed_for("findings", "");
+        counted_findings.review.clone_from(&both.review);
+        rows.push((
+            "failed for findings, counted",
+            counted_findings,
+            clean(),
+            smart(),
+            no("the review left findings it had to fix (1 Critical / 2 Warning)"),
+        ));
+
+        // The spec's own marks.
+        rows.push((
+            "blocked task",
+            triaged(),
+            status(2, 1, 1, 0),
+            smart(),
+            no("the spec disagrees: 1 blocked, 1 still open"),
+        ));
+        rows.push((
+            "open tasks",
+            triaged(),
+            status(2, 0, 2, 0),
+            smart(),
+            no("the spec disagrees: 0 blocked, 2 still open"),
+        ));
+        for (on_question, verdict) in [
+            (OnQuestion::Guess, ok()),
+            (OnQuestion::Stop, no("assumed tasks without best guess")),
+            (OnQuestion::Pause, no("assumed tasks without best guess")),
+        ] {
+            rows.push((
+                "assumed task",
+                triaged(),
+                status(3, 0, 0, 1),
+                asking(on_question),
+                verdict,
+            ));
+        }
+
+        // The review itself.
+        let mut none = triaged();
+        none.review = None;
+        rows.push((
+            "missing review",
+            none.clone(),
+            clean(),
+            smart(),
+            no("review did not run"),
+        ));
+        rows.push((
+            "missing review, review off",
+            none,
+            clean(),
+            judge_setup(false, Smart, all),
+            ok(),
+        ));
+        let mut skipped = triaged();
+        skipped.review.as_mut().unwrap().triage = Some(Triage {
+            ran: true,
+            skipped: vec![finding(Critical)],
+        });
+        rows.push((
+            "skipped Critical",
+            skipped.clone(),
+            clean(),
+            smart(),
+            no("1 Critical skipped by the triage"),
+        ));
+        rows.push((
+            "skipped Critical, by level",
+            skipped,
+            clean(),
+            judge_setup(true, Levels, all),
+            ok(),
+        ));
+
+        for (at, (name, outcome, phase_status, setup, expected)) in rows.into_iter().enumerate() {
+            assert_eq!(
+                judge_outcome(&outcome, &phase_status, &setup),
+                expected,
+                "row {at}: {name}"
+            );
+        }
+    }
+
+    // What a loop commits, and what it tells the page when it ends.
+
+    /// Point the loop's console at a stand-in that keeps every posted patch.
+    fn record_posts(ctx: &mut Ctx) -> PathBuf {
+        let dir = ctx.home.parent().unwrap().join("fake-console");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("console.mjs"),
+            r#"import { appendFileSync } from "node:fs";
+let text = "";
+process.stdin.on("data", (d) => (text += d));
+process.stdin.on("end", () =>
+  appendFileSync(new URL("posts.ndjson", import.meta.url), text + "\n"),
+);
+"#,
+        )
+        .unwrap();
+        ctx.console_dir.clone_from(&dir);
+        dir.join("posts.ndjson")
+    }
+
+    /// The posted patches that end a loop.
+    fn end_patches(posts: &Path) -> Vec<Value> {
+        std::fs::read_to_string(posts)
+            .expect("a post")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|patch| patch["loopEnd"].is_object())
+            .collect()
+    }
+
+    /// The last commit's files and whole message.
+    fn last_commit(repo: &Path) -> (String, String) {
+        (
+            git_in(repo, &["show", "--name-only", "--format=", "HEAD"]),
+            git_in(repo, &["log", "-1", "--format=%B"]),
+        )
+    }
+
+    #[test]
+    fn pinned_commits_and_the_end_of_a_finished_loop() {
+        if !harness_ready("pinned finished loop") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-finished");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work2.txt"), "two\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(tick(&ctx), "the loop goes on to Phase 3");
+        assert_eq!(
+            last_commit(&repo),
+            (
+                "specs/lunch/overview.md\nspecs/lunch/phase-2.md\nwork2.txt".to_string(),
+                "Add the driver\n\nAI Assisted".to_string()
+            )
+        );
+        let first = git_in(&repo, &["rev-parse", "--short", "HEAD"]);
+
+        // The next phase's session opens as the same stand-in session.
+        lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+        finish_phase_tasks(&repo, 3);
+        std::fs::write(repo.join("work3.txt"), "three\n").unwrap();
+        let mut report = good_report(3);
+        report["subject"] = json!("Add the votes");
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx), "the last phase ends the loop");
+        assert_eq!(
+            last_commit(&repo),
+            (
+                "specs/lunch/overview.md\nspecs/lunch/phase-3.md\nwork3.txt".to_string(),
+                "Add the votes\n\nAI Assisted".to_string()
+            )
+        );
+        let second = git_in(&repo, &["rev-parse", "--short", "HEAD"]);
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "3");
+
+        // The summary's name carries the day, so it is read from the folder.
+        let summary = std::fs::read_dir(repo.join("specs/lunch"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| name.starts_with("LOOP-SUMMARY-"))
+            .expect("a summary file");
+        assert_eq!(
+            end_patches(&posts),
+            vec![json!({
+                "docs": [{
+                    "id": "loop-summary",
+                    "title": "Loop summary",
+                    "blocks": [{ "id": "body", "file": format!("specs/lunch/{summary}") }],
+                }],
+                "loopEnd": {
+                    "kind": "finished",
+                    "line": "All 2 phases built",
+                    "phases": [
+                        { "n": 2, "name": "P2", "commit": first, "unfixed": 0, "retries": 0,
+                          "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                        { "n": 3, "name": "P3", "commit": second, "unfixed": 0, "retries": 0,
+                          "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                    ],
+                    "uncommitted": [],
+                    "can": ["finalize", "dashboard"],
+                    "evidence": "loop-summary",
+                },
+            })]
+        );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn pinned_end_of_a_loop_stopped_by_a_leftover_warning_which_commits_nothing() {
+        if !harness_ready("pinned stopped loop") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-stopped");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        // No extra review rounds, so the Warning reaches the judge as reported.
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 0;
+        let head = git_in(&repo, &["rev-parse", "HEAD"]);
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+        let mut report = good_report(2);
+        report["review"]["left"] = json!({ "critical": 0, "warning": 1, "suggestion": 0 });
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx), "the Warning stops the loop");
+        assert_eq!(git_in(&repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git_in(&repo, &["diff", "--cached", "--name-only"]), "");
+        let ends = end_patches(&posts);
+        assert_eq!(ends.len(), 1);
+        assert_eq!(
+            ends[0]["loopEnd"],
+            json!({
+                "kind": "stopped",
+                "line": "Phase 2 stopped: 1 Warning left after the re-check",
+                "evidence": "evidence",
+                "phases": [
+                    { "n": 2, "name": "P2", "commit": null, "unfixed": 0, "retries": 0,
+                      "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                    { "n": 3, "name": "P3", "commit": null, "unfixed": 0, "retries": 0,
+                      "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
+                ],
+                "uncommitted": ["specs/lunch/phase-2.md", "work.txt"],
+                "can": ["ask", "resume", "fix", "dashboard"],
+                "reason": "Phase 2 stopped on a problem the loop cannot fix by itself.",
+                "advice": "Press Fix together with an agent: it can read the report below, sort out the problem, and then you can press Continue building.",
+                "recommend": "fix",
+                "phase": 2,
+            })
+        );
+        end_the_test(&ctx);
+    }
+
+    /// The order of a passed phase: prepare, quick check, stage, mark, commit.
+    #[test]
+    fn pinned_order_of_prepare_check_stage_mark_and_commit() {
+        if !harness_ready("pinned order") {
+            return;
+        }
+        // The check writes down what is staged and changed as it runs, beside
+        // the repository, then passes or fails.
+        let probe = "git diff --cached --name-only > ../staged.txt && git diff --name-only > ../changed.txt";
+        let build = |name: &str, check: String| {
+            let repo = throwaway_repo(name);
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            lock(&ctx.slot).as_mut().unwrap().setup.quick_check = check;
+            finish_phase_tasks(&repo, 2);
+            (repo, ctx, home)
+        };
+        let read = |repo: &Path, name: &str| {
+            std::fs::read_to_string(repo.parent().unwrap().join(name))
+                .map(|text| text.replace("\r\n", "\n"))
+        };
+        let overview =
+            |repo: &Path| std::fs::read_to_string(repo.join("specs/lunch/overview.md")).unwrap();
+        let untouched = "# Lunch - Overview\n\n## Phase Checklist\n\n- [/] [Phase 2: P2](./phase-2.md)\n- [ ] [Phase 3: P3](./phase-3.md)\n";
+
+        // A refused subject (prepare) ends the phase before the check runs.
+        let (repo, ctx, home) = build("pinned-order-prepare", probe.to_string());
+        let mut report = good_report(2);
+        report["subject"] = json!("Add \"quotes\"");
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx));
+        assert!(read(&repo, "staged.txt").is_err(), "the check never ran");
+        let line = last_entry_saved(&home, &repo).line;
+        assert!(
+            line.starts_with("Phase 2 stopped: the commit message was refused: "),
+            "{line}"
+        );
+        end_the_test(&ctx);
+
+        // A failing check: it saw nothing staged or marked, and leaves no mark.
+        let (repo, ctx, home) = build("pinned-order-check", format!("{probe} && exit 1"));
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(!tick(&ctx));
+        assert_eq!(
+            last_entry_saved(&home, &repo).line,
+            "Phase 2 stopped: the quick check failed"
+        );
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(
+            read(&repo, "changed.txt").unwrap(),
+            "specs/lunch/phase-2.md\n"
+        );
+        assert_eq!(overview(&repo), untouched);
+        let phase_file = std::fs::read_to_string(repo.join("specs/lunch/phase-2.md")).unwrap();
+        assert!(!phase_file.contains("Approved by the Implementation Loop"));
+        assert_eq!(git_in(&repo, &["diff", "--cached", "--name-only"]), "");
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "1");
+        end_the_test(&ctx);
+
+        // A file the staging refuses: the check has run, and nothing is marked.
+        let (repo, ctx, home) = build("pinned-order-stage", probe.to_string());
+        std::fs::write(repo.join(".env"), "KEY=1\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(!tick(&ctx));
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(overview(&repo), untouched);
+        assert_eq!(git_in(&repo, &["rev-list", "--count", "HEAD"]), "1");
+        end_the_test(&ctx);
+
+        // The commit comes last: its hook already sees the mark, staged.
+        let (repo, ctx, home) = build("pinned-order-commit", probe.to_string());
+        add_failing_hook(&repo, "unused");
+        // The same file, rewritten to look and let the commit through.
+        std::fs::write(
+            repo.join(".git/hooks/pre-commit"),
+            "#!/bin/sh\ngit show :specs/lunch/overview.md > ../at-commit.txt\n",
+        )
+        .unwrap();
+        write_session(&home, json!({ "loopOutcome": good_report(2) }));
+        assert!(tick(&ctx));
+        assert_eq!(read(&repo, "staged.txt").unwrap(), "");
+        assert_eq!(
+            read(&repo, "at-commit.txt").unwrap(),
+            "# Lunch - Overview\n\n## Phase Checklist\n\n- [x] [Phase 2: P2](./phase-2.md)\n- [ ] [Phase 3: P3](./phase-3.md)\n"
+        );
+        end_the_test(&ctx);
+    }
+
+    // Every prompt a phase with extra review rounds starts an agent on.
+
+    /// `play_rounds` one session at a time, waiting before each answer for its
+    /// agent to have printed its prompt, so the next start cannot end it before
+    /// the prompt is read back.
+    fn play_rounds_heard(
+        ctx: &Ctx,
+        seen: &Arc<Mutex<String>>,
+        script: Vec<(u32, &'static str, Value)>,
+    ) -> thread::JoinHandle<()> {
+        let (ctx, seen) = (ctx.clone(), Arc::clone(seen));
+        thread::spawn(move || {
+            for (at, step) in script.into_iter().enumerate() {
+                // The phase's own prompt, then one per session so far.
+                wait_for_generations(&seen, at + 2);
+                play_rounds(&ctx, vec![step]).join().unwrap();
+            }
+        })
+    }
+
+    #[test]
+    fn pinned_prompts_of_a_phase_with_two_extra_review_rounds() {
+        if !harness_ready("pinned round prompts") {
+            return;
+        }
+        let repo = throwaway_repo("pinned-round-prompts");
+        let (ctx, home, seen) = running_loop_seen(&repo, quick_limits());
+        // Wide, so the terminal never wraps a long prompt.
+        ctx.agent.resize(2000, 40).unwrap();
+        start_phase(&ctx, 0).unwrap();
+        wait_for_generations(&seen, 1);
+        lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+        finish_phase_tasks(&repo, 2);
+        std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+        write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+        let player = play_rounds_heard(
+            &ctx,
+            &seen,
+            vec![
+                (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                (1, "fixer", round_json(1, "fixer", 0, 1)),
+                (2, "reviewer", round_json(2, "reviewer", 0, 0)),
+            ],
+        );
+        assert!(tick(&ctx), "the clean round 2 lets the phase pass");
+        player.join().unwrap();
+        // The four of this phase, then the next phase's start.
+        wait_for_generations(&seen, 5);
+
+        // The rounds' folder is under the test's own console home. Quotes (a
+        // temp folder with a space) are pinned by round_prompt's own test.
+        let rounds = ctx
+            .home
+            .join("loop-phase-rounds")
+            .join(format!("{}-phase-2", ctx.run_id))
+            .display()
+            .to_string();
+        let prompts: Vec<String> = launched_prompts(&seen)
+            .iter()
+            .map(|p| {
+                p.replace('"', "")
+                    .replace(&rounds, "<rounds>")
+                    .replace('\\', "/")
+            })
+            .collect();
+        assert_eq!(
+            prompts,
+            [
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+                "/plan2code-review --web --loop --round 1 --role reviewer --scope-file <rounds>/round-1-reviewer-t0/scope.md",
+                "/plan2code-review --web --loop --round 1 --role fixer --scope-file <rounds>/round-1-fixer-t0/scope.md",
+                "/plan2code-review --web --loop --round 2 --role reviewer --scope-file <rounds>/round-2-reviewer-t0/scope.md",
+                "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 3 --fix critical,warning,suggestion",
+            ]
+        );
+        end_the_test(&ctx);
+    }
+
+    /// The setup's whole JSON shape: no key is added, renamed or dropped
+    /// without this test changing.
+    #[test]
+    fn pinned_setup_json() {
+        assert_eq!(
+            serde_json::to_value(LoopSetup::default()).unwrap(),
+            json!({
+                "review": true,
+                "reviewRounds": 2,
+                "fixMode": "smart",
+                "fix": ["critical", "warning", "suggestion"],
+                "commit": true,
+                "onQuestion": "guess",
+                "afterLast": "offer-finalize",
+                "quickCheck": "",
+                "retryOnce": true,
+                "silenceMinutes": 20,
+                "notifyKind": "query",
+                "notifyUrl": "",
+                "notifyParam": "message",
+                "notifyPhases": false,
+                "phaseStrength": false,
+                "strengths": {},
+            })
+        );
+        // Reading an empty entry gives the same defaults, except that a
+        // missing fix mode reads as by level.
+        let empty: LoopSetup = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            empty,
+            LoopSetup {
+                fix_mode: FixMode::Levels,
+                ..LoopSetup::default()
+            }
+        );
+        // Every value set away from its default reads and writes unchanged.
+        let full = json!({
+            "review": false,
+            "reviewRounds": 5,
+            "fixMode": "levels",
+            "fix": ["warning"],
+            "commit": false,
+            "onQuestion": "pause",
+            "afterLast": "run-finalize",
+            "quickCheck": "npm test",
+            "retryOnce": false,
+            "silenceMinutes": 45,
+            "notifyKind": "google-chat",
+            "notifyUrl": "https://example.com/hook",
+            "notifyParam": "text",
+            "notifyPhases": true,
+            "phaseStrength": true,
+            "strengths": { "specs/lunch": [{ "n": 2, "name": "P2", "strength": "thrifty" }] },
+        });
+        let read: LoopSetup = serde_json::from_value(full.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), full);
+    }
+
+    // ------------------------------------------------ the host's options
+    //
+    // What a host program in the library (XSI) may set on one running loop:
+    // nothing by default, so the pinned tests above hold unchanged.
+
+    mod host_options {
+        use super::*;
+
+        /// The marker the tests put in the host's line.
+        const LINE: &str = "XSI-LINE-3f9: keep the change small";
+
+        /// What the judge says when a failed report's own review left findings.
+        fn findings_words(left: &str) -> String {
+            format!("the review left findings it had to fix ({left}). The agent said: Built it")
+        }
+
+        /// A loop on a fresh throwaway repo with Smart pick, best guess and no
+        /// extra review rounds, the way XSI runs one, and one phase left.
+        fn host_loop(name: &str, warnings_go_on: bool) -> (Ctx, PathBuf, PathBuf) {
+            let repo = throwaway_repo(name);
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            {
+                let mut guard = lock(&ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                rec.setup = LoopSetup {
+                    review_rounds: 0,
+                    ..LoopSetup::default()
+                };
+                rec.host.warnings_go_on = warnings_go_on;
+                rec.phases = vec![phase(2)];
+            }
+            (ctx, repo, home)
+        }
+
+        /// Keep every event the loop emits.
+        fn record_events(ctx: &mut Ctx) -> Arc<Mutex<Vec<LoopStateEvent>>> {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let kept = Arc::clone(&events);
+            ctx.hooks = Arc::new(Hooks {
+                emit: Box::new(move |event| lock(&kept).push(event)),
+                attention: Box::new(|| {}),
+            });
+            events
+        }
+
+        /// A whole Smart pick report, every field the console asks for.
+        fn full_report(phase: u32) -> Value {
+            json!({
+                "phase": phase,
+                "result": "passed",
+                "reason": null,
+                "summary": "Built it",
+                "subject": "Add the driver",
+                "tests": { "ran": true, "passed": true, "summary": "4 pass" },
+                "review": {
+                    "ran": true, "recheck": true,
+                    "left": { "critical": 0, "warning": 0, "suggestion": 0 },
+                    "triage": { "ran": true, "skipped": [] },
+                    "fixed": [], "unfixed": [],
+                },
+                "tasks": { "blocked": [], "assumed": [] },
+                "conflicts": [],
+                "decisions": [],
+            })
+        }
+
+        /// A failed report that left `warnings` Warnings (and `critical`
+        /// Criticals) unfixed, each named in its list.
+        fn left_report(phase: u32, critical: u32, warnings: u32) -> Value {
+            let mut report = full_report(phase);
+            report["result"] = json!("failed");
+            report["reason"] = json!("findings");
+            report["nextStep"] = json!("Read the leftover findings in work.txt");
+            report["review"]["left"] =
+                json!({ "critical": critical, "warning": warnings, "suggestion": 0 });
+            let mut unfixed = Vec::new();
+            for i in 0..critical {
+                unfixed.push(json!({ "level": "critical", "title": format!("Guard the input {i}"), "file": "work.txt" }));
+            }
+            for i in 0..warnings {
+                unfixed.push(json!({ "level": "warning", "title": format!("Close the handle {i}"), "file": "work.txt" }));
+            }
+            report["review"]["unfixed"] = json!(unfixed);
+            report
+        }
+
+        /// The problems the console's own rules (`loopOutcomeProblems` in
+        /// patches.mjs) find in `report` under this setup's `loopExpect`: a
+        /// report the console would refuse never reaches the driver.
+        fn console_problems(report: &Value, setup: &LoopSetup) -> Vec<String> {
+            let patches = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../src/web-console/patches.mjs")
+                .canonicalize()
+                .expect("patches.mjs");
+            let path = patches.to_string_lossy().replace('\\', "/");
+            let path = path.trim_start_matches("//?/").trim_start_matches('/');
+            let url = format!("file:///{path}");
+            let script = format!(
+                "import({url:?}).then((m) => {{ const [o, e] = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(m.loopOutcomeProblems(o, e))); }})"
+            );
+            let input = json!([report, expect_patch(setup)["loopExpect"]]).to_string();
+            let out = std::process::Command::new("node")
+                .args(["-e", &script, &input])
+                .output()
+                .expect("run node");
+            assert!(
+                out.status.success(),
+                "node failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice(&out.stdout).expect("a list of problems")
+        }
+
+        /// Post `report` as the phase's agent would: it must pass the console's
+        /// own checks first.
+        fn report_through_console(ctx: &Ctx, home: &Path, report: Value) {
+            let setup = lock(&ctx.slot).as_ref().unwrap().setup.clone();
+            assert_eq!(
+                console_problems(&report, &setup),
+                Vec::<String>::new(),
+                "the console would refuse {report}"
+            );
+            write_session(home, json!({ "loopOutcome": report }));
+        }
+
+        fn ended_detail(events: &Arc<Mutex<Vec<LoopStateEvent>>>) -> LoopEnded {
+            lock(events)
+                .iter()
+                .rev()
+                .find_map(|e| e.ended.clone())
+                .expect("a last event with its detail")
+        }
+
+        // -------------------------------------------- with nothing set
+
+        #[test]
+        fn a_new_record_holds_nothing_and_the_running_events_json_is_unchanged() {
+            let rec = record("specs/lunch", vec![phase(2), phase(3)]);
+            assert_eq!(rec.host, HostOptions::default());
+            assert_eq!(rec.host.prompt_line, None);
+            assert!(!rec.host.warnings_go_on);
+            assert!(rec.warnings_left.is_empty());
+            let mut json = serde_json::to_value(state_event(&rec)).unwrap();
+            assert!(json["startedAtMs"].is_u64());
+            json["startedAtMs"] = json!(0);
+            assert_eq!(
+                json,
+                json!({
+                    "running": true, "specName": "lunch", "phase": 2, "phases": 3,
+                    "phaseName": "P2", "previousPhase": null, "previousCommitted": false,
+                    "phaseRetried": false, "step": "Starting", "startedAtMs": 0,
+                    "retriesUsed": 0, "stopAfterPhase": false, "stopping": false,
+                    "canStopAfter": true, "strength": null, "model": null, "effort": null,
+                    "kind": "phases", "round": 0, "rounds": 0, "roundCounts": [],
+                    "stopAfterRound": false, "afterRounds": "",
+                })
+            );
+            // The plain last event says nothing more than before either.
+            let ended = serde_json::to_value(LoopStateEvent::ended()).unwrap();
+            assert!(ended.get("ended").is_none(), "{ended}");
+            assert_eq!(ended["running"], false);
+        }
+
+        #[test]
+        fn the_saved_setup_never_holds_the_hosts_options() {
+            let json = serde_json::to_value(LoopSetup::default()).unwrap();
+            for name in [
+                "host",
+                "promptLine",
+                "prompt_line",
+                "warningsGoOn",
+                "warnings_go_on",
+            ] {
+                assert!(json.get(name).is_none(), "{name} in {json}");
+            }
+            // A loop-setup.json that holds them anyway sets nothing.
+            let dir =
+                std::env::temp_dir().join(format!("plan2code-host-setup-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let project = dir.join("project");
+            let file = dir.join("loop-setup.json");
+            let mut entry = json.clone();
+            entry["promptLine"] = json!(LINE);
+            entry["warningsGoOn"] = json!(true);
+            entry["host"] = json!({ "promptLine": LINE, "warningsGoOn": true });
+            let mut projects = serde_json::Map::new();
+            projects.insert(fold_key(&project), entry);
+            std::fs::write(
+                &file,
+                json!({ "schema": 1, "projects": projects }).to_string(),
+            )
+            .unwrap();
+            let setup = read_setup_from(&file, &project).unwrap();
+            assert_eq!(serde_json::to_value(&setup).unwrap(), json);
+            let rec = RunningRecord::new(project, "specs/lunch".into(), setup, vec![phase(2)]);
+            assert_eq!(rec.host, HostOptions::default());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        // ------------------------------------------------ the extra line
+
+        #[test]
+        fn the_line_goes_after_one_blank_line_only_when_it_is_set() {
+            let prompt =
+                "/plan2code-3-implement specs/lunch/overview.md --web --loop --phase 2".to_string();
+            assert_eq!(with_prompt_line(prompt.clone(), None), prompt);
+            assert_eq!(with_prompt_line(prompt.clone(), Some("")), prompt);
+            assert_eq!(
+                with_prompt_line(prompt.clone(), Some(LINE)),
+                format!("{prompt}\n\n{LINE}")
+            );
+        }
+
+        #[test]
+        fn begin_refuses_a_line_with_a_break_or_over_500_characters() {
+            let with = |line: &str| HostOptions {
+                prompt_line: Some(line.to_string()),
+                warnings_go_on: false,
+            };
+            assert_eq!(prompt_line_problem(&HostOptions::default()), None);
+            assert_eq!(prompt_line_problem(&with(&"a".repeat(500))), None);
+            assert_eq!(
+                prompt_line_problem(&with(&"\u{e9}".repeat(500))),
+                None,
+                "characters, not bytes"
+            );
+            assert_eq!(
+                prompt_line_problem(&with(&"a".repeat(501))),
+                Some(
+                    "The extra prompt line is 501 characters long; at most 500 are allowed".into()
+                )
+            );
+            for broken in ["one\ntwo", "one\r\ntwo", "one\rtwo"] {
+                assert_eq!(
+                    prompt_line_problem(&with(broken)),
+                    Some("The extra prompt line must be one line: it holds a line break".into()),
+                    "{broken:?}"
+                );
+            }
+            // begin() says so before it starts or stores anything.
+            let dir =
+                std::env::temp_dir().join(format!("plan2code-host-begin-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (agent, _) = fake_agent_manager(&dir);
+            let slot: LoopSlot = Arc::new(Mutex::new(None));
+            for (line, why) in [
+                (
+                    "one\ntwo".to_string(),
+                    "The extra prompt line must be one line: it holds a line break",
+                ),
+                (
+                    "a".repeat(501),
+                    "The extra prompt line is 501 characters long; at most 500 are allowed",
+                ),
+            ] {
+                let mut rec = record("specs/lunch", vec![phase(2)]);
+                rec.host = with(&line);
+                let hooks = Hooks {
+                    emit: Box::new(|_| panic!("nothing is told for a refused start")),
+                    attention: Box::new(|| {}),
+                };
+                assert_eq!(
+                    begin(&slot, Arc::clone(&agent), rec, fake_agent_launch(), hooks),
+                    Err(why.to_string())
+                );
+                assert!(lock(&slot).is_none(), "no loop was stored");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn the_line_ends_each_phase_prompt_and_each_round_prompt_once() {
+            if !harness_ready("host line in every prompt") {
+                return;
+            }
+            let repo = throwaway_repo("host-line-prompts");
+            let (ctx, home, seen) = running_loop_seen(&repo, quick_limits());
+            lock(&ctx.slot).as_mut().unwrap().host.prompt_line = Some(LINE.to_string());
+            // Wide, so the terminal never wraps a long prompt.
+            ctx.agent.resize(2000, 40).unwrap();
+            start_phase(&ctx, 0).unwrap();
+            wait_for_generations(&seen, 1);
+            lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+            finish_phase_tasks(&repo, 2);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            write_session(&home, json!({ "loopOutcome": findings_report(2) }));
+            let player = play_rounds_heard(
+                &ctx,
+                &seen,
+                vec![
+                    (1, "reviewer", round_json(1, "reviewer", 0, 1)),
+                    (1, "fixer", round_json(1, "fixer", 0, 1)),
+                    (2, "reviewer", round_json(2, "reviewer", 0, 0)),
+                ],
+            );
+            assert!(tick(&ctx), "the clean round 2 lets the phase pass");
+            player.join().unwrap();
+            // The four of this phase, then the next phase's start.
+            wait_for_generations(&seen, 5);
+            let rounds = ctx
+                .home
+                .join("loop-phase-rounds")
+                .join(format!("{}-phase-2", ctx.run_id))
+                .display()
+                .to_string();
+            // Each start's text, from its ARGS to the next start's.
+            let output = plain_output(&seen);
+            let starts: Vec<&str> = output.split("ARGS ").skip(1).collect();
+            assert_eq!(starts.len(), 5, "{output}");
+            let heads: Vec<String> = starts
+                .iter()
+                .map(|text| {
+                    assert_eq!(text.matches(LINE).count(), 1, "the line once in {text:?}");
+                    let head = text.split(LINE).next().unwrap();
+                    head.split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .replace('"', "")
+                        .replace(&rounds, "<rounds>")
+                        .replace('\\', "/")
+                })
+                .collect();
+            assert_eq!(
+                heads,
+                [
+                    "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 2 --fix critical,warning,suggestion",
+                    "/plan2code-review --web --loop --round 1 --role reviewer --scope-file <rounds>/round-1-reviewer-t0/scope.md",
+                    "/plan2code-review --web --loop --round 1 --role fixer --scope-file <rounds>/round-1-fixer-t0/scope.md",
+                    "/plan2code-review --web --loop --round 2 --role reviewer --scope-file <rounds>/round-2-reviewer-t0/scope.md",
+                    "/plan2code-3-implement-review specs/lunch/overview.md --web --loop --phase 3 --fix critical,warning,suggestion",
+                ]
+            );
+            end_the_test(&ctx);
+        }
+
+        // ------------------------------------------------ the Warning rule
+
+        fn verdict_of(
+            report: &Value,
+            status: &Value,
+            setup: &LoopSetup,
+            on: bool,
+        ) -> (Verdict, Vec<String>) {
+            let outcome: Outcome = serde_json::from_value(report.clone()).unwrap();
+            let host = HostOptions {
+                prompt_line: None,
+                warnings_go_on: on,
+            };
+            judge_for_host(&outcome, status, setup, &host)
+        }
+
+        #[test]
+        fn the_rule_lets_only_leftover_warnings_go_on_and_judge_outcome_keeps_its_answers() {
+            let smart = LoopSetup {
+                review_rounds: 0,
+                ..LoopSetup::default()
+            };
+            let clean = status(4, 0, 0, 0);
+            let texts = vec![
+                "Warning left: Close the handle 0 (work.txt)".to_string(),
+                "Warning left: Close the handle 1 (work.txt)".to_string(),
+            ];
+            let two = left_report(2, 0, 2);
+
+            // Off: exactly judge_outcome's answer.
+            let off = verdict_of(&two, &clean, &smart, false);
+            assert_eq!(off, (Verdict::Refuse(findings_words("2 Warning")), vec![]));
+            let outcome: Outcome = serde_json::from_value(two.clone()).unwrap();
+            assert_eq!(off.0, judge_outcome(&outcome, &clean, &smart));
+
+            // On: a failed report whose only leftovers are Warnings goes on.
+            assert_eq!(
+                verdict_of(&two, &clean, &smart, true),
+                (
+                    Verdict::Approve {
+                        warnings: texts.clone()
+                    },
+                    texts.clone()
+                )
+            );
+            // A passed report with a leftover Warning too (the console refuses
+            // one under a loop that fixes Warnings, so only the judge sees it).
+            let mut passed = full_report(2);
+            passed["review"] = two["review"].clone();
+            assert_eq!(
+                verdict_of(&passed, &clean, &smart, true),
+                (
+                    Verdict::Approve {
+                        warnings: texts.clone()
+                    },
+                    texts.clone()
+                )
+            );
+            // A count above the list is a plain line each; Suggestions follow.
+            let mut more = two.clone();
+            more["review"]["left"] = json!({ "critical": 0, "warning": 3, "suggestion": 1 });
+            let (verdict, let_go) = verdict_of(&more, &clean, &smart, true);
+            let mut three = texts.clone();
+            three.push("Warning left: not named in the report".into());
+            assert_eq!(let_go, three);
+            let mut shown = three.clone();
+            shown.push("1 Suggestion left unfixed".into());
+            assert_eq!(verdict, Verdict::Approve { warnings: shown });
+
+            // Everything else still refuses, in judge_outcome's words.
+            let refused = |report: &Value, status: &Value, why: &str| {
+                assert_eq!(
+                    verdict_of(report, status, &smart, true),
+                    (Verdict::Refuse(why.to_string()), vec![]),
+                    "{report}"
+                );
+            };
+            refused(
+                &left_report(2, 1, 1),
+                &clean,
+                &findings_words("1 Critical / 1 Warning"),
+            );
+            let mut critical_passed = full_report(2);
+            critical_passed["review"] = left_report(2, 1, 1)["review"].clone();
+            refused(
+                &critical_passed,
+                &clean,
+                "1 Critical / 1 Warning left after the re-check",
+            );
+            let mut failing = two.clone();
+            failing["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused(&failing, &clean, &findings_words("2 Warning"));
+            let mut tests_failed = two.clone();
+            tests_failed["reason"] = json!("tests");
+            refused(
+                &tests_failed,
+                &clean,
+                "its tests failed. The agent said: Built it",
+            );
+            let mut no_tests = two.clone();
+            no_tests["tests"] = Value::Null;
+            refused(&no_tests, &clean, &findings_words("2 Warning"));
+            let mut conflict = two.clone();
+            conflict["conflicts"] = json!(["The spec names a file that is gone"]);
+            refused(&conflict, &clean, &findings_words("2 Warning"));
+            refused(&two, &status(3, 1, 1, 0), &findings_words("2 Warning"));
+            refused(&two, &status(3, 0, 1, 0), &findings_words("2 Warning"));
+            refused(
+                &passed,
+                &status(3, 0, 1, 0),
+                "the spec disagrees: 0 blocked, 1 still open",
+            );
+            let mut skipped = two.clone();
+            skipped["review"]["triage"]["skipped"] = json!([
+                { "level": "critical", "title": "Guard the input", "file": "work.txt", "reason": "Out of scope" }
+            ]);
+            refused(&skipped, &clean, &findings_words("2 Warning"));
+            let mut skipped_passed = passed.clone();
+            skipped_passed["review"]["triage"] = skipped["review"]["triage"].clone();
+            refused(&skipped_passed, &clean, "1 Critical skipped by the triage");
+            let mut no_review = two.clone();
+            no_review["review"]["ran"] = json!(false);
+            refused(&no_review, &clean, &findings_words("2 Warning"));
+            // An approval needs no rule.
+            assert_eq!(
+                verdict_of(&full_report(2), &clean, &smart, true),
+                (Verdict::Approve { warnings: vec![] }, vec![])
+            );
+        }
+
+        #[test]
+        fn with_the_rule_on_a_phase_left_with_warnings_commits_and_says_so_at_the_end() {
+            if !harness_ready("warning rule passes") {
+                return;
+            }
+            let (mut ctx, repo, home) = host_loop("host-warnings-pass", true);
+            let posts = record_posts(&mut ctx);
+            let events = record_events(&mut ctx);
+            finish_phase_tasks(&repo, 2);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            report_through_console(&ctx, &home, left_report(2, 0, 2));
+            assert!(!tick(&ctx), "the last phase ends the loop");
+            assert_eq!(
+                last_commit(&repo),
+                (
+                    "specs/lunch/overview.md\nspecs/lunch/phase-2.md\nwork.txt".to_string(),
+                    "Add the driver\n\nAI Assisted".to_string()
+                )
+            );
+            let texts = vec![
+                "Warning left: Close the handle 0 (work.txt)".to_string(),
+                "Warning left: Close the handle 1 (work.txt)".to_string(),
+            ];
+            // The phase's report entry carries them as today's warnings: the
+            // finished build's summary shows them under the phase.
+            let summary = std::fs::read_dir(repo.join("specs/lunch"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("LOOP-SUMMARY-")
+                })
+                .expect("a summary");
+            let summary = std::fs::read_to_string(summary).unwrap();
+            for text in &texts {
+                assert!(summary.contains(text.as_str()), "{text} in {summary}");
+            }
+            let detail = ended_detail(&events);
+            assert_eq!(
+                detail,
+                LoopEnded {
+                    kind: EndKind::Finished,
+                    cause: None,
+                    phase: 2,
+                    line: "The 1 phase is built".into(),
+                    warnings: vec![PhaseWarnings {
+                        phase: 2,
+                        warnings: texts.clone()
+                    }],
+                    sid: Some("s1".into()),
+                }
+            );
+            assert_eq!(
+                serde_json::to_value(&detail).unwrap(),
+                json!({
+                    "kind": "finished", "phase": 2, "line": "The 1 phase is built",
+                    "warnings": [{ "phase": 2, "warnings": texts }],
+                    "sid": "s1",
+                })
+            );
+            assert_eq!(end_patches(&posts).len(), 1);
+            end_the_test(&ctx);
+        }
+
+        /// One case the rule must still refuse, run as a real phase: nothing is
+        /// committed and the end says why.
+        fn refused_case(
+            name: &str,
+            on: bool,
+            report: Value,
+            prepare: impl FnOnce(&Path),
+            line: &str,
+        ) {
+            let (mut ctx, repo, home) = host_loop(name, on);
+            let _posts = record_posts(&mut ctx);
+            let events = record_events(&mut ctx);
+            let head = git_in(&repo, &["rev-parse", "HEAD"]);
+            finish_phase_tasks(&repo, 2);
+            prepare(&repo);
+            std::fs::write(repo.join("work.txt"), "phase work\n").unwrap();
+            report_through_console(&ctx, &home, report);
+            assert!(!tick(&ctx), "{name}: the phase stops");
+            assert_eq!(
+                git_in(&repo, &["rev-parse", "HEAD"]),
+                head,
+                "{name}: no commit"
+            );
+            assert_eq!(
+                ended_detail(&events),
+                LoopEnded {
+                    kind: EndKind::Stopped,
+                    cause: Some("refused"),
+                    phase: 2,
+                    line: line.to_string(),
+                    warnings: vec![],
+                    sid: Some("s1".into()),
+                },
+                "{name}"
+            );
+            assert_eq!(last_entry_saved(&home, &repo).line, line, "{name}");
+            end_the_test(&ctx);
+        }
+
+        /// Rewrite Task 2.2's mark in the throwaway phase file.
+        fn mark_task(repo: &Path, mark: &str) {
+            let file = repo.join("specs/lunch/phase-2.md");
+            let text = std::fs::read_to_string(&file).unwrap();
+            std::fs::write(
+                &file,
+                text.replace("- [x] **Task 2.2:**", &format!("- {mark} **Task 2.2:**")),
+            )
+            .unwrap();
+        }
+
+        #[test]
+        fn with_the_rule_on_a_critical_failed_tests_or_open_work_still_refuse() {
+            if !harness_ready("warning rule refuses") {
+                return;
+            }
+            let stopped = |left: &str| format!("Phase 2 stopped: {}", findings_words(left));
+            refused_case(
+                "host-rule-off",
+                false,
+                left_report(2, 0, 1),
+                |_| {},
+                &stopped("1 Warning"),
+            );
+            refused_case(
+                "host-critical",
+                true,
+                left_report(2, 1, 1),
+                |_| {},
+                &stopped("1 Critical / 1 Warning"),
+            );
+            let mut failing = left_report(2, 0, 1);
+            failing["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused_case(
+                "host-tests-failing",
+                true,
+                failing,
+                |_| {},
+                &stopped("1 Warning"),
+            );
+            let mut tests = left_report(2, 0, 1);
+            tests["reason"] = json!("tests");
+            tests["tests"] = json!({ "ran": true, "passed": false, "summary": "1 fails" });
+            refused_case(
+                "host-tests-reason",
+                true,
+                tests,
+                |_| {},
+                "Phase 2 stopped: its tests failed. The agent said: Built it",
+            );
+            refused_case(
+                "host-blocked",
+                true,
+                left_report(2, 0, 1),
+                |repo| mark_task(repo, "[!]"),
+                &stopped("1 Warning"),
+            );
+            refused_case(
+                "host-open",
+                true,
+                left_report(2, 0, 1),
+                |repo| mark_task(repo, "[ ]"),
+                &stopped("1 Warning"),
+            );
+            let mut skipped = left_report(2, 0, 1);
+            skipped["review"]["triage"]["skipped"] = json!([
+                { "level": "critical", "title": "Guard the input", "file": "work.txt", "reason": "Out of scope" }
+            ]);
+            refused_case("host-skipped", true, skipped, |_| {}, &stopped("1 Warning"));
+        }
+    }
+
+    // ---------------------------------------- the push and wait for checks
+
+    /// Real git against a bare remote, the stand-in host tool, and a test clock.
+    mod push_and_wait {
+        use super::*;
+
+        const WORKFLOW: &str = "push and check, start app.yml, jobs: app";
+        const RUN: &str = "https://github.com/acme/lunch/actions/runs/7";
+        const PR: &str =
+            r#"{"number":34,"url":"https://github.com/acme/lunch/pull/34","state":"OPEN"}"#;
+
+        struct Scene {
+            ctx: Ctx,
+            home: PathBuf,
+            repo: PathBuf,
+            bare: PathBuf,
+            script: PathBuf,
+            posts: PathBuf,
+        }
+
+        fn say(words: &[&str], exit: i32, stdout: &str) -> Value {
+            json!({ "match": words, "exit": exit, "stdout": stdout })
+        }
+
+        fn times(mut call: Value, times: u32) -> Value {
+            call["times"] = json!(times);
+            call
+        }
+
+        fn run_with(jobs: &[(&str, &str)]) -> String {
+            let jobs: Vec<Value> = jobs
+                .iter()
+                .map(|(name, conclusion)| json!({ "name": name, "conclusion": conclusion }))
+                .collect();
+            let status = if jobs.iter().any(|j| j["conclusion"] == "") {
+                "in_progress"
+            } else {
+                "completed"
+            };
+            json!({ "url": RUN, "status": status, "conclusion": "", "jobs": jobs }).to_string()
+        }
+
+        fn started() -> Value {
+            say(&["workflow", "run", "app.yml"], 0, &format!("{RUN}\n"))
+        }
+
+        fn viewed(jobs: &[(&str, &str)]) -> Value {
+            say(&["run", "view", "7"], 0, &run_with(jobs))
+        }
+
+        /// A loop whose Phase 2 was just approved with its last task left for
+        /// the app: committed, and the wait about to begin.
+        fn scene(name: &str, line: &str, on_remote: bool, calls: &[Value]) -> Scene {
+            let repo = throwaway_repo(&format!("checks-{name}"));
+            git_in(&repo, &["checkout", "-q", "-b", "feature/x"]);
+            let bare = bare_remote(&repo);
+            if on_remote {
+                git_in(&repo, &["push", "-q", "origin", "feature/x"]);
+            }
+            let (mut ctx, home) = running_loop(&repo, Limits::default());
+            let posts = record_posts(&mut ctx);
+            {
+                let mut guard = lock(&ctx.slot);
+                let setup = &mut guard.as_mut().unwrap().setup;
+                setup.push_checks = true;
+                setup.checks_minutes = 60;
+            }
+            let file = repo.join("specs/lunch/phase-2.md");
+            let text = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("- [ ] **Task 2.1", "- [x] **Task 2.1")
+                .replace("Second\n", &format!("Second\n  - Loop: {line}\n"));
+            std::fs::write(&file, text).unwrap();
+            let mut report = good_report(2);
+            report["tasks"]["forLoop"] =
+                json!(loop_line::open_loop_ids(&std::fs::read_to_string(&file).unwrap()).unwrap());
+            write_session(&home, json!({ "loopOutcome": report }));
+            let script = repo.parent().unwrap().join("host.json");
+            let scene = Scene {
+                ctx,
+                home,
+                repo,
+                bare,
+                script,
+                posts,
+            };
+            scene.answer(calls);
+            assert!(tick(&scene.ctx), "the wait begins");
+            {
+                let mut guard = lock(&scene.ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                assert_eq!(rec.step, Step::Checks);
+                assert_eq!(rec.current, 0, "no next phase yet");
+                rec.check_wait.as_mut().unwrap().entry = Some(fake_host_entry(&scene.script));
+            }
+            assert_eq!(scene.subject(), "Add the driver");
+            assert_eq!(spec_status(&scene.repo)["phases"][0]["marker"], "/");
+            scene
+        }
+
+        impl Scene {
+            fn answer(&self, calls: &[Value]) {
+                let log = self.script.with_extension("log");
+                let script = json!({ "log": log, "calls": calls });
+                std::fs::write(&self.script, script.to_string()).unwrap();
+            }
+
+            fn subject(&self) -> String {
+                git_in(&self.repo, &["log", "-1", "--format=%s"])
+            }
+
+            /// Look every 15 seconds of the test clock until the wait is over:
+            /// whether the loop goes on, and after how many seconds.
+            fn play(&self) -> (bool, u64) {
+                let start = Instant::now();
+                for look in 0..400 {
+                    let Some(snap) = take_snapshot(&self.ctx) else {
+                        panic!("the loop ended by itself");
+                    };
+                    let now = start + Duration::from_secs(look * 15);
+                    match checks_tick(&self.ctx, &snap, now) {
+                        Some(true) if lock(&self.ctx.slot).as_ref().unwrap().current == 0 => {}
+                        Some(goes_on) => return (goes_on, look * 15),
+                        None => panic!("no wait under way"),
+                    }
+                }
+                panic!("the wait never ended");
+            }
+
+            /// Play to a stop, and check what holds after any of them: nothing
+            /// ticked, no next phase, the end told with this heading and button.
+            fn stops(&self, reason: &str, recommend: &str) -> u64 {
+                let (goes_on, seconds) = self.play();
+                assert!(!goes_on);
+                assert!(!is_running(&self.ctx.slot));
+                let ends = end_patches(&self.posts);
+                let end = &ends.last().unwrap()["loopEnd"];
+                assert_eq!(end["reason"], reason);
+                assert_eq!(end["recommend"], recommend);
+                assert_eq!(end["phase"], 2);
+                let text = self.phase_file();
+                assert!(text.contains("- [ ] **Task 2.2"), "{text}");
+                assert!(!text.contains("Checks green"), "{text}");
+                assert_eq!(spec_status(&self.repo)["phases"][0]["marker"], "/");
+                assert_eq!(self.subject(), "Add the driver");
+                self.never_forced();
+                seconds
+            }
+
+            fn line(&self) -> String {
+                last_entry_saved(&self.home, &self.repo).line
+            }
+
+            fn phase_file(&self) -> String {
+                std::fs::read_to_string(self.repo.join("specs/lunch/phase-2.md")).unwrap()
+            }
+
+            /// Every call the host tool got.
+            fn asked(&self) -> Vec<String> {
+                std::fs::read_to_string(self.script.with_extension("log"))
+                    .unwrap_or_default()
+                    .lines()
+                    .map(|line| serde_json::from_str::<Vec<String>>(line).unwrap().join(" "))
+                    .collect()
+            }
+
+            fn never_forced(&self) {
+                for call in self.asked() {
+                    for never in ["run rerun", "run cancel", "pr merge", "--force"] {
+                        assert!(!call.contains(never), "{call}");
+                    }
+                }
+            }
+
+            fn remote_head(&self) -> Option<String> {
+                loop_tools::git_remote_head(&self.repo, "feature/x").unwrap()
+            }
+
+            /// Whether the bare remote holds the phase's commit.
+            fn was_pushed(&self) -> bool {
+                self.remote_head() == loop_tools::git_head_full(&self.repo).ok()
+            }
+
+            /// After a green: noted, ticked, marked, committed here only, and on
+            /// to Phase 3. Returns the Notes line.
+            fn went_green(&self) -> String {
+                assert!(self.play().0, "the loop goes on");
+                let text = self.phase_file();
+                assert!(text.contains("- [x] **Task 2.2"), "{text}");
+                assert!(
+                    text.contains("Approved by the Implementation Loop"),
+                    "{text}"
+                );
+                assert_eq!(spec_status(&self.repo)["phases"][0]["marker"], "x");
+                let (files, message) = last_commit(&self.repo);
+                assert_eq!(files, "specs/lunch/overview.md\nspecs/lunch/phase-2.md");
+                assert_eq!(
+                    message,
+                    "Mark phase 2 done after its checks went green\n\nAI Assisted"
+                );
+                let phase_commit = git_in(&self.repo, &["rev-parse", "HEAD~1"]);
+                assert_eq!(
+                    self.remote_head(),
+                    Some(phase_commit),
+                    "the mark stays here"
+                );
+                {
+                    let guard = lock(&self.ctx.slot);
+                    let rec = guard.as_ref().unwrap();
+                    assert_eq!(rec.current, 1);
+                    assert_eq!(rec.phases[0].status, PhaseStatus::Done);
+                    assert!(rec.check_wait.is_none());
+                }
+                self.never_forced();
+                let notes = text.lines().find(|l| l.starts_with("- Checks green"));
+                let notes = notes.expect("the Notes line").to_string();
+                end_the_test(&self.ctx);
+                notes
+            }
+        }
+
+        #[test]
+        fn a_push_reaches_the_bare_remote_and_never_the_trunk() {
+            if !git_ready("bare remote") {
+                return;
+            }
+            let repo = throwaway_repo("bare-remote");
+            let bare = bare_remote(&repo);
+            for trunk in ["main", "master"] {
+                let run = loop_tools::git_push(&repo, trunk);
+                assert!(!run.ok && run.output.contains("never pushes"), "{run:?}");
+            }
+            git_in(&repo, &["checkout", "-q", "-b", "feature/x"]);
+            let head = loop_tools::git_head_full(&repo).unwrap();
+            let there = || loop_tools::git_remote_head(&repo, "feature/x").unwrap();
+            assert_eq!(there(), None);
+            assert_eq!(
+                loop_tools::git_unpushed(&repo, "feature/x"),
+                Ok(vec![head.clone()])
+            );
+            // Another branch's name never takes this one's commits.
+            assert!(!loop_tools::git_push(&repo, "feature/y").ok);
+            // A tag can start a release, so none goes along whatever the settings.
+            git_in(&repo, &["config", "push.followTags", "true"]);
+            let tag = ["-c", "tag.gpgSign=false", "tag", "-a", "v1", "-m", "One"];
+            git_in(&repo, &tag);
+            assert!(loop_tools::git_push(&repo, "feature/x").ok);
+            assert_eq!(there(), Some(head));
+            assert_eq!(loop_tools::git_unpushed(&repo, "feature/x"), Ok(vec![]));
+            // A branch whose name only ends the same is another branch.
+            assert_eq!(loop_tools::git_remote_head(&repo, "x"), Ok(None));
+            git_in(&repo, &["checkout", "-q", "--detach"]);
+            let run = loop_tools::git_push(&repo, "feature/x");
+            assert!(!run.ok && run.output.contains("detached"), "{run:?}");
+            assert_eq!(
+                git_in(&bare, &["for-each-ref", "--format=%(refname)"]),
+                "refs/heads/feature/x"
+            );
+        }
+
+        #[test]
+        fn a_host_tool_that_is_not_there_says_so() {
+            let mut entry = fake_host_entry(Path::new("none.json"));
+            entry.program = "plan2code-no-such-tool".into();
+            let folder = std::env::temp_dir();
+            let run = loop_tools::host_run(&folder, &entry, &[], Duration::from_secs(5));
+            assert_eq!((run.ok, run.code), (false, None));
+            assert_eq!(
+                run.output,
+                "plan2code-no-such-tool is not installed or not on PATH"
+            );
+        }
+
+        #[test]
+        fn green_with_a_named_workflow_notes_ticks_marks_and_goes_on() {
+            if !harness_ready("checks green") {
+                return;
+            }
+            let jobs = [("app (ubuntu-latest)", ""), ("npm test", "")];
+            let done = [("app (ubuntu-latest)", "success"), ("npm test", "failure")];
+            let scene = scene(
+                "green",
+                WORKFLOW,
+                false,
+                &[started(), times(viewed(&jobs), 2), viewed(&done)],
+            );
+            // Something of the person's own, staged meanwhile, stays theirs.
+            std::fs::write(scene.repo.join("mine.txt"), "x").unwrap();
+            git_in(&scene.repo, &["add", "mine.txt"]);
+            let short = git_in(&scene.repo, &["rev-parse", "HEAD"])[..7].to_string();
+            let notes = scene.went_green();
+            assert!(
+                notes.ends_with(&format!(
+                    ": {RUN} · hand start app.yml · feature/x @ {short} · ubuntu green (app) · also seen: npm test red"
+                )),
+                "{notes}"
+            );
+            assert_eq!(
+                git_in(&scene.repo, &["diff", "--cached", "--name-only"]),
+                "mine.txt"
+            );
+            let entries = loop_report::load(&scene.home, &scene.repo, "specs/lunch")
+                .unwrap()
+                .entries;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].result, EntryResult::Passed);
+        }
+
+        #[test]
+        fn green_on_pull_request_checks() {
+            if !harness_ready("checks green pr") {
+                return;
+            }
+            let link = format!("{RUN}/job/8");
+            let checks = json!([
+                { "name": "app (windows-latest)", "bucket": "pass", "link": link },
+                { "name": "docs", "bucket": "skipping", "link": link },
+            ]);
+            let scene = scene(
+                "green-pr",
+                "push and check",
+                true,
+                &[
+                    say(&["pr", "view", "feature/x"], 0, PR),
+                    say(&["pr", "checks", "34"], 0, &checks.to_string()),
+                ],
+            );
+            let notes = scene.went_green();
+            assert!(notes.contains(&format!("{RUN} · PR #34 · ")), "{notes}");
+            assert!(notes.ends_with("windows green"), "{notes}");
+        }
+
+        #[test]
+        fn a_spec_git_ignores_is_marked_with_no_commit() {
+            if !harness_ready("checks ignored spec") {
+                return;
+            }
+            let done = [("app", "success")];
+            let scene = scene("ignored", WORKFLOW, false, &[started(), viewed(&done)]);
+            git_in(&scene.repo, &["rm", "-r", "-q", "--cached", "specs"]);
+            std::fs::write(scene.repo.join(".gitignore"), "specs/\n").unwrap();
+            git_in(&scene.repo, &["add", "-A"]);
+            git_in(&scene.repo, &["commit", "-q", "-m", "Keep specs here"]);
+            assert!(scene.play().0);
+            assert_eq!(scene.subject(), "Keep specs here");
+            assert_eq!(spec_status(&scene.repo)["phases"][0]["marker"], "x");
+            assert!(scene.phase_file().contains("Checks green"));
+            end_the_test(&scene.ctx);
+        }
+
+        #[test]
+        fn a_refused_mark_commit_puts_the_spec_back_and_stops() {
+            if !harness_ready("checks refused mark") {
+                return;
+            }
+            let done = [("app", "success")];
+            let scene = scene("refused-mark", WORKFLOW, false, &[started(), viewed(&done)]);
+            let before = scene.phase_file();
+            add_failing_hook(&scene.repo, "hook says no");
+            scene.stops(
+                "Phase 2 stopped on a problem the loop cannot fix by itself.",
+                "fix",
+            );
+            assert!(scene.line().contains("hook says no"), "{}", scene.line());
+            assert_eq!(scene.phase_file(), before);
+            assert_eq!(git_in(&scene.repo, &["status", "--porcelain"]), "");
+        }
+
+        #[test]
+        fn another_branch_checked_out_during_the_wait_gets_nothing() {
+            if !harness_ready("checks branch switch") {
+                return;
+            }
+            let done = [("app", "success")];
+            let scene = scene("switched", WORKFLOW, false, &[started(), viewed(&done)]);
+            git_in(&scene.repo, &["checkout", "-q", "-b", "other"]);
+            // The push checks the branch too, so it is over before the switch.
+            git_in(&scene.repo, &["checkout", "-q", "feature/x"]);
+            let snap = take_snapshot(&scene.ctx).unwrap();
+            let start = Instant::now();
+            for look in 0..3 {
+                let now = start + Duration::from_secs(look * 15);
+                assert_eq!(checks_tick(&scene.ctx, &snap, now), Some(true));
+            }
+            assert!(scene.was_pushed());
+            git_in(&scene.repo, &["checkout", "-q", "other"]);
+            scene.stops(
+                "Phase 2 stopped on a problem the loop cannot fix by itself.",
+                "fix",
+            );
+            let line = scene.line();
+            assert!(line.contains("is on other now, not feature/x"), "{line}");
+            assert_eq!(git_in(&scene.repo, &["status", "--porcelain"]), "");
+        }
+
+        #[test]
+        fn a_second_task_with_no_pull_request_says_the_phase_is_pushed() {
+            if !harness_ready("checks second task no pr") {
+                return;
+            }
+            let mut none = say(&["pr", "view"], 1, "");
+            none["stderr"] = json!("no pull requests found for branch \"feature/x\"");
+            let scene = scene(
+                "second-no-pr",
+                &format!("{WORKFLOW}\n- [ ] **Task 2.3:** Third\n  - Loop: push and check"),
+                false,
+                &[started(), viewed(&[("app", "success")]), none],
+            );
+            assert!(!scene.play().0);
+            let ends = end_patches(&scene.posts);
+            assert_eq!(
+                ends[0]["loopEnd"]["reason"],
+                "Phase 2 is built and pushed, but its branch has no open pull request."
+            );
+            assert!(scene.line().contains("is pushed"), "{}", scene.line());
+            let text = scene.phase_file();
+            assert!(text.contains("- [x] **Task 2.2"), "{text}");
+            assert!(text.contains("- [ ] **Task 2.3"), "{text}");
+        }
+
+        #[test]
+        fn two_loop_tasks_wait_one_after_the_other_on_one_push() {
+            if !harness_ready("checks two tasks") {
+                return;
+            }
+            let done = [("app", "success")];
+            let web = "https://github.com/acme/lunch/actions/runs/8";
+            let scene = scene(
+                "two",
+                &format!("{WORKFLOW}\n- [ ] **Task 2.3:** Third\n  - Loop: push and check, start web.yml"),
+                false,
+                &[
+                    started(),
+                    viewed(&done),
+                    say(&["workflow", "run", "web.yml"], 0, web),
+                    say(&["run", "view", "8"], 0, &run_with(&[("web", "success")])),
+                ],
+            );
+            scene.went_green();
+            let text = scene.phase_file();
+            assert_eq!(text.matches("- Checks green").count(), 2, "{text}");
+            assert!(text.contains("- [x] **Task 2.3"), "{text}");
+        }
+
+        #[test]
+        fn red_stops_hard_with_the_failed_jobs_unless_the_job_was_not_named() {
+            if !harness_ready("checks red") {
+                return;
+            }
+            let red = [("app (ubuntu-latest)", "failure"), ("npm test", "success")];
+            let scene = scene("red", WORKFLOW, false, &[started(), viewed(&red)]);
+            scene.stops(
+                "Phase 2 is built and pushed, but a check failed on GitHub.",
+                "fix",
+            );
+            assert!(scene.was_pushed());
+            assert_eq!(
+                scene.line(),
+                format!("Phase 2's checks failed in app (ubuntu-latest): {RUN}")
+            );
+            let ends = end_patches(&scene.posts);
+            let evidence = ends[0]["docs"][0]["blocks"][0]["md"].as_str().unwrap();
+            assert!(evidence.contains("- app (ubuntu-latest)\n"), "{evidence}");
+            assert!(evidence.contains(&format!("- {RUN}\n")), "{evidence}");
+        }
+
+        #[test]
+        fn canceled_and_a_timeout_stop_with_their_own_words() {
+            if !harness_ready("checks canceled") {
+                return;
+            }
+            let gone = [("app", "cancelled")];
+            let canceled = scene("canceled", WORKFLOW, false, &[started(), viewed(&gone)]);
+            canceled.stops(
+                "Phase 2 is built and pushed, but its check run was canceled on GitHub.",
+                "fix",
+            );
+            let slow = scene(
+                "timeout",
+                WORKFLOW,
+                false,
+                &[started(), viewed(&[("app", "")])],
+            );
+            let seconds = slow.stops(
+                "Phase 2 is built and pushed, but its checks were still running after 60 minutes.",
+                "resume",
+            );
+            assert!((3600..3630).contains(&seconds), "{seconds}");
+            assert!(slow.line().ends_with(RUN), "{}", slow.line());
+        }
+
+        #[test]
+        fn a_tool_that_fails_is_tried_again_for_five_minutes() {
+            if !harness_ready("checks retry") {
+                return;
+            }
+            let mut offline = say(&["run", "view"], 1, "");
+            offline["stderr"] = json!("dial tcp: no route");
+            let done = [("app", "success")];
+            let blip = scene(
+                "blip",
+                WORKFLOW,
+                false,
+                &[started(), times(offline.clone(), 3), viewed(&done)],
+            );
+            blip.went_green();
+            let down = scene("offline", WORKFLOW, false, &[started(), offline]);
+            let seconds = down.stops(
+                "Phase 2 is built and pushed, but PROGRAM kept failing."
+                    .replace("PROGRAM", &fake_host_path().to_string_lossy())
+                    .as_str(),
+                "resume",
+            );
+            assert!((300..=375).contains(&seconds), "{seconds}");
+            assert!(down.line().contains("dial tcp") || down.line().ends_with("..."));
+        }
+
+        #[test]
+        fn signed_out_or_not_installed_stops_at_once() {
+            if !harness_ready("checks signed out") {
+                return;
+            }
+            let out = say(&["workflow"], 4, "");
+            let signed_out = scene("signed-out", WORKFLOW, false, &[out]);
+            let name = fake_host_path().to_string_lossy().into_owned();
+            let seconds = signed_out.stops(
+                &format!("Phase 2 is built and pushed, but {name} is signed out."),
+                "resume",
+            );
+            assert!(seconds <= 60, "{seconds}");
+            let missing = scene("no-tool", "push and check", true, &[]);
+            if let Some(rec) = lock(&missing.ctx.slot).as_mut() {
+                let wait = rec.check_wait.as_mut().unwrap();
+                wait.entry.as_mut().unwrap().program = "plan2code-no-such-tool".into();
+            }
+            let seconds = missing.stops(
+                "Phase 2 is built, but plan2code-no-such-tool is not installed.",
+                "resume",
+            );
+            assert_eq!(seconds, 0);
+            assert!(!missing.was_pushed());
+        }
+
+        #[test]
+        fn a_run_that_never_shows_and_two_that_match_stop_without_a_guess() {
+            if !harness_ready("checks find") {
+                return;
+            }
+            let quiet = say(&["workflow"], 0, "Created\n");
+            let none = scene(
+                "missing-run",
+                WORKFLOW,
+                false,
+                &[quiet.clone(), say(&["run", "list"], 0, "[]")],
+            );
+            let seconds = none.stops(
+                "Phase 2 is built and pushed, but the started run never showed up.",
+                "resume",
+            );
+            assert!((300..=375).contains(&seconds), "{seconds}");
+            let starts = none.asked();
+            assert_eq!(
+                starts.iter().filter(|a| a.starts_with("workflow")).count(),
+                1
+            );
+
+            let two = scene("two-runs", WORKFLOW, false, &[quiet]);
+            let sha = loop_tools::git_head_full(&two.repo).unwrap();
+            let run = |id: u32| {
+                json!({ "databaseId": id, "url": format!("https://github.com/a/b/actions/runs/{id}"),
+                    "headBranch": "feature/x", "headSha": sha, "event": "workflow_dispatch",
+                    "createdAt": "2999-01-01T00:00:00Z" })
+            };
+            let list = json!([run(1), run(2)]).to_string();
+            two.answer(&[say(&["workflow"], 0, ""), say(&["run", "list"], 0, &list)]);
+            two.stops(
+                "Phase 2 is built and pushed, but more than one run matches the one it started.",
+                "resume",
+            );
+        }
+
+        #[test]
+        fn a_pull_request_with_no_checks_stops_after_five_minutes() {
+            if !harness_ready("checks none") {
+                return;
+            }
+            let mut none = say(&["pr", "checks"], 1, "");
+            none["stderr"] = json!("no checks reported on the 'feature/x' branch");
+            let scene = scene(
+                "no-checks",
+                "push and check",
+                true,
+                &[say(&["pr", "view"], 0, PR), none],
+            );
+            let seconds = scene.stops(
+                "Phase 2 is built and pushed, but no checks started for this commit.",
+                "resume",
+            );
+            assert!((300..=375).contains(&seconds), "{seconds}");
+        }
+
+        #[test]
+        fn a_moved_remote_refuses_the_push_and_nothing_is_forced() {
+            if !harness_ready("checks moved") {
+                return;
+            }
+            let scene = scene("moved", WORKFLOW, true, &[started()]);
+            let other = scene.repo.parent().unwrap().join("other");
+            let clone = ["clone", "-q", "-b", "feature/x"];
+            let args = [scene.bare.to_string_lossy(), other.to_string_lossy()];
+            git_in(
+                scene.repo.parent().unwrap(),
+                &[clone.as_slice(), &[&args[0], &args[1]]].concat(),
+            );
+            git_in(
+                &other,
+                &[
+                    "-c",
+                    "user.name=Else",
+                    "-c",
+                    "user.email=else@example.com",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "--no-gpg-sign",
+                    "-m",
+                    "Theirs",
+                ],
+            );
+            git_in(&other, &["push", "-q", "origin", "feature/x"]);
+            let theirs = scene.remote_head();
+            scene.stops("Phase 2 is built, but its push was refused.", "fix");
+            assert!(scene.line().contains("rejected"), "{}", scene.line());
+            assert_eq!(scene.remote_head(), theirs);
+            assert!(scene.asked().is_empty(), "no workflow was started");
+        }
+
+        #[test]
+        fn without_a_pull_request_or_a_remote_branch_nothing_is_pushed() {
+            if !harness_ready("checks no pr") {
+                return;
+            }
+            let mut none = say(&["pr", "view"], 1, "");
+            none["stderr"] = json!("no pull requests found for branch \"feature/x\"");
+            let closed = say(&["pr", "view"], 0, &PR.replace("OPEN", "MERGED"));
+            for (name, answer) in [("no-pr", none), ("merged-pr", closed)] {
+                let scene = scene(name, "push and check", true, &[answer]);
+                let seconds = scene.stops(
+                    "Phase 2 is built, but its branch has no open pull request.",
+                    "fix",
+                );
+                assert_eq!(seconds, 0);
+                assert!(!scene.was_pushed());
+            }
+            let fresh = scene("no-branch", "push and check", false, &[]);
+            fresh.stops(
+                "Phase 2 is built, but its branch is not on the remote yet.",
+                "fix",
+            );
+            assert_eq!(fresh.remote_head(), None);
+        }
+
+        #[test]
+        fn on_main_nothing_is_pushed() {
+            if !harness_ready("checks main") {
+                return;
+            }
+            let scene = scene("main", WORKFLOW, false, &[started()]);
+            git_in(&scene.repo, &["checkout", "-q", "-B", "main"]);
+            if let Some(rec) = lock(&scene.ctx.slot).as_mut() {
+                rec.check_wait.as_mut().unwrap().branch = "main".into();
+            }
+            scene.stops("Phase 2 is built, but its push was refused.", "fix");
+            assert_eq!(
+                scene.line(),
+                "Phase 2 was not pushed: the loop never pushes main"
+            );
+            assert!(scene.asked().is_empty());
+            assert_eq!(git_in(&scene.bare, &["for-each-ref"]), "");
+        }
+
+        #[test]
+        fn silence_never_ends_a_wait_and_stop_now_does() {
+            if !harness_ready("checks silence") {
+                return;
+            }
+            let scene = scene(
+                "silence",
+                WORKFLOW,
+                false,
+                &[started(), viewed(&[("app", "")])],
+            );
+            if let Some(rec) = lock(&scene.ctx.slot).as_mut() {
+                rec.last_activity = UNIX_EPOCH;
+            }
+            for _ in 0..4 {
+                assert!(tick(&scene.ctx), "an old sign of work means nothing here");
+            }
+            request_stop_now(&scene.ctx.slot, Some(&scene.ctx.agent), |_| {}).unwrap();
+            let asked = scene.asked().len();
+            assert!(!tick(&scene.ctx));
+            assert!(!is_running(&scene.ctx.slot));
+            assert_eq!(scene.asked().len(), asked, "no call after the stop");
+        }
+
+        #[test]
+        fn without_commits_there_is_nothing_to_push_so_the_phase_is_refused() {
+            if !harness_ready("checks no commit") {
+                return;
+            }
+            let repo = throwaway_repo("checks-no-commit");
+            let (ctx, home) = running_loop(&repo, Limits::default());
+            if let Some(rec) = lock(&ctx.slot).as_mut() {
+                rec.setup.push_checks = true;
+                rec.setup.commit = false;
+            }
+            let file = repo.join("specs/lunch/phase-2.md");
+            let text = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("- [ ] **Task 2.1", "- [x] **Task 2.1")
+                .replace("Second\n", "Second\n  - Loop: push and check\n");
+            std::fs::write(&file, text).unwrap();
+            let mut report = good_report(2);
+            report["tasks"]["forLoop"] = json!(["2.2"]);
+            write_session(&home, json!({ "loopOutcome": report }));
+            assert!(!tick(&ctx));
+            assert_eq!(
+                last_entry_saved(&home, &repo).line,
+                "Phase 2 stopped: Push and wait for checks needs Commit each phase"
+            );
+            assert_eq!(spec_status(&repo)["phases"][0]["marker"], "/");
+        }
+
+        // ------------------------------------ stopping it and picking it up
+
+        impl Scene {
+            /// The last entry's checks, as saved.
+            fn checks(&self) -> loop_report::ChecksPart {
+                let entry = last_entry_saved(&self.home, &self.repo);
+                assert_eq!(entry.phase, 2);
+                entry.checks.expect("a checks record")
+            }
+
+            /// The checks on the entry of Phase 2's pass, as saved.
+            fn passed_checks(&self) -> loop_report::ChecksPart {
+                let report = loop_report::load(&self.home, &self.repo, "specs/lunch").unwrap();
+                let passed = report.passed();
+                assert_eq!(passed.len(), 1);
+                passed[0].checks.clone().expect("a checks record")
+            }
+
+            /// Continue building with the host tool answering `calls` from here
+            /// on (its log goes on): whether the wait was picked up, with no
+            /// agent, rather than the phase started.
+            fn go_on(&mut self, calls: &[Value]) -> bool {
+                assert!(!is_running(&self.ctx.slot));
+                let used = format!("{}.used", self.script.to_string_lossy());
+                let _ = std::fs::remove_file(used);
+                self.answer(calls);
+                let report = loop_report::load(&self.home, &self.repo, "specs/lunch").unwrap();
+                let setup = LoopSetup {
+                    push_checks: true,
+                    checks_minutes: 60,
+                    commit: true,
+                    ..setup()
+                };
+                let bypass = PermissionMode::Bypass;
+                let mut rec = prepare_with(
+                    &self.repo,
+                    "specs/lunch",
+                    setup,
+                    &report,
+                    bypass,
+                    true,
+                    true,
+                )
+                .unwrap();
+                rec.report = report;
+                self.ctx.run_id = rec.run_id;
+                *lock(&self.ctx.slot) = Some(rec);
+                start_first(&self.ctx).unwrap();
+                let mut guard = lock(&self.ctx.slot);
+                let rec = guard.as_mut().unwrap();
+                assert_eq!(rec.current, 0);
+                assert_eq!(rec.phases[0].status, PhaseStatus::Running);
+                match rec.check_wait.as_mut() {
+                    Some(wait) => {
+                        wait.entry = Some(fake_host_entry(&self.script));
+                        assert_eq!(rec.step, Step::Checks);
+                        assert_eq!(rec.generation, 0, "no agent was started");
+                        true
+                    }
+                    None => {
+                        assert_eq!(rec.step, Step::Starting);
+                        assert!(rec.generation > 0, "the phase's agent was started");
+                        false
+                    }
+                }
+            }
+
+            fn count_of(&self, words: &str) -> usize {
+                self.asked().iter().filter(|a| a.starts_with(words)).count()
+            }
+
+            fn fix_commit(&self) -> String {
+                std::fs::write(self.repo.join("fix.txt"), "fixed\n").unwrap();
+                git_in(&self.repo, &["add", "fix.txt"]);
+                git_in(&self.repo, &["commit", "-q", "-m", "Fix the test"]);
+                git_in(&self.repo, &["rev-parse", "HEAD"])
+            }
+
+            /// Look `times` times, every 15 seconds; the wait must go on.
+            fn look(&self, times: u64) {
+                let start = Instant::now();
+                for look in 0..times {
+                    let snap = take_snapshot(&self.ctx).unwrap();
+                    let now = start + Duration::from_secs(look * 15);
+                    assert_eq!(checks_tick(&self.ctx, &snap, now), Some(true));
+                }
+            }
+
+            fn stop_now(&self) {
+                request_stop_now(&self.ctx.slot, Some(&self.ctx.agent), |_| {}).unwrap();
+                let asked = self.asked().len();
+                assert!(!tick(&self.ctx));
+                assert!(!is_running(&self.ctx.slot));
+                assert_eq!(self.asked().len(), asked, "no call after the stop");
+                self.never_forced();
+            }
+        }
+
+        fn red_scene(name: &str) -> Scene {
+            let red = [("app", "failure")];
+            let scene = scene(name, WORKFLOW, false, &[started(), viewed(&red)]);
+            scene.stops(
+                "Phase 2 is built and pushed, but a check failed on GitHub.",
+                "fix",
+            );
+            assert_eq!(scene.checks().result, ChecksResult::Red);
+            assert_eq!(scene.checks().failed_jobs, ["app"]);
+            assert_eq!(scene.passed_checks().result, ChecksResult::Red);
+            scene
+        }
+
+        #[test]
+        fn stop_now_during_a_wait_leaves_the_run_and_continue_goes_back_to_it() {
+            if !harness_ready("checks stop and continue") {
+                return;
+            }
+            let mut scene = scene(
+                "stop-now",
+                WORKFLOW,
+                false,
+                &[started(), viewed(&[("app", "")])],
+            );
+            scene.look(5);
+            assert_eq!(scene.count_of("run view"), 2);
+            // Pressed after a look began: read again before the call.
+            let snap = take_snapshot(&scene.ctx).unwrap();
+            lock(&scene.ctx.slot).as_mut().unwrap().stop_now = true;
+            let later = Instant::now() + Duration::from_secs(600);
+            assert_eq!(checks_tick(&scene.ctx, &snap, later), Some(false));
+            assert_eq!(scene.count_of("run view"), 2, "no call after the stop");
+            assert!(!is_running(&scene.ctx.slot));
+            let sha = loop_tools::git_head_full(&scene.repo).unwrap();
+            let part = scene.checks();
+            assert_eq!(part.result, ChecksResult::Stopped);
+            // The real clock runs on between the looks on a busy computer.
+            assert!((60..70).contains(&part.waited_seconds), "{part:?}");
+            assert_eq!(part.branch, "feature/x");
+            assert_eq!(part.pushed[0], sha[..7]);
+            assert_eq!(part.source, "hand start app.yml");
+            assert_eq!(part.run_url, RUN);
+            assert_eq!(part.task, "2.2");
+            assert_eq!(part.resume.head, sha);
+            assert_eq!(part.resume.run_id, Some(7));
+            assert!(part.resume.dispatched_at.is_some());
+            assert_eq!(part.resume.session.as_deref(), Some("s1"));
+            assert_eq!(
+                scene.line(),
+                format!("Stopped while waiting on Phase 2's checks. Whatever runs on GitHub was left running: {RUN}")
+            );
+            let end = &end_patches(&scene.posts)[0]["loopEnd"];
+            assert_eq!(end["can"], json!(["ask", "resume", "dashboard"]));
+
+            assert!(scene.go_on(&[viewed(&[("app", "success")])]));
+            let notes = scene.went_green();
+            assert!(notes.contains(RUN), "{notes}");
+            assert_eq!(scene.count_of("workflow run"), 1);
+            assert_eq!(scene.passed_checks().result, ChecksResult::Green);
+        }
+
+        #[test]
+        fn a_stop_in_a_wait_picked_up_again_is_told_on_the_same_page() {
+            if !harness_ready("checks stop twice") {
+                return;
+            }
+            let running = viewed(&[("app", "")]);
+            let mut scene = scene("stop-twice", WORKFLOW, false, &[started(), running.clone()]);
+            scene.look(4);
+            scene.stop_now();
+            assert!(scene.go_on(&[running]));
+            scene.look(2);
+            scene.stop_now();
+            assert_eq!(end_patches(&scene.posts).len(), 2);
+            assert_eq!(scene.checks().resume.session.as_deref(), Some("s1"));
+            assert_eq!(scene.checks().resume.run_id, Some(7));
+        }
+
+        #[test]
+        fn stop_after_this_phase_lets_the_wait_finish() {
+            if !harness_ready("checks stop after") {
+                return;
+            }
+            let calls = [
+                started(),
+                times(viewed(&[("app", "")]), 2),
+                viewed(&[("app", "success")]),
+            ];
+            let green = scene("stop-after", WORKFLOW, false, &calls);
+            request_stop_after(&green.ctx.slot, true).unwrap();
+            assert!(!green.play().0, "the loop stops before Phase 3");
+            let text = green.phase_file();
+            assert!(text.contains("- [x] **Task 2.2"), "{text}");
+            assert!(text.contains("- Checks green"), "{text}");
+            assert_eq!(spec_status(&green.repo)["phases"][0]["marker"], "x");
+            assert_eq!(green.line(), "Stopped after Phase 2, as asked");
+            let end = &end_patches(&green.posts)[0]["loopEnd"];
+            assert_eq!(
+                end["reason"],
+                "Phase 2 is built. The loop stopped there, as you asked."
+            );
+            assert_eq!(end["phase"], 3);
+            assert_eq!(green.passed_checks().result, ChecksResult::Green);
+
+            let red = [started(), viewed(&[("app", "failure")])];
+            let red = scene("stop-after-red", WORKFLOW, false, &red);
+            request_stop_after(&red.ctx.slot, true).unwrap();
+            red.stops(
+                "Phase 2 is built and pushed, but a check failed on GitHub.",
+                "fix",
+            );
+        }
+
+        #[test]
+        fn continue_after_a_missing_run_looks_again_and_starts_nothing() {
+            if !harness_ready("checks find again") {
+                return;
+            }
+            let calls = [say(&["workflow"], 0, ""), say(&["run", "list"], 0, "[]")];
+            let mut scene = scene("find-again", WORKFLOW, false, &calls);
+            scene.stops(
+                "Phase 2 is built and pushed, but the started run never showed up.",
+                "resume",
+            );
+            let part = scene.checks();
+            assert_eq!(part.result, ChecksResult::Stopped);
+            assert_eq!(part.resume.run_id, None);
+            let at = part.resume.dispatched_at.clone().unwrap();
+            let sha = part.resume.head.clone();
+            let list = json!([{ "databaseId": 7, "url": RUN, "headBranch": "feature/x",
+                "headSha": sha, "event": "workflow_dispatch", "createdAt": at }]);
+            assert!(scene.go_on(&[
+                say(&["run", "list"], 0, &list.to_string()),
+                viewed(&[("app", "success")]),
+            ]));
+            scene.went_green();
+            assert_eq!(scene.count_of("workflow run"), 1);
+        }
+
+        #[test]
+        fn a_hand_start_gh_never_made_is_made_on_continue() {
+            if !harness_ready("checks start later") {
+                return;
+            }
+            let calls = [say(&["workflow"], 4, "")];
+            let mut scene = scene("start-later", WORKFLOW, false, &calls);
+            assert!(!scene.play().0);
+            assert_eq!(scene.checks().resume.dispatched_at, None);
+            assert!(scene.go_on(&[started(), viewed(&[("app", "success")])]));
+            scene.went_green();
+        }
+
+        #[test]
+        fn continue_starts_the_phase_when_more_than_its_wait_is_open() {
+            if !harness_ready("checks other task") {
+                return;
+            }
+            let red_commit = |scene: &Scene| scene.checks().resume.head;
+            let mut open = red_scene("other-task");
+            let file = open.repo.join("specs/lunch/phase-2.md");
+            let before = open.phase_file();
+            for mark in ["[ ]", "[!]"] {
+                let text = before.replace("- [x] **Task 2.1", &format!("- {mark} **Task 2.1"));
+                std::fs::write(&file, text).unwrap();
+                assert!(!open.go_on(&[]), "{mark}");
+                end_the_test(&open.ctx);
+            }
+            std::fs::write(&file, &before).unwrap();
+            // The remote went back to before the phase's commit.
+            let old = format!("{}~1:refs/heads/feature/x", red_commit(&open));
+            git_in(&open.repo, &["push", "-q", "--force", "origin", &old]);
+            assert!(!open.go_on(&[]), "the remote moved");
+            end_the_test(&open.ctx);
+        }
+
+        #[test]
+        fn a_phase_started_again_only_for_its_push_pushes_the_commit_it_has() {
+            if !harness_ready("checks push later") {
+                return;
+            }
+            let mut none = say(&["pr", "view"], 1, "");
+            none["stderr"] = json!("no pull requests found for branch \"feature/x\"");
+            let mut scene = scene("push-later", "push and check", true, &[none]);
+            scene.stops(
+                "Phase 2 is built, but its branch has no open pull request.",
+                "fix",
+            );
+            assert_eq!(scene.checks().resume.head, "");
+            assert!(scene.checks().pushed.is_empty());
+            assert!(!scene.go_on(&[]), "nothing was pushed, so the phase starts");
+            // Its agent finds nothing left but the loop's task.
+            let mut report = good_report(2);
+            report["tasks"]["forLoop"] = json!(["2.2"]);
+            write_session(&scene.home, json!({ "loopOutcome": report }));
+            if let Some(rec) = lock(&scene.ctx.slot).as_mut() {
+                rec.sid = Some("s1".into());
+            }
+            assert!(tick(&scene.ctx), "the wait begins");
+            assert_eq!(scene.subject(), "Add the driver");
+            let guard = lock(&scene.ctx.slot);
+            let rec = guard.as_ref().unwrap();
+            assert_eq!(rec.step, Step::Checks);
+            assert!(rec.phases[0].commit.is_some());
+            drop(guard);
+            end_the_test(&scene.ctx);
+        }
+
+        #[test]
+        fn continue_after_a_red_pushes_the_fix_and_waits_on_it() {
+            if !harness_ready("checks red fixed") {
+                return;
+            }
+            let other = "https://github.com/acme/lunch/actions/runs/8";
+            let again = [
+                say(&["workflow", "run", "app.yml"], 0, other),
+                say(&["run", "view", "8"], 0, &run_with(&[("app", "success")])),
+            ];
+            // The fix may have been pushed by hand already.
+            for by_hand in [false, true] {
+                let mut scene = red_scene(&format!("red-fixed-{by_hand}"));
+                let fix = scene.fix_commit();
+                if by_hand {
+                    git_in(&scene.repo, &["push", "-q", "origin", "feature/x"]);
+                }
+                assert!(scene.go_on(&again));
+                let notes = scene.went_green();
+                assert!(notes.contains(&format!("@ {}", &fix[..7])), "{notes}");
+                assert_eq!(scene.count_of("workflow run"), 2);
+                assert_eq!(scene.passed_checks().result, ChecksResult::Green);
+            }
+        }
+
+        #[test]
+        fn a_fix_that_was_not_pushed_yet_goes_first_on_the_next_continue() {
+            if !harness_ready("checks fix waits") {
+                return;
+            }
+            let mut scene = red_scene("fix-waits");
+            let red = scene.checks().resume.head;
+            scene.fix_commit();
+            assert!(scene.go_on(&[]));
+            scene.stop_now();
+            let part = scene.checks();
+            assert_eq!(part.result, ChecksResult::Stopped);
+            assert_eq!(part.resume.head, red);
+            assert!(part.resume.push_first);
+            assert!(scene.go_on(&[started(), viewed(&[("app", "success")])]));
+            scene.went_green();
+        }
+
+        #[test]
+        fn a_red_outlives_another_stop_and_the_fix_after_it_is_pushed() {
+            if !harness_ready("checks red kept") {
+                return;
+            }
+            let signed_out = say(&["run", "view"], 4, "");
+            let mut scene = red_scene("red-kept");
+            assert!(scene.go_on(std::slice::from_ref(&signed_out)));
+            assert!(!scene.play().0);
+            let part = scene.checks();
+            assert_eq!(part.result, ChecksResult::Stopped);
+            assert!(part.resume.push_first && part.resume.red);
+            // Nothing new: the same red, whatever came between.
+            std::fs::write(scene.repo.join("fix.txt"), "not committed\n").unwrap();
+            assert!(scene.go_on(&[viewed(&[("app", "failure")])]));
+            scene.stops(
+                "Phase 2 is built and pushed, and its check is still red on GitHub.",
+                "fix",
+            );
+            let ends = end_patches(&scene.posts);
+            let advice = ends.last().unwrap()["loopEnd"]["advice"].as_str().unwrap();
+            assert_eq!(advice, loop_checks::STILL_RED_UNCOMMITTED);
+            assert!(scene.go_on(&[signed_out]));
+            assert!(!scene.play().0);
+            scene.fix_commit();
+            assert!(scene.go_on(&[started(), viewed(&[("app", "success")])]));
+            scene.went_green();
+            assert_eq!(scene.count_of("workflow run"), 2);
+        }
+
+        #[test]
+        fn a_new_commit_after_a_canceled_or_lost_run_gets_its_own_start() {
+            if !harness_ready("checks new start") {
+                return;
+            }
+            let lost = [say(&["workflow"], 1, ""), say(&["run", "list"], 0, "[]")];
+            let canceled = [started(), viewed(&[("app", "cancelled")])];
+            let no_job = json!({ "url": RUN, "status": "completed", "conclusion": "success",
+                "jobs": [{ "name": "web", "conclusion": "success" }] });
+            let no_job = [started(), say(&["run", "view"], 0, &no_job.to_string())];
+            for (name, calls) in [
+                ("lost-fixed", lost),
+                ("canceled-fixed", canceled),
+                ("no-job-fixed", no_job),
+            ] {
+                let mut scene = scene(name, WORKFLOW, false, &calls);
+                assert!(!scene.play().0, "{name}");
+                scene.fix_commit();
+                assert!(scene.go_on(&[started(), viewed(&[("app", "success")])]));
+                scene.went_green();
+                assert_eq!(scene.count_of("workflow run"), 2, "{name}");
+            }
+        }
+
+        #[test]
+        fn continue_after_a_red_with_nothing_new_reads_the_same_run_once() {
+            if !harness_ready("checks red again") {
+                return;
+            }
+            let mut rerun = red_scene("red-rerun");
+            assert!(rerun.go_on(&[viewed(&[("app", "success")])]));
+            assert!(rerun.went_green().contains(RUN));
+            assert_eq!(rerun.count_of("workflow run"), 1);
+
+            let mut still = red_scene("red-still");
+            assert!(still.go_on(&[viewed(&[("app", "failure")])]));
+            let seconds = still.stops(
+                "Phase 2 is built and pushed, and its check is still red on GitHub.",
+                "fix",
+            );
+            assert_eq!(seconds, 0, "no wait");
+            assert_eq!(still.count_of("run view"), 2);
+            assert_eq!(still.count_of("workflow run"), 1);
+            let ends = end_patches(&still.posts);
+            let evidence = ends[1]["docs"][0]["blocks"][0]["md"].as_str().unwrap();
+            assert!(evidence.contains("still red on GitHub"), "{evidence}");
+        }
+
+        #[test]
+        fn continue_after_a_red_pull_request_reads_its_checks_again() {
+            if !harness_ready("checks pr red again") {
+                return;
+            }
+            let link = format!("{RUN}/job/8");
+            let checks = |bucket: &str| {
+                let list = json!([{ "name": "app", "bucket": bucket, "link": link }]);
+                say(&["pr", "checks", "34"], 0, &list.to_string())
+            };
+            let view = || say(&["pr", "view"], 0, PR);
+            let mut scene = scene("pr-red", "push and check", true, &[view(), checks("fail")]);
+            scene.stops(
+                "Phase 2 is built and pushed, but a check failed on GitHub.",
+                "fix",
+            );
+            assert_eq!(scene.checks().source, "pull request checks");
+            assert_eq!(scene.checks().run_url, RUN);
+            assert!(scene.go_on(&[view(), checks("fail")]));
+            scene.stops(
+                "Phase 2 is built and pushed, and its check is still red on GitHub.",
+                "fix",
+            );
+            assert!(scene.go_on(&[view(), checks("pass")]));
+            scene.went_green();
+        }
+
+        #[test]
+        fn with_the_box_off_a_resume_never_looks_for_a_wait() {
+            if !harness_ready("checks box off resume") {
+                return;
+            }
+            let scene = red_scene("box-off");
+            let report = loop_report::load(&scene.home, &scene.repo, "specs/lunch").unwrap();
+            for (on, resuming) in [(false, true), (true, false)] {
+                let setup = LoopSetup {
+                    push_checks: on,
+                    commit: true,
+                    ..setup()
+                };
+                let bypass = PermissionMode::Bypass;
+                let rec = prepare_with(
+                    &scene.repo,
+                    "specs/lunch",
+                    setup,
+                    &report,
+                    bypass,
+                    true,
+                    resuming,
+                )
+                .unwrap();
+                assert!(rec.resume_wait.is_none());
+            }
+        }
+
+        #[test]
+        fn the_summary_names_the_checks_setup_only_with_the_box_on() {
+            let mut rec = record("specs/lunch", vec![phase(2)]);
+            let md =
+                |rec: &RunningRecord| summary_markdown(rec, "2026-12-18", &FinalizeNote::Offer);
+            assert!(!md(&rec).contains("Push and wait"));
+            rec.setup.push_checks = true;
+            let on = md(&rec);
+            assert!(
+                on.contains("- Commit each phase: ")
+                    && on.contains("\n- Push and wait for checks: on (up to 60 minutes)\n- When"),
+                "{on}"
+            );
+            // Start without it turns the box off for the run.
+            rec.setup.push_checks = false;
+            rec.checks_off_for_run = true;
+            let off = md(&rec);
+            assert!(
+                off.contains("\n- Push and wait for checks: off for this run\n"),
+                "{off}"
+            );
+        }
+
+        #[test]
+        fn each_stop_of_the_wait_has_its_words_and_its_button() {
+            let url = || RUN.to_string();
+            let tool = |problem: HostProblem, pushed: bool| StopCause::HostTool {
+                program: "gh".into(),
+                problem,
+                message: "To get started with GitHub CLI, please run: gh auth login".into(),
+                pushed,
+            };
+            let many = (1..=9).map(|n| format!("app (a-long-name-for-system-{n})"));
+            let cases = [
+                (
+                    StopCause::ChecksRed {
+                        failed: many.collect(),
+                        url: url(),
+                    },
+                    "checks-red",
+                    "built and pushed, but a check failed on GitHub.",
+                    "Rerun them on GitHub if it was a flake",
+                    "fix",
+                ),
+                (
+                    StopCause::ChecksCanceled { url: url() },
+                    "checks-canceled",
+                    "built and pushed, but its check run was canceled on GitHub.",
+                    "why the run was canceled",
+                    "fix",
+                ),
+                (
+                    StopCause::ChecksTimeout {
+                        minutes: 90,
+                        url: url(),
+                    },
+                    "checks-timeout",
+                    "built and pushed, but its checks were still running after 90 minutes.",
+                    "raise the wait limit in the loop setup",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::SignedOut, false),
+                    "host-tool",
+                    "built, but gh is signed out.",
+                    "Run gh auth login in a terminal",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::Missing, false),
+                    "host-tool",
+                    "built, but gh is not installed.",
+                    "Install gh",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::Unreachable, true),
+                    "host-tool",
+                    "built and pushed, but gh kept failing.",
+                    "Check your connection",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::UnknownHost, false),
+                    "host-tool",
+                    "built, but the app does not know how to read checks on this remote.",
+                    "check it by hand",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::Unreadable, true),
+                    "host-tool",
+                    "built and pushed, but gh gave an answer the app could not read.",
+                    "An update of gh",
+                    "resume",
+                ),
+                (
+                    StopCause::RunMissing { page: url() },
+                    "run-missing",
+                    "built and pushed, but the started run never showed up.",
+                    "never starts it a second time",
+                    "resume",
+                ),
+                (
+                    StopCause::RunsAmbiguous {
+                        urls: vec![url(), url()],
+                    },
+                    "runs-ambiguous",
+                    "built and pushed, but more than one run matches the one it started.",
+                    "runs listed below",
+                    "resume",
+                ),
+                (
+                    tool(HostProblem::OtherCommit, true),
+                    "host-tool",
+                    "built and pushed, but its checks belong to another commit.",
+                    "Bring their commits in",
+                    "resume",
+                ),
+                (
+                    StopCause::NoChecks {
+                        pr: Some(34),
+                        missing: Vec::new(),
+                        url: url(),
+                    },
+                    "no-checks",
+                    "built and pushed, but no checks started for this commit.",
+                    "a workflow runs on this pull request",
+                    "resume",
+                ),
+                (
+                    StopCause::NoChecks {
+                        pr: None,
+                        missing: vec!["web".into(), "app".into()],
+                        url: url(),
+                    },
+                    "no-checks",
+                    "built and pushed, but no check was found for web and app.",
+                    "match the workflow's jobs",
+                    "resume",
+                ),
+                (
+                    StopCause::PushRefused("[rejected] (fetch first)".into()),
+                    "push-refused",
+                    "built, but its push was refused.",
+                    "never forces a push",
+                    "fix",
+                ),
+                (
+                    StopCause::NoPullRequest { pushed: false },
+                    "no-pull-request",
+                    "built, but its branch has no open pull request.",
+                    "Open a pull request",
+                    "fix",
+                ),
+                (
+                    StopCause::NoPullRequest { pushed: true },
+                    "no-pull-request",
+                    "built and pushed, but its branch has no open pull request.",
+                    "Open a pull request",
+                    "fix",
+                ),
+                (
+                    StopCause::NoRemoteBranch {
+                        branch: "feature/x".into(),
+                    },
+                    "no-remote-branch",
+                    "built, but its branch is not on the remote yet.",
+                    "Push the branch",
+                    "fix",
+                ),
+            ];
+            for (cause, word, reason, advice, button) in cases {
+                assert_eq!(cause_word(&cause), word);
+                assert_eq!(
+                    stop_reason(&cause, 7, false),
+                    format!("Phase 7 is {reason}")
+                );
+                let said = stop_advice(&cause, None);
+                assert!(said.contains(advice), "{said}");
+                assert!(said.chars().count() < 300, "{said}");
+                assert_eq!(
+                    stop_recommend(&cause, &["resume", "fix"]).as_deref(),
+                    Some(button),
+                    "{word}"
+                );
+                let line = stop_line(&cause, 7, "", false);
+                assert!(line.contains("Phase 7"), "{line}");
+                assert_eq!(one_line(&line), line, "never cut short");
+                assert!(!should_retry(&cause, &setup(), 0));
+            }
+        }
+    }
+
+    // ------------------------------------------ the Start check and confirm
+
+    mod start_check {
+        use super::*;
+
+        const URL: &str = "https://github.com/acme/lunch";
+        const PR: &str = r#"{"number":34,"url":"u","state":"OPEN"}"#;
+
+        fn say(words: &[&str], exit: i32, stdout: &str) -> Value {
+            json!({ "match": words, "exit": exit, "stdout": stdout })
+        }
+
+        /// The stand-in host tool answering `calls`, for a record with the box
+        /// on, on `feature/x` of a repository with a bare remote.
+        fn scene(name: &str, calls: &[Value]) -> (RunningRecord, PathBuf, HostEntry) {
+            let repo = throwaway_repo(&format!("start-{name}"));
+            git_in(&repo, &["checkout", "-q", "-b", "feature/x"]);
+            bare_remote(&repo);
+            git_in(&repo, &["push", "-q", "origin", "feature/x"]);
+            let script = repo.parent().unwrap().join("host.json");
+            std::fs::write(&script, json!({ "calls": calls }).to_string()).unwrap();
+            let mut s = setup();
+            s.push_checks = true;
+            s.commit = true;
+            let mut rec = RunningRecord::new(
+                repo.clone(),
+                "specs/lunch".into(),
+                s,
+                vec![phase(2), phase(3)],
+            );
+            rec.branch = Some("feature/x".into());
+            let entry = fake_host_entry(&script);
+            (rec, repo, entry)
+        }
+
+        fn mark_loop(repo: &Path, n: u32) {
+            let file = repo.join(format!("specs/lunch/phase-{n}.md"));
+            let text = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("Second\n", "Second\n  - Loop: push and check\n");
+            std::fs::write(&file, text).unwrap();
+        }
+
+        fn texts(lines: &[crate::ui_confirm::ConfirmLine]) -> Vec<&str> {
+            lines.iter().map(|l| l.text.as_str()).collect()
+        }
+
+        #[test]
+        fn a_pass_names_the_pushes_the_earlier_commits_and_the_sign_in() {
+            if !harness_ready("start check pass") {
+                return;
+            }
+            let calls = [say(&["auth", "status"], 0, ""), say(&["pr", "view"], 0, PR)];
+            let (rec, repo, entry) = scene("pass", &calls);
+            mark_loop(&repo, 2);
+            let pre = preflight_with(&rec, URL, Some(&entry));
+            assert_eq!(
+                (pre.ok, pre.repo.as_str(), pre.program.as_str()),
+                (true, "acme/lunch", "fake-host")
+            );
+            let lines = confirm_lines_with(&rec, Some(&pre));
+            assert!(texts(&lines).contains(&"Tasks with a Loop: line push feature/x to origin and wait up to 60 minutes for their checks (1 such task, in Phase 2)."), "{lines:?}");
+            assert!(texts(&lines).contains(&"fake-host is signed in and can read acme/lunch."));
+            assert!(!lines.iter().any(|l| l.text.starts_with("Also pushes")));
+            assert_eq!(start_buttons(Some(&pre)), ("Start", None));
+
+            mark_loop(&repo, 3);
+            git_in(&repo, &["commit", "-q", "-am", "marks"]);
+            let lines = confirm_lines_with(&rec, Some(&pre));
+            assert!(
+                texts(&lines)
+                    .iter()
+                    .any(|t| t.ends_with("(2 such tasks, in Phases 2 and 3).")),
+                "{lines:?}"
+            );
+            assert!(texts(&lines).contains(&"Also pushes 1 earlier commit not yet on origin."));
+            assert!(confirm_text_with(&rec, Some(&pre))
+                .contains("fake-host is signed in and can read acme/lunch."));
+        }
+
+        #[test]
+        fn with_no_loop_task_left_no_earlier_commit_is_promised() {
+            if !harness_ready("start check no loop task") {
+                return;
+            }
+            let (rec, repo, _entry) = scene("no-loop-task", &[]);
+            std::fs::write(repo.join("work.txt"), "x\n").unwrap();
+            git_in(&repo, &["add", "work.txt"]);
+            git_in(&repo, &["commit", "-q", "-m", "work"]);
+            let lines = confirm_lines(&rec);
+            assert!(texts(&lines)
+                .iter()
+                .any(|t| t.ends_with("(no such task in the phases left).")));
+            assert!(!lines.iter().any(|l| l.text.starts_with("Also pushes")));
+        }
+
+        #[test]
+        fn pushing_from_the_trunk_is_refused_before_the_confirm() {
+            if !harness_ready("start check trunk") {
+                return;
+            }
+            let repo = throwaway_repo("start-trunk");
+            git_in(&repo, &["checkout", "-q", "-B", "main"]);
+            let mut s = setup();
+            s.push_checks = true;
+            s.commit = true;
+            let report = LoopReport::default();
+            let bypass = PermissionMode::Bypass;
+            let refused =
+                prepare_with(&repo, "specs/lunch", s, &report, bypass, true, true).unwrap_err();
+            assert!(
+                refused.starts_with("Push and wait for checks never pushes main"),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn a_signed_out_tool_is_a_callout_with_its_own_words_and_two_other_buttons() {
+            if !harness_ready("start check signed out") {
+                return;
+            }
+            let mut out = say(&["auth", "status"], 1, "");
+            out["stderr"] = json!("You are not logged into any GitHub hosts.\n");
+            let (rec, _repo, entry) = scene("signed-out", &[out]);
+            let pre = preflight_with(&rec, URL, Some(&entry));
+            let lines = confirm_lines_with(&rec, Some(&pre));
+            let callout = lines
+                .iter()
+                .find(|l| l.kind == "callout")
+                .expect("a callout");
+            assert_eq!(
+                callout.text,
+                "fake-host is signed out: run gh auth login in a terminal."
+            );
+            assert!(texts(&lines).contains(&"You are not logged into any GitHub hosts."));
+            assert_eq!(
+                start_buttons(Some(&pre)),
+                ("Start without it", Some("Check again"))
+            );
+        }
+
+        #[test]
+        fn a_missing_tool_an_unknown_remote_and_a_failed_read_say_which() {
+            if !harness_ready("start check failures") {
+                return;
+            }
+            let calls = [say(&["auth", "status"], 0, ""), {
+                let mut call = say(&["pr", "view"], 1, "");
+                call["stderr"] = json!("error connecting to api.github.com\n");
+                call
+            }];
+            let (rec, _repo, mut entry) = scene("failures", &calls);
+            let read = preflight_with(&rec, URL, Some(&entry));
+            assert_eq!(read.problem, "fake-host could not read acme/lunch");
+            assert_eq!(read.message, "error connecting to api.github.com");
+
+            entry.program = "plan2code-no-such-tool".into();
+            let missing = preflight_with(&rec, URL, Some(&entry));
+            assert_eq!(missing.problem, "plan2code-no-such-tool is not installed");
+            assert_eq!(missing.fix, "install it from https://cli.github.com");
+
+            let unknown = preflight_with(&rec, "https://example.com/a/b", None);
+            assert!(!unknown.ok);
+            assert_eq!(
+                preflight_lines(&unknown)[0].text,
+                "The app does not know how to read checks on this remote."
+            );
+        }
+
+        #[test]
+        fn a_branch_with_no_pull_request_passes() {
+            if !harness_ready("start check no pr") {
+                return;
+            }
+            let mut none = say(&["pr", "view"], 1, "");
+            none["stderr"] = json!("no pull requests found for branch \"feature/x\"\n");
+            let (rec, _repo, entry) = scene("no-pr", &[say(&["auth", "status"], 0, ""), none]);
+            assert!(preflight_with(&rec, URL, Some(&entry)).ok);
+        }
+
+        #[test]
+        fn with_the_box_off_nothing_is_checked_and_the_confirm_is_unchanged() {
+            let mut rec = record("specs/x", vec![phase(2)]);
+            rec.setup.push_checks = false;
+            assert_eq!(preflight(&rec), None);
+            let lines = confirm_lines_with(&rec, None);
+            assert_eq!(lines, confirm_lines(&rec));
+            assert!(!lines.iter().any(|l| l.text.contains("Loop:")));
+            assert_eq!(start_buttons(None), ("Start", None));
+        }
+
+        #[test]
+        fn start_without_it_turns_the_box_off_for_this_run_only() {
+            let home = std::env::temp_dir().join(format!("plan2code-setup-{}", std::process::id()));
+            std::fs::create_dir_all(&home).unwrap();
+            let file = home.join("loop-setup.json");
+            let project = Path::new("lunch");
+            // The keys as the page saves them.
+            let mut projects = serde_json::Map::new();
+            projects.insert(
+                fold_key(project),
+                json!({ "commit": true, "pushChecks": true, "checksMinutes": 90 }),
+            );
+            std::fs::write(
+                &file,
+                json!({ "schema": 1, "projects": projects }).to_string(),
+            )
+            .unwrap();
+            let setup = read_setup_from(&file, project).unwrap();
+            assert_eq!((setup.push_checks, setup.checks_minutes), (true, 90));
+
+            let mut rec =
+                RunningRecord::new(project.into(), "specs/x".into(), setup, vec![phase(2)]);
+            // A Resume had a stopped wait to pick up.
+            rec.resume_wait = Some(ResumeWait {
+                phase: 2,
+                part: loop_report::ChecksPart::default(),
+                task: LoopTask {
+                    id: "2.1".into(),
+                    workflow: None,
+                    jobs: vec![],
+                },
+                entry: Value::Null,
+                local: "abc1234def".into(),
+                remote: "abc1234def".into(),
+                new_work: false,
+            });
+            start_without_checks(&mut rec);
+            assert!(!rec.setup.push_checks && rec.checks_off_for_run);
+            assert!(rec.resume_wait.is_none(), "the stopped wait is dropped");
+            assert!(read_setup_from(&file, project).unwrap().push_checks);
+        }
+
+        #[test]
+        fn a_resume_asks_again_after_a_failed_check_or_on_a_branch_not_agreed_to() {
+            let check = |ok| Preflight {
+                ok,
+                program: "gh".into(),
+                repo: "acme/lunch".into(),
+                problem: String::new(),
+                fix: String::new(),
+                message: String::new(),
+            };
+            let (pass, fail) = (check(true), check(false));
+            let mut rec = record("specs/x", vec![phase(2)]);
+            rec.setup.push_checks = true;
+            rec.branch = Some("feature/x".into());
+            let same = Some("feature/x");
+            assert!(!push_needs_confirm(&rec, Some(&pass), same));
+            assert!(push_needs_confirm(&rec, Some(&fail), same));
+            assert!(push_needs_confirm(&rec, Some(&pass), Some("feature/y")));
+            assert!(
+                push_needs_confirm(&rec, Some(&pass), None),
+                "the first push is always asked about"
+            );
+
+            rec.setup.push_checks = false;
+            assert!(!push_needs_confirm(&rec, None, None), "box off: as before");
+        }
+
+        #[test]
+        fn a_phase_row_carries_its_latest_checks_and_a_local_commit() {
+            let mut rec = record("specs/x", vec![phase(2), phase(3)]);
+            let mut part = loop_report::ChecksPart {
+                result: ChecksResult::Red,
+                run_url: "https://github.com/acme/lunch/actions/runs/7".into(),
+                ..Default::default()
+            };
+            rec.report.entries.push(ReportEntry {
+                phase: 2,
+                checks: Some(part.clone()),
+                ..ReportEntry::default()
+            });
+            let rows = phase_rows(&rec);
+            assert_eq!(
+                rows[0]["checks"],
+                json!({ "result": "red", "url": part.run_url })
+            );
+            assert!(rows[0].get("localCommit").is_none());
+            assert!(rows[1].get("checks").is_none());
+
+            part.result = ChecksResult::Green;
+            part.local_commit = Some("0123456789abcdef".into());
+            part.run_url = String::new();
+            rec.report.entries.push(ReportEntry {
+                phase: 2,
+                checks: Some(part),
+                ..ReportEntry::default()
+            });
+            let rows = phase_rows(&rec);
+            assert!(rows[0].get("checks").is_none(), "no address, no cell");
+            assert_eq!(rows[0]["localCommit"], "0123456");
+
+            // Phase 3 then pushed and went red: that push took the commit.
+            rec.report.entries.push(ReportEntry {
+                phase: 3,
+                checks: Some(loop_report::ChecksPart {
+                    result: ChecksResult::Red,
+                    pushed: vec!["fedcba9".into()],
+                    ..Default::default()
+                }),
+                ..ReportEntry::default()
+            });
+            assert!(phase_rows(&rec)[0].get("localCommit").is_none());
+        }
+
+        #[test]
+        fn a_phase_row_keeps_its_passes_checks_when_a_stop_entry_follows() {
+            let mut rec = record("specs/x", vec![phase(2)]);
+            let green = loop_report::ChecksPart {
+                result: ChecksResult::Green,
+                run_url: "https://github.com/acme/lunch/actions/runs/7".into(),
+                local_commit: Some("0123456789abcdef".into()),
+                ..Default::default()
+            };
+            rec.report.entries.push(ReportEntry {
+                phase: 2,
+                result: EntryResult::Passed,
+                checks: Some(green.clone()),
+                ..ReportEntry::default()
+            });
+            // The stop before a resume went green: its own wait was red.
+            rec.report.entries.push(ReportEntry {
+                phase: 2,
+                result: EntryResult::Stopped,
+                checks: Some(loop_report::ChecksPart {
+                    result: ChecksResult::Red,
+                    pushed: vec!["fedcba9".into()],
+                    ..green.clone()
+                }),
+                ..ReportEntry::default()
+            });
+            let rows = phase_rows(&rec);
+            assert_eq!(rows[0]["checks"]["result"], "green");
+            assert_eq!(rows[0]["localCommit"], "0123456");
+
+            // Stop after this phase adds an entry with no checks at all.
+            rec.report.entries.push(ReportEntry {
+                phase: 2,
+                result: EntryResult::Stopped,
+                ..ReportEntry::default()
+            });
+            assert_eq!(phase_rows(&rec)[0]["checks"]["result"], "green");
+        }
     }
 }

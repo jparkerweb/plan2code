@@ -17,15 +17,16 @@ A fresh helper runs the analysis when your tool can start one and helpers are no
 
 ## Ending the review
 
-- No commit instructions, no next-conversation routing, and no request to approve the review or a commit. Ignore Review Mode's `Reply approved to commit` and its **Another round** paragraph (the web console's Review again replaces it there).
+- No commit instructions, no next-conversation routing, and no request to approve the review or a commit. The replies after fixes come from `references/review-after-fixes.md` (its "Inside a build" line where the build has its own sign-off).
 - Findings: offer Review Mode's `H`, `A` and `S` fix options and wait. Zero findings: go straight back to the build's report. Findings the person declines or defers stay as unresolved.
 
 ## Fixing
 
-Follow Review Mode's Post-Fix Flow. Add every fixed file to the change set, re-read each one and check it for new problems, and run the tests that cover the fixes (`references/test-runs.md`). Update the completion summary only when a fix changes what it says. Choosing fixes is never approval.
+Follow Review Mode's Post-Fix Flow; the re-check in `references/review-after-fixes.md` runs at its threshold before going back to the build. Add every fixed file to the change set, re-read each one and check it for new problems, and run the tests that cover the fixes (`references/test-runs.md`). Update the completion summary only when a fix changes what it says. Choosing fixes is never approval.
 
 ## Back to the build
 
 - The phase stays `[/]` and no checkbox moves. Only the build's own sign-off prompt, asked after the review, can approve.
 - The final report adds **Review Results** (scope, files reviewed, the Reviewed by line, totals by severity, fixes applied) and **Unresolved Review Findings** (a short numbered list, or `None`), and its Verify section includes the fix checks.
+- With a spec in scope, write the round record as `references/review-after-fixes.md` → Round records says. Dead Code has no spec, so it keeps nothing.
 - A quick task has no sign-off: its summary carries the same review results and the commit command for the task and its fixes together.

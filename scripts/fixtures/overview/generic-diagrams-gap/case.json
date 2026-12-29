@@ -1,0 +1,28 @@
+{
+  "picture": "plan",
+  "args": [
+    "draw",
+    "--picture",
+    "plan",
+    "--data",
+    "{fixture}/data.json",
+    "--spec",
+    "specs/demo"
+  ],
+  "spec": "specs/demo",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 2,
+    "tags": {
+      "gap-banner": 1,
+      "term": 2,
+      "freehand": 2
+    },
+    "contains": [
+      "The glossary term Ledger appears nowhere else on the page",
+      "Freehand drawing 2 lists step step-1 but does not draw it",
+      "Check:</b> 2 gaps"
+    ]
+  }
+}

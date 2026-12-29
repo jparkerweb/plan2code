@@ -4,6 +4,7 @@
 | --- | --- |
 | `open` fails, or `node` is missing or older than 18 | Say so in one line and carry on in the terminal; install nothing |
 | The person typed in the terminal (**continue web console**, or anything) while a session from this conversation that you have not stopped is open | `wait --session <sid> --seconds 5` first; handle any send before their words |
+| Your `wait` was stopped from outside (low memory, a shell limit) | Run it again in the foreground, in shorter slices if it must: their answers are saved, but nobody hears them while no `wait` runs. Do not end the turn |
 | `wait` returns 20 | `open --resume <sid>`, give the new link; nothing they typed is lost |
 | They close the tab | Nothing: drafts are saved and the link restores everything |
 | Your session ends mid-flight | Their answers stay on disk; a fresh session runs `status` (or `open --resume`, which reports `pendingResult:true`) and `wait` returns them |

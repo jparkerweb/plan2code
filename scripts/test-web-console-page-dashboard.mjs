@@ -275,6 +275,31 @@ test("an upgrade brief shows as Upgrade ready with Quick Task and Plan lit, and 
   assert.deepEqual({ skill: launch.skill, spec: launch.spec }, { skill: "plan2code-quick-task", spec: "specs/vite-upgrade" });
 });
 
+test("a next slice's brief shows as Next slice ready, with Plan suggested, Pathfinder lit, and Plan's launch carrying it", async (t) => {
+  const project = tempProject({
+    "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
+    "specs/canvas-slice-2/NEXT-SLICE-20261227.md": "# Next slice of canvas\n\n**Status:** Ready\n\n## What is left\n\n### Keeping\n\n- [ ] **FR-2:** Keep it.\n",
+  });
+  const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { menu: { note: "The next slice is waiting." }, agent: { status: "waiting" } }, project });
+  const main = await toTheMenu(s);
+  const brief = chipFor(main, "canvas-slice-2");
+  await brief.waitFor();
+  assert.equal(await brief.getAttribute("aria-current"), "true", "the picker opens on the waiting slice");
+  assert.match(await textOf(brief), /Next slice ready/i, "the chip names its state");
+
+  const plan = lightOf(main, "/plan2code-1-plan");
+  assert.equal(await plan.isEnabled(), true, "Plan is lit");
+  assert.deepEqual(await main.locator(".dash-card.is-suggested .dash-card-cmd").allTextContents(), ["/plan2code-1-plan"], "Plan alone is suggested");
+  assert.equal(await lightOf(main, "/plan2code-0-pathfinder").isEnabled(), true, "Pathfinder is lit");
+  assert.equal(await lightOf(main, "/plan2code-2-document").isDisabled(), true, "Document is grayed");
+
+  await plan.click();
+  await main.getByRole("button", { name: "Start Plan" }).click();
+  const launch = collect(s).actions.find((a) => a.i === "__launch");
+  assert.ok(launch, "the send carries a launch");
+  assert.deepEqual({ skill: launch.skill, spec: launch.spec }, { skill: "plan2code-1-plan", spec: "specs/canvas-slice-2" });
+});
+
 test("a Done upgrade brief is hidden while unavailable workflows are, reads Upgrade done, and deletes after one confirm", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: UPGRADE_MENU, project: upgradeProject() });
   const main = await toTheMenu(s);
@@ -489,9 +514,9 @@ test("Skip the intro ends the first-open wake-up at once, and a reload of the ta
 // A project with no spec, only a handoff written for it (the Handoff skill's
 // file pair under the test's own handoffs folder), removed with the test.
 const HANDOFF_DOC = "# Handoff: Lunch vote\n\n## Next task\n\nWire the vote button to the tally.\n\n## Notes\n\nA long body line.\n";
-function handoffProject(t) {
+function handoffProject(t, workflow = "quick-task", skill = `plan2code-${workflow}`) {
   const project = tempProject({ "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n" });
-  const made = cli(["handoff", "new", "--workflow", "quick-task", "--skill", "plan2code-quick-task", "--title", "Lunch vote"], { cwd: project }).json;
+  const made = cli(["handoff", "new", "--workflow", workflow, "--skill", skill, "--title", "Lunch vote"], { cwd: project }).json;
   fs.writeFileSync(made.path, HANDOFF_DOC);
   t.after(() => {
     fs.rmSync(made.path, { force: true });
@@ -500,13 +525,36 @@ function handoffProject(t) {
   return { project, made };
 }
 
-async function openHandoffMenu(t, env) {
-  const { project, made } = handoffProject(t);
+async function openHandoffMenu(t, env, workflow, skill) {
+  const { project, made } = handoffProject(t, workflow, skill);
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: MENU, project, env });
   const main = await toTheMenu(s);
   const chip = chipFor(main, "Lunch vote");
   await chip.waitFor();
   return { s, main, chip, made };
+}
+
+// What a person would see break: the preview names a step that picking it up
+// does not start (a Handoff skill's document goes to Quick task).
+test("a handoff the Handoff skill wrote says Quick task, in its preview and its Delete dialog", async (t) => {
+  const { s, main, chip } = await openHandoffMenu(t, undefined, "handoff");
+  await chip.click();
+  assert.match(await main.locator(".handoff-preview-meta").textContent(), / · for Quick task$/);
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  assert.match(await s.page.locator("#delete-facts").textContent(), /StartsQuick task$/);
+});
+
+for (const [workflow, skill, title] of [
+  ["document", "plan2code-2-document", "Document"],
+  ["implement-review", "plan2code-3-implement-review", "Implement + Review"],
+]) {
+  test(`a handoff that starts ${title} says so, in its preview and its Delete dialog`, async (t) => {
+    const { s, main, chip } = await openHandoffMenu(t, undefined, workflow, skill);
+    await chip.click();
+    assert.ok((await main.locator(".handoff-preview-meta").textContent()).endsWith(` · for ${title}`));
+    await main.getByRole("button", { name: "Delete", exact: true }).click();
+    assert.ok((await s.page.locator("#delete-facts").textContent()).endsWith(`Starts${title}`));
+  });
 }
 
 // What a person would see break: a handoff is not offered when it is all the
@@ -527,6 +575,7 @@ test("a handoff shows as a dashed Handoff chip even with no spec, and picking it
   }
   assert.equal(await lightOf(main, "/plan2code-1-plan").count(), 0, "the skill cards give way to the preview");
   assert.equal(await main.getByRole("switch", { name: "Hide unavailable skills" }).count(), 0, "and so does their toggle");
+  assert.match(await main.locator(".handoff-preview-meta").textContent(), / · for Quick task$/, "it names the step it starts");
 });
 
 // What a person would see break: Pick it up here sends nothing, or sends more
@@ -1189,6 +1238,130 @@ test("while a loop runs, both Loop boxes are grayed with the running line", asyn
     await reason.waitFor({ state: "detached" });
     await backToMenu(main);
   }
+});
+
+// The same boxes on a handoff's preview: a handoff for Implement, Implement +
+// Review or Review offers them beside Pick it up here, for the handoff's spec.
+async function openLoopHandoff(t, workflow, skill, { inApp = true, spec = "specs/ready", second = "" } = {}) {
+  const project = tempProject(LOOP_PROJECT);
+  const write = (title) => {
+    const h = cli(["handoff", "new", "--workflow", workflow, "--skill", skill, "--title", title, ...(spec ? ["--spec", spec] : [])], { cwd: project }).json;
+    fs.writeFileSync(h.path, HANDOFF_DOC.replace("Lunch vote", title));
+    t.after(() => {
+      fs.rmSync(h.path, { force: true });
+      fs.rmSync(h.path.replace(/\.md$/, ".json"), { force: true });
+    });
+    return h;
+  };
+  const made = write("Lunch vote");
+  // Another handoff for the same step, for a test that moves between the two.
+  if (second) write(second);
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "dashboard",
+    payload: MENU,
+    project,
+    ...(inApp ? { env: { PLAN2CODE_IN_APP: "1" } } : {}),
+  });
+  const main = await toTheMenu(s);
+  const answer = inApp ? await frameInFakeApp(s) : null;
+  await chipFor(main, "Lunch vote").click();
+  await main.locator(".handoff-preview").waitFor();
+  return { s, main, made, answer };
+}
+
+const told = (s, kind) => s.page.evaluate((name) => window.__told.filter((m) => m.plan2code === name), kind);
+
+// What a person would see break: a handoff for Implement can only build one
+// phase, so the loop is out of reach from the card.
+test("under the app, a handoff for Implement offers Loop, which opens the loop setup for its spec and names the handoff in Start", async (t) => {
+  const { s, main, made, answer } = await openLoopHandoff(t, "implement", "plan2code-3-implement");
+  const loop = main.getByRole("checkbox", { name: IMPLEMENT_LOOP_BOX });
+  const review = main.getByRole("checkbox", { name: REVIEW_BOX });
+  assert.equal(await disabledOf(loop), false, "the Loop box is enabled in the app");
+  assert.equal(await loop.isChecked(), false, "and starts unticked");
+  assert.equal(await main.locator(".handoff-loop-note").isVisible(), false, "no loop line until it is ticked");
+
+  await loop.check();
+  assert.equal(await disabledOf(review), true, "ticking Loop grays the Review box");
+  assert.match(await textOf(main.locator(".handoff-loop-note")), /^The loop works from the spec and the code, and does not read this handoff's notes/);
+  assert.equal(await main.getByRole("button", { name: "Pick it up here" }).count(), 0, "the button names the loop instead");
+  await main.getByRole("button", { name: "Set up Implementation Loop" }).click();
+
+  const start = s.page.locator("#loop-start");
+  await start.waitFor();
+  assert.equal((await pageField(s, "loopSetup"))?.spec, "specs/ready", "the setup is for the handoff's spec");
+  await main.getByRole("button", { name: "Back" }).click();
+  await main.locator(".handoff-preview").waitFor();
+  assert.equal(await loop.isChecked(), true, "Back returns to the handoff as it was left");
+
+  await main.getByRole("button", { name: "Set up Implementation Loop" }).click();
+  await start.waitFor();
+  await answer({ plan2code: "loop-facts", facts: { permissionMode: "skip", promptSupport: true } });
+  await s.page.waitForFunction(() => document.getElementById("loop-start")?.disabled === false);
+  await start.click();
+  await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "loop-start"));
+  assert.deepEqual(await told(s, "loop-start"), [{ plan2code: "loop-start", spec: "specs/ready", handoff: made.id }]);
+  assert.equal(s.wait(1).code, 10, "nothing was picked up by the page itself");
+});
+
+test("under the app, a handoff for Review offers the Review Loop, with no Review box, and names the handoff in Start", async (t) => {
+  const { s, main, made, answer } = await openLoopHandoff(t, "review", "plan2code-review");
+  assert.equal(await main.getByRole("checkbox", { name: REVIEW_BOX }).count(), 0, "a review is not reviewed again");
+  await main.getByRole("checkbox", { name: REVIEW_LOOP_BOX }).check();
+  await main.getByRole("button", { name: "Set up Review Loop" }).click();
+  const start = s.page.locator("#review-loop-start");
+  await start.waitFor();
+  assert.equal((await pageField(s, "reviewLoopSetup"))?.form?.spec, "specs/ready", "the handoff's spec fills the setup");
+  await answer({ plan2code: "review-loop-facts", facts: { agent: "claude", agentLabel: "Claude Code", helpers: true, strengthsMapped: true, running: false, promptSupport: true, notifyKind: "query", notifyUrl: "", notifyParam: "message" } });
+  // The temp project may hold files git has not seen: agree to the first commit if asked.
+  const agree = s.page.locator("#review-loop-agree");
+  if (await agree.count()) await agree.check();
+  await s.page.waitForFunction(() => document.getElementById("review-loop-start")?.disabled === false);
+  await start.click();
+  await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "review-loop-start"));
+  assert.equal((await told(s, "review-loop-start"))[0].handoff, made.id);
+});
+
+test("a handoff's Review box opens as the handoff was written, and picking it up follows the box", async (t) => {
+  for (const [workflow, skill, starts, flips] of [
+    ["implement", "plan2code-3-implement", false, "implement-review"],
+    ["implement-review", "plan2code-3-implement-review", true, "implement"],
+  ]) {
+    const { s, main, made } = await openLoopHandoff(t, workflow, skill, { inApp: false });
+    const review = main.getByRole("checkbox", { name: REVIEW_BOX });
+    assert.equal(await review.isChecked(), starts, `${workflow}'s box opens ${starts ? "ticked" : "unticked"}`);
+    assert.equal(await disabledOf(main.getByRole("checkbox", { name: IMPLEMENT_LOOP_BOX })), true, "Loop is grayed outside the app");
+    assert.equal(await textOf(main.locator(".confirm-loop-off")), "Runs only in the Plan2Code desktop app.");
+    await review.setChecked(!starts);
+    await main.getByRole("button", { name: "Pick it up here" }).click();
+    const got = collect(s);
+    const pick = got.actions.find((a) => a.i === "__pickup");
+    assert.deepEqual({ handoff: pick?.handoff, review: pick?.review }, { handoff: made.id, review: !starts });
+    assert.match(got.resume, new RegExp(`--workflow ${flips} --spec specs/ready$`));
+  }
+});
+
+test("a handoff's Loop box is grayed when its spec is gone, its tick never follows to another chip, and other handoffs have no boxes", async (t) => {
+  const { main } = await openLoopHandoff(t, "implement", "plan2code-3-implement", { second: "Snack vote" });
+  await main.getByRole("checkbox", { name: IMPLEMENT_LOOP_BOX }).check();
+  await main.getByRole("button", { name: "Set up Implementation Loop" }).waitFor();
+  await chipFor(main, "Snack vote").click();
+  await main.locator(".handoff-preview").getByRole("heading", { name: "Snack vote" }).waitFor();
+  assert.equal(await main.getByRole("checkbox", { name: IMPLEMENT_LOOP_BOX }).isChecked(), false, "the other handoff starts unticked");
+  assert.equal(await main.getByRole("button", { name: "Pick it up here" }).count(), 1, "and its button picks it up");
+
+  const gone = await openLoopHandoff(t, "implement", "plan2code-3-implement", { spec: "specs/deleted" });
+  assert.equal(await disabledOf(gone.main.getByRole("checkbox", { name: IMPLEMENT_LOOP_BOX })), true, "no spec, nothing to build");
+  assert.ok((await textOf(gone.main.locator(".confirm-loop-off"))).length > 0, "and the reason shows");
+
+  // A review needs no spec, so its Loop box stays, and the line says the setup is not for the lost one.
+  const review = await openLoopHandoff(t, "review", "plan2code-review", { spec: "specs/deleted" });
+  await review.main.getByRole("checkbox", { name: REVIEW_LOOP_BOX }).check();
+  assert.match(await textOf(review.main.locator(".handoff-loop-note")), /^specs\/deleted is gone, so choose what to review on the setup screen\. The loop works from/);
+
+  const quick = await openLoopHandoff(t, "quick-task", "plan2code-quick-task");
+  assert.equal(await quick.main.locator(".handoff-preview input[type=checkbox]").count(), 0, "Quick task offers no loop");
 });
 
 // A set-up project carrying the repository's own skills: two in

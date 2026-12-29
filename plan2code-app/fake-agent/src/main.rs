@@ -22,9 +22,18 @@
 //!   STRAY      (macOS and Linux) start a child that ignores hangup and is never
 //!              waited for, and print its process id as `STRAY <n>`; elsewhere
 //!              say `STRAY unavailable`
+//!   SIGNAL done|failed <reason>  run `node $XSI_TOOL done|failed <reason>` with the
+//!              variables it was given (XSI's door), then say `SIGNAL sent <code>`
+//!   QUIET <s>  print nothing for s seconds, then say `QUIET over`
+//!   LIMIT <text>  print <text> (a usage-limit message) and stay open
+//!   TRUST      print a trust question, then wait for a line that is `y` and say
+//!              `TRUSTED`
 //!   <other>    echoed back as `echo: <line>`
 //!
 //! A change in terminal size is reported on its own as `SIZE <cols>x<rows>`.
+//!
+//! Started with `FAKE_AGENT_EXIT_AT_START=<c>` in its environment, it exits with
+//! code c before it prints or reads anything: an agent that refuses to start.
 
 use std::io::{self, BufRead, Write};
 use std::thread;
@@ -61,6 +70,14 @@ pub enum Command {
     Hang,
     /// `STRAY`: leave a hangup-ignoring child behind in the agent's process group.
     Stray,
+    /// `SIGNAL done|failed <reason>`: tell XSI's door through `xsi.mjs`.
+    Signal(String, String),
+    /// `QUIET <seconds>`: show nothing for a while.
+    Quiet(u64),
+    /// `LIMIT <text>`: show a usage-limit message and stay open.
+    Limit(String),
+    /// `TRUST`: ask the trust question and wait for the answer.
+    Trust,
     Echo(String),
 }
 
@@ -202,6 +219,25 @@ pub fn parse(line: &str) -> Command {
     if line == "STRAY" {
         return Command::Stray;
     }
+    if let Some(rest) = line.strip_prefix("SIGNAL ") {
+        let rest = rest.trim_start();
+        if let Some((word, reason)) = rest.split_once(char::is_whitespace) {
+            if matches!(word, "done" | "failed") && !reason.trim().is_empty() {
+                return Command::Signal(word.to_string(), reason.trim().to_string());
+            }
+        }
+    }
+    if let Some(rest) = line.strip_prefix("QUIET ") {
+        if let Ok(seconds) = rest.trim().parse() {
+            return Command::Quiet(seconds);
+        }
+    }
+    if let Some(text) = line.strip_prefix("LIMIT ") {
+        return Command::Limit(text.trim().to_string());
+    }
+    if line == "TRUST" {
+        return Command::Trust;
+    }
     Command::Echo(line.to_string())
 }
 
@@ -226,7 +262,34 @@ fn write_file(relative: &str, text: &str) -> bool {
     std::fs::write(path, text.replace("\\n", "\n")).is_ok()
 }
 
+/// Run XSI's `xsi.mjs` (named by `XSI_TOOL`) with this process's variables:
+/// its exit code, or -1 when it could not run.
+fn send_signal(word: &str, reason: &str) -> i32 {
+    let Ok(tool) = std::env::var("XSI_TOOL") else {
+        return -1;
+    };
+    std::process::Command::new("node")
+        .arg(tool)
+        .arg(word)
+        .arg(reason)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(-1)
+}
+
+/// The exit code `FAKE_AGENT_EXIT_AT_START` asks for, when it holds a number.
+pub fn exit_at_start(value: Option<&str>) -> Option<i32> {
+    value?.trim().parse().ok()
+}
+
 fn main() {
+    if let Some(code) = exit_at_start(std::env::var("FAKE_AGENT_EXIT_AT_START").ok().as_deref()) {
+        std::process::exit(code);
+    }
     say("FAKE-AGENT ready");
     // What the app launched it with: the launch prompt is one of these, so a
     // test can read back which prompt a generation was started on.
@@ -253,7 +316,8 @@ fn main() {
     });
 
     let stdin = io::stdin();
-    for line in stdin.lock().lines() {
+    let mut lines = stdin.lock().lines();
+    while let Some(line) = lines.next() {
         let Ok(line) = line else { break };
         match parse(&line) {
             Command::Step(n) => {
@@ -304,6 +368,27 @@ fn main() {
                 Some(pid) => say(&format!("STRAY {pid}")),
                 None => say("STRAY unavailable"),
             },
+            Command::Signal(word, reason) => {
+                say(&format!("SIGNAL sent {}", send_signal(&word, &reason)))
+            }
+            Command::Quiet(seconds) => {
+                thread::sleep(Duration::from_secs(seconds));
+                say("QUIET over");
+            }
+            Command::Limit(text) => say(&text),
+            Command::Trust => {
+                say("Do you trust the files in this folder?");
+                say("1. No, exit");
+                say("2. Yes, I trust this folder");
+                say("Enter to confirm");
+                for answer in lines.by_ref() {
+                    let Ok(answer) = answer else { break };
+                    if answer.trim() == "y" {
+                        say("TRUSTED");
+                        break;
+                    }
+                }
+            }
             Command::Echo(text) => say(&format!("echo: {text}")),
         }
     }
@@ -447,6 +532,39 @@ mod tests {
             parse("REPORT {not json"),
             Command::Echo("REPORT {not json".into())
         );
+    }
+
+    #[test]
+    fn parses_the_xsi_commands() {
+        assert_eq!(
+            parse("SIGNAL done all built\r\n"),
+            Command::Signal("done".into(), "all built".into())
+        );
+        assert_eq!(
+            parse("SIGNAL failed no"),
+            Command::Signal("failed".into(), "no".into())
+        );
+        assert_eq!(
+            parse("SIGNAL maybe x"),
+            Command::Echo("SIGNAL maybe x".into())
+        );
+        assert_eq!(parse("SIGNAL done"), Command::Echo("SIGNAL done".into()));
+        assert_eq!(parse("QUIET 5"), Command::Quiet(5));
+        assert_eq!(parse("QUIET x"), Command::Echo("QUIET x".into()));
+        assert_eq!(
+            parse("LIMIT You've hit your session limit"),
+            Command::Limit("You've hit your session limit".into())
+        );
+        assert_eq!(parse("TRUST"), Command::Trust);
+    }
+
+    #[test]
+    fn exits_at_start_only_for_a_number() {
+        assert_eq!(exit_at_start(Some("7")), Some(7));
+        assert_eq!(exit_at_start(Some(" 0 ")), Some(0));
+        assert_eq!(exit_at_start(Some("soon")), None);
+        assert_eq!(exit_at_start(Some("")), None);
+        assert_eq!(exit_at_start(None), None);
     }
 
     #[test]

@@ -246,6 +246,14 @@ impl AnnounceServer {
         self.current.lock().ok().and_then(|slot| slot.clone())
     }
 
+    /// The app moved the window to `page` itself, with no agent announcing it:
+    /// the next agent's `open` has to join this one.
+    pub fn set_current(&self, page: PageNotice) {
+        if let Ok(mut slot) = self.current.lock() {
+            *slot = Some(page);
+        }
+    }
+
     /// Forget the page most recently announced, so the next agent's `open`
     /// starts a session of its own instead of joining that one. New Session
     /// does this: a fresh agent's session meter starts over with it.

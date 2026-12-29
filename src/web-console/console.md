@@ -26,7 +26,7 @@ With nothing to post, `node "<CONSOLE>" wait --session <sid> --seconds 240` wait
 
 **Typed in the terminal:** whenever the person types there while a session from this conversation that you have not stopped exists (**continue web console** above all, which the page asks for when a send of theirs is saved and waiting), first run `node "<CONSOLE>" wait --session <sid> --seconds 5` and handle any send it returns before their words; an exit 10 there means nothing is saved: act on their words.
 
-**Every turn ends on a `wait` (or `post --wait`), never on text.** 
+**Every turn ends on a `wait` (or `post --wait`), never on text.** Wait in the foreground. A wait something stopped (low memory, a shell limit) changes nothing: run it again, in shorter slices if it must. Never end the turn asking them to type **continue web console**.
 
 | Exit | Meaning | Do |
 | --- | --- | --- |
@@ -68,6 +68,7 @@ Every item: `id` (new for each question, whole session), `kind`, `title` (2 to 4
 | `checklist` | steps only they can do | `steps`, `valuesLabel` | `{done?,state?,text?}` |
 | `list` | reorder or edit a breakdown | `rows:[{id,title,body}]` | `{rows,text?}` (untouched: "kept as it is") |
 | `lessons` | approve lessons | `rows`, `opening`, `firstAsk` (`lessons.mjs list`), `suggested` | `{decisions}` or `{firstAsk}` |
+| `sort` | sort notes into places | `groups`, `rows`, `spots` | `{sorted}` |
 | `notice` | read, no answer | none | none |
 
 Items show in the order sent, so send them in answering order.
@@ -92,6 +93,7 @@ After the person's note on an open question, reword it (same `id`), retire it wi
 - a doc `version` that goes back (leave `version` out)
 - a finish `command` with `<` or `>` in it
 - a note left without a reply
+- new options, rows, steps, doc, summary, verdicts or firstAsk under an answered card's `id` (use a new `id`, or `"status":"reopened"`)
 - a new open required question while a card from the send you just collected is still open (add `"settle":true`, or reword, reopen, delete or `"stands":true` it)
 - a `finish` while `stopWarning` is set or a helper is still `running`
 - a `stop` with no `finish` (`stop --session <sid> --force` for a dead page)

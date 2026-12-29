@@ -56,10 +56,12 @@ import {
   noteImages,
   attachTray,
 } from "../uploads.js";
+import { draftTile, followPreview, hasPreviews } from "../draft-tiles.js";
 import { attachMentions } from "../mention-box.js";
 import { makeMdField } from "../md-field.js";
 import { TEMPLATE_WORKFLOWS, templatesFor, templateSwap } from "../starters.js";
 import { looks } from "../looks.js";
+import { buildSort } from "./cards/sort-card.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -319,7 +321,7 @@ export function renderNotice(item) {
 // the question before answering it has not answered it, and locking the form
 // there leaves an open question that cannot be answered at all. The note is
 // still shown as on its way, by the "Sent" pill and the rail mark.
-function inFlightFor(item) {
+export function inFlightFor(item) {
   if (!isOpen(item) || finish()) return null;
   const sent = page.local.sent && page.local.sent[item.id];
   if (sentAnswer(sent)) return sent;
@@ -718,7 +720,8 @@ function otherOption(list, item, staged, name) {
   // box mid-keystroke. Setting the radio marks the rest of the group off
   // by itself; only the `is-picked` classes need saying out loud.
   const pick = (chosen) => {
-    for (const node of list.children) node.classList.toggle("is-picked", node === chosen);
+    // Every row of the card, so a picture tile loses its highlight too.
+    for (const node of list.closest(".card").querySelectorAll(".option")) node.classList.toggle("is-picked", node === chosen);
     // The quiet path never re-renders, so the growing box follows the pick here.
     markGrowBox(list.closest(".card"));
     fitGrowBox();
@@ -804,6 +807,7 @@ function otherField(card, item, staged) {
 // mid-keystroke safely. Leaving them out is how the card sat with no border and
 // the pager kept pointing the wrong way while the footer said "1 ready".
 function stagedChanged() {
+  followPreview(inFlightFor);
   hooks.renderFooter();
   hooks.refreshLessonsSend();
   hooks.renderSidebar();
@@ -873,9 +877,11 @@ const optionId = (item, o, i) => `pick-${item.id}-${o.k || i}`;
 function buildChoice(card, item, staged) {
   const list = el("ul", "options");
   const name = "opt-" + item.id;
+  // Options with `preview` are picture tiles, one per row, above the rest.
+  const tiles = hasPreviews(item) ? el("ul", "options draft-tiles") : null;
   for (const [i, o] of (item.options || []).entries()) {
     const picked = staged && staged.k === o.k;
-    const li = el("li", "option" + (picked ? " is-picked" : ""));
+    let li = el("li", "option" + (picked ? " is-picked" : ""));
     const label = el("label");
     label.style.display = "contents";
 
@@ -906,12 +912,19 @@ function buildChoice(card, item, staged) {
     body.appendChild(head);
     if (o.detail) body.appendChild(el("p", "option-detail", o.detail));
 
+    if (tiles && o.preview) {
+      li = draftTile(item, o, radio, body);
+      li.classList.toggle("is-picked", Boolean(picked));
+      tiles.appendChild(li);
+      continue;
+    }
     label.appendChild(radio);
     label.appendChild(body);
     li.appendChild(label);
     list.appendChild(li);
   }
   otherOption(list, item, staged, name);
+  if (tiles) card.appendChild(tiles);
   card.appendChild(list);
   clearRow(card, item);
 }
@@ -1459,19 +1472,23 @@ function buildReview(card, item, staged) {
     { id: "changes", label: "I want changes" },
   ];
   const row = el("div", "btn-row");
+  const marked = verdicts.some((v) => v.recommended === true);
   for (const v of verdicts) {
     const on = staged && staged.verdict === v.id;
     // A picked danger verdict stays red (filled), so choosing "Abort" never
     // reads like choosing the safe default. An unpicked approve or yes (Build
     // it, Archive it) is outlined in the accent, so the main way forward
-    // stands out.
-    const forward = v.id === "approve" || v.id === "yes";
+    // stands out; on a card with a recommended verdict, only that one is.
+    const forward = marked ? v.recommended === true : v.id === "approve" || v.id === "yes";
     const b = el(
       "button",
       "btn" + (on ? (v.danger ? " danger is-on" : " primary") : v.danger ? " danger" : forward ? " is-approve" : ""),
       verdictText(v)
     );
     b.type = "button";
+    // The same mark the option cards use; inside the button, so a screen
+    // reader hears "Suggested" in its name.
+    if (v.recommended === true) b.appendChild(el("span", "pill is-accent is-caps suggested", "Suggested"));
     // A toggle: a screen reader hears which verdict is picked, not only sees
     // it in the fill. Set on the row at once, ahead of the redraw the stage
     // sets off, so the state never lags the click.
@@ -1831,6 +1848,7 @@ function lessonsSummary(item, draft) {
 const FLAG_WORDS = {
   email: "an email address",
   handle: "a handle (@name)",
+  phone: "a phone number",
   "person-name": "a person's name",
 };
 
@@ -2258,6 +2276,16 @@ const BUILDERS = {
   menu: buildMenu,
   list: buildList,
   lessons: buildLessons,
+  // The sort card draws itself; the note box and the quiet staging are ours.
+  sort: (card, item) => {
+    // lessonsNote keeps a typed note staged while the picks are incomplete.
+    buildSort(card, item, { stageQuiet, stagedChanged, withNote: lessonsNote });
+    // A card ready as it opens stages while still off the page, where
+    // renderStagedMarks() cannot reach it: mark it here.
+    card.classList.toggle("is-staged", Boolean(page.local.staged[item.id]));
+    fillKicker(card.querySelector(":scope > .card-kicker"), item);
+    commentField(card, item, "Anything to add?");
+  },
 };
 
 // The listeners that keep the cards honest, wired once at start-up: the fade at

@@ -435,6 +435,52 @@ test("the scratch sweep removes old patches and helpers, never looks, the interf
   }
 });
 
+test("cleanup never offers the loop's report lock, however old, beside the reports it guards", async () => {
+  const plan2code = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-report-lock-"));
+  const consoleDir = path.join(plan2code, "console");
+  try {
+    fs.mkdirSync(consoleDir, { recursive: true });
+    const lock = path.join(consoleDir, "loop-reports.lock");
+    const reports = path.join(consoleDir, "loop-reports.json");
+    fs.writeFileSync(lock, "");
+    fs.writeFileSync(reports, "{}");
+    backdate(lock);
+    backdate(reports);
+    assert.deepEqual(staleScratch(consoleDir, Date.now(), SESSION_MAX_AGE_MS), []);
+    const { items } = await cleanupFindings({ consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(items.map((i) => i.id), []);
+    const done = await removeCleanup(["console:loop-reports.lock"], { consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(done.removed, []);
+    assert.ok(fs.existsSync(lock));
+  } finally {
+    fs.rmSync(plan2code, { recursive: true, force: true });
+  }
+});
+
+test("cleanup never offers or removes a running loop's mark, however old", async () => {
+  const plan2code = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-loop-mark-"));
+  const consoleDir = path.join(plan2code, "console");
+  try {
+    fs.mkdirSync(consoleDir, { recursive: true });
+    // The two files the app's loop_mark.rs leaves while a loop runs (a loop may run for hours).
+    const lock = path.join(consoleDir, "loop-running-4242-1.lock");
+    const text = path.join(consoleDir, "loop-running-4242-1.txt");
+    fs.writeFileSync(lock, "");
+    fs.writeFileSync(text, "{}");
+    backdate(lock);
+    backdate(text);
+    assert.deepEqual(staleScratch(consoleDir, Date.now(), SESSION_MAX_AGE_MS), []);
+    const { items } = await cleanupFindings({ consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(items.map((i) => i.id), []);
+    const done = await removeCleanup(["console:loop-running-4242-1.lock", "console:loop-running-4242-1.txt"], { consoleDir, plan2codeDir: plan2code });
+    assert.deepEqual(done.removed, []);
+    assert.ok(fs.existsSync(lock));
+    assert.ok(fs.existsSync(text));
+  } finally {
+    fs.rmSync(plan2code, { recursive: true, force: true });
+  }
+});
+
 const SESSION_STATE = JSON.stringify({ title: "shop", workflow: "pathfinder" });
 
 test("cleanup finds old sessions and strays in both folders, and keeps every protected name and this session", async () => {
@@ -516,6 +562,14 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "overviews", "my-app-0123456789ab", "plan.html"), "x"));
     backdate(path.join(plan2code, "overviews", "my-app-0123456789ab"));
     backdate(path.join(plan2code, "overviews"));
+    // XSI's program, settings, logs and copies, however old: never offered here.
+    backdate(put(path.join(plan2code, "xsi", "settings.json"), "{}"));
+    backdate(path.join(plan2code, "xsi"));
+    // Notes files the memory step changed or deleted: swept by age by Update
+    // AGENTS.md's own script, never offered here.
+    backdate(put(path.join(plan2code, "memory-backups", "2025-01-01-my-app", "MEMORY.md"), "x"));
+    backdate(path.join(plan2code, "memory-backups", "2025-01-01-my-app"));
+    backdate(path.join(plan2code, "memory-backups"));
     // In use right now: a held lock and a temp between its write and rename.
     const live = [put(path.join(consoleDir, "workspaces.json.lock"), ""), put(path.join(plan2code, "models.json.123.tmp"))];
     kept.push(...live);
@@ -532,7 +586,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi", "root:memory-backups"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.
@@ -1468,6 +1522,32 @@ test("/theme.css serves a Themes skill draft while the session names one, until 
   });
 });
 
+test("draft picture tiles: /draft-previews describes each, /theme.css?draft= serves one without changing the session", async () => {
+  await withThemeServer(async ({ base, cookie, saveLooks, dir }) => {
+    saveLooks({ themeId: "builtin/default" });
+    fs.writeFileSync(path.join(dir, "draft-1.json"), JSON.stringify({ ...DEFAULT_THEME, name: "Draft one" }));
+    fs.writeFileSync(path.join(dir, "draft-dark.json"), JSON.stringify({ format: 1, name: "Dark draft", dark: DEFAULT_THEME.dark }));
+    fs.writeFileSync(path.join(dir, "draft-bad.json"), JSON.stringify({ format: 1, name: "Bad" }));
+    const get = (at) => fetch(base + at, { headers: { cookie } });
+    const r = await get("/draft-previews?names=current,draft-1.json,draft-dark.json,draft-bad.json,draft-none.json,../state.json,state.json");
+    assert.equal(r.status, 200);
+    const { entries } = await r.json();
+    assert.deepEqual(Object.keys(entries), ["current", "draft-1.json", "draft-dark.json"], "broken, missing and foreign names are left out");
+    assert.equal(entries.current.name, "Default");
+    assert.equal(entries["draft-1.json"].name, "Draft one");
+    assert.ok(entries["draft-1.json"].card.light, "a card to draw the tile from");
+    assert.deepEqual(entries["draft-dark.json"].halves, ["dark"]);
+    assert.deepEqual(entries["draft-dark.json"].theme.halves, ["dark"], "the boot info the page follows");
+    assert.equal(entries["draft-dark.json"].theme.id, "builtin/default");
+    for (const name of ["current", "draft-1.json", "draft-dark.json"]) assert.match(entries[name].themeCss, /^theme\.css\?draft=/);
+    assert.ok((await (await get("/" + entries["draft-1.json"].themeCss)).text()).includes(":root{--bg:#f6f3ee;"), "the named draft's sheet");
+    assert.equal(await (await get("/" + entries.current.themeCss)).text(), "", "the saved theme's sheet");
+    assert.equal(await (await get("/theme.css?draft=../state.json")).text(), "", "not a draft name: the saved theme");
+    assert.equal(await (await get("/theme.css")).text(), "", "looking at a draft changes nothing");
+    assert.equal((await fetch(base + "/draft-previews?names=draft-1.json")).status, 403, "behind the token");
+  });
+});
+
 test("a Themes launch from the picker reaches the agent with its task and theme", () => {
   const launch = { i: "__launch", type: "launch", skill: "plan2code-themes", workflow: "themes", title: "Themes", task: "export", theme: "builtin/campfire" };
   const { type, ...kept } = launch;
@@ -1504,6 +1584,10 @@ test("/themes lists Default first, then Yours A to Z with broken reasons, never 
       ["builtin/outrun", "Outrun", null],
       ["builtin/evergreen", "Evergreen", null],
       ["builtin/fjord", "Fjord", null],
+      ["builtin/harbor-day", "Harbor Day", null],
+      ["builtin/moonlit-apothecary", "Moonlit Apothecary", null],
+      ["builtin/south-beach", "South Beach", null],
+      ["builtin/sunset-limited", "Sunset Limited", null],
       ["builtin/blueprint", "Blueprint", null],
       ["builtin/pixel-garden", "Pixel Garden", null],
       ["builtin/graphite", "Graphite", null],
@@ -2307,6 +2391,30 @@ test("interface refuses an unknown or missing value, and reads a damaged file as
     for (const body of ["{not json", JSON.stringify({ interface: "browser" }), "[]"]) {
       fs.writeFileSync(path.join(home, "interface.json"), body);
       assert.equal(interfaceCli(home, []).json.interface, null, body);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// What a person sees break: the box is ticked, and Finalize asks anyway.
+test("prefs says whether the rating question is hidden: only a saved true hides it, and it writes nothing", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-prefs-"));
+  const looksFile = path.join(home, "looks.json");
+  const prefs = () => cli(["prefs"], { expectFail: true, env: { PLAN2CODE_CONSOLE_HOME: home } });
+  try {
+    const fresh = prefs();
+    assert.equal(fresh.status, 0);
+    assert.deepEqual(fresh.json, { hideRating: false }, "nothing saved: ask");
+    assert.equal(fs.existsSync(looksFile), false);
+    fs.writeFileSync(looksFile, JSON.stringify({ looks: { hideRating: true, theme: "dark" } }));
+    assert.deepEqual(prefs().json, { hideRating: true });
+    for (const body of ["{not json", "[]", "null", JSON.stringify({ looks: null }), JSON.stringify({ looks: { hideRating: "yes" } }), JSON.stringify({ looks: { hideRating: false } })]) {
+      fs.writeFileSync(looksFile, body);
+      const res = prefs();
+      assert.equal(res.status, 0, body);
+      assert.deepEqual(res.json, { hideRating: false }, body);
+      assert.equal(fs.readFileSync(looksFile, "utf8"), body, "the file is left as it was");
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

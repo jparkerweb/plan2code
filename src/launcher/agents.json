@@ -7,6 +7,7 @@
       "kind": "builtin",
       "command": "claude",
       "helpers": true,
+      "memory": { "where": "local", "root": "~/.claude/projects", "naming": "claude-path", "notes": "memory", "index": "hand-kept" },
       "prompt": "/plan2code",
       "args": ["{prompt}", "{bypass}", "{model}"],
       "bypassArgs": ["--permission-mode", "bypassPermissions"],
@@ -31,6 +32,44 @@
         "win": ["%USERPROFILE%\\.local\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "noServicesArgs": ["--strict-mcp-config"],
+        "readOnlyArgs": ["--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(node \"{tool}\" done *)", "Bash(node \"{tool}\" failed *)"],
+        "trust": { "sees": ["Yes, I trust this", "Enter to confirm"], "keys": ["down", "enter"] },
+        "limit": {
+          "messages": [
+            "You've hit your session limit",
+            "You've hit your weekly limit",
+            "You've hit your Opus limit",
+            "You've hit your Sonnet limit",
+            "You've hit your monthly spend limit",
+            "You've hit your org's monthly spend limit",
+            "You've hit your individual spend limit",
+            "You've hit your channel's monthly spend limit",
+            "You've hit your monthly usage limit",
+            "You've hit your org's monthly usage limit",
+            "You've hit your individual usage limit",
+            "You've hit your channel's monthly usage limit",
+            "You've hit your team's shared budget",
+            "spend limit reached · resets",
+            "This request exceeds your group's budget",
+            "Usage limit reached · limit resets"
+          ],
+          "resetPattern": "resets {time}"
+        },
+        "usage": {
+          "kind": "status-line",
+          "args": ["--settings", "{settings}"],
+          "settings": { "statusLine": { "type": "command", "command": "{command}" } },
+          "windows": {
+            "five_hour": { "used": "rate_limits.five_hour.used_percentage", "resets": "rate_limits.five_hour.resets_at" },
+            "seven_day": { "used": "rate_limits.seven_day.used_percentage", "resets": "rate_limits.seven_day.resets_at" }
+          },
+          "figure": { "amount": "cost.total_cost_usd", "unit": "USD", "listPrice": true }
+        },
+        "untrustedMessages": ["didn't start because this folder isn't trusted"],
+        "triedOnWholeRuns": true
       }
     },
     {
@@ -39,6 +78,7 @@
       "kind": "builtin",
       "command": "devin",
       "helpers": false,
+      "memory": { "where": "cloud", "reviewUrl": "https://docs.devin.ai/product-guides/memory", "unconfirmed": true },
       "prompt": "/plan2code",
       "args": ["{bypass}", "{model}", "--", "{prompt}"],
       "bypassArgs": ["--permission-mode", "bypass"],
@@ -59,6 +99,20 @@
         "win": ["%LOCALAPPDATA%\\devin\\cli\\bin", "%LOCALAPPDATA%\\devin\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "trust": { "skipArgs": ["--respect-workspace-trust", "false"] },
+        "limit": {
+          "messages": [
+            "Your organization has reached its monthly usage limit",
+            "You've reached your monthly usage limit",
+            "Organization usage limit reached",
+            "Usage limit reached",
+            "Quota exhausted"
+          ]
+        },
+        "usage": { "kind": "none" },
+        "triedOnWholeRuns": true
       }
     },
     {
@@ -67,6 +121,7 @@
       "kind": "builtin",
       "command": "codex",
       "helpers": false,
+      "memory": { "where": "none" },
       "prompt": "$plan2code",
       "args": ["{bypass}", "{model}", "{prompt}"],
       "bypassArgs": ["--dangerously-bypass-approvals-and-sandbox"],
@@ -90,6 +145,20 @@
         "win": ["%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin", "%USERPROFILE%\\.local\\bin"],
         "mac": ["~/.local/bin"],
         "linux": ["~/.local/bin"]
+      },
+      "unattended": {
+        "limit": {
+          "messages": ["You've hit your usage limit"],
+          "resetPattern": "try again at {time}."
+        },
+        "usage": {
+          "kind": "session-files",
+          "folder": "~/.codex/sessions",
+          "windows": {
+            "primary": { "used": "rate_limits.primary.used_percent", "resets": "rate_limits.primary.resets_at" },
+            "secondary": { "used": "rate_limits.secondary.used_percent", "resets": "rate_limits.secondary.resets_at" }
+          }
+        }
       }
     },
     {
@@ -98,6 +167,7 @@
       "kind": "template",
       "command": "copilot",
       "helpers": false,
+      "memory": { "where": "cloud", "reviewUrl": "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself" },
       "prompt": "Use the /plan2code skill",
       "args": ["-i", "{prompt}"],
       "bypassArgs": ["--allow-all-tools"],
@@ -109,6 +179,7 @@
       "kind": "template",
       "command": "opencode",
       "helpers": false,
+      "memory": { "where": "none" },
       "prompt": "Use the plan2code skill",
       "args": ["{model}", "--prompt", "{prompt}"],
       "bypassArgs": ["--auto"],
@@ -120,6 +191,7 @@
       "kind": "template",
       "command": "gemini",
       "helpers": false,
+      "memory": { "where": "local", "root": "~/.gemini/tmp", "naming": "gemini-projects", "notes": "memory", "index": "hand-kept" },
       "prompt": "Use the plan2code skill",
       "args": ["{model}", "{prompt}"],
       "bypassArgs": ["--approval-mode=yolo"],
@@ -132,6 +204,7 @@
       "kind": "template",
       "command": "pi",
       "helpers": false,
+      "memory": { "where": "none" },
       "prompt": "/skill:plan2code",
       "args": ["{model}", "{prompt}"],
       "modelArgs": ["--model", "{model}"]
@@ -142,6 +215,7 @@
       "kind": "template",
       "command": "agent",
       "helpers": false,
+      "memory": { "where": "local", "root": "~/.grok/memory-v2/workspaces", "rootEnv": "GROK_HOME", "naming": "grok-origin", "notes": "topics", "index": "generated" },
       "prompt": "/plan2code",
       "args": ["{model}", "{prompt}"],
       "bypassArgs": ["--force"],

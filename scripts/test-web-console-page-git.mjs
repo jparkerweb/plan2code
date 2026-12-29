@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { pageSuite, openSession, tempProject, textOf, itemCard, scrollCard , fillBox} from "./page-test-helpers.mjs";
-import { until } from "./web-console-test-helpers.mjs";
+import { cli, until } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -120,8 +120,7 @@ const READY = { ...BOARD, agent: { status: "waiting" } };
 
 // A repo with one commit, then two changes on the tree: src/app.js edited and
 // notes.md new. `branch` checks out a branch of its own (or "detached" a bare
-// commit), so the commit panel is the next step; on main the next step is to
-// start a branch. `remotes` names the remotes to add.
+// commit); on main the Save form offers a new branch first. `remotes` names the remotes to add.
 function changesProject({ branch = null, remotes = [] } = {}) {
   const dir = tempProject({ "README.md": "# Sample\n", "src/app.js": "export const app = 1;\n" });
   const g = gitInit(dir);
@@ -142,7 +141,20 @@ function changesProject({ branch = null, remotes = [] } = {}) {
 
 const confirmCard = { id: "y1", kind: "confirm", title: "Save these changes", body: "Commit them?" };
 const tabButton = (page, label) => page.getByRole("tab", { name: new RegExp(`^${label}\\b`) });
-const tickBox = (page, file) => page.getByLabel(`Commit ${file}`);
+const tickBox = (page, file) => page.getByLabel(`Commit ${file}`, { exact: true });
+const ignoreBox = (page, file) => page.getByLabel(`Add to .gitignore: ${file}`, { exact: true });
+const subjectBox = (page) => page.locator("#git-subject");
+const nameBox = (page) => page.locator("#git-save-name");
+// What the git agent posts beside its reread: the commit it suggests.
+const suggests = (more = {}) => ({ describe: "export-more", suggest: { subject: "Export more", files: ["src/app.js"], branch: "feature/export-more", ...more } });
+// The one action a press sent.
+const collected = (s) => {
+  const got = s.wait(10);
+  assert.equal(got.code, 0, "the agent collected the click");
+  assert.equal(got.actions.length, 1, "one press, one action");
+  return got.actions[0];
+};
+const result = (more) => ({ items: [{ id: "git-result", kind: "notice", ...more }], agent: { status: "waiting" } });
 // The Branches tab's Switch button, for the one other branch.
 const switchButton = (page) => page.getByRole("tabpanel").getByRole("button", { name: "Switch" });
 // The task card's button, under the path.
@@ -152,7 +164,7 @@ const stepButton = (page, name) => page.locator(".git-step-actions").getByRole("
 // with git, nor the agent's own cards in the card slot) are all off, or at least one is on. A locked board has every one
 // of them disabled, in the card and in the tools alike.
 const boardControls = (page) =>
-  page.locator(".git-board > :not(.git-cards)").locator("button:not(.git-tab):not(.git-toolbox-toggle):not(.git-done), input[type=checkbox], select");
+  page.locator(".git-board > :not(.git-cards)").locator("button:not(.git-tab):not(.git-toolbox-toggle):not(.git-done):not(.git-open), input:not(.git-search), select");
 const usable = async (page) => {
   const off = await boardControls(page).evaluateAll((all) => all.map((x) => x.disabled));
   return off.some((x) => !x);
@@ -167,7 +179,6 @@ test("the next step's Commit sends the files ticked in the table as one __git ac
   const { page } = s;
   await stepButton(page, "Commit 2 files").waitFor();
   await tickBox(page, "notes.md").uncheck();
-  // The table is in the card, so the card's button commits rather than opening it.
   await stepButton(page, "Commit 1 file").click();
   const got = s.wait(10);
   assert.equal(got.code, 0, "the agent collected the click");
@@ -234,68 +245,389 @@ test("the git board lets go of a working agent that went adrift", async (t) => {
   assert.ok(await settlesUsable(page, true), "an agent gone quiet gave the board back");
 });
 
-test("the commit table keeps the person's ticks across an agent post, and a click re-seeds them", async (t) => {
+test("a suggested commit is accepted in one press, on a new branch from main", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject(), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await stepButton(page, "Commit 1 file").click();
+  assert.deepEqual(collected(s), {
+    i: "__git", type: "git", op: "create", name: "feature/export-more", from: "main", then: "commit", files: ["src/app.js"], ignore: [], subject: "Export more",
+  });
+});
+
+test("the message, the branch and the files are changed, and a new file ignored, before the one press", async (t) => {
+  const dir = changesProject();
+  fs.writeFileSync(path.join(dir, "scratch.txt"), "Scratch.\n");
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  assert.equal(await subjectBox(page).inputValue(), "Export more");
+  await subjectBox(page).fill("Export two values");
+  await nameBox(page).fill("feature/two-values");
+  assert.equal(await ignoreBox(page, "src/app.js").count(), 0, "a file git tracks cannot be ignored");
+  await tickBox(page, "notes.md").check();
+  await ignoreBox(page, "scratch.txt").check();
+  assert.equal(await subjectBox(page).inputValue(), "Export two values", "the ticks redraw, and the typing stays");
+  await stepButton(page, "Commit 2 files").click();
+  const sent = collected(s);
+  assert.deepEqual([sent.op, sent.name, sent.subject, sent.ignore], ["create", "feature/two-values", "Export two values", ["scratch.txt"]]);
+  assert.deepEqual([...sent.files].sort(), ["notes.md", "src/app.js"]);
+});
+
+test("Commit and push goes out as one action, and is not offered with no remote", async (t) => {
+  const browser = await suite.browser();
+  const s = await openSession(browser, { t, workflow: "git", project: changesProject({ branch: "feature/x", remotes: ["origin"] }), payload: { ...READY, board: suggests() } });
+  await stepButton(s.page, "Commit and push").click();
+  const got = s.wait(10);
+  assert.deepEqual(got.actions, [{ i: "__git", type: "git", op: "commit", files: ["src/app.js"], ignore: [], subject: "Export more", push: true }]);
+  assert.equal(got.reply, 'Commit this file: src/app.js. Message: "Export more". Then push.');
+  const bare = await openSession(browser, { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: READY });
+  await stepButton(bare.page, "Commit 2 files").waitFor();
+  assert.equal(await stepButton(bare.page, "Commit and push").count(), 0);
+});
+
+test("a commit goes to another branch from the list", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await page.locator("#git-where-other").check();
+  await page.locator("#git-save-other").selectOption("feature/export-csv");
+  await stepButton(page, "Commit 1 file").click();
+  const sent = collected(s);
+  assert.deepEqual([sent.op, sent.branch, sent.then, sent.subject], ["switch", "feature/export-csv", "commit", "Export more"]);
+});
+
+test("Git from the dashboard: an empty message sends no subject, so the agent drafts it", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject(), payload: READY });
+  const { page } = s;
+  assert.equal(await subjectBox(page).inputValue(), "");
+  assert.equal(await nameBox(page).inputValue(), "feature/export-more", "named from the agent's description");
+  await stepButton(page, "Commit 2 files").click();
+  const sent = collected(s);
+  assert.equal(sent.op, "create");
+  assert.equal(Object.hasOwn(sent, "subject"), false);
+});
+
+test("a commit with no branch to land on makes one from the commit they are at", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "detached" }), payload: READY });
+  const { page } = s;
+  await tickBox(page, "notes.md").uncheck();
+  assert.equal(await page.locator("#git-where-here").count(), 0);
+  await stepButton(page, "Commit 1 file").click();
+  const sent = collected(s);
+  assert.deepEqual([sent.op, sent.then, sent.files], ["create", "commit", ["src/app.js"]]);
+  assert.match(sent.from, /^[0-9a-f]{7,}$/);
+});
+
+test("typing in the message or the branch name keeps the focus and the caret across an agent post", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject(), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  let n = 0;
+  for (const box of [subjectBox(page), nameBox(page)]) {
+    await box.fill("abcdef");
+    await box.press("Home");
+    await box.press("ArrowRight");
+    await box.press("ArrowRight");
+    s.post({ title: `Redraw ${++n}`, agent: { status: "waiting" } });
+    await titled(page, `Redraw ${n}`);
+    await page.keyboard.type("X");
+    assert.equal(await box.inputValue(), "abXcdef");
+  }
+});
+
+test("a changed Save form outlives an agent post, a second suggestion and a reload; an untouched field follows", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject(), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await subjectBox(page).fill("My words");
+  s.post({ title: "Again", board: suggests({ subject: "Their words", branch: "fix/second", files: ["notes.md"] }), agent: { status: "waiting" } });
+  await titled(page, "Again");
+  assert.equal(await subjectBox(page).inputValue(), "My words");
+  assert.equal(await nameBox(page).inputValue(), "fix/second", "the name was left alone, so it follows");
+  assert.equal(await tickBox(page, "notes.md").isChecked(), true, "and so do the ticks");
+  assert.equal(await tickBox(page, "src/app.js").isChecked(), false);
+
+  await nameBox(page).fill("feature/mine");
+  await tickBox(page, "src/app.js").check();
+  await page.locator("#git-where-other").check();
+  s.post({ title: "Third", board: suggests({ subject: "Third words", branch: "fix/third" }), agent: { status: "waiting" } });
+  await titled(page, "Third");
+  const holds = async (when) => {
+    assert.equal(await subjectBox(page).inputValue(), "My words", when);
+    assert.equal(await page.locator("#git-where-other").isChecked(), true, when);
+    assert.equal(await tickBox(page, "src/app.js").isChecked(), true, when);
+    assert.equal(await tickBox(page, "notes.md").isChecked(), true, when);
+  };
+  await holds("after a second suggestion");
+  await page.reload();
+  await subjectBox(page).waitFor();
+  await holds("after a reload");
+  await page.locator("#git-where-new").check();
+  assert.equal(await nameBox(page).inputValue(), "feature/mine");
+});
+
+test("a failed commit leaves the form as sent, a Refresh does too, and a landed one clears it", async (t) => {
   const dir = changesProject({ branch: "feature/x" });
   const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: READY });
   const { page } = s;
+  await subjectBox(page).fill("Mine");
   await tickBox(page, "notes.md").uncheck();
-  // An agent post redraws the board: the person's tick stays off.
-  s.post({ title: "Still looking", agent: { status: "waiting" } });
-  await titled(page, "Still looking");
-  assert.equal(await tickBox(page, "notes.md").isChecked(), false, "an agent post put the tick back");
-  assert.equal(await tickBox(page, "src/app.js").isChecked(), true);
-  // Their click goes out with the one file. Then the agent commits it and a new file turns up.
+  const holds = async (when) => {
+    assert.ok(await settles(subjectBox(page), true), `${when}: the board came back`);
+    assert.equal(await subjectBox(page).inputValue(), "Mine", when);
+    assert.equal(await tickBox(page, "notes.md").isChecked(), false, when);
+  };
+
   await stepButton(page, "Commit 1 file").click();
-  assert.deepEqual(s.wait(10).actions[0].files, ["src/app.js"]);
+  assert.equal(collected(s).subject, "Mine");
+  s.post({ reread: true, title: "Failed", ...result({ title: "The commit did not go through", body: "A hook stopped it." }) });
+  await titled(page, "Failed");
+  await holds("after a failed commit");
+
+  // A branch git refuses to switch to: the same, with the pick kept.
+  await page.locator("#git-where-other").check();
+  await stepButton(page, "Commit 1 file").click();
+  assert.equal(collected(s).op, "switch");
+  s.post({ reread: true, title: "Refused", ...result({ title: "Could not switch", body: "Your changes would be lost." }) });
+  await titled(page, "Refused");
+  await holds("after a refused switch");
+  assert.equal(await page.locator("#git-where-other").isChecked(), true);
+  await page.locator("#git-where-here").check();
+
+  await page.locator(".git-toolbox-toggle").click();
+  await tabButton(page, "Sync").click();
+  await page.locator(".git-sync-actions").getByRole("button", { name: "Refresh" }).click();
+  assert.equal(collected(s).op, "refresh");
+  s.post({ reread: true, title: "Refreshed", ...result({ op: "refresh", title: "Refreshed", body: "Nothing new." }) });
+  await titled(page, "Refreshed");
+  await holds("after a Refresh");
+
+  await stepButton(page, "Commit 1 file").click();
+  collected(s);
   const g = gitInit(dir, "feature/x");
   g("add", "src/app.js");
-  g("commit", "-q", "-m", "Edit app");
+  g("commit", "-q", "-m", "Mine");
   fs.writeFileSync(path.join(dir, "later.md"), "Later.\n");
-  s.post({ reread: true, title: "Committed", agent: { status: "waiting" } });
+  s.post({ reread: true, title: "Committed", ...result({ op: "commit", title: "Committed 1 file", body: "Mine" }) });
   await titled(page, "Committed");
   await tickBox(page, "later.md").waitFor();
-  assert.equal(await tickBox(page, "notes.md").isChecked(), true, "the click dropped the old picks, so the table was seeded afresh");
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await subjectBox(page).inputValue(), "", "the message went with its commit");
+  assert.equal(await tickBox(page, "notes.md").isChecked(), true, "the ticks start afresh");
 });
 
-test("starting a branch for the changes carries the files ticked in the commit table", async (t) => {
-  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject(), payload: READY });
+test("a failed commit keeps what was accepted untouched, when the agent's post drops the suggestion", async (t) => {
+  const dir = changesProject();
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: { ...READY, board: suggests() } });
   const { page } = s;
-  await tickBox(page, "notes.md").uncheck();
-  await stepButton(page, "Start a branch and commit").click();
-  // The new-branch prompt opens in the card, where the files were ticked.
-  const panel = page.locator(".git-step .git-panel");
-  await panel.getByRole("heading", { name: "New branch for this commit" }).waitFor();
-  const create = panel.getByRole("button", { name: "Create", exact: true });
-  assert.ok(await settles(create, true), "a free name is composed from the description");
-  await create.click();
-  const got = s.wait(10);
-  assert.equal(got.code, 0);
-  assert.equal(got.actions.length, 1);
-  assert.equal(got.actions[0].op, "create");
-  assert.equal(got.actions[0].then, "commit");
-  assert.deepEqual(got.actions[0].files, ["src/app.js"], "the unticked file stayed out");
-  assert.match(got.reply, /^Create \S+ from main\. Then commit this file: src\/app\.js\.$/);
-});
-
-test("a commit with no branch to land on carries the ticked files into the new branch", async (t) => {
-  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "detached" }), payload: READY });
-  const { page } = s;
-  // Not a Save step that commits (it makes a branch first), so the table stays on the Changes tab.
-  await openTools(page);
-  await tabButton(page, "Changes").click();
-  await tickBox(page, "notes.md").uncheck();
-  // The card's quieter Commit finds no branch to commit on.
   await stepButton(page, "Commit 1 file").click();
-  const panel = page.locator(".git-panel");
-  await panel.getByRole("heading", { name: "New branch for this commit" }).waitFor();
-  const create = panel.getByRole("button", { name: "Create", exact: true });
-  assert.ok(await settles(create, true));
-  await create.click();
-  const got = s.wait(10);
-  assert.equal(got.code, 0);
-  assert.equal(got.actions[0].op, "create");
-  assert.deepEqual(got.actions[0].files, ["src/app.js"]);
-  assert.match(got.reply, /Then commit this file: src\/app\.js\.$/);
+  assert.equal(collected(s).op, "create");
+  // The branch was made, then the commit failed.
+  gitInit(dir)("checkout", "-q", "-b", "feature/export-more");
+  s.post({ reread: true, title: "Failed", board: { describe: "other-words" }, ...result({ title: "The commit did not go through", body: "A hook stopped it." }) });
+  await titled(page, "Failed");
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await subjectBox(page).inputValue(), "Export more");
+  assert.equal(await tickBox(page, "notes.md").isChecked(), false, "the file left out stays out");
+  assert.equal(await page.locator("#git-where-here").isChecked(), true, "they are on the new branch now");
+  await stepButton(page, "Commit 1 file").click();
+  assert.deepEqual(collected(s), { i: "__git", type: "git", op: "commit", files: ["src/app.js"], ignore: [], subject: "Export more" });
+});
+
+test("a failed commit keeps a ticked new folder, and an accepted message stays out of a .gitignore-only commit", async (t) => {
+  const dir = changesProject({ branch: "feature/x" });
+  fs.mkdirSync(path.join(dir, "extra"));
+  fs.writeFileSync(path.join(dir, "extra", "one.md"), "One.\n");
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await tickBox(page, "extra/").check();
+  await stepButton(page, "Commit 2 files").click();
+  assert.deepEqual([...collected(s).files].sort(), ["extra/", "src/app.js"]);
+  // The files were added, then a hook stopped the commit.
+  gitInit(dir, "feature/x")("add", "src/app.js", "extra");
+  s.post({ reread: true, title: "Failed", ...result({ title: "The commit did not go through", body: "A hook stopped it." }) });
+  await titled(page, "Failed");
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await tickBox(page, "extra/one.md").isChecked(), true, "the folder's file is still going");
+
+  await tickBox(page, "extra/one.md").uncheck();
+  await tickBox(page, "src/app.js").uncheck();
+  await ignoreBox(page, "notes.md").check();
+  await stepButton(page, "Add 1 to .gitignore").click();
+  assert.deepEqual(collected(s), { i: "__git", type: "git", op: "commit", files: [], ignore: ["notes.md"] });
+});
+
+test("a .gitignore written before a failed commit is still ticked for the second press", async (t) => {
+  const dir = changesProject({ branch: "feature/x" });
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await ignoreBox(page, "notes.md").check();
+  await stepButton(page, "Commit 1 file").click();
+  assert.deepEqual(collected(s).ignore, ["notes.md"]);
+  fs.writeFileSync(path.join(dir, ".gitignore"), "/notes.md\n");
+  s.post({ reread: true, title: "Failed", ...result({ title: "The commit did not go through", body: "A hook stopped it." }) });
+  await titled(page, "Failed");
+  await tickBox(page, ".gitignore").waitFor();
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await tickBox(page, ".gitignore").isChecked(), true);
+  await stepButton(page, "Commit 2 files").click();
+  const again = collected(s);
+  assert.deepEqual([[...again.files].sort(), again.ignore, again.subject], [[".gitignore", "src/app.js"], [], "Export more"]);
+});
+
+test("a press stopped before .gitignore is written leaves the person's unticked .gitignore unticked", async (t) => {
+  const dir = changesProject({ branch: "feature/x" });
+  fs.writeFileSync(path.join(dir, ".gitignore"), "mine\n");
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  assert.equal(await tickBox(page, ".gitignore").isChecked(), false);
+  await ignoreBox(page, "notes.md").check();
+  await stepButton(page, "Commit 1 file").click();
+  collected(s);
+  s.post({ reread: true, title: "Refused", ...result({ title: "Could not switch", body: "Nothing ran." }) });
+  await titled(page, "Refused");
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await tickBox(page, ".gitignore").isChecked(), false);
+  assert.equal(await ignoreBox(page, "notes.md").isChecked(), true, "the ignore pick is kept");
+});
+
+test("a suggested message emptied for a fresh draft takes that draft on Back to the files", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  await subjectBox(page).fill("");
+  await stepButton(page, "Commit 1 file").click();
+  const sent = collected(s);
+  assert.equal(Object.hasOwn(sent, "subject"), false);
+  s.post({ reread: true, title: "Failed", ...result({ title: "Nothing ran", body: "Stopped." }) });
+  await titled(page, "Failed");
+  assert.ok(await settles(subjectBox(page), true));
+  assert.equal(await subjectBox(page).inputValue(), "", "the emptied one does not come back");
+  s.post({ reread: true, title: "Back", board: { describe: "export-more", suggest: { subject: "Export a second value", files: sent.files } }, agent: { status: "waiting" } });
+  await titled(page, "Back");
+  assert.ok(await until(async () => (await subjectBox(page).inputValue()) === "Export a second value", 8000), "the fresh draft is in the box");
+  await page.getByText("Suggested for these files.").waitFor();
+});
+
+test("a form whose files were committed through a card gives way to the next suggestion", async (t) => {
+  const dir = changesProject({ branch: "feature/x" });
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: dir, payload: READY });
+  const { page } = s;
+  await subjectBox(page).fill("Mine");
+  await tickBox(page, "notes.md").uncheck();
+  await openTools(page);
+  await tabButton(page, "Branches").click();
+  await switchButton(page).first().click();
+  assert.equal(collected(s).op, "switch");
+  // Commit first took src/app.js; notes.md is still there.
+  const g = gitInit(dir, "feature/x");
+  g("add", "src/app.js");
+  g("commit", "-q", "-m", "Drafted on the card");
+  s.post({ reread: true, title: "Switched", board: { describe: "notes", suggest: { subject: "Write the notes down", files: ["notes.md"] } }, ...result({ op: "switch", title: "Switched", body: "Done." }) });
+  await titled(page, "Switched");
+  assert.ok(await until(async () => (await subjectBox(page).inputValue()) === "Write the notes down", 8000), "the old message is gone");
+  assert.equal(await tickBox(page, "notes.md").isChecked(), true);
+});
+
+test("a commit that lands after the agent went quiet still clears the form", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), clock: true, payload: READY });
+  const { page } = s;
+  await subjectBox(page).fill("Mine");
+  await stepButton(page, "Commit 2 files").click();
+  assert.equal(collected(s).subject, "Mine");
+  // A slow hook: silent past the limit, the board lets go, and a look at the tools redraws it.
+  await page.clock.fastForward(200_000);
+  s.post({ title: "Still on it", agent: { status: "working" } });
+  await titled(page, "Still on it");
+  assert.ok(await settlesUsable(page, true), "an agent gone quiet gave the board back");
+  await page.locator(".git-toolbox-toggle").click();
+  assert.equal(await subjectBox(page).inputValue(), "Mine", "nothing is decided yet");
+  s.post({ reread: true, title: "Committed", ...result({ op: "commit", title: "Committed 2 files", body: "Mine" }) });
+  await titled(page, "Committed");
+  assert.ok(await until(async () => (await subjectBox(page).inputValue()) === "", 8000), "the message went with its commit");
+});
+
+// Every control of the Save form, on or off.
+const formControls = (page) => page.locator(".git-save").locator("input, select, button").evaluateAll((all) => all.map((x) => !x.disabled));
+const formLive = (page) => until(async () => { const on = await formControls(page); return on.length > 5 && on.every(Boolean); }, 8000);
+
+test("Commit it now opens Git with the commit suggested and nothing locked, and the next one follows once it landed", async (t) => {
+  const dir = changesProject();
+  const s = await openSession(await suite.browser(), { t, workflow: "quick-task", project: dir, payload: { agent: { status: "working", activity: "Task 1 of 1" } } });
+  const { page } = s;
+  s.post({ finish: { headline: "Quick task done", command: "git add -- src/app.js && git commit -m x -m y", commit: true, dashboard: true } });
+  await page.locator("#main").getByRole("button", { name: "Commit it now" }).click();
+  assert.equal(collected(s).i, "__commit");
+  cli(["open", "--resume", s.sid, "--no-open", "--workflow", "git"], { cwd: dir });
+  s.post({ reread: true, board: suggests({ part: 1, of: 2 }), agent: { status: "waiting" } });
+
+  await subjectBox(page).waitFor();
+  assert.ok(await formLive(page), "every control of the form is theirs");
+  assert.equal(await page.locator(".git-cards [data-item]").count(), 0, "no question card");
+  assert.equal(await page.locator(".git-locked").count(), 0);
+  assert.equal(await subjectBox(page).inputValue(), "Export more");
+  await page.getByText("Commit 1 of 2, suggested for these files.").waitFor();
+  await stepButton(page, "Commit 1 file").click();
+  const sent = collected(s);
+  assert.deepEqual([sent.op, sent.name, sent.then, sent.files, sent.subject], ["create", "feature/export-more", "commit", ["src/app.js"], "Export more"]);
+
+  const g = gitInit(dir);
+  g("checkout", "-q", "-b", "feature/export-more");
+  g("add", "src/app.js");
+  g("commit", "-q", "-m", "Export more");
+  s.post({ reread: true, title: "Committed", board: { describe: "notes", suggest: { subject: "Write the notes down", files: ["notes.md"], part: 2, of: 2 } }, ...result({ op: "commit", title: "Committed 1 file", body: "Export more" }) });
+  await titled(page, "Committed");
+  assert.ok(await until(async () => (await subjectBox(page).inputValue()) === "Write the notes down", 8000), "the form holds the next suggestion");
+  assert.ok(await formLive(page));
+  await page.getByText("Commit 2 of 2, suggested for these files.").waitFor();
+  assert.equal(await tickBox(page, "notes.md").isChecked(), true);
+  assert.equal(await page.locator("#git-where-here").isChecked(), true, "on the branch the first commit made");
+});
+
+test("Back to the files on a drafted message commits nothing and gives the board back with the draft in it", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ branch: "feature/x" }), payload: READY });
+  const { page } = s;
+  await tickBox(page, "notes.md").uncheck();
+  await stepButton(page, "Commit 1 file").click();
+  const sent = collected(s);
+  assert.equal(Object.hasOwn(sent, "subject"), false);
+  // The two cards of notes/git.md, "A drafted message".
+  s.post({
+    items: [
+      { id: "subject-1", kind: "text", title: "Commit subject", body: "`src/app.js`", placeholder: "Export a second value", pattern: "^.{1,100}$", patternHint: "At most 100 characters." },
+      { id: "push-1", kind: "choice", title: "Commit or push?", body: "This stays on your machine until it is pushed.", allowOther: false, options: [{ text: "Commit only", recommended: true }, { text: "Commit and push" }, { text: "Back to the files" }] },
+    ],
+  });
+  await itemCard(page, "subject-1").waitFor();
+  await page.locator(".git-locked").waitFor();
+  await page.getByRole("button", { name: /Commit or push\?/ }).last().click();
+  await itemCard(page, "push-1").getByText("Back to the files").click();
+  await page.click("#btn-send");
+  const back = s.wait(10);
+  assert.equal(back.code, 0, "the choice goes alone, with the message card left empty");
+  assert.match(back.reply, /Back to the files|push\?: c/i);
+
+  s.post({ reread: true, title: "Back", settle: true, items: [{ id: "subject-1", _delete: true }], board: { describe: "export-more", suggest: { subject: "Export a second value", files: sent.files } }, agent: { status: "waiting" } });
+  await titled(page, "Back");
+  assert.ok(await formLive(page), "every control of the form is theirs again");
+  assert.equal(await page.locator(".git-locked").count(), 0);
+  assert.equal(await subjectBox(page).inputValue(), "Export a second value", "the draft is in the box");
+  assert.equal(await tickBox(page, "src/app.js").isChecked(), true);
+  assert.equal(await tickBox(page, "notes.md").isChecked(), false, "the ticks are as sent");
+  assert.equal(gitInit(s.project, "feature/x")("rev-list", "--count", "HEAD").toString().trim(), "1", "nothing was committed");
+});
+
+test("an open card locks the whole Save form and says why, until it is settled", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "git", project: changesProject({ remotes: ["origin"] }), payload: { ...READY, board: suggests() } });
+  const { page } = s;
+  // A file's name opens its changes, which only reads: it stays live.
+  const live = () => page.locator(".git-save").locator("input, select, button:not(.git-open)").evaluateAll((all) => all.filter((x) => !x.disabled).length);
+  const lock = page.locator(".git-locked");
+  assert.ok((await live()) > 5, "the form is theirs");
+  assert.equal(await lock.count(), 0);
+  s.post({ items: [confirmCard], agent: { status: "waiting" } });
+  await itemCard(page, "y1").waitFor();
+  await lock.waitFor();
+  assert.equal(await textOf(lock), "Answer the question above to use this.");
+  assert.equal(await live(), 0, "every control of the form is off");
+  s.post({ items: [{ id: "y1", status: "answered", answer: { yes: true } }], agent: { status: "waiting" } });
+  await lock.waitFor({ state: "detached" });
+  assert.ok(await until(async () => (await live()) > 5, 8000), "and back once it is settled");
 });
 
 test("Publish names a remote only when there is exactly one", async (t) => {
@@ -344,9 +676,8 @@ test("the board offers one Commit N files, Send is gone with nothing to send, an
   const { page } = s;
   await stepButton(page, "Commit 2 files").waitFor();
   await openTools(page);
-  // One Commit N files across the whole board, tools open, not one in the card and one in the table.
+  // One Commit N files across the whole board, tools open.
   assert.equal(await page.getByRole("button", { name: /^Commit \d+ files?$/ }).count(), 1, "one commit button on the board");
-  assert.equal(await page.locator(".git-panel-actions").getByRole("button", { name: /^Commit \d+ files?$/ }).count(), 0, "the table carries no second one");
   // Unticking a file moves the one button's count.
   await tickBox(page, "notes.md").uncheck();
   await stepButton(page, "Commit 1 file").waitFor();

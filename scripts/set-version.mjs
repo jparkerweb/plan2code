@@ -2,7 +2,8 @@
 // version.json (and its releaseDate), the root package.json, README's "Version X.Y.Z" line, and
 // under plan2code-app/: package.json, package-lock.json (two lines), src-tauri/tauri.conf.json,
 // src-tauri/Cargo.toml, fake-agent/Cargo.toml and Cargo.lock (the plan2code-app and fake-agent
-// entries). It never touches CHANGELOG.md: write its heading by hand, then run this.
+// entries), and XSI's xsi/Cargo.toml, xsi/tauri.conf.json and plan2code-xsi lock entry whenever
+// XSI's folder is in the tree. It never touches CHANGELOG.md: write its heading by hand, then run this.
 // `check-versions.mjs` is the reader of the same places and stays the judge.
 //
 //   node scripts/set-version.mjs [x.y.z] [--date YYYY-MM-DD] [--root <dir>]
@@ -75,6 +76,24 @@ const CARRIERS = [
   },
 ];
 
+/** XSI's carriers, written whenever its folder (`XSI_DIR`) is under the root. */
+const XSI_DIR = "plan2code-app/xsi";
+const XSI_CARRIERS = [
+  { file: "plan2code-app/xsi/Cargo.toml", edit: (t, v) => swap(t, CARGO_VERSION, v, "version line") },
+  { file: "plan2code-app/xsi/tauri.conf.json", edit: (t, v) => jsonVersion(t, v, "tauri.conf.json") },
+];
+/** The lock's plan2code-xsi entry, on top of the Cargo.lock carrier's two. */
+const xsiLock = (t, v) => swap(t, lockEntry("plan2code-xsi"), v, "plan2code-xsi entry");
+
+/** The carriers under `root`: XSI's too when its folder is there. */
+function carriersIn(root) {
+  if (!fs.existsSync(path.join(root, XSI_DIR))) return CARRIERS;
+  return [
+    ...CARRIERS.map((c) => (c.file === "plan2code-app/Cargo.lock" ? { ...c, edit: (t, v, d) => xsiLock(c.edit(t, v, d), v) } : c)),
+    ...XSI_CARRIERS,
+  ];
+}
+
 function today() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -88,7 +107,7 @@ function today() {
 export function setVersion(root, version, date = today()) {
   const problems = [];
   const staged = [];
-  for (const { file, edit } of CARRIERS) {
+  for (const { file, edit } of carriersIn(root)) {
     const full = path.join(root, file);
     try {
       const before = fs.readFileSync(full, "utf8");
@@ -113,6 +132,8 @@ export function setVersion(root, version, date = today()) {
 }
 
 export const CARRIER_FILES = CARRIERS.map((c) => c.file);
+/** XSI's own carrier files, on top of CARRIER_FILES whenever its folder is in the tree. */
+export const XSI_CARRIER_FILES = XSI_CARRIERS.map((c) => c.file);
 
 // The next patch after `current` (x.y.z), or "" when `current` is not one.
 export function nextPatch(current) {

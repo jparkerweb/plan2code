@@ -10,9 +10,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EXIT, fail } from "./common.mjs";
-import { esc, cardHtml, flowBlock, bannerBlock } from "./overview-page.mjs";
+import { esc, cardHtml, flowBlock, bannerBlock, GLOSSARY_TAB } from "./overview-page.mjs";
 import { layoutFlow } from "./overview-layout.mjs";
 import { fileFor } from "./overview-place.mjs";
+import { sourceRules } from "./overview-check.mjs";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -272,12 +273,14 @@ const summaryBanner = (b, p, add) => {
   if (isObj(b) && b.kind !== "summary") add(`${p}.kind`, "must be summary in an X-ray picture");
 };
 const NOT_ALLOWED = { gauges: notAllowed, progress: notAllowed, rail: notAllowed, sections: notAllowed };
+const EXPLAIN_SRC_RE = /^(file:|step-\d+$)/;
 
 const EXPLAIN_FIELDS = {
   required: ["banner"],
   // Card fields this picture adds to the envelope's.
   cardFields: ["outside"],
   allowed: {
+    ...sourceRules((src) => EXPLAIN_SRC_RE.test(src), "must be file:<path> or step-N in an X-ray Explain picture"),
     banner: summaryBanner,
     cards: (list, p, add) => {
       if (!Array.isArray(list)) return;
@@ -308,6 +311,7 @@ const EXPLAIN_FIELDS = {
 const SPOTS_FIELDS = {
   required: [],
   allowed: {
+    ...sourceRules((src) => FILE_SRC_RE.test(src) || SPOT_SRC_RE.test(src), "must be file:<path> or spot-N in a rough-spots picture"),
     banner: summaryBanner,
     cards: (list, p, add) => {
       if (!Array.isArray(list)) return;
@@ -404,7 +408,11 @@ function explainFlow(data) {
 /** FR-16's page order: the In one paragraph banner, the map, the traps. */
 function explainBlocks(data) {
   const flow = explainFlow(data);
-  return ["banner", flow ? { kind: "flow", html: flow } : null, "warnings"].filter(Boolean);
+  return [
+    { tab: "answer", block: "banner" },
+    flow ? { tab: "how", block: { kind: "flow", html: flow } } : null,
+    { tab: "answer", block: "warnings" },
+  ].filter(Boolean);
 }
 
 /** The files that change together, each spot's files in its own column, outlined and numbered. */
@@ -424,13 +432,13 @@ function spotsFlow(data) {
 /** FR-17's page order: the banner, the files beside the warnings, then one card per spot. */
 function spotsBlocks(data) {
   const banner = bannerBlock({ kind: "summary", text: "Rough spots, worst first", detail: data.banner ? data.banner.text : undefined }).replace('class="ov-block ov-banner', 'class="ov-banner');
-  const out = [{ kind: "banner", html: banner }];
+  const out = [{ tab: "overview", block: { kind: "banner", html: banner } }];
   const flow = spotsFlow(data);
   const row = [flow ? { kind: "flow", html: flow } : null, data.warnings && data.warnings.length ? "warnings" : null].filter(Boolean);
-  if (row.length) out.push({ row });
+  if (row.length) out.push({ tab: "overview", block: { row } });
   const warned = new Set((data.warnings || []).filter((w) => w.on).map((w) => w.on));
   const spots = (data.cards || []).filter((c) => SPOT_SRC_RE.test(c.src));
-  if (spots.length) out.push({ kind: "spots", html: `<h2>The spots, worst first</h2><div class="ov-grid">${spots.map((c) => cardHtml(c, { warned: warned.has(c.id) })).join("")}</div>` });
+  if (spots.length) out.push({ tab: "spots", block: { kind: "spots", html: `<h2>The spots, worst first</h2><div class="ov-grid">${spots.map((c) => cardHtml(c, { warned: warned.has(c.id) })).join("")}</div>` } });
   return out;
 }
 
@@ -514,8 +522,34 @@ function spotsCounts(tags, data, model) {
 
 /* --------------------------------------------------------------- pictures */
 
+const pathKey = (p) => String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
+
+/** A file the answer names, or one of the steps its How it works lists; no answer, nothing to check against. */
+function explainKnows(src, model) {
+  if (!model) return true;
+  if (FILE_SRC_RE.test(src)) return model.files.some((f) => pathKey(f) === pathKey(src.slice(5)));
+  const m = /^step-(\d+)$/.exec(src);
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= model.howItWorks.length;
+}
+
+/** A ranked spot, or a file named in one of the spots. */
+function spotsKnows(src, model) {
+  if (!model) return true;
+  if (FILE_SRC_RE.test(src)) return model.spots.some((s) => s.files.some((f) => pathKey(f) === pathKey(src.slice(5))));
+  const m = SPOT_SRC_RE.exec(src);
+  return !!m && model.spots.some((s) => s.rank === Number(m[1]));
+}
+
 const XRAY_EXPLAIN = {
   fields: EXPLAIN_FIELDS,
+  knows: explainKnows,
+  sourceName: "the answer",
+  tabs: [
+    { id: "answer", label: "Answer" },
+    { id: "how", label: "How it works" },
+    { id: "files", label: "Files" },
+    GLOSSARY_TAB,
+  ],
   read: (sources, root, ctx) => {
     const text = answerText(sources, ctx);
     return text === null ? null : readAnswer(text);
@@ -527,6 +561,13 @@ const XRAY_EXPLAIN = {
 
 const XRAY_SPOTS = {
   fields: SPOTS_FIELDS,
+  knows: spotsKnows,
+  sourceName: "the rough-spots list",
+  tabs: [
+    { id: "overview", label: "Overview" },
+    { id: "spots", label: "Rough spots" },
+    GLOSSARY_TAB,
+  ],
   read: (sources, root, ctx) => {
     const text = answerText(sources, ctx);
     return text === null ? null : { spots: readSpots(text) };

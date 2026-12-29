@@ -139,6 +139,17 @@ test("wait returns 10 with a progress summary while nobody has answered", () => 
   assert.deepEqual(res.json, { waiting: true, open: 1 }, "nothing else rides on a quiet slice");
 });
 
+// The Stop hook (console-hook.mjs) reads this to tell whose page it is and whether anybody listens.
+test("wait writes down which conversation listens, and clears its pid when the slice ends", () => {
+  const file = path.join(session, "waiter.json");
+  cli(["wait", "--session", sid, "--seconds", "5"], { env: { CLAUDE_CODE_SESSION_ID: "claude-1" } });
+  const mine = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(mine.claude, "claude-1");
+  assert.equal(mine.pid, 0, "nobody listens between slices");
+  cli(["wait", "--session", sid, "--seconds", "5"], { env: { CLAUDE_CODE_SESSION_ID: "" } });
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).claude, "", "another agent's wait takes the page over");
+});
+
 test("a submit round-trips to the agent with the literal reply token", async () => {
   await post("/submit", {
     actions: [{ i: "q1", type: "answer", kind: "choice", k: "B" }],
@@ -892,7 +903,7 @@ test("prefs: four tabs in order, each section in exactly one", () => {
   for (const t of PREFS_TABS) assert.ok(t.hint, `${t.id} has a hint`);
   const sections = PREFS_TABS.flatMap((t) => t.sections);
   assert.equal(new Set(sections).size, sections.length, "no section sits in two tabs");
-  assert.deepEqual(PREFS_TABS[0].sections, ["mode", "width", "accent", "theme", "role", "intro"], "Appearance in its order");
+  assert.deepEqual(PREFS_TABS[0].sections, ["mode", "width", "accent", "theme", "role", "feedback", "intro"], "Appearance in its order");
 });
 
 test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
@@ -901,7 +912,7 @@ test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
 });
 
 test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other two", () => {
-  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "skipIntro"]);
+  assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "hideRating", "skipIntro"]);
   const sounds = prefsResetScope("sounds");
   assert.deepEqual(sounds, ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"]);
   for (const key of [...prefsResetScope("appearance"), ...sounds]) {
@@ -1600,6 +1611,18 @@ test("finish.changelog is accepted on quick-task and finalize, and refused on im
   // false is always fine, and a pause ignores it
   assert.deepEqual(problems("implement", false), []);
   assert.deepEqual(problems("implement", true, "Paused at Phase 2"), []);
+});
+
+test("finish.nextSlice is accepted on a finished finalize, and refused elsewhere or in a wrong shape", () => {
+  const problems = (workflow, nextSlice, headline = "Done") => validate({ workflow, items: [], finish: { headline, nextSlice } }).join();
+  assert.equal(problems("finalize", "specs/canvas-slice-2"), "");
+  for (const workflow of ["quick-task", "implement", "plan"]) {
+    assert.match(problems(workflow, "specs/canvas-slice-2"), /only for a finished finalize/, workflow);
+  }
+  assert.match(problems("finalize", "specs/canvas-slice-2", "Paused at the last check"), /only for a finished finalize/);
+  for (const wrong of ["specs/<name>", "specs/canvas/deeper", "canvas-slice-2", "specs/..", "specs--completed/canvas", "", 2, true]) {
+    assert.match(problems("finalize", wrong), /finish\.nextSlice: must be one folder directly under specs\/.*Like this: .*specs\/canvas-slice-2/, String(wrong));
+  }
 });
 
 // A quick task once re-posted its finish with Review it now after every

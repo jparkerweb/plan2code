@@ -40,4 +40,4 @@ Where stopping loses answers (Pathfinder before its map exists, Plan before a ch
 
 ## Picking up a paused session
 
-`open --resume <sid>` clears a paused `finish` and the questions left open at it; re-ask what you need in your own words. Settled items stay. For any other ending you are taking back, post `"finish":null` in your first patch.
+`open --resume <sid>` clears a paused `finish` and the questions left open at it; re-ask what you need in your own words. Settled items stay. (The desktop app's own restart of a stopped page keeps the pause up.) For any other ending you are taking back, post `"finish":null` in your first patch.

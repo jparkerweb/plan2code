@@ -1,0 +1,13 @@
+{
+  "picture": "build",
+  "args": ["draw", "--picture", "build", "--data", "{fixture}/data.json", "--spec", "specs/lunch-vote", "--source", "specs/lunch-vote/overview.md"],
+  "spec": "specs/lunch-vote",
+  "expect": {
+    "exit": 0,
+    "where": "spec",
+    "gaps": 0,
+    "tags": { "card": 3, "phase-bar": 3, "banner": 1, "ring": 1, "gap-banner": 0 },
+    "contains": ["Tasks done", "4 of 8", "Phase 2: The winner", "2 of 4", "Done so far", "Still to do"],
+    "absent": ["A plan change is waiting"]
+  }
+}

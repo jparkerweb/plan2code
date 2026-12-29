@@ -1,0 +1,10 @@
+{
+  "picture": "build",
+  "title": "Lunch Vote: the build so far",
+  "banner": { "kind": "summary", "text": "Votes are stored and counted; the winner shows at noon." },
+  "cards": [
+    { "id": "p1", "src": "phase-1", "state": "open", "title": "Phase 1: Votes", "gist": "2 of 2 tasks done" },
+    { "id": "p2", "src": "phase-2", "state": "done", "title": "Phase 2: The winner", "gist": "2 of 4 tasks done" },
+    { "id": "p9", "src": "phase-9", "state": "open", "title": "Phase 9: Something else" }
+  ]
+}

@@ -622,7 +622,7 @@ function npxCopy(commit, { lsRemote = TAGS + "\n", scoped = false } = {}) {
   fs.copyFileSync(INSTALL, path.join(pkg, "install.js"));
   fs.copyFileSync(path.join(ROOT, "version.json"), path.join(pkg, "version.json"));
   fs.copyFileSync(path.join(ROOT, "src", "web-console", "update-check.mjs"), path.join(pkg, "src", "web-console", "update-check.mjs"));
-  for (const file of ["timing.js", "skills-cli.js", "canonical-skills.js", "console-stage.js"]) {
+  for (const file of ["timing.js", "skills-cli.js", "canonical-skills.js", "console-stage.js", "xsi.js"]) {
     fs.copyFileSync(path.join(ROOT, "src", "installer", file), path.join(pkg, "src", "installer", file));
   }
   if (commit) {
@@ -3090,7 +3090,9 @@ test("hooks: install, update and uninstall keep every other hook and setting, an
   assert.deepEqual(c.hooks.UserPromptSubmit[0], OTHER_HOOK);
   assert.equal(c.hooks.UserPromptSubmit.length, 2);
   assert.deepEqual(ours(c.hooks.UserPromptSubmit), [{ type: "command", command: `node "${h.options.hookFile.replace(/\\/g, "/")}" --event UserPromptSubmit`, timeout: 5 }]);
+  assert.deepEqual(ours(c.hooks.Stop), [{ type: "command", command: `node "${h.options.hookFile.replace(/\\/g, "/")}" --event Stop`, timeout: 5 }], "Claude Code alone also gets the end-of-turn one");
   const x = h.read(".codex/hooks.json");
+  assert.equal(x.hooks.Stop, undefined);
   assert.equal(x.description, "mine");
   assert.deepEqual(x.hooks.UserPromptSubmit[0], OTHER_HOOK);
   assert.equal(ours(x.hooks.UserPromptSubmit).length, 1);

@@ -132,6 +132,85 @@ pub fn hold_reviewer_counts(review: &mut RoundReview, critical: u32, warning: u3
     review.warning = review.warning.max(warning);
 }
 
+/// What a round left open, as (Critical, Warning). Its counts are what it found
+/// before fixing, so when its own listed findings (`listed`: fixed and unfixed,
+/// none from a brief) account for all of them only the `unfixed` are left
+/// (Critical first, as the lists carry no level). A round that lists fewer
+/// than it found keeps its counts.
+pub fn left_after(critical: u32, warning: u32, listed: usize, unfixed: usize) -> (u32, u32) {
+    let listed = u32::try_from(listed).unwrap_or(u32::MAX);
+    let unfixed = u32::try_from(unfixed).unwrap_or(u32::MAX);
+    if listed < critical.saturating_add(warning) {
+        return (critical, warning);
+    }
+    let critical = critical.min(unfixed);
+    (critical, unfixed - critical)
+}
+
+/// One round's counts and the titles it listed as fixed and unfixed.
+pub struct RoundLists<'a> {
+    pub critical: u32,
+    pub warning: u32,
+    pub fixed: Vec<&'a str>,
+    pub unfixed: Vec<&'a str>,
+    /// Titles the round was also briefed to fix (round 1 of a phase: what the
+    /// phase agent left). They are not in its counts, so they never count
+    /// toward accounting for what it found.
+    pub briefed: Vec<&'a str>,
+}
+
+/// What a phase's rounds leave open: the judge and the report both read it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RoundsLeft {
+    /// The last round's Criticals left (`left_after`).
+    pub critical: u32,
+    /// The last round's Warnings left, plus every carried finding.
+    pub warning: u32,
+    /// Each carried finding as (round index, index in that round's unfixed).
+    pub carried: Vec<(usize, usize)>,
+}
+
+fn same_title(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// What `rounds` (in run order) leave open. A finding an earlier round left
+/// unfixed is carried to the end unless a later round lists it by title, as
+/// fixed or as unfixed again (then counted there): a later round reviews only
+/// the previous round's diff, so it never looks at the others again. Carried
+/// findings count as Warnings, as the lists carry no level.
+pub fn rounds_left(rounds: &[RoundLists]) -> RoundsLeft {
+    let Some(last) = rounds.last() else {
+        return RoundsLeft::default();
+    };
+    let mut carried: Vec<(usize, usize)> = Vec::new();
+    for (i, round) in rounds.iter().enumerate() {
+        carried.retain(|&(r, e)| {
+            !round
+                .fixed
+                .iter()
+                .chain(&round.unfixed)
+                .any(|t| same_title(t, rounds[r].unfixed[e]))
+        });
+        if i + 1 < rounds.len() {
+            carried.extend((0..round.unfixed.len()).map(|e| (i, e)));
+        }
+    }
+    let own = last
+        .fixed
+        .iter()
+        .chain(&last.unfixed)
+        .filter(|t| !last.briefed.iter().any(|b| same_title(b, t)))
+        .count();
+    let (critical, warning) = left_after(last.critical, last.warning, own, last.unfixed.len());
+    let more = u32::try_from(carried.len()).unwrap_or(u32::MAX);
+    RoundsLeft {
+        critical,
+        warning: warning.saturating_add(more),
+        carried,
+    }
+}
+
 /// Why a run stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopReason {
@@ -279,6 +358,58 @@ pub fn round_detail(round: u32, cap: u32, step: &str, critical: u32, warning: u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_unfixed_are_left_once_a_round_accounts_for_all_it_found() {
+        // (critical, warning, listed, unfixed): what it found, then listed.
+        assert_eq!(left_after(1, 2, 3, 1), (1, 0));
+        assert_eq!(left_after(0, 3, 3, 1), (0, 1));
+        assert_eq!(left_after(0, 3, 3, 0), (0, 0));
+        assert_eq!(left_after(0, 0, 1, 1), (0, 1));
+        // Fewer listed than found: the counts stand.
+        assert_eq!(left_after(0, 3, 1, 0), (0, 3));
+        assert_eq!(left_after(1, 1, 1, 0), (1, 1));
+    }
+
+    #[test]
+    fn a_carried_finding_goes_only_when_a_later_round_names_it() {
+        let round = |warning, fixed: Vec<&'static str>, unfixed: Vec<&'static str>| RoundLists {
+            critical: 0,
+            warning,
+            fixed,
+            unfixed,
+            briefed: vec![],
+        };
+        let rounds = [
+            round(2, vec![], vec!["Close the handle", "Name the timer"]),
+            round(2, vec![" close the handle"], vec!["Other"]),
+            round(1, vec!["Third"], vec![]),
+        ];
+        assert_eq!(
+            rounds_left(&rounds),
+            RoundsLeft {
+                critical: 0,
+                warning: 2,
+                carried: vec![(0, 1), (1, 0)],
+            }
+        );
+        assert_eq!(rounds_left(&[]), RoundsLeft::default());
+    }
+
+    #[test]
+    fn findings_from_the_brief_never_account_for_what_the_round_found() {
+        // The reviewer found A and B; the fixer fixed A and the briefed C and
+        // forgot B. Counting C would read as "all accounted for" and pass.
+        let round = |fixed: Vec<&'static str>| RoundLists {
+            critical: 0,
+            warning: 2,
+            fixed,
+            unfixed: vec![],
+            briefed: vec!["C"],
+        };
+        assert_eq!(rounds_left(&[round(vec!["A", "c "])]).warning, 2);
+        assert_eq!(rounds_left(&[round(vec!["A", "B", "C"])]).warning, 0);
+    }
 
     #[test]
     fn a_fixer_reporting_zero_is_judged_on_its_reviewers_counts() {
