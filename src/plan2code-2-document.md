@@ -114,6 +114,7 @@ Line numbers may only appear as SUPPLEMENTAL context alongside a semantic refere
    - Architecture Pattern and Component Overview (section 4)
    - Risks and Mitigations table (section 6)
    - Success Criteria (plain bullet list, no checkboxes) (section 7)
+   - Later slices (only when the PLAN-DRAFT has the heading): copied as written, after Success Criteria
    - Quick Reference (Key Files, Environment Variables, External Dependencies)
 7. **Write** each `phase-X.md` with detailed tasks — run the complexity check per task; split any that fail, combine adjacent trivial tasks
 8. **Analyze** parallel execution eligibility
@@ -153,7 +154,7 @@ Or if none:
 
 ### Documentation Verification (Step 9)
 
-Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Risks→overview, Criteria→overview, Assumptions→tasks/overview. Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
+Re-read PLAN-DRAFT as source of truth. Cross-reference: FRs→phase tasks, NFRs→overview/tasks, Tech Stack→overview (exact), Architecture→overview, Phases→phase checklist, Interruptions→test lines, Risks→overview, Criteria→overview, Assumptions→tasks/overview. A requirement on the `Later slices` list is not a gap: leave it out of the phases and the counts (one listed only in part: leave out only that part). Fix gaps with `<!-- VERIFICATION: Added -->` comments. Output verification summary.
 
 ### Output Structure
 
@@ -177,10 +178,12 @@ Use kebab-case for feature name (e.g., `user-authentication`).
 - "Dedicated phase only": Create final Phase N: Testing
 - "None" or empty: Omit testing tasks
 - `| Approach | Test first |` in 2.4: in every phase, order each task's test before its code and put a plain sub-bullet `  - Test: <where the test drives the behavior>` directly under the task line (no checkbox, so the loop's task count is unchanged), for example ``  - Test: through `POST /votes` ``
+- A PLAN-DRAFT with `2.5 Interruptions`: each row becomes a plain sub-bullet `  - Test: <what interrupts> at <step>: <then>, sees "<what the person sees>"` under the task that builds that step, whatever the approach (no checkbox, so the loop's task count is unchanged). Testing `None`: each row is instead a hands-on check, a task `- [!] **Task X.N:** Check by hand: <the same words>` with `  > BLOCKED: a check only the person can run. User action: run it.` under it, all gathered after the last phase's build tasks (the Implementation Loop refuses a phase that holds a blocked task, so it builds every earlier phase and stops at the last for these checks)
+- **Push and check tasks:** when a task's words ask to push and get the host's checks green, put a plain sub-bullet directly under the task line, `  - Loop: push and check`, adding `, start <workflow file>` when the task names a workflow to start by hand and `, jobs: <name>[, <name>]` when only some jobs must be green (no checkbox, so the loop's task count is unchanged; the desktop app's Implementation Loop does such a task itself when Push and wait for checks is on). Both examples: `  - Loop: push and check` and `  - Loop: push and check, start app.yml, jobs: app`
 
 **Small Projects (1-2 phases):** Combine sections, still create separate overview.md and phase-1.md. Note: "Small project - phases combined"
 
-**Large Projects (6+ phases):** Group under milestones in overview.md, add milestone indicators (e.g., "Phase 3: User Auth [Milestone 1]"). Suggest sub-projects if >8-10 phases.
+**Large Projects (6+ phases):** Group under milestones in overview.md, add milestone indicators (e.g., "Phase 3: User Auth [Milestone 1]").
 
 ## Templates
 
@@ -188,13 +191,13 @@ Use kebab-case for feature name (e.g., `user-authentication`).
 
 Header: Title, Created date, Source (PLAN-DRAFT path), Status on its own line as `**Status:** <value>` (Not Started | In Progress | Complete), then the format marker on its own line, `<!-- plan2code-format: 2 -->` (it makes `specs.mjs check` hold this spec to the current format rules as errors).
 
-Sections, in this order: Summary (from Executive Summary), Phase Checklist, Parallel Execution Groups table (from analysis), Tech Stack table (exact copy from PLAN-DRAFT), Architecture (Pattern + Component Overview table), Risks and Mitigations table, Success Criteria checklist, Quick Reference (Key Files, Environment Variables, External Dependencies), Completion Summary (filled during finalization).
+Sections, in this order: Summary (from Executive Summary), Phase Checklist, Parallel Execution Groups table (from analysis), Tech Stack table (exact copy from PLAN-DRAFT), Architecture (Pattern + Component Overview table), Risks and Mitigations table, Success Criteria checklist, Later slices (only when the PLAN-DRAFT has them), Quick Reference (Key Files, Environment Variables, External Dependencies), Completion Summary (filled during finalization).
 
 ### phase-X.md
 
 Header: Phase name, Status on its own line as `**Status:** <value>` (Not Started | In Progress | Complete; `specs.mjs mark` updates it), Estimated Tasks count.
 
-Sections: Overview (2-3 sentences), Prerequisites (plain bullet list, no checkboxes), Tasks (grouped by category, `- [ ] **Task X.N:** [Description]` with File path and details, plus a `  - Test:` sub-bullet under each task when the approach is Test first), Phase Testing (if enabled: the Targeted, Quick checks and Full suite lines above), Acceptance Criteria (plain bullet list, no checkboxes), Notes, Phase Completion Summary (filled after implementation: date, implementer, what was done, files changed, issues).
+Sections: Overview (2-3 sentences), Prerequisites (plain bullet list, no checkboxes), Tasks (grouped by category, `- [ ] **Task X.N:** [Description]` with File path and details, plus a `  - Test:` sub-bullet under each task when the approach is Test first, and a `  - Loop:` sub-bullet under a task that must push and get the host's checks green), Phase Testing (if enabled: the Targeted, Quick checks and Full suite lines above), Acceptance Criteria (plain bullet list, no checkboxes), Notes, Phase Completion Summary (filled after implementation: date, implementer, what was done, files changed, issues).
 
 ## Session End
 
@@ -219,6 +222,7 @@ Total tasks: Y
 | Tech Stack | X | X | 0 |
 | Architecture | Y | Y | 0 |
 | Risks | X | X | 0 |
+| Interruptions | X | X | 0 |
 | Success Criteria | X | X | 0 |
 
 **Status:** [All covered / X items added]
@@ -239,6 +243,7 @@ Paste the `comment` from `specs.mjs metrics specs/<feature-name> --step document
 2. Path for next session: `specs/<feature-name>/overview.md`
 3. Next command: `/plan2code-3-implement-review` (quality-gated) or `/plan2code-3-implement` (implementation only)
 4. Start NEW conversation for implementation
+5. Only with a `Later slices` list in `overview.md`: "This is one slice of the plan. The rest (<group names>) is saved and comes back as Next slice ready when this slice is finalized." (web console: in the finish `body`)
 
 **Phase Overview** — present a table from `status`'s `phases`: phase name, task count (`tasks.total`), one-sentence goal (`goal`, tightened if it runs long; write one yourself when it is null). Helps the user plan sessions and identify review gates.
 

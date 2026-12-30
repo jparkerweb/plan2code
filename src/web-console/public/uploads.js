@@ -478,12 +478,38 @@ const picviewStep = (delta) => {
   if (index >= 0) picviewAt(index);
 };
 
+// Whether the pointer is off the picture and the buttons. The dialog fills the
+// window, so lightDismiss() has no outside to see; the <img> box can be larger
+// than what it draws (its top padding, object-fit), so measure the picture.
+function offPicture(e) {
+  if (e.target.closest("button")) return false;
+  const pic = document.getElementById("picview-img");
+  // One that failed to load holds nothing to protect.
+  if (!pic.naturalWidth || !pic.naturalHeight) return true;
+  const r = pic.getBoundingClientRect();
+  const pad = parseFloat(getComputedStyle(pic).paddingTop) || 0;
+  const height = r.height - pad;
+  const scale = Math.min(r.width / pic.naturalWidth, height / pic.naturalHeight);
+  return (
+    Math.abs(e.clientX - (r.left + r.width / 2)) > (pic.naturalWidth * scale) / 2 + 1 ||
+    Math.abs(e.clientY - (r.top + pad + height / 2)) > (pic.naturalHeight * scale) / 2 + 1
+  );
+}
+
 // Bound on first use: the arrows and Esc (kept from whatever sits under the
-// dialog, as the Notebook is), the close button, and the focus restore.
+// dialog, as the Notebook is), the close button, a click off the picture, and
+// the focus restore.
 function wirePicview() {
   if (picviewWired) return;
   picviewWired = true;
   const dlg = document.getElementById("picview");
+  // The press as well as the release, so a drag off the picture keeps it up.
+  let pressedOff = false;
+  dlg.addEventListener("pointerdown", (e) => (pressedOff = offPicture(e)));
+  dlg.addEventListener("click", (e) => {
+    if (pressedOff && offPicture(e)) dlg.close();
+    pressedOff = false;
+  });
   document.getElementById("picview-prev").addEventListener("click", () => picviewStep(-1));
   document.getElementById("picview-next").addEventListener("click", () => picviewStep(1));
   document.getElementById("picview-close").addEventListener("click", () => dlg.close());

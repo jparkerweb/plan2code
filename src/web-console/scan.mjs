@@ -7,7 +7,7 @@ import { isDeletableSpecDir } from "./public/answers.js";
 import { SPEC_STATES as STATE_TABLE } from "./public/spec-states.js";
 import { nowIso, readText } from "./files.mjs";
 import { insideGitRepo, pendingFiles } from "./sessions.mjs";
-import { deriveSpecState, pickPhaseFiles, statusOf } from "./spec-files.mjs";
+import { briefLeft, deriveSpecState, laterSlices, pickPhaseFiles, statusOf } from "./spec-files.mjs";
 
 // The task-line pattern lives in spec-files.mjs; re-exported for any importer
 // that still takes it from here.
@@ -33,6 +33,9 @@ export { TASK_LINE_RE } from "./spec-files.mjs";
 // wrote for a ticked Warning: like "diagnosed", it lights Quick Task and Plan.
 // "upgraded" is that brief once Quick Task marked it Done: finished, archived
 // the same way as "fixed".
+// "next-slice" is what an earlier slice of a large plan left for later
+// (NEXT-SLICE-*.md, or the "-next" folder's later-slices.md), with nothing
+// planned from it yet: it lights Pathfinder and Plan.
 // The states themselves, with their labels and flags, are public/spec-states.js.
 export const SPEC_STATES = new Set(Object.keys(STATE_TABLE));
 
@@ -89,14 +92,33 @@ function planChangeWaiting(dir, phases) {
 // prototypes added to the detail and kept as `prototypes` (the dashboard
 // hands a prototype-only folder to Quick Task as what to build from). A
 // folder holding only prototypes stays `unrecognized` ("Files on disk"); its
-// detail says how many it holds.
+// detail says how many it holds. A spec that is one slice of a larger plan
+// says so first.
 function classifySpec(dir, names) {
-  const result = specPosition(dir, names);
+  const position = specPosition(dir, names);
+  const result = moreToCome(dir, names, position.state) ? { ...position, detail: `${position.detail} · more slices to come` } : position;
   const count = prototypeCount(dir, names);
   if (!count) return { ...result, prototypes: 0 };
   const noun = count === 1 ? "prototype" : "prototypes";
   const detail = result.state === "unrecognized" ? `${count} ${noun} saved` : `${result.detail} · ${count} ${noun}`;
   return { ...result, detail, prototypes: count };
+}
+
+// The states of a spec whose own slice is still being planned or built.
+const SLICE_STATES = new Set(["planned", "documented", "building", "built"]);
+
+// Whether the plan behind a spec leaves slices for later: a Later slices list
+// in overview.md, or in the live PLAN-DRAFT before there is an overview.
+function moreToCome(dir, names, state) {
+  if (!SLICE_STATES.has(state)) return false;
+  const file = names.includes("overview.md") ? "overview.md" : liveDraftOf(names);
+  return Boolean(file) && laterSlices(readText(path.join(dir, file))) !== null;
+}
+
+// The PLAN-DRAFT in use: the newest that is not a `-prev` copy, else any.
+function liveDraftOf(names) {
+  const drafts = names.filter((n) => /^PLAN-DRAFT.*\.md$/i.test(n));
+  return drafts.filter((n) => !/-prev\.md$/i.test(n)).sort().reverse()[0] || drafts[0] || null;
 }
 
 // How many prototypes a spec has saved: the .html files directly inside its
@@ -119,10 +141,9 @@ function specPosition(dir, names) {
   const overview = names.includes("overview.md");
   const picked = pickPhaseFiles(names);
   const phases = [...picked.keys()].sort((a, b) => a - b).map((n) => picked.get(n));
-  const drafts = names.filter((n) => /^PLAN-DRAFT.*\.md$/i.test(n));
-  const planDraft = drafts.length > 0;
   const planConv = has(/^PLAN-CONVERSATION.*\.md$/i);
-  const liveDraft = drafts.filter((n) => !/-prev\.md$/i.test(n)).sort().reverse()[0] || drafts[0];
+  const liveDraft = liveDraftOf(names);
+  const planDraft = liveDraft !== null;
   const draftStatus = liveDraft ? statusOf(readText(path.join(dir, liveDraft))) || "" : "";
   const resumeAt = draftStatus.match(/Resume at Phase\s*(\d+)/i);
 
@@ -162,6 +183,15 @@ function specPosition(dir, names) {
   const upgradeStatus = upgrade ? (statusOf(readText(path.join(dir, upgrade))) || "").replace(/\*+/g, "").trim() : "";
   if (upgrade && !planConv && !fs.existsSync(path.join(pfDir, "map.md")))
     return /^done/i.test(upgradeStatus) ? { state: "upgraded", detail: "upgrade done" } : { state: "upgrade", detail: "upgrade ready" };
+  // What a finished slice left for later, not planned from yet: the brief
+  // specs.mjs next-slice writes, or the list an earlier Finalize kept in a
+  // "-next" folder. Planning wins over it, as above.
+  const slice = names.filter((n) => /^NEXT-SLICE-.*\.md$/i.test(n)).sort().reverse()[0];
+  if (!planConv && !fs.existsSync(path.join(pfDir, "map.md"))) {
+    if (slice) return { state: "next-slice", detail: briefLeft(readText(path.join(dir, slice))) };
+    const old = path.basename(dir).endsWith("-next") && names.includes("later-slices.md") ? readText(path.join(dir, "later-slices.md")) : "";
+    if (old.trimStart().startsWith("Later slices of")) return { state: "next-slice", detail: briefLeft(old) };
+  }
   if (isDir(pfDir)) {
     const mapText = readText(path.join(pfDir, "map.md"));
     const status = (statusOf(mapText) || "").replace(/\*+/g, "").trim();

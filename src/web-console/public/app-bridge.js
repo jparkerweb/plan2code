@@ -91,7 +91,7 @@ export function wireLoopMessages(store, redraw) {
   });
   for (const kind of ["loop-resume-result", "loop-ask-result", "loop-fix-result", "loop-finalize-result", "loop-dashboard-result"]) {
     onAppMessage(kind, (data) => {
-      store.loopAction = { kind, ok: data.ok === true, error: data.ok === true ? null : String(data.error || "The app could not do that.") };
+      store.loopAction = { kind, ok: data.ok === true, started: data.started !== false, error: data.ok === true ? null : String(data.error || "The app could not do that.") };
       redraw();
     });
   }

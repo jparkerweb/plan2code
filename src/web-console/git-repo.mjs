@@ -189,14 +189,22 @@ export function readChanges(root, parsed) {
     if (f.worktree === "?" && f.path.endsWith("/")) {
       const res = git(["ls-files", "-o", "--exclude-standard", "-z", "--", f.path], root, { raw: true });
       const names = res.out.split("\0").filter(Boolean);
-      untrackedDirs.push({ path: f.path, files: names.length });
+      untrackedDirs.push({ path: f.path, files: names.length, names });
       inside.push(...names);
     } else listed.push(f);
   }
   const { sensitive, large } = riskyFiles(root, [...listed.map((f) => f.path), ...inside]);
   const risky = new Set([...sensitive, ...large.map((l) => l.path)]);
-  const files = listed.map((f) => ({ path: f.path, state: f.state, risky: risky.has(f.path), staged: f.index !== " " }));
-  return { count: files.length + untrackedDirs.length, heldBack: risky.size, files, untrackedDirs, sensitive, large };
+  // `held` marks a folder with a held-back file inside it.
+  const dirs = untrackedDirs.map(({ names, ...d }) => (names.some((n) => risky.has(n)) ? { ...d, held: true } : d));
+  const files = listed.map((f) => ({
+    path: f.path,
+    state: f.state,
+    risky: risky.has(f.path),
+    staged: f.index !== " ",
+    ...(f.worktree === "?" ? { untracked: true } : {}),
+  }));
+  return { count: files.length + dirs.length, heldBack: risky.size, files, untrackedDirs: dirs, sensitive, large };
 }
 
 /* ------------------------------------------- branches and repository state */

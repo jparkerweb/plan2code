@@ -48,6 +48,23 @@ export function learningBusyNow(state) {
   return busy;
 }
 
+/** The hover reason on a control locked by lessonsWorking(). */
+export const LESSONS_WORKING = "Plan2Code is working on your lessons.";
+
+/**
+ * True while the dashboard's Learning banner spins: Review opening the lessons
+ * card, Tidy up looking them over, or saved choices being written. Every
+ * control that sends to the agent is locked meanwhile, so a second send never
+ * lands mid-job. The switches' own spinner is left out (the row shows it).
+ */
+export function lessonsWorking() {
+  const busy = page.learningBusy;
+  if (!busy || !(busy.what === "review" || busy.what === "decide" || busy.what === "tidy")) return false;
+  // busy.from is the state the job started in, so learningBusyNow()'s
+  // "the scan changed" rule (switch-on and switch-off only) never ends it here.
+  return Boolean(learningBusyNow(busy.from));
+}
+
 // Two minutes with the agent mid-turn, three when it is merely meant to be
 // listening. The difference is the cost of being wrong: a working agent that
 // goes quiet is worth mentioning early, whereas the gap between `wait`

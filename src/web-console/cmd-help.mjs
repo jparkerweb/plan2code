@@ -148,6 +148,9 @@ port, and the filesystem as transport; this CLI is the whole agent surface.
           saved default ("web", "terminal" or null) and the rule for picking
           this session's interface. Follow the rule. --set saves the default
           for every skill in every project; ask clears it.
+  prefs   The saved preferences a skill follows, read only. Prints
+          { hideRating }: true when the person hid Finalize's "Rate this
+          run" question in User Preferences.
   theme   default [--session <sid>]
           The way back to the Default theme: saves it into looks.json and
           switches the named session's page (or every live page of this

@@ -5,7 +5,8 @@
 // person is on it, and the "All branches and tools" fold-out holding the
 // Changes, Branches and Sync tabs -- from what git-board.js decides and what
 // the host hands it. It decides nothing new:
-// a rule belongs in git-board.js, a click goes out through ctx.on.
+// a rule belongs in git-board.js, a click goes out through ctx.on. The Save
+// form (message, branch, buttons and files) is git-save-view.js's.
 //
 // No DOM access: every node comes from `ctx.h` (el, md, copyButton); the page
 // and `node --test` both import this file. On what h.el returns, the view uses
@@ -31,7 +32,6 @@ import {
   boardPrLink,
   cardShowsFiles,
   cleanupGroups,
-  commitTicks,
   composeBranchName,
   controlAllowed,
   createSources,
@@ -43,6 +43,7 @@ import {
   refreshedLine,
   relativeAge,
 } from "./git-board.js";
+import { activityLine, drawSaveForm, fileTable } from "./git-save-view.js";
 
 const OP_WORDS = { rebase: "A rebase", am: "A git am", merge: "A merge", "cherry-pick": "A cherry-pick", revert: "A revert" };
 
@@ -193,15 +194,6 @@ function header(ctx) {
   return box;
 }
 
-// A line saying what the agent is doing, with the console's small ring in
-// front so a wait reads as work under way.
-function activityLine(ctx, tag, text) {
-  const line = ctx.h.el(tag, "git-activity");
-  line.appendChild(ctx.h.el("span", "spinner tiny"));
-  line.appendChild(ctx.h.el("span", null, text));
-  return line;
-}
-
 function resultLine(ctx, notice) {
   const box = ctx.h.el("div", "git-result");
   box.setAttribute("role", "status");
@@ -305,20 +297,11 @@ function tabPanel(ctx, id) {
 function runStep(ctx, s) {
   const { git, on } = ctx;
   switch (s.op) {
-    // The commit table is always on show below, so the step commits what it
-    // has ticked, as its own button does; on a detached HEAD a branch comes first.
-    case "commit": {
-      const picks = tablePicks(ctx);
-      if (git.hasCommits !== false && !(git.head || {}).branch) return on.openPanel("create", { commit: true, ...picks });
-      return on.send("commit", picks);
-    }
-    case "create-commit":
-      return on.openPanel("create", { commit: true, ...tablePicks(ctx) });
     case "create":
       return on.openPanel("create");
     case "cleanup":
       return on.openPanel("cleanup");
-    // No ignore op exists: the commit panel opens with nothing ticked and the
+    // No ignore op exists: the Save form opens with nothing ticked and the
     // held-back paths set to Add to .gitignore, and its button sends `commit`.
     case "ignore":
       return on.openPanel("commit", { ignore: list(s.files), ticks: [] });
@@ -335,46 +318,43 @@ function runStep(ctx, s) {
   }
 }
 
-// A commit step works on ticked files or .gitignore picks alone (the held-back
-// offer leaves only those), so it grays only when both are empty.
+// The one commit step that gets a button is a first commit with nothing on the
+// tree: anywhere else the Save form carries its own.
 function stepButton(ctx, s, cls) {
   if (s.op === "pr") return prLink(ctx, s.url, cls);
-  const ticking = s.op === "commit" || (s.op === "create-commit" && cardShowsFiles(ctx.git, ctx.step));
-  const picks = tablePicks(ctx);
-  const disabled = ticking && !picks.files.length && !picks.ignore.length;
-  return control(ctx, "button", cls, s.action || stepLabel(ctx, s), { disabled, onClick: () => runStep(ctx, s) });
+  return control(ctx, "button", cls, s.label, { disabled: s.op === "commit", onClick: () => runStep(ctx, s) });
 }
 
-// A step's name. A "Commit N files" count follows the table's ticks, so the
-// card and its button say what the click will send; with only .gitignore
-// picks, the commit takes .gitignore alone and says so.
-function stepLabel(ctx, s) {
-  if (!s || s.op !== "commit" || !/^Commit \d+ files?$/.test(s.label)) return s ? s.label : "";
-  const { files, ignore } = tablePicks(ctx);
-  if (!files.length && ignore.length) return `Add ${ignore.length} to .gitignore`;
-  return `Commit ${plural(files.length, "file", "files")}`;
+// What a task card opens with: its title, why it is locked while a question
+// waits, the reason for the step, and the stale and held-back lines.
+function cardLead(ctx, box) {
+  const { h, step } = ctx;
+  const p = step.primary;
+  box.appendChild(h.el("h3", "git-step-title", p ? p.label : step.line));
+  lockLine(ctx, box);
+  if (p && p.why) box.appendChild(h.el("p", "git-step-why", p.why));
+  if (step.stale) box.appendChild(staleLine(ctx, step.stale));
+  if (step.held) {
+    const held = h.el("div", "git-held");
+    held.appendChild(h.md(step.held, "md git-held-body"));
+    box.appendChild(held);
+  }
 }
 
-// The commit table's ticked files and .gitignore picks, checked against the snapshot.
-function tablePicks(ctx) {
-  const ch = ctx.git.changes || {};
-  const board = ctx.board;
-  const ticks = board.ticks || (board.ticks = commitTicks(ch));
-  const ignored = board.ignore || (board.ignore = new Set());
-  const known = new Set([...list(ch.files), ...list(ch.untrackedDirs)].map((f) => f.path));
-  return { files: [...ticks].filter((path) => known.has(path)), ignore: [...ignored].filter((path) => known.has(path)) };
+// An open question of Plan2Code's holds the board: say so where the grayed controls are.
+function lockLine(ctx, box) {
+  if (ctx.mode === "card") box.appendChild(ctx.h.el("p", "git-locked", "Answer the question above to use this."));
 }
 
-// The one thing to do now, under the path. On a Save stop that commits it
-// carries the file table (and, once asked, the new-branch prompt), so the
-// person ticks and commits in one place.
+// The one thing to do now, under the path. On a Save stop that commits, it
+// carries the Save form, whose buttons are then the card's only ones.
 function taskCard(ctx) {
   const { git, h, step } = ctx;
   const p = step.primary;
   // Mid-operation the card is the operation: its files and its two buttons.
   if (git.inProgress) return opBlock(ctx);
-  const files = cardShowsFiles(git, step);
-  const creating = Boolean(files && ctx.board.panel === "create" && ctx.board.create && ctx.board.create.commit);
+  const saving = cardShowsFiles(git, step);
+  const working = () => activityLine(ctx, "p", ctx.activity || "Plan2Code is working on it.");
   // A landed result: the notice (it carries `op`) becomes the left zone and
   // the leftover step the right, muted, so the board reads "done, and this
   // much is not yours" rather than one loud suggestion to commit it all.
@@ -385,63 +365,40 @@ function taskCard(ctx) {
     landed.appendChild(h.el("div", "git-step-kicker", "Just landed"));
     landed.appendChild(h.el("h3", "git-step-title", ctx.notice.title || ""));
     if (ctx.notice.body) landed.appendChild(h.md(ctx.notice.body, "md git-result-body"));
-    if (ctx.mode === "running") landed.appendChild(activityLine(ctx, "p", ctx.activity || "Plan2Code is working on it."));
+    // The form says it itself, in place of its buttons.
+    if (ctx.mode === "running" && !saving) landed.appendChild(working());
     // The landed zone's one action is the follow-through on their work, which
-    // only exists beside a leftover-commit primary (Push 5 there). Every other
-    // shape leaves the exit to the right zone, which always names the board's
-    // real next step, muted.
-    const theirs = p && p.op === "commit" ? p : null;
-    if (theirs && step.secondary[0]) {
+    // only exists beside leftovers to save (Push 5 there). Every other shape
+    // leaves the exit to the right zone, which always names the board's real
+    // next step, muted.
+    if (saving && step.secondary[0]) {
       const acts = h.el("div", "git-step-actions");
       acts.appendChild(stepButton(ctx, step.secondary[0], "btn primary"));
       landed.appendChild(acts);
     }
     duo.appendChild(landed);
     const left = h.el("div", "git-left");
-    left.appendChild(h.el("div", "git-step-kicker", theirs ? "Still on the tree" : p ? "Still to do" : "All caught up"));
-    left.appendChild(h.el("h3", "git-step-title", p ? stepLabel(ctx, p) : step.line));
-    if (p && p.why) left.appendChild(h.el("p", "git-step-why", p.why));
-    if (step.stale) left.appendChild(staleLine(ctx, step.stale));
-    if (step.held) {
-      const held = h.el("div", "git-held");
-      held.appendChild(h.md(step.held, "md git-held-body"));
-      left.appendChild(held);
-    }
-    if (creating) {
-      left.appendChild(createPanel(ctx, false));
-      duo.appendChild(left);
-      return duo;
-    }
-    if (files) left.appendChild(fileTable(ctx, false));
-    const acts = h.el("div", "git-step-actions");
-    if (theirs) {
-      acts.appendChild(stepButton(ctx, { ...theirs, label: "Commit other changes" }, "btn primary"));
-      for (const s of step.secondary.slice(1)) acts.appendChild(stepButton(ctx, s, "btn sm"));
-    } else {
+    left.appendChild(h.el("div", "git-step-kicker", saving ? "Still on the tree" : p ? "Still to do" : "All caught up"));
+    cardLead(ctx, left);
+    if (saving) left.appendChild(drawSaveForm(ctx, control));
+    else {
+      const acts = h.el("div", "git-step-actions");
       if (p) acts.appendChild(stepButton(ctx, p, "btn primary"));
       for (const s of step.secondary) acts.appendChild(stepButton(ctx, s, "btn sm"));
+      if (acts.children.length) left.appendChild(acts);
     }
-    if (acts.children.length) left.appendChild(acts);
     duo.appendChild(left);
     return duo;
   }
   const box = h.el("div", "git-step" + (p ? "" : " is-calm"));
   box.appendChild(h.el("div", "git-step-kicker", p ? "Next step" : "Nothing to do"));
-  box.appendChild(h.el("h3", "git-step-title", p ? stepLabel(ctx, p) : step.line));
-  if (p && p.why) box.appendChild(h.el("p", "git-step-why", p.why));
-  if (step.stale) box.appendChild(staleLine(ctx, step.stale));
-  if (step.held) {
-    const held = h.el("div", "git-held");
-    held.appendChild(h.md(step.held, "md git-held-body"));
-    box.appendChild(held);
-  }
-  if (creating) {
-    box.appendChild(createPanel(ctx, false));
+  cardLead(ctx, box);
+  if (saving) {
+    box.appendChild(drawSaveForm(ctx, control));
     return box;
   }
-  if (files) box.appendChild(fileTable(ctx, false));
   if (ctx.mode === "running") {
-    box.appendChild(activityLine(ctx, "p", ctx.activity || "Plan2Code is working on it."));
+    box.appendChild(working());
     return box;
   }
   const actions = h.el("div", "git-step-actions");
@@ -482,153 +439,18 @@ const waitLine = (ctx) => ctx.h.el("p", "git-wait", `Everything here waits until
 /* ------------------------------------------------------------- Changes */
 
 function changesBody(ctx) {
-  const { git, board, h } = ctx;
+  const { git, h } = ctx;
   const body = h.el("div", "git-changes");
   const frozen = Boolean(git.inProgress);
   if (frozen) body.appendChild(waitLine(ctx));
-  // The task card already carries the table: say so rather than draw it twice.
-  if (cardShowsFiles(git, ctx.step)) {
-    const ch0 = git.changes || {};
-    const n = list(ch0.files).length + list(ch0.untrackedDirs).length;
+  const ch = git.changes || {};
+  const n = list(ch.files).length + list(ch.untrackedDirs).length;
+  if (!n) body.appendChild(h.el("p", "empty", `No changes. Nothing to commit on ${(git.head || {}).branch || "this commit"}.`));
+  else if (cardShowsFiles(git, ctx.step)) {
+    // The task card already carries the form: say so rather than draw it twice.
     body.appendChild(h.el("p", "git-note", `Your ${plural(n, "changed file is", "changed files are")} in the Save step above.`));
-    return body;
-  }
-  if (board.panel === "create" && board.create && board.create.commit) {
-    body.appendChild(createPanel(ctx, frozen));
-    return body;
-  }
-  const ch = git.changes || {};
-  const any = list(ch.files).length || list(ch.untrackedDirs).length;
-  if (!any) {
-    body.appendChild(h.el("p", "empty", `No changes. Nothing to commit on ${(git.head || {}).branch || "this commit"}.`));
-    return body;
-  }
-  body.appendChild(commitPanel(ctx, frozen));
+  } else body.appendChild(frozen ? fileTable(ctx, control, { frozen }) : drawSaveForm(ctx, control));
   return body;
-}
-
-// The commit table: one row per changed file or untracked folder, each with
-// its tick and, for held-back files and folders, an Add to .gitignore toggle.
-// Shared by the task card (on a Save stop) and the Changes tab.
-function fileTable(ctx, frozen) {
-  const { git, board, h, on } = ctx;
-  const ch = git.changes || {};
-  const ticks = board.ticks || (board.ticks = commitTicks(ch));
-  const ignored = board.ignore || (board.ignore = new Set());
-
-  const table = h.el("table", "git-table git-files");
-  const thead = h.el("thead");
-  const hr = h.el("tr");
-  for (const label of ["", "File", "State"]) hr.appendChild(h.el("th", null, label));
-  thead.appendChild(hr);
-  table.appendChild(thead);
-  const tbody = h.el("tbody");
-
-  const tickBox = (id, path) => {
-    const box = control(ctx, "input", null, null, {
-      disabled: frozen,
-      onChange: () => {
-        if (box.checked) {
-          ticks.add(path);
-          ignored.delete(path);
-        } else ticks.delete(path);
-        on.redraw();
-      },
-    });
-    box.type = "checkbox";
-    box.id = id;
-    box.checked = ticks.has(path);
-    box.setAttribute("aria-label", `Commit ${path}`);
-    return box;
-  };
-  const ignoreToggle = (id, path) => {
-    const label = h.el("label", "git-ignore");
-    const box = control(ctx, "input", null, null, {
-      disabled: frozen,
-      onChange: () => {
-        if (box.checked) {
-          ignored.add(path);
-          ticks.delete(path);
-        } else ignored.delete(path);
-        on.redraw();
-      },
-    });
-    box.type = "checkbox";
-    box.id = id;
-    box.checked = ignored.has(path);
-    label.append(box, h.el("span", null, " Add to .gitignore"));
-    return label;
-  };
-
-  list(ch.files).forEach((f, i) => {
-    const tr = h.el("tr", f.risky ? "is-held" : null);
-    const cell = h.el("td");
-    cell.appendChild(tickBox(`git-tick-f${i}`, f.path));
-    tr.appendChild(cell);
-    tr.appendChild(h.el("td", "git-path", f.path));
-    const state = h.el("td", "git-state", f.state || "");
-    if (f.risky) {
-      state.appendChild(h.el("span", "pill is-stage is-caps badge git-badge is-held", "held back"));
-      state.appendChild(ignoreToggle(`git-ignore-f${i}`, f.path));
-    }
-    tr.appendChild(state);
-    tbody.appendChild(tr);
-  });
-  list(ch.untrackedDirs).forEach((d, i) => {
-    const tr = h.el("tr");
-    const cell = h.el("td");
-    cell.appendChild(tickBox(`git-tick-d${i}`, d.path));
-    tr.appendChild(cell);
-    tr.appendChild(h.el("td", "git-path", d.path));
-    const state = h.el("td", "git-state", `untracked folder · ${plural(d.files, "file", "files")} `);
-    state.appendChild(ignoreToggle(`git-ignore-d${i}`, d.path));
-    tr.appendChild(state);
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  return table;
-}
-
-function commitPanel(ctx, frozen) {
-  const { git, board, h, on } = ctx;
-  const first = git.hasCommits === false;
-  const opened = board.panel === "commit";
-  const p = panelFrame(ctx, first ? "Make the first commit" : "Commit", { closable: opened, disabled: frozen });
-  p.appendChild(fileTable(ctx, frozen));
-
-  const { files, ignore } = tablePicks(ctx);
-  const send = () => on.send("commit", { files, ignore });
-  const actions = h.el("div", "git-panel-actions");
-  const head = git.head || {};
-  const detached = !first && !head.branch;
-  if (detached) {
-    // No branch to commit on: the commit makes one, .gitignore-only picks included.
-    actions.appendChild(
-      control(ctx, "button", "btn sm primary", "Create branch", {
-        disabled: frozen || (!files.length && !ignore.length),
-        onClick: () => on.openPanel("create", { commit: true, files, ignore }),
-      })
-    );
-  } else if (!files.length && ignore.length) {
-    // Only .gitignore picks: the commit takes .gitignore alone.
-    actions.appendChild(control(ctx, "button", "btn sm primary", `Add ${ignore.length} to .gitignore`, { disabled: frozen, onClick: send }));
-  } else if (!first && head.branch && head.branch === git.defaultBranch) {
-    actions.appendChild(h.el("p", "git-offer", `You're on ${head.branch}. Make a branch for this?`));
-    actions.appendChild(
-      control(ctx, "button", "btn sm primary", "Create branch", {
-        disabled: frozen || !files.length,
-        onClick: () => on.openPanel("create", { commit: true, files, ignore }),
-      })
-    );
-    actions.appendChild(control(ctx, "button", "btn sm", `Commit on ${head.branch}`, { disabled: frozen || !files.length, onClick: send }));
-  } else {
-    actions.appendChild(
-      control(ctx, "button", "btn sm primary", `Commit ${plural(files.length, "file", "files")}`, { disabled: frozen || !files.length, onClick: send })
-    );
-  }
-  if (opened) actions.appendChild(control(ctx, "button", "btn sm ghost", "Cancel", { disabled: frozen, onClick: () => on.closePanel() }));
-  if (actions.children.length) p.appendChild(actions);
-  return p;
 }
 
 /* ------------------------------------------------------------ Branches */
@@ -664,7 +486,7 @@ function branchesBody(ctx) {
   tools.appendChild(nb);
   body.appendChild(tools);
 
-  if (board.panel === "create" && board.create && !board.create.commit) body.appendChild(createPanel(ctx, frozen));
+  if (board.panel === "create" && board.create) body.appendChild(createPanel(ctx, frozen));
 
   const { merged, gone } = cleanupGroups(git);
   const sweep = git.defaultBranch ? merged.length + gone.length : 0;
@@ -773,8 +595,8 @@ function branchTable(ctx, rows, frozen) {
 function createPanel(ctx, frozen) {
   const { git, board, h, on } = ctx;
   const c = board.create;
-  const p = panelFrame(ctx, c.commit ? "New branch for this commit" : "New branch", { disabled: frozen });
-  const src = createSources(git, c.commit);
+  const p = panelFrame(ctx, "New branch", { disabled: frozen });
+  const src = createSources(git);
 
   const option = (value) => {
     const o = h.el("option", null, value);
@@ -857,26 +679,19 @@ function createPanel(ctx, frozen) {
   const actions = h.el("div", "git-panel-actions");
   const go = control(ctx, "button", "btn sm primary", "Create", {
     disabled: true,
-    onClick: () => {
-      const fields = { name: currentName(), from: c.from };
-      if (c.commit) Object.assign(fields, { then: "commit", files: c.files || [] });
-      if (c.commit && c.ignore && c.ignore.length) fields.ignore = c.ignore;
-      on.send("create", fields);
-    },
+    onClick: () => on.send("create", { name: currentName(), from: c.from }),
   });
   actions.appendChild(go);
   actions.appendChild(control(ctx, "button", "btn sm ghost", "Cancel", { disabled: frozen, onClick: () => on.closePanel() }));
   p.appendChild(actions);
 
   // Typing updates the name box, the status line and Create in place, never a redraw.
-  const noFiles = c.commit && !list(c.files).length && !list(c.ignore).length;
   const refresh = () => {
     const value = currentName();
     if (name.value !== value) name.value = value;
     const st = nameStatus(value, git);
     nameLine(ctx, status, st, frozen);
-    if (noFiles) status.appendChild(h.el("span", null, " Nothing is ticked to commit."));
-    const own = frozen || st.kind !== "free" || noFiles;
+    const own = frozen || st.kind !== "free";
     go.disabled = own || !controlAllowed(ctx.mode, "action");
     if (own) go.setAttribute("data-own", "true");
     else go.removeAttribute("data-own");
@@ -989,6 +804,7 @@ function opBlock(ctx) {
   box.setAttribute("role", "alert");
   box.appendChild(h.el("div", "git-step-kicker", "Next step"));
   box.appendChild(h.el("h3", "git-op-title", `${OP_WORDS[git.inProgress] || "An operation"} is in progress`));
+  lockLine(ctx, box);
   if (step.primary) {
     box.appendChild(h.el("p", "git-step-label", step.primary.label));
     if (step.primary.why) box.appendChild(h.el("p", "git-step-why", step.primary.why));

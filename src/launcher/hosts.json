@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "hosts": [
+    {
+      "id": "github",
+      "match": ["github.com"],
+      "program": "gh",
+      "signIn": ["auth", "status"],
+      "signInWith": "gh auth login",
+      "installFrom": "https://cli.github.com",
+      "exit": { "ok": 0, "failed": 1, "canceled": 2, "signedOut": 4, "pending": 8 },
+      "commands": {
+        "handStart": ["workflow", "run", "{file}", "--ref", "{branch}", "--repo", "{remote}"],
+        "runList": ["run", "list", "--workflow", "{file}", "--branch", "{branch}", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,status,conclusion,url,headSha,createdAt,event,headBranch", "--repo", "{remote}"],
+        "runView": ["run", "view", "{run}", "--json", "url,status,conclusion,headSha,jobs", "--repo", "{remote}"],
+        "prLookup": ["pr", "view", "{branch}", "--json", "number,url,state,headRefOid"],
+        "prChecks": ["pr", "checks", "{pr}", "--json", "name,state,bucket,link,workflow"]
+      },
+      "says": {
+        "noPullRequest": "no pull requests found",
+        "noChecks": "no checks reported"
+      },
+      "runsPage": "https://{remote}/actions/workflows/{file}",
+      "times": { "retryMinutes": 5, "findMinutes": 5, "pollSeconds": 15 }
+    }
+  ]
+}

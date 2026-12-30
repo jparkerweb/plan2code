@@ -1,8 +1,8 @@
 // Plan2Code Web Console - the Review Loop's setup screen, drawn by the page from the console's saved setup and the app's facts; defines only.
 //
-// The Loop box on Review's confirm pane opens this in place of an ordinary
-// Review launch. Nothing here runs an agent: Start saves the picks through POST /review-loop-setup,
-// then sends them to the desktop app (`review-loop-start { setup }`), which
+// The Loop box on Review's confirm pane, or on the preview of a handoff that
+// starts Review, opens this in place of an ordinary launch. Nothing here runs an agent: Start saves the picks through POST /review-loop-setup,
+// then sends them to the desktop app (`review-loop-start { setup, handoff? }`), which
 // confirms in its own window. Its field builders come from ../loop-parts.js, shared with
 // the Implementation Loop's screen. The notification address belongs to the
 // Implementation Loop's setup: this screen shows it and, when changed, saves it
@@ -24,19 +24,21 @@ const SCOPES = [
 export const HANDS_OFF_LINE = "Please do not edit this project's files while rounds run: anything changed goes into the round.";
 export const REVIEWER_NOTE = "Each round's reviewer runs fresh, whatever the Subagents switch says; the switch still governs other helpers.";
 export const COMMIT_FIRST_LINE = "Commit my current changes first as Work before Review Loop";
-const CAP_HINT = "Rounds stop sooner on a clean one. You can always add a round later, one at a time, up to 6 in all.";
+const CAP_HINT = "Rounds stop sooner on one with no Critical or Warning. You can always add a round later, one at a time, up to 6 in all.";
 
 /**
  * Open the screen for `spec` (the picker's selected spec object, or null). The
  * saved setup and the read-only facts come from the console; the agent and its
  * helpers come from the app. A spec pre-fills the picker and the spec scope.
+ * `handoff` is the id of the handoff whose preview opened it: the app marks it
+ * picked up once the loop has started.
  */
-export async function openReviewLoopSetup(spec) {
+export async function openReviewLoopSetup(spec, handoff = "") {
   if (page.gone || page.pendingResult || page.local.launching) return;
   const dir = spec && spec.dir ? spec.dir : "";
   page.reviewStart = null;
   page.loopNotifyTest = null;
-  page.reviewLoopSetup = { spec: dir, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, notifyKindChosen: false };
+  page.reviewLoopSetup = { spec: dir, handoff, loaded: false, failed: false, form: null, facts: null, problems: [], starting: false, resolvedFor: undefined, notifyKindChosen: false };
   tellApp("review-loop-facts");
   redraw();
   const mine = page.reviewLoopSetup;
@@ -261,7 +263,7 @@ function drawBody(pane, s) {
   const lines = el("div", "loop-lines");
   for (const text of [
     "The app reviews your change in rounds, each in a fresh agent session. Round 1 looks at everything in scope; each later round looks only at what the round before it changed.",
-    "It stops on a clean round, at the round cap, or when you press a stop button on the banner at the top of the window. It never pushes.",
+    "It stops on a round with no Critical or Warning, at the round cap, or when you press a stop button on the banner at the top of the window. It never pushes.",
   ]) {
     lines.appendChild(el("p", "loop-line", text));
   }
@@ -428,6 +430,6 @@ async function startReviewLoop(s) {
     redraw();
     return;
   }
-  tellApp("review-loop-start", { setup: reviewStartMessage(f, s.facts) });
+  tellApp("review-loop-start", { setup: reviewStartMessage(f, s.facts), ...(s.handoff ? { handoff: s.handoff } : {}) });
   redraw();
 }

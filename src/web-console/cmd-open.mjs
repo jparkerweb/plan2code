@@ -58,7 +58,7 @@ import { WORKFLOWS, isWorkflow } from "./public/skills.js";
 import { startsClean } from "./public/hops.js";
 import { STRENGTH_ORDER } from "./strengths.mjs";
 import { snapshot } from "./git-repo.mjs";
-import { announcePage, currentSession, inAppSignal } from "./in-app.mjs";
+import { announcePage, appRestart, currentSession, inAppSignal } from "./in-app.mjs";
 import { findAgent } from "./agent-lookup.mjs";
 import { handoffsDir, listHandoffs, removeHandoffs, staleHandoffs } from "./handoffs.mjs";
 import {
@@ -244,7 +244,10 @@ export async function cmdOpen() {
       // different: re-sharing a finished session's link should still show its
       // card, so only a headline that says "paused" comes down. Done before
       // --file applies, so a patch can still post a finish of its own.
-      if (s.finish && /^\s*paused\b/i.test(String(s.finish.headline || ""))) {
+      // Not when the desktop app is only starting a stopped console again:
+      // nobody is picking anything up then, and a page without its pause says
+      // an agent is working when none is, with no way on.
+      if (!appRestart(args.workflow) && s.finish && /^\s*paused\b/i.test(String(s.finish.headline || ""))) {
         delete s.finish;
         // A new agent picking the session up: its own working turn, timed
         // from now, not the paused run's last status.
@@ -293,6 +296,9 @@ export async function cmdOpen() {
         });
       } else if (switching) {
         s.workflow = args.workflow;
+        // Only the git board reads `board`, and a commit suggestion left in it
+        // would have every later post refused.
+        if (args.workflow !== "git") delete s.board;
         // An inline switch (into Review) is not a loop phase.
         if (!LOOP_WORKFLOWS.includes(args.workflow) || args.workflow === "review") {
           delete s.loopOutcome;
@@ -321,7 +327,9 @@ export async function cmdOpen() {
           s.docs = (s.docs || []).filter((d) => d && d.id !== "report");
         }
         s.loop = loopLock(round);
-      } else {
+      } else if (!appRestart(args.workflow)) {
+        // The app starting a dead server again is not a takeover: the phase or
+        // round goes on behind the page, and still has its report to post.
         delete s.loop;
         delete s.roundOutcome;
         delete s.loopExpect;

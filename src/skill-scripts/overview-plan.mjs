@@ -8,8 +8,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EXIT, fail, consoleModule } from "./common.mjs";
-import { esc, cardHtml, flowBlock } from "./overview-page.mjs";
+import { esc, cardHtml, flowBlock, GLOSSARY_TAB } from "./overview-page.mjs";
 import { fileFor } from "./overview-place.mjs";
+import { sourceRules } from "./overview-check.mjs";
 
 // The spec readers the dashboard and specs.mjs share. Loaded once; a missing
 // console only matters to the revised picture, which says so.
@@ -332,6 +333,7 @@ function read(sources, root) {
 const FIELDS = {
   required: [],
   allowed: {
+    ...sourceRules((src) => PLAN_SRC_RE.test(src), "must be step-N, FR-N, NFR-N, risk-N, sc-N, oq-N or phase-N in a plan picture"),
     banner: (b, p, add) => {
       if (isObj(b) && b.kind !== undefined && b.kind !== "summary" && b.kind !== "change") add(`${p}.kind`, "must be summary, or change in a revised plan picture");
     },
@@ -488,27 +490,34 @@ function blocks(data, model) {
   const warned = new Set((data.warnings || []).filter((w) => w.on).map((w) => w.on));
   const waiting = notReached(data);
   const out = [];
-  const own = (kind, html) => html && out.push({ kind, html });
-  const part = (id, html) => {
+  const put = (tab, block) => out.push({ tab, block });
+  const own = (tab, kind, html) => html && put(tab, { kind, html });
+  const part = (tab, id, html) => {
     const ph = waiting.has(id) ? sectionPlaceholder(data, id) : "";
-    own(id, `${ph}${html || ""}`);
+    own(tab, id, `${ph}${html || ""}`);
   };
 
-  if (data.progress) out.push("progress");
-  if (data.banner) out.push("banner");
-  out.push({ row: ["gauges", "warnings"] });
-  if (waiting.has("architecture")) own("architecture", sectionPlaceholder(data, "architecture"));
-  part("flow", flowHtml(data, warned));
-  part("requirements", coverageHtml(data, warned, m));
-  part("risks", risksHtml(data, warned, draft));
-  part("criteria", cardsHtml(data, warned, /^sc-\d+$/, "Success criteria"));
+  if (data.progress) put("overview", "progress");
+  if (data.banner) put("overview", "banner");
+  put("overview", { row: ["gauges", "warnings"] });
+  if (waiting.has("architecture")) own("how", "architecture", sectionPlaceholder(data, "architecture"));
+  part("how", "flow", flowHtml(data, warned));
+  part("requirements", "requirements", coverageHtml(data, warned, m));
+  part("requirements", "risks", risksHtml(data, warned, draft));
+  part("requirements", "criteria", cardsHtml(data, warned, /^sc-\d+$/, "Success criteria"));
   // Open questions are drawn as warnings whatever the data's own warnings say.
   const questions = (data.cards || []).filter((c) => /^oq-\d+$/.test(c.src)).map((c) => c.id);
-  own("open-questions", cardsHtml(data, new Set([...warned, ...questions]), /^oq-\d+$/, "Open questions"));
-  if (data.rail && data.rail.length) out.push("rail");
-  part("assumptions", assumptionsHtml({ draft }));
-  part("phases", phasesHtml(data, warned, m));
+  own("requirements", "open-questions", cardsHtml(data, new Set([...warned, ...questions]), /^oq-\d+$/, "Open questions"));
+  if (data.rail && data.rail.length) put("requirements", "rail");
+  part("phases", "assumptions", assumptionsHtml({ draft }));
+  part("phases", "phases", phasesHtml(data, warned, m));
   return out;
+}
+
+/** The confidence score, from the Confidence gauge. */
+function ring(data) {
+  const g = (data.gauges || []).find((x) => x.label === "Confidence");
+  return g ? { done: g.score, of: g.of, label: "Confidence" } : null;
 }
 
 /* ----------------------------------------------------------------- counts */
@@ -667,8 +676,38 @@ function counts(tags, data, model) {
   return gaps.map(cut);
 }
 
+/**
+ * Whether the plan's sources hold `src`. Drawn from the conversation, any
+ * well-shaped id; from a draft (or a spec's draft), the ids it holds, steps
+ * always (they come from the conversation), and a revised spec's phases.
+ */
+function knows(src, model) {
+  const m = model || { mode: "conversation" };
+  if (!PLAN_SRC_RE.test(src)) return false;
+  if (m.mode === "conversation" || /^step-\d+$/.test(src)) return true;
+  const draft = m.draft;
+  const n = Number((/\d+$/.exec(src) || [])[0]);
+  if (/^phase-\d+$/.test(src)) return (m.mode === "revised" && m.phases.some((p) => p.n === n)) || !!(draft && draft.phases.some((p) => p.n === n));
+  if (!draft) return false;
+  if (/^N?FR-\d+$/.test(src)) return [...draft.frs, ...draft.nfrs].some((r) => r.id === src);
+  if (/^risk-\d+$/.test(src)) return draft.risks.some((r) => r.n === n);
+  if (/^sc-\d+$/.test(src)) return n >= 1 && n <= draft.criteria.length;
+  if (/^oq-\d+$/.test(src)) return n >= 1 && n <= draft.openQuestions.length;
+  return false;
+}
+
 const PLAN = {
   fields: FIELDS,
+  knows,
+  sourceName: "the plan",
+  tabs: [
+    { id: "overview", label: "Overview" },
+    { id: "how", label: "How it works" },
+    { id: "requirements", label: "Requirements and risks" },
+    { id: "phases", label: "Phases" },
+    GLOSSARY_TAB,
+  ],
+  ring,
   read,
   blocks,
   counts,

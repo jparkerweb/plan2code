@@ -14,10 +14,14 @@ const $ = (id) => document.getElementById(id);
 const PHRASE = {
   map: "the map",
   plan: "the plan",
+  build: "the build so far",
   "xray-explain": "this X-ray answer",
   "xray-spots": "the rough spots",
   diagnose: "the diagnosis",
 };
+
+// The workflows that build or finish a spec: they offer the build picture.
+const BUILD_FLOWS = ["implement", "implement-review", "finalize"];
 
 // The X-ray doc in view: the later of `answer` and `spots`, or null.
 function xrayDoc() {
@@ -38,6 +42,7 @@ export function overviewOffer() {
   if (ended) return {};
   if (flow === "pathfinder") return { picture: "map" };
   if (flow === "plan" || flow === "revise-plan") return { picture: "plan" };
+  if (BUILD_FLOWS.includes(flow)) return S.specDir ? { picture: "build" } : {};
   if (flow === "xray") {
     const doc = xrayDoc();
     if (!doc) return {};
@@ -119,6 +124,7 @@ function existingFor(picture, files) {
   let names;
   if (picture === "map") names = (n) => n === "map.html";
   else if (picture === "plan") names = (n) => n === "plan.html";
+  else if (picture === "build") names = (n) => n === "build.html";
   else if (picture === "diagnose") names = (n) => n === "diagnosis.html";
   else {
     const named = overviewState()?.file;
@@ -137,6 +143,7 @@ function fillPop(picture) {
   line.hidden = !drawing;
   if (drawing) line.textContent = "Drawing now: " + (activityLine() || "the picture");
   $("overview-draw").disabled = drawing;
+  $("overview-later").hidden = !BUILD_FLOWS.includes(page.S && page.S.workflow);
   popExisting = existingFor(picture, popList);
   $("overview-existing").hidden = !popExisting;
   if (popExisting) $("overview-existing-text").textContent = `A picture drawn ${localTime(popExisting.saved)} already exists`;

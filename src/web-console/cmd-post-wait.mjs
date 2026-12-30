@@ -34,6 +34,8 @@ import { snapshot } from "./git-repo.mjs";
 import { handoffsDir, isHandoffId, markHandoffUsed, readHandoffMeta } from "./handoffs.mjs";
 import { RUN_EVENTS, TASK_EVENTS, MAX_COMMITS, MAX_TASKS, isTaskCount, progressEntry } from "./public/meter.js";
 import { blockFor, offered } from "./public/subagents.js";
+import { readSuggestion } from "./public/git-board.js";
+import { SKILLS } from "./public/skills.js";
 import { changeLine } from "./public/workspace.js";
 import { duePointers, pointersForSend, rememberPointers } from "./pointers.mjs";
 import { resolveLocalSkill } from "./local-skills.mjs";
@@ -255,6 +257,12 @@ function postOnce() {
       }
       problems = validate(next);
       if (!problems.length && patch.chat) problems = validateChat(next, readChat(dir));
+      // A suggestion none of whose files is changed any more is used up. Left in,
+      // it would offer its old message for the next edit of one of them. After
+      // validate(), so a malformed one is still refused, not dropped.
+      if (snap && !problems.length && next.git.changes && next.board?.suggest && !readSuggestion(next.git, next.board.suggest)) {
+        delete next.board.suggest;
+      }
       return problems.length ? null : next;
     });
   } catch (e) {
@@ -341,7 +349,7 @@ export function refuseReviewAgain(dir, finish, ledgerLines, workflow) {
     rule(
       "",
       "finish.review",
-      'a review already ran in this quick task, so offering it again only loops. Post "Check the fixes" if anything was fixed, then the finish without "review" (building-review.md, "The way back out")',
+      'a review already ran in this quick task, so offering it again only loops. Post "Sign off the fixes" if anything was fixed, then the finish without "review" (building-review.md, "The way back out")',
       { finish: { headline: "The review is done", doc: "review", commit: true, changelog: true, dashboard: true } },
     ),
     3,
@@ -401,6 +409,18 @@ export function ledgerFromPost(dir, run, issue, workflow) {
 
 /* ----------------------------------------------------------------- wait */
 
+// Who listens on the page, for the Stop hook (console-hook.mjs): the Claude Code conversation this
+// wait runs in ("" for any other agent, which takes the page over) and the wait's own pid, 0 once
+// it is over (only its own: a later wait may have taken the page over by then). Never fatal.
+const WAITER_FILE = "waiter.json";
+function noteWaiter(dir, pid) {
+  const file = path.join(dir, WAITER_FILE);
+  try {
+    if (!pid && (readJson(file) || {}).pid !== process.pid) return;
+    writeJsonAtomic(file, { claude: process.env.CLAUDE_CODE_SESSION_ID || "", pid, at: nowIso() });
+  } catch {}
+}
+
 export async function cmdWait() {
   const dir = mustSession();
   // "240s" reads as 240. A --seconds with no number in it at all would make
@@ -412,6 +432,15 @@ export async function cmdWait() {
     die(`--seconds must be a number, got "${args.seconds}"`, 2);
   }
   const seconds = Math.max(5, given === undefined ? 240 : asked);
+  noteWaiter(dir, process.pid);
+  try {
+    return await waitSlice(dir, seconds);
+  } finally {
+    noteWaiter(dir, 0);
+  }
+}
+
+async function waitSlice(dir, seconds) {
   const sid = path.basename(dir);
   const project = sessionProject(dir);
   const resultPath = path.join(dir, "result.json");
@@ -754,6 +783,15 @@ const HOP_ACTIONS = {
   pickup: pickupHop,
 };
 
+// The preview's Review box rides along as `review` on a handoff for Implement or
+// Implement + Review, and picks which of the two starts.
+function reviewPick(meta, review) {
+  const plain = typeof review === "boolean" && SKILLS.find((s) => s.review && (s.skill === meta.skill || s.review === meta.skill));
+  if (!plain) return meta;
+  const pick = review ? SKILLS.find((s) => s.skill === plain.review) : plain;
+  return { ...meta, workflow: pick.workflow, skill: pick.skill };
+}
+
 // A pick-up hops into the skill and spec the handoff's `.json` names (the page
 // sends only the id). When the skill is no longer installed, the spec folder
 // is gone, or the Handoff skill wrote it, Quick Task picks it up instead,
@@ -772,7 +810,7 @@ function skillPath(skill) {
 
 function pickupHop(action) {
   const id = action.handoff;
-  const meta = isHandoffId(id) ? readHandoffMeta(id) : null;
+  let meta = isHandoffId(id) ? readHandoffMeta(id) : null;
   const handoffFile = isHandoffId(id) ? path.join(handoffsDir(), id + ".md") : undefined;
   const quick = { workflow: "quick-task", spec: undefined, skill: "plan2code-quick-task", handoffFile, fallback: true };
   if (!meta) return quick;
@@ -782,6 +820,7 @@ function pickupHop(action) {
   // again by folder, and its name alone could reach an installed skill.
   if (meta.workflow === "handoff" || meta.workflow === "local-skill") return quick;
   if (typeof meta.skill !== "string" || !/^[a-z0-9-]+$/.test(meta.skill)) return quick;
+  meta = reviewPick(meta, action.review);
   const specGone =
     typeof meta.spec === "string" && meta.spec && (!SAFE_SPEC.test(meta.spec) || !fs.existsSync(path.join(meta.worktree || "", meta.spec)));
   const skillGone = !fs.existsSync(skillPath(meta.skill)) && fs.existsSync(skillPath("plan2code-quick-task"));

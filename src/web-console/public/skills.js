@@ -67,8 +67,11 @@ export const FIXED_REASON = "This bug is fixed. Delete it with the Delete button
 export const UPGRADED_REASON = "This upgrade is done. Delete it with the Delete button on its chip, or move it to specs--completed/.";
 const UPGRADE_REASON = "An upgrade brief. Apply it in a quick task, or plan it.";
 
+// The reason on the cards that need a plan first, for a slice only briefed.
+const SLICE_REASON = "Plan this slice first";
+
 // Shared by Implement and Implement + Review.
-const BUILD_GREYED = { default: "Needs the phase checklists written up first", built: "All tasks are already done" };
+const BUILD_GREYED = { default: "Needs the phase checklists written up first", built: "All tasks are already done", "next-slice": SLICE_REASON };
 
 function skill(entry) {
   const card = entry.card ? Object.freeze({ ...entry.card }) : null;
@@ -115,9 +118,9 @@ export const SKILLS = Object.freeze([
       chip: "Set up",
       title: "Refresh AGENTS.md",
       icon: "init-update",
-      blurb: "Brings AGENTS.md and its notes up to date with what the project has learned lately.",
+      blurb: "Brings AGENTS.md up to date and sorts the notes your agents keep about the project.",
       about:
-        "The project moved on since AGENTS.md was written: new commands, new habits, new gotchas. This re-reads the project, asks what changed, and folds it into AGENTS.md and the notes beside it. Cheaper than a fresh setup, and whatever is still right is kept.",
+        "The project moved on since AGENTS.md was written: new commands, new habits, new gotchas. This re-reads the project, asks what changed, and folds it into AGENTS.md and the notes beside it. It ends by sorting the notes your agents keep about the project on this machine, and nothing changes until you approve. Cheaper than a fresh setup, and whatever is still right is kept.",
     },
   }),
   skill({
@@ -129,7 +132,7 @@ export const SKILLS = Object.freeze([
     builds: false, phased: false, metered: false, templates: true,
     weight: null, started: null, ran: null, resume: "folder",
     subagents: "Use helpers for codebase recon, sketches and lookups beside the conversation. Keep every question for the person with you. Recon and lookups at light strength, research questions at standard.",
-    states: ["none", "unrecognized", "exploring"], marksNext: true,
+    states: ["none", "unrecognized", "exploring", "next-slice"], marksNext: true,
     greyed: {
       default: "This spec is already past the questions",
       diagnosed: "The cause is found. Fix it in a quick task, or plan it.",
@@ -157,7 +160,7 @@ export const SKILLS = Object.freeze([
     builds: false, phased: false, metered: true, templates: true,
     weight: 2, started: "Plan started", ran: "Plan drafted", resume: null,
     subagents: "Use helpers for research and recon beside the conversation: reading the files and references the person points you to, mapping separate areas of the codebase in Phase 2, and gathering evidence on each open tech choice in Phase 4. In Phase 7, one fresh helper may cross-check the PLAN-DRAFT against the PLAN-CONVERSATION; confirm each gap it finds yourself. Keep every question, decision and sign-off, and the writing of the PLAN-DRAFT, with you. Recon and lookups at light strength, the cross-check at standard.",
-    states: ["none", "unrecognized", "diagnosed", "upgrade", "mapped", "planned"], marksNext: true,
+    states: ["none", "unrecognized", "diagnosed", "upgrade", "next-slice", "mapped", "planned"], marksNext: true,
     greyed: {
       default: "The plan is written. Revise it instead if it moved.",
       exploring: "Pathfinder is not finished with this spec yet",
@@ -185,7 +188,7 @@ export const SKILLS = Object.freeze([
     weight: 1, started: "Revise plan started", ran: "Plan revised", resume: "overview",
     subagents: "Use helpers for lookups at Steps 1 and 2: reading the code behind the affected tasks, and behind the completed tasks the change could undo. After the Step 2 approval, when the revision touches 3 or more phase files, one helper per phase file may apply the edits the approved plan spells out for it, editing under specs/ only. Keep the questions, the approval, overview.md, task numbering across phases and the consistency check with you, and re-read every file a helper edited. Lookups at light strength, low effort; phase-file edits at light, medium.",
     states: ["documented", "building", "built"],
-    greyed: { default: "Needs a spec that is already written up" },
+    greyed: { default: "Needs a spec that is already written up", "next-slice": SLICE_REASON },
     card: {
       group: "pipeline",
       chip: "Step 1b",
@@ -209,6 +212,7 @@ export const SKILLS = Object.freeze([
     states: ["planned"], marksNext: true,
     greyed: {
       default: "Needs a drafted plan first",
+      "next-slice": SLICE_REASON,
       documented: "The phases are already written up",
       building: "The phases are already written up",
       built: "The phases are already written up",
@@ -310,7 +314,7 @@ export const SKILLS = Object.freeze([
     weight: 1, started: "Finalize started", ran: "Finalize run", resume: "overview",
     subagents: "Run Step 2.5's final review analysis in one fresh helper briefed only with the spec and the feature's change set (references/reviewer-brief.md); verify every finding yourself before you report. Keep the audit, every question, the fixes and the archive with you. At standard strength or above (strongest when the feature touches security, auth or data), high effort.",
     states: ["built"], marksNext: true,
-    greyed: { default: "Needs a spec that is fully built" },
+    greyed: { default: "Needs a spec that is fully built", "next-slice": SLICE_REASON },
     card: {
       group: "pipeline",
       chip: "Step 4",

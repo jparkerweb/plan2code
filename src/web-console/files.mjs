@@ -97,6 +97,12 @@ export function savedInterface() {
   return saved && INTERFACES.includes(saved.interface) ? saved.interface : null;
 }
 
+// Whether the person hid Finalize's "Rate this run" question (User Preferences,
+// Appearance). Only a saved true hides it: anything else means ask.
+export function hidesRating() {
+  return readJson(LOOKS_FILE, null)?.looks?.hideRating === true;
+}
+
 // The runtime dir has to follow PLAN2CODE_CONSOLE_HOME too. Without that, a
 // test run (or a second sandboxed instance) shares one handle directory with
 // the real thing, and `stop --all` reaches outside its own world and kills a

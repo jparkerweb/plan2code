@@ -9,8 +9,10 @@ import {
   changelogOffer,
   continueOffer,
   continueReply,
+  nextSliceOffer,
   handoffShape,
   ALL_DONE_LEAD,
+  SLICE_DONE_LEAD,
   ALL_DONE_REST,
   ALL_DONE_REST_IN_APP,
   handoffText,
@@ -60,7 +62,7 @@ const LOOP_LOCK_TITLE = "The loop is building. Stop it from the banner at the to
 import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
-import { renderReviewLoopEnd } from "../review-loop-end.js";
+import { renderReviewLoopEnd, NOT_PROOF } from "../review-loop-end.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -114,8 +116,8 @@ function renderCloseGuide(shape, fin = {}) {
       "safe",
       "Safe to close",
       page.inApp
-        ? "This window is only a view: whatever this session wrote is on disk, and nothing here needs you."
-        : "This tab is only a window: whatever this session wrote is on disk, and nothing here needs you.",
+        ? "This window is only a view: whatever this session wrote is safely on disk, so you're free to go."
+        : "This tab is only a window: whatever this session wrote is safely on disk, so you're free to go.",
     ],
     [
       "fresh",
@@ -256,6 +258,18 @@ function loopEndKey(end) {
   return `${end.kind}|${end.line}|${end.reason || ""}`;
 }
 
+/** A phase's checks as a link to the run; blank for a phase without them. The page's own link handler opens it from the app. */
+function checksCell(checks) {
+  const cell = el("td");
+  if (!checks) return cell;
+  const a = el("a", null, checks.result);
+  a.href = checks.url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  cell.appendChild(a);
+  return cell;
+}
+
 /**
  * How the Implementation Loop ended, drawn from the app's `loopEnd`: a stop
  * (why, what was committed, what is left uncommitted, what can be done next) or
@@ -273,6 +287,7 @@ export function renderLoopEnd(end) {
   card.appendChild(el("h2", "loop-end-heading", finished ? "Every phase is built" : reason || end.line));
   // On a stop the full line is the colored reason, and the advice sits under it.
   if ((finished || reason) && end.line) card.appendChild(el("p", finished ? "loop-line" : "callout is-warn loop-line loop-why", end.line));
+  if (finished) card.appendChild(el("p", "loop-line loop-not-proof", NOT_PROOF));
   if (!finished && typeof end.advice === "string" && end.advice) {
     const next = el("p", "callout is-info loop-advice");
     next.appendChild(el("strong", null, "What to do next: "));
@@ -305,6 +320,8 @@ export function renderLoopEnd(end) {
     const table = el("table", "loop-end-phases");
     const head = el("tr");
     const cols = finished ? ["Phase", "Commit", "Fixed", "Not fixed", "Left open", "Assumed", "Other decisions", "Retries"] : ["Phase", "Commit"];
+    const checked = phases.some((ph) => ph.checks);
+    if (checked) cols.push("Checks");
     for (const c of cols) head.appendChild(el("th", null, c));
     table.appendChild(head);
     for (const ph of phases) {
@@ -319,9 +336,13 @@ export function renderLoopEnd(end) {
           row.appendChild(el("td", null, String(count ?? 0)));
         }
       }
+      if (checked) row.appendChild(checksCell(ph.checks));
       table.appendChild(row);
     }
     record.push(table);
+    // The last one only: a later phase's push takes an earlier spec commit with it.
+    const local = phases.map((ph) => ph.localCommit).filter(Boolean).pop();
+    if (local) record.push(el("p", "loop-line loop-local-commit", `The spec commit ${shortHash(local)} is on this computer only: it goes up with your next push.`));
   }
   if (files.length) {
     record.push(el("h3", null, "Uncommitted in this phase"));
@@ -359,7 +380,7 @@ export function renderLoopEnd(end) {
   // Ask) for the page to move on; only an error frees the buttons again.
   const busyKey = LOOP_BUTTONS.map(([k, message]) => {
     const waiting = mine === message && !page.loopAction;
-    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.kind === "loop-" + k + "-result";
+    const started = mine === message && k !== "ask" && page.loopAction && page.loopAction.ok && page.loopAction.started !== false && page.loopAction.kind === "loop-" + k + "-result";
     return waiting || started ? k : null;
   }).find(Boolean);
   for (const [k, message, label] of LOOP_BUTTONS) {
@@ -497,6 +518,12 @@ export function renderHandoff(fin) {
     card.appendChild(renderChangelogOffer());
   }
 
+  // The next slice, after the commit offers and before the next step. An ended
+  // session keeps its own command first, so there it follows that instead.
+  const slice = nextSliceOffer(fin);
+  const sliceBox = slice && renderSliceOffer(slice, fin);
+  if (sliceBox && !ended) card.appendChild(sliceBox);
+
   // Three shapes: a next step to run, a pause with its resume command, or a
   // session with nothing left to run, which gets a quiet pointer at the
   // dashboard instead of a Next step block.
@@ -506,9 +533,10 @@ export function renderHandoff(fin) {
   const folded = [];
   if (ended) {
     card.appendChild(renderEndedStep(fin));
+    if (sliceBox) card.appendChild(sliceBox);
   } else if (shape === "all-done") {
     const done = el("div", "handoff-done");
-    done.appendChild(md(`${ALL_DONE_LEAD} ${page.inApp ? ALL_DONE_REST_IN_APP : ALL_DONE_REST}`, "md handoff-done-text"));
+    done.appendChild(md(`${slice ? SLICE_DONE_LEAD : ALL_DONE_LEAD} ${page.inApp ? ALL_DONE_REST_IN_APP : ALL_DONE_REST}`, "md handoff-done-text"));
     // The command still works under the app: its terminal panel runs the
     // agent itself, so pasting this there reaches the dashboard exactly as
     // it would in a plain terminal.
@@ -612,7 +640,7 @@ export function renderHandoff(fin) {
       "p",
       "handoff-close",
       !ended && reviewPending() === "open"
-        ? "The review is optional. Skip it and nothing else here needs you."
+        ? "The review is optional. Skip it if you like: you're all set here."
         : "That is everything on this page."
     )
   );
@@ -675,14 +703,20 @@ function renderFoldedExtras(nodes) {
 }
 
 // Exactly one primary button per finish, by a fixed rule: the review when it is
-// on offer, else the commit, else Continue here, else Back to the dashboard, else
+// on offer, else the commit, else Plan the next slice (the main button when
+// there is nothing to commit), else Continue here, else Back to the dashboard, else
 // the stranded screen's New Session, else the next command's Copy button (a
 // pause, a gone server: the one thing to do is take the command). The rest are
 // plain buttons.
-const PRIMARY_RULE = [".review-go", ".commit-go", ".continue-go", ".dashboard-go", ".stranded-go", ".handoff-copy"];
+const PRIMARY_RULE = [".review-go", ".commit-go", ".slice-go", ".continue-go", ".dashboard-go", ".stranded-go", ".handoff-copy"];
 
 function onePrimary(card) {
-  const keep = PRIMARY_RULE.map((sel) => card.querySelector(sel)).find(Boolean) || null;
+  // With the next slice shown as a command, its Copy yields to the next step's
+  // own, though it may sit above it.
+  const rule = card.querySelector(".slice-copy")
+    ? [...PRIMARY_RULE.slice(0, -1), ".stranded-escape .handoff-copy", ".handoff-step .handoff-copy", ".slice-copy", ".handoff-copy"]
+    : PRIMARY_RULE;
+  const keep = rule.map((sel) => card.querySelector(sel)).find(Boolean) || null;
   for (const b of card.querySelectorAll("button.primary")) if (b !== keep) b.classList.remove("primary");
   if (keep) keep.classList.add("primary");
 }
@@ -853,6 +887,52 @@ function renderContinueOffer(next) {
   box.appendChild(
     el("p", "handoff-note", "Starts this step in the same conversation, so it carries everything said here.")
   );
+  return box;
+}
+
+// The next slice a finalize saved. A press starts Plan on its folder here, as
+// Continue here does; where Continue here would be hidden (no server, an ended
+// session, a red meter) it is the command to copy instead. Nothing once they
+// have asked for the dashboard or said they are done.
+function renderSliceOffer(offer, fin) {
+  const ended = sessionEnded();
+  const live = !ended && continueLive();
+  if (!live && !ended && ["done", "dashboard"].includes(page.local.afterBuild)) return null;
+  const box = el("section", "review-offer");
+  box.appendChild(el("p", "handoff-label", "Next slice"));
+  box.appendChild(
+    textWithCode(
+      "p",
+      "review-offer-text",
+      `The next slice is saved in \`${offer.spec}\` and waits on the dashboard, so using this slice for real first is fine.`
+    )
+  );
+  if (!live) {
+    box.appendChild(
+      el(
+        "p",
+        "review-offer-text",
+        page.inApp
+          ? "To plan it, press New Session, then paste this into the terminal panel:"
+          : "To plan it, run this in the terminal, in a new conversation:"
+      )
+    );
+    const text = handoffText({ ...fin, command: `/plan2code-1-plan ${offer.spec}` });
+    const row = el("div", "handoff-command");
+    const code = el("code", "handoff-code", text);
+    row.appendChild(code);
+    row.appendChild(copyButton(text, "btn sm handoff-copy slice-copy", code));
+    box.appendChild(row);
+    return box;
+  }
+  const { asked, disabled } = afterFinishButton(page.local.afterBuild, "launch", page.pendingResult, ended);
+  const row = el("div", "btn-row");
+  const go = el("button", "btn primary slice-go", asked ? "Starting the next skill…" : "Plan the next slice");
+  go.type = "button";
+  go.disabled = disabled;
+  go.addEventListener("click", () => sendAfterBuild("launch", offer));
+  row.appendChild(go);
+  box.appendChild(row);
   return box;
 }
 

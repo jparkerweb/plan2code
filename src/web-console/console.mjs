@@ -10,6 +10,7 @@
 //   stop    shut a session's server down
 //   interface  the person's saved terminal / web console default, and the rule
 //              every skill follows to pick one; --set changes it
+//   prefs   the saved preferences a skill follows (Finalize: hideRating), read only
 //   theme   `theme default [--session <sid>]`: save the Default look and tell open pages;
 //           `theme --session <sid> --draft <file>` / `--clear-draft`: a Themes skill preview
 //
@@ -45,6 +46,7 @@ import {
   cmdHandoff,
   cmdInterface,
   cmdKeep,
+  cmdPrefs,
   cmdStatus,
   cmdStop,
   useCli as useSmall,
@@ -97,6 +99,7 @@ const COMMANDS = {
   status: cmdStatus,
   stop: cmdStop,
   interface: cmdInterface,
+  prefs: cmdPrefs,
   theme: cmdTheme,
   help: cmdHelp,
 };
@@ -115,7 +118,7 @@ if (Number.isFinite(nodeMajor) && nodeMajor < 18) {
 
 if (!cmd || !Object.hasOwn(COMMANDS, cmd)) {
   process.stderr.write(
-    "console: usage: console.mjs <open|post|wait|chat|keep|forget|delete-spec|handoff|delete-handoff|status|stop|interface|theme|help> [--session <id>] [--file <patch.json>] [--seconds N]\n"
+    "console: usage: console.mjs <open|post|wait|chat|keep|forget|delete-spec|handoff|delete-handoff|status|stop|interface|prefs|theme|help> [--session <id>] [--file <patch.json>] [--seconds N]\n"
   );
   process.exit(2);
 }

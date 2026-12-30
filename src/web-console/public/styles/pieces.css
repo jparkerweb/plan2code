@@ -467,6 +467,8 @@ input[type="text"].invalid, .md-host.invalid { border-color: var(--warn); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 /* Unpicked approve verdict: accent outline marks the main way forward. */
 .btn.is-approve { border-color: var(--accent); }
+/* The recommended verdict's Suggested pill sits after its label. */
+.btn > .pill.suggested { margin-left: calc(8px * var(--density)); vertical-align: 1px; }
 /* Send glows (--glow) and pulses a ring while there is something to send; the ring is off under reduced motion. */
 #btn-send:not(:disabled) { box-shadow: var(--glow); }
 @keyframes send-pulse {

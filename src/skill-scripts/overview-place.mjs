@@ -11,7 +11,7 @@ import { projectKey, isInside } from "./ui-prototype-drafts.mjs";
 
 export const AREA_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const SPEC_RE = /^specs\/([a-z0-9]+(?:-[a-z0-9]+)*)$/;
-const NEEDS_SPEC = new Set(["map", "diagnose"]);
+const NEEDS_SPEC = new Set(["map", "diagnose", "build"]);
 
 /** PLAN2CODE_OVERVIEWS_DIR, or ~/.plan2code/overviews. */
 export function overviewsHome() {
@@ -27,6 +27,7 @@ export function machineDir(root) {
 export function fileFor(picture, area) {
   if (picture === "map") return "map.html";
   if (picture === "plan") return "plan.html";
+  if (picture === "build") return "build.html";
   if (picture === "diagnose") return "diagnosis.html";
   if (picture === "xray-explain" || picture === "xray-spots") {
     const a = area === undefined || area === null || area === "" ? (picture === "xray-spots" ? "rough-spots" : undefined) : area;
@@ -35,7 +36,7 @@ export function fileFor(picture, area) {
     }
     return `xray-${a}.html`;
   }
-  fail(EXIT.USAGE, "unknown-picture", `Unknown picture "${picture}".`, "Pictures: map, plan, xray-explain, xray-spots, diagnose.");
+  fail(EXIT.USAGE, "unknown-picture", `Unknown picture "${picture}".`, "Pictures: map, plan, build, xray-explain, xray-spots, diagnose.");
 }
 
 /**

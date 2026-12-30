@@ -63,6 +63,8 @@ Load `./AGENTS.md` if it exists — its conventions govern; never re-ask what it
 
 **Identify the idea FIRST** (from the argument, or ask), then evaluate for THAT idea — first match wins. An issue URL or number means `github`; else look for a local map, then `gh issue list --label pathfinder:map` for `Map: <idea>`.
 
+**What an earlier slice left for later:** a folder holding a `NEXT-SLICE-*.md` (or an old `later-slices.md`), with or without a map. No map yet: read it first, as the idea, take the folder's name as the idea's name, and name the file in the map's `## Ground rules` ("started from `NEXT-SLICE-<date>.md`: its requirement numbers stay"). A map there: read it beside the map, every session. Its requirements keep their numbers in the map and in the PLAN-DRAFT you write; any left for later again get a line in `## Ground rules` ("Left for later again: <group>, <numbers>"), never in `## Out of scope`, which is only for what the person drops for good, and go in the draft under `Later slices`, as a numbered list of named groups. An old `later-slices.md` holds only numbers: copy the full wording from the PLAN-DRAFT of the feature its first line names (`specs/` or `specs--completed/`; gone: ask), and keep what is left for later again in full in the draft's section 2.
+
 | Condition | Route |
 |---|---|
 | No map, but `specs/<idea>/overview.md` exists | Documented — offer `/plan2code-3-implement`. STOP |

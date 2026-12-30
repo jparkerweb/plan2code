@@ -10,7 +10,7 @@ const tab = (id, label, hint, sections) => Object.freeze({ id, label, hint, sect
 
 // Each section id names one fieldset in the dialog (its data-section).
 export const PREFS_TABS = Object.freeze([
-  tab("appearance", "Appearance", "Mode, width, color, theme, moving art, role, intro", ["mode", "width", "accent", "theme", "role", "intro"]),
+  tab("appearance", "Appearance", "Mode, width, color, theme, moving art, role, feedback, intro", ["mode", "width", "accent", "theme", "role", "feedback", "intro"]),
   tab("agents", "Agents & models", "Your CLIs and models", ["agents"]),
   tab("system", "System", "Cleanup, suggestions, desktop app", ["cleanup", "suggestions", "desktop"]),
   tab("sounds", "Sounds & activities", "What plays", ["sounds", "activities"]),
@@ -25,7 +25,7 @@ export function prefsOpenTab(asked) {
 // The looks keys Back to default resets on a tab, or null where it has
 // nothing to reset (and is hidden).
 export function prefsResetScope(tab) {
-  if (tab === "appearance") return ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "skipIntro"];
+  if (tab === "appearance") return ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "hideRating", "skipIntro"];
   if (tab === "sounds") return ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"];
   return null;
 }

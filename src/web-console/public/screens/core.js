@@ -32,6 +32,7 @@ import {
   handoffText,
   indentReply,
   lessonsReply,
+  sortReply,
   listUntouched,
   undoClearStaged,
   noteAction,
@@ -69,8 +70,10 @@ import {
   AGENTS_VIEW, agentsTabShown, finish, gitAwaiting, isDashboard, isGitBoard, isOpen, isSpecFileView, items, loadAgentsDoc, loadOverview, loadSpecCarry, myTurn, openItems,
   finishKey, overviewSpec, patience, pressStranded, sessionEnded, markEnded, reviewPending, scan, selSpec, sendCollected, specFileTabs, stagedCount, stranded, unsentCount,
   PROTOTYPES_VIEW, prototypesTabShown, loadPrototypes,
-  topics, workingMs, WORKING_GRACE_MS,
+  submittedInFlight, topics, workingMs, WORKING_GRACE_MS,
   workspaceFolders,
+  lessonsWorking,
+  LESSONS_WORKING,
 } from "../selectors.js";
 import { sound } from "../sound.js";
 import { renderConfirm, renderDashboard } from "./dashboard.js";
@@ -80,11 +83,12 @@ import { renderLaunching, renderWaiting } from "./starting.js";
 import { attachFiles, findSetAside, heldNotes, noteImages, pendingNotes, purgeImages } from "../uploads.js";
 import { closeMentions } from "../mention-box.js";
 import { destroyFields } from "../md-field.js";
-import { buildPager, fitGrowBox, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { buildPager, fitGrowBox, inFlightFor, markFor, markMore, renderCard, renderEndItem, renderNotice } from "./cards.js";
+import { followPreview, repaintTiles } from "../draft-tiles.js";
 import { askedForSuggestions, autoSuggestTarget, sendState, suggestState } from "../send-state.js";
 import { renderAgentsDoc, renderBriefButton, renderDoc, renderOverview, renderPrototypes } from "./docs.js";
 import { renderOverviewButton } from "./overview.js";
-import { board, renderGitBoard, resetBoard } from "./git-host.js";
+import { board, refreshOpenDiff, renderGitBoard, resetBoard } from "./git-host.js";
 import { renderWorkspace, tellFolderIssues } from "./workspace.js";
 import { openHelp, openHelpOn } from "./help-dialog.js";
 import { framed, linkLeavesPage, onAppMessage, shortcutIdFor, startNewSession, tellApp } from "../app-bridge.js";
@@ -124,6 +128,9 @@ export { startWelcome, wireWelcomeSetup } from "./welcome-setup.js";
 // A theme, mode or highlight change: the Preferences picker and the first-run
 // setup's step on screen both follow it.
 export function themeChanged() {
+  // A highlight changed under a preview: put the draft back up with it.
+  followPreview(inFlightFor);
+  repaintTiles();
   pickerThemeChanged();
   welcomeThemeChanged();
 }
@@ -293,7 +300,7 @@ async function pushDraft() {
     await fetch("draft", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded }),
+      body: JSON.stringify({ staged: page.local.staged, drafts: page.local.drafts, images: page.local.images, seeded: page.local.seeded, mutedPreview: page.local.mutedPreview }),
     });
   } catch {}
 }
@@ -396,6 +403,7 @@ export function adopt(body) {
       page.local.images = body.draft.images || {};
       // A draft saved by an older page has no `seeded`: none were seeded.
       page.local.seeded = body.draft.seeded || {};
+      page.local.mutedPreview = body.draft.mutedPreview;
       settleStaleUploads();
     }
   }
@@ -516,9 +524,14 @@ export function adopt(body) {
     }
   }
   // Anything the agent has now recorded is no longer "staged" or in flight.
+  // Nor are a sort card's picks once another tab sent them: the card can draw
+  // and stage again between the send's own event and the state that records it.
+  // Picks put back after a collected send stay through the agent's next turn.
   for (const id of Object.keys(page.local.staged)) {
     const item = byId(id);
-    if (!item || !isOpen(item)) delete page.local.staged[id];
+    const sub = item && submittedInFlight(item);
+    const sentElsewhere = sub?.sorted && (!sendCollected(item, sub) || page.local.seeded?.[id] === "sort");
+    if (!item || !isOpen(item) || sentElsewhere) delete page.local.staged[id];
   }
   // A question stops being in flight when the agent has dealt with it: either
   // it settled the question, or it has replied and left it open, which means it
@@ -532,7 +545,7 @@ export function adopt(body) {
       // A reordered and renamed list, say, would otherwise have to be redone.
       // One-click answers (a verdict, a yes) are not put back: re-clicking is
       // free, and a pre-staged "I want changes" is one Send from going twice.
-      const effort = ["list", "text", "multi", "checklist", "choice"].includes(item && item.kind);
+      const effort = ["list", "text", "multi", "checklist", "choice", "sort"].includes(item && item.kind);
       // A card collected and left open (a partial settle) is the same: theirs
       // again, with what they sent still on it.
       // Never on a finished (or paused) session: nothing more can be sent there.
@@ -983,6 +996,7 @@ export function render() {
   } finally {
     rendering = false;
   }
+  followPreview(inFlightFor);
   autoSuggest();
 }
 
@@ -1134,8 +1148,9 @@ function withFocus(fn) {
   // A Markdown field surfaces as its host: its facade (.field) is what keeps
   // the caret, and what the restore below focuses.
   const box = a && a.field ? a.field : a;
+  // A button keeps its focus only when it asks to (data-keep-focus).
   const keep =
-    a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT") && a.id
+    a && (a.field || a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT" || a.dataset?.keepFocus) && a.id
       ? { id: a.id, start: box.selectionStart, end: box.selectionEnd }
       : null;
   const place = mainPlace();
@@ -1767,6 +1782,8 @@ export function renderSidebar() {
   // half-filled mark the page uses for "sent, on its way".
   if (isDashboard() && !fin) {
     const menu = (page.S && page.S.menu) || {};
+    // Read once: every skill below locks while the Learning banner works.
+    const locked = lessonsWorking();
     for (const g of CATALOG_GROUPS) {
       const box = el("div", "rail-group");
       const head = el("p", "rail-title");
@@ -1781,8 +1798,9 @@ export function renderSidebar() {
           "rail-item" + (av.on ? "" : " is-unavailable") + (av.recommended ? " is-suggested" : "")
         );
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || !av.on;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked || !av.on;
         if (!av.on && av.reason) b.title = av.reason;
+        else if (locked) b.title = LESSONS_WORKING;
         const isGoing = page.local.launching && !page.local.launching.local && (page.local.launching.skill === e.skill || page.local.launching.skill === e.review);
         const isPicked = Boolean(page.dashPick && !page.dashPick.local && page.dashPick.skill === e.skill);
         b.setAttribute("aria-current", String(isPicked));
@@ -1825,8 +1843,9 @@ export function renderSidebar() {
       for (const e of locals) {
         const b = el("button", "rail-item");
         b.type = "button";
-        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult;
-        if (e.fullBlurb) b.title = e.fullBlurb;
+        b.disabled = Boolean(page.local.launching) || page.gone || page.pendingResult || locked;
+        if (locked) b.title = LESSONS_WORKING;
+        else if (e.fullBlurb) b.title = e.fullBlurb;
         const isGoing = Boolean(page.local.launching) && page.local.launching.local === e.dir;
         const isPicked = Boolean(page.dashPick && page.dashPick.local && page.dashPick.dir === e.dir);
         b.setAttribute("aria-current", String(isPicked));
@@ -1917,6 +1936,7 @@ function renderMain() {
     if (heldAsk) discard(heldAsk);
     heldAsk = null;
   }
+  refreshOpenDiff();
   // Inside the render pass, before withFocus restores the card's scroll, so
   // the restore is measured against the box's final height.
   fitGrowBox();
@@ -2049,15 +2069,17 @@ function paintMain(main) {
   // question will appear" is true of a pause between questions and false of
   // an ending, and until there was a way to tell the two apart the page said
   // it in both. The ending has its own page now, reached from the rail.
-  if (!finish() && !myTurn().length && !stagedCount()) {
+  // None while the agent is not running or the page is not connected either:
+  // the status line says so, and "On it!" beside it would be untrue.
+  if (betweenQuestions() && !agentAdrift() && !page.gone) {
     const lull = el("div", "callout is-info card-note card-lead");
     lull.appendChild(el("p", "note-kicker", "All caught up"));
-    lull.appendChild(el("h3", "note-title", "Nothing needs you right now"));
+    lull.appendChild(el("h3", "note-title", "On it! We'll let you know when we need your help"));
     lull.appendChild(
       el(
         "p",
         null,
-        "Plan2Code has everything it asked for. Leave this tab open: the next question will appear here on its own."
+        "You're all set for now. Leave this tab open: the next question will appear here on its own."
       )
     );
     // Between questions in a build, the answer to "what now?" is what it is
@@ -2075,6 +2097,10 @@ function paintMain(main) {
   const pager = buildPager(item);
   if (pager) main.appendChild(pager);
 }
+
+// A card on show, nothing open and nothing waiting to be sent, in a session
+// still going. Never the dashboard, whose menu is not a card.
+const betweenQuestions = () => !isDashboard() && asked().length > 0 && !finish() && !myTurn().length && !stagedCount();
 
 export function renderFooter() {
   // The dashboard has no Send: a card click is the answer and it goes on its
@@ -2128,7 +2154,9 @@ export function renderFooter() {
               ? String(fin.command).trim().startsWith("/")
                 ? " The next step is above."
                 : " Run the command above in your terminal."
-              : " Nothing left to run."
+              : fin.nextSlice
+                ? " The next slice waits on the dashboard."
+                : " Nothing left to run."
       )
     );
   } else if (!n && !notes.length) {
@@ -2333,6 +2361,12 @@ export function markSent({ sentIds, sentNotes = {}, summaries, values }) {
   for (const id of sentIds) {
     // `lessons-` is the lessons card's picks: a later card must start with nothing chosen.
     for (const prefix of ["other-", "text-", "note-", "lessons-"]) delete page.local.drafts[prefix + id];
+    // A sort card's picks go only when they were sent: a note alone keeps them.
+    // Its opening mark goes too: picks put back later are the person's.
+    if (values[id]?.sorted) {
+      delete page.local.drafts["sort-" + id];
+      delete page.local.seeded?.[id];
+    }
     if (sentNotes[id]) {
       clearSentNote(id, sentNotes[id]);
     } else if (!page.local.images[id]) {
@@ -2529,6 +2563,8 @@ function tokenFor(item, v) {
   if (v.skipped) return v.text ? `skip; ${v.text}` : "skip";
   // The lessons card: a line per decision and the decisions file's JSON.
   if (item.kind === "lessons") return lessonsReply(item, v);
+  // The sort card: a line per row and every pick as JSON.
+  if (item.kind === "sort") return sortReply(item, v);
   const parts = [];
   if (v.k) parts.push(map[v.k] || v.k);
   if (Array.isArray(v.ks) && v.ks.length) parts.push(v.ks.map((k) => map[k] || k).join(", "));
@@ -2601,7 +2637,7 @@ function clearUnsent() {
   page.local.images = {};
   // Every typed box, the same set markSent clears: a draft left behind would
   // refill its box on the next render and look as if nothing was cleared.
-  const typed = ["thread-", "other-", "text-", "note-"];
+  const typed = ["thread-", "other-", "text-", "note-", "sort-"];
   for (const key of Object.keys(page.local.drafts)) {
     if (!typed.some((p) => key.startsWith(p))) continue;
     kept.drafts[key] = page.local.drafts[key];
@@ -2851,6 +2887,8 @@ export function startClock() {
       if (page.S) {
         renderFooter();
         renderStopControls();
+        // The waiting note on the card comes and goes with the agent.
+        if (page.view === "questions" && betweenQuestions()) render();
       }
     }
     // Crossing the working grace period is the same kind of quiet change: the

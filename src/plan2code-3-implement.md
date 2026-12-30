@@ -24,6 +24,7 @@ The FIRST thing you do, before anything else in this file — before reading a s
 
 - Follow `./AGENTS.md` if it exists
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`).
+- **Visual overview:** on a `__overview` send, follow `references/visual-overview.md` (picture `build`); it arrives on the person's turn, never mid-task.
 - Implement specs EXACTLY - no creative additions
 - ONE phase per conversation (default)
 - Tests: after each task run the tests covering what it touched; at phase end run the phase file's `## Phase Testing` lines plus tests for any other file the phase changed; never the full suite unless the phase file lists a `Full suite:` line
