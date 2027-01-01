@@ -192,9 +192,10 @@ const SOURCE_PROMPTS = [
     // what the model is shown. Every other skill is started from here by reading its SKILL.md.
     modelInvocable: true,
     skillDescription: "opens the Plan2Code dashboard, a card menu that starts any Plan2Code workflow (Pathfinder, Plan, Implement, Review and more). Use when the person asks to start, open or launch Plan2Code or its dashboard, or says to use the plan2code skill. Not for questions about Plan2Code's own source code.",
-    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/lesson-check.md', target: 'lesson-check.md' }
@@ -207,9 +208,10 @@ const SOURCE_PROMPTS = [
     displayName: 'Init Mode',
     description: 'Generate AGENTS.md file for project-specific guidance',
     isUtility: true,
-    scripts: ['agents-md.mjs', 'agent-files.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs'],
+    scripts: ['agents-md.mjs', 'agent-files.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' }
     ]
   },
@@ -220,7 +222,7 @@ const SOURCE_PROMPTS = [
     displayName: 'Init Update Mode',
     description: 'Update existing AGENTS.md with new learnings',
     isUtility: true,
-    scripts: ['agents-md.mjs', 'agent-files.mjs', 'commit-msg.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs'],
+    scripts: ['agents-md.mjs', 'agent-files.mjs', 'commit-msg.mjs', 'test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'lessons.mjs', 'secrets.mjs', 'board.mjs'],
     // Files from src/ copied into scripts/ beside the scripts that read them: the
     // memory step reads the agent list, and looks agents up by the launcher's own
     // rule, on a skills-only install too.
@@ -230,6 +232,7 @@ const SOURCE_PROMPTS = [
     ],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' }
     ]
   },
@@ -242,9 +245,10 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
@@ -264,9 +268,10 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
       { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
@@ -289,9 +294,10 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
@@ -308,9 +314,10 @@ const SOURCE_PROMPTS = [
     // ui-prototype.md rides along (with its references, shell and scripts) for the
     // offer of a UI prototype, which runs in the same conversation; every carried
     // name starts with ui-prototype so none collides with this skill's own files.
-    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'plan2code-ui-prototype.md', target: 'ui-prototype.md' },
@@ -324,9 +331,10 @@ const SOURCE_PROMPTS = [
     name: 'document',
     displayName: 'Documentation Mode',
     description: 'Transform planning output into structured implementation docs',
-    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -340,9 +348,10 @@ const SOURCE_PROMPTS = [
     description: 'Execute implementation phase by phase',
     // review.md rides along for the web console's review offer on the sign-off
     // card, which runs the review in the same session before the phase is approved.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
       { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
@@ -361,9 +370,10 @@ const SOURCE_PROMPTS = [
     name: 'implement-review',
     displayName: 'Implementation + Review Mode',
     description: 'Implement one phase, review it, then request sign-off',
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'changes.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'plan2code-3-implement.md', target: 'implement.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
@@ -386,9 +396,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a change, branch or spec needs an independent review for bugs, spec drift and gaps, before a commit or pull request. Run it as /plan2code-review.",
     isUtility: true,
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/review-in-build.md', target: 'review-in-build.md' },
       { source: 'shared-references/review-after-fixes.md', target: 'review-after-fixes.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -405,9 +416,10 @@ const SOURCE_PROMPTS = [
     description: 'Validate, summarize, and archive completed work',
     // review.md rides along for Step 2.5's final review, which runs in the
     // same session before the summary is written and the spec is archived.
-    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -425,8 +437,11 @@ const SOURCE_PROMPTS = [
     displayName: 'Handoff Mode',
     description: 'Compact the conversation into a self-contained handoff document for a fresh session',
     isUtility: true,
-    scripts: ['specs.mjs'],
-    additionalReferences: [{ source: 'web-console', target: 'web-console' }]
+    scripts: ['specs.mjs', 'board.mjs'],
+    additionalReferences: [
+      { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' }
+    ]
   },
   {
     source: 'plan2code-xray.md',
@@ -437,9 +452,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when you want to understand how and why an area of the code works, or find its rough spots worth fixing. Run it as /plan2code-xray.",
     isUtility: true,
-    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' },
@@ -455,9 +471,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a bug's cause is unknown and you want it found and written up without a fix. Run it as /plan2code-diagnose.",
     isUtility: true,
-    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs'],
+    scripts: ['specs.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'ui-prototype-drafts.mjs', 'overview.mjs', 'overview-data.mjs', 'overview-layout.mjs', 'overview-diagram.mjs', 'overview-page.mjs', 'overview-check.mjs', 'overview-place.mjs', 'overview-map.mjs', 'overview-plan.mjs', 'overview-xray.mjs', 'overview-diagnose.mjs', 'overview-build.mjs', 'map-read.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/visual-overview.md', target: 'visual-overview.md' },
@@ -474,9 +491,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when a branch is nearly done and you want its checks run, a readiness verdict and a pull-request description. Run it as /plan2code-pr-prep.",
     isUtility: true,
-    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs'],
+    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
@@ -491,9 +509,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when code has no tests or weak ones and you want unit and integration tests written in the project's own style. Run it as /plan2code-test.",
     isUtility: true,
-    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs'],
+    scripts: ['review-scope.mjs', 'glob.mjs', 'test-map.mjs', 'test-match.mjs', 'test-commands.mjs', 'run-check.mjs', 'lessons.mjs', 'secrets.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
       { source: 'shared-references/building-habits.md', target: 'building-habits.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
@@ -513,9 +532,10 @@ const SOURCE_PROMPTS = [
     // review.md rides along for Step 7.5's final review of the removals, which
     // runs in the same session, as Finalize's Step 2.5 does, with the scripts
     // review.md names.
-    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs', 'specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs'],
+    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs', 'specs.mjs', 'commit-msg.mjs', 'review-scope.mjs', 'lessons.mjs', 'secrets.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'plan2code-dead-code-references/caller-search.md', target: 'caller-search.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' },
       { source: 'shared-references/test-runs.md', target: 'test-runs.md' },
@@ -536,10 +556,11 @@ const SOURCE_PROMPTS = [
     skillDescription: "Use when you want your project's outdated dependencies found, labeled by how safe each update is, and applied only where you pick, with your checks run and anything that breaks put back. Run it as /plan2code-deps.",
     isUtility: true,
     // deps.mjs comes from src/plan2code-deps-scripts/; these are the shared ones it runs.
-    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs'],
+    scripts: ['test-map.mjs', 'glob.mjs', 'test-commands.mjs', 'run-check.mjs', 'board.mjs'],
     // helper-strength.md for the assess step's helpers (light, medium).
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/helper-strength.md', target: 'helper-strength.md' }
     ]
   },
@@ -552,9 +573,10 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use when you want to see several versions of a screen or flow, tune them with live dials and bring your choice back. Run it as /plan2code-ui-prototype.",
     isUtility: true,
-    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs'],
+    scripts: ['ui-prototype.mjs', 'ui-prototype-round.mjs', 'ui-prototype-page.mjs', 'ui-prototype-drafts.mjs', 'ui-prototype-block.mjs', 'lessons.mjs', 'secrets.mjs', 'glob.mjs', 'test-map.mjs', 'board.mjs'],
     additionalReferences: [
       { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' },
       { source: 'shared-references/lessons.md', target: 'lessons.md' }
     ]
   },
@@ -567,8 +589,11 @@ const SOURCE_PROMPTS = [
     // Shown to the agent in place of the generic header text: when the skill fits and its command.
     skillDescription: "Use before a pull request when CHANGELOG.md needs its version checked against the default branch and entries for the new work. Run it as /plan2code-changelog.",
     isUtility: true,
-    scripts: [],
-    additionalReferences: [{ source: 'web-console', target: 'web-console' }]
+    scripts: ['board.mjs'],
+    additionalReferences: [
+      { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' }
+    ]
   },
   {
     source: 'plan2code-git.md',
@@ -577,8 +602,11 @@ const SOURCE_PROMPTS = [
     displayName: 'Git Mode',
     description: 'Branches, pull, push and commits on one board that stays open while you work',
     isUtility: true,
-    scripts: ['commit-msg.mjs'],
-    additionalReferences: [{ source: 'web-console', target: 'web-console' }]
+    scripts: ['commit-msg.mjs', 'board.mjs'],
+    additionalReferences: [
+      { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' }
+    ]
   },
   {
     source: 'plan2code-themes.md',
@@ -590,8 +618,11 @@ const SOURCE_PROMPTS = [
     skillDescription: "Use when you want to make, preview, export or import a theme for the console and the app. Run it as /plan2code-themes.",
     isUtility: true,
     // themes.mjs comes from src/plan2code-themes-scripts/; common.mjs is the shared plumbing it loads.
-    scripts: ['common.mjs'],
-    additionalReferences: [{ source: 'web-console', target: 'web-console' }]
+    scripts: ['common.mjs', 'board.mjs'],
+    additionalReferences: [
+      { source: 'web-console', target: 'web-console' },
+      { source: 'shared-references/board.md', target: 'board.md' }
+    ]
   }
 ];
 
@@ -4434,7 +4465,7 @@ const UNINSTALL_PROBES = {
 /**
  * Everything Plan2Code installed. Driven by the pieces ~/.plan2code/install.json records plus a
  * quiet probe for strays: one line per piece actually removed, and nothing for a piece that was
- * never installed. Your own data under ~/.plan2code (notebooks, handoffs, console settings) stays;
+ * never installed. Your own data under ~/.plan2code (canvas boards, notebooks, handoffs, console settings) stays;
  * see purgeData(). `report` collects the closing block's lists. `steps`, `probes` and
  * `removeConsole` are replaceable in tests. Returns 0, or 1 when something could not be removed.
  */
@@ -4467,6 +4498,7 @@ function uninstallAll({ report = newUninstallReport(), steps = UNINSTALL_STEPS, 
 
 /** What the uninstall leaves in the data folder: a name for each entry and its size. */
 const DATA_LABELS = {
+  boards: 'Canvas boards',
   notepads: 'Notebooks',
   handoffs: 'Handoffs',
   console: 'Console settings and sessions',
@@ -4537,7 +4569,7 @@ function printUninstallReport(report) {
 const PLAN2CODE_HOME = path.join(os.homedir(), '.plan2code');
 
 /**
- * Delete ~/.plan2code and everything left in it (notebooks, handoffs, console settings and
+ * Delete ~/.plan2code and everything left in it (canvas boards, notebooks, handoffs, console settings and
  * the installed console). Returns 0 when it is gone, 1 when something could not be removed.
  * `keep` names entries to leave in place (the uninstall keeps `xsi` while XSI is still installed).
  */
@@ -4679,7 +4711,7 @@ async function uninstall({ yes = false, purge = false, ask = askYesNo, remove = 
   // XSI that was not removed (a run it was not allowed to stop, a copy it could not remove) keeps
   // its folder: its copies are git worktrees, and deleting them would lose unfinished work.
   const xsiLeft = xsiInstalled();
-  const wipe = purge || (!yes && (await ask(`${COLORS.CYAN}Also delete your Plan2Code data (notebooks, handoffs, settings) in ${PLAN2CODE_HOME}?${COLORS.RESET} (y/N): `)));
+  const wipe = purge || (!yes && (await ask(`${COLORS.CYAN}Also delete your Plan2Code data (canvas boards, notebooks, handoffs, settings) in ${PLAN2CODE_HOME}?${COLORS.RESET} (y/N): `)));
   console.log('');
   if (wipe) {
     if (xsiLeft) console.log(`${COLORS.YELLOW}${MARKS.WARN}${COLORS.RESET} XSI was not removed, so its folder ${xsi.xsiHome()} is kept with its copies.`);

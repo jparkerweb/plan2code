@@ -12,6 +12,8 @@ use plan2code_xsi_lib::project_check::check_project;
 use plan2code_xsi_lib::project_copy::{
     self, clean, make_copy, move_copies, pick_private_files, rebuild_copy, worktrees, CopyOf,
 };
+use plan2code_xsi_lib::run::record::RunRecord;
+use plan2code_xsi_lib::run::steps::commit_changes;
 use plan2code_xsi_lib::safe_env::safe_env;
 use plan2code_xsi_lib::settings::{AppSettings, ProjectSettings};
 
@@ -1623,4 +1625,287 @@ fn a_changelog_whose_old_version_is_gone_is_never_removed() {
         "{said}"
     );
     assert!(repo.dir.join("CHANGELOG.md").exists());
+}
+
+/* ------------------------------------------------------------ the boards */
+
+const BOARDS: &str = ".plan2code/boards";
+
+/// A board's text, unlike any other's so git pairs no two as a rename.
+fn board(words: &str) -> String {
+    (1..=8).map(|n| format!("{words} line {n}\n")).collect()
+}
+
+fn board_at(name: &str) -> String {
+    format!("{BOARDS}/{name}")
+}
+
+/// A project that keeps the boards `names`, and its copy.
+fn boards_project(tag: &str, names: &[&str]) -> (Repo, std::path::PathBuf) {
+    let repo = Repo::new(tag);
+    for name in names {
+        repo.write(&board_at(name), &board(name));
+    }
+    repo.write("src/a.js", "1\n");
+    repo.commit("The boards");
+    let path = make_copy(&copy_of(&repo, tag)).unwrap();
+    (repo, path)
+}
+
+fn read(path: &Path, file: &str) -> String {
+    std::fs::read_to_string(path.join(file)).unwrap()
+}
+
+#[test]
+fn changed_boards_are_put_back_and_noted_once_and_other_changes_stay() {
+    let (repo, path) = boards_project(
+        "boards back",
+        &[
+            "design.canvas",
+            "gone.canvas",
+            "old.canvas",
+            "staged.canvas",
+        ],
+    );
+    let new = "web/.plan2code/boards/new.canvas";
+    let picture = "web/.plan2code/boards/0123456789abcdef.pictures/p.jpg";
+    write(&path, &board_at("design.canvas"), "changed\n");
+    std::fs::remove_file(path.join(board_at("gone.canvas"))).unwrap();
+    std::fs::rename(
+        path.join(board_at("old.canvas")),
+        path.join(board_at("moved.canvas")),
+    )
+    .unwrap();
+    write(&path, &board_at("staged.canvas"), "staged\n");
+    git(&path, &["add", "--", &board_at("staged.canvas")]);
+    write(&path, new, &board("new"));
+    write(&path, picture, "a picture\n");
+    write(&path, "src/a.js", "2\n");
+    write(&path, "notes.md", "kept\n");
+
+    let names = guard::put_back_boards(&path, &settings(&repo)).unwrap();
+    assert_eq!(
+        names,
+        [
+            board_at("design.canvas"),
+            board_at("gone.canvas"),
+            board_at("moved.canvas"),
+            board_at("old.canvas"),
+            board_at("staged.canvas"),
+            picture.to_string(),
+            new.to_string(),
+        ]
+    );
+    for name in [
+        "design.canvas",
+        "gone.canvas",
+        "old.canvas",
+        "staged.canvas",
+    ] {
+        assert_eq!(read(&path, &board_at(name)), board(name), "{name}");
+    }
+    assert!(!path.join(board_at("moved.canvas")).exists());
+    assert!(!path.join(new).exists() && !path.join(picture).exists());
+    assert_eq!(read(&path, "src/a.js"), "2\n");
+    assert_eq!(read(&path, "notes.md"), "kept\n");
+    assert_eq!(git(&path, &["diff", "--cached", "--name-only"]), "");
+
+    let home = folder("boards back home");
+    let mut record = RunRecord::start(&home, "p", &settings(&repo), chrono::Utc::now()).unwrap();
+    record.note_boards(&names);
+    record.note_boards(&names);
+    record.note_boards(&[]);
+    assert_eq!(
+        record.notes,
+        ["XSI left out changes to 6 canvas boards (design.canvas, gone.canvas, moved.canvas, old.canvas, staged.canvas, new.canvas): boards are not changed in a run."]
+    );
+    assert_eq!(
+        guard::boards_note(&[board_at("design.canvas")]).unwrap(),
+        "XSI left out changes to 1 canvas board (design.canvas): boards are not changed in a run."
+    );
+    assert_eq!(
+        guard::boards_note(&[picture.to_string()]).unwrap(),
+        "XSI left out changes to canvas board files: boards are not changed in a run."
+    );
+}
+
+#[test]
+fn a_commit_of_xsis_leaves_boards_out_even_from_the_index() {
+    for ignored in [false, true] {
+        let tag = format!("boards commit {ignored}");
+        let repo = Repo::new(&tag);
+        if ignored {
+            repo.write(".gitignore", ".plan2code/\n");
+        }
+        repo.write(&board_at("kept.canvas"), &board("kept"));
+        repo.git(&["add", "-f", "--", BOARDS]);
+        repo.commit("A board");
+        let path = make_copy(&copy_of(&repo, &tag)).unwrap();
+        write(&path, &board_at("kept.canvas"), "changed\n");
+        write(&path, &board_at("new.canvas"), "new\n");
+        git(&path, &["add", "-f", "--", BOARDS]);
+
+        // Only boards changed: nothing to commit, and an empty commit is made.
+        assert_eq!(
+            commit_changes(&path, "Nothing\n", &[], false).unwrap(),
+            None
+        );
+        let empty = commit_changes(&path, "Empty\n", &[], true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            git(&path, &["show", "--name-only", "--format=", &empty]),
+            ""
+        );
+
+        write(&path, "work.js", "1\n");
+        git(&path, &["add", "-f", "--", BOARDS]);
+        let commit = commit_changes(&path, "Work\n", &["specs"], false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            git(&path, &["show", "--name-only", "--format=", &commit]),
+            "work.js",
+            "ignored: {ignored}"
+        );
+        assert_eq!(read(&path, &board_at("kept.canvas")), "changed\n");
+    }
+}
+
+#[test]
+fn a_commit_of_xsis_holds_no_board_a_hook_staged() {
+    let repo = Repo::new("boards hook");
+    repo.write(&board_at("kept.canvas"), &board("kept"));
+    repo.commit("A board");
+    let path = make_copy(&copy_of(&repo, "boards hook")).unwrap();
+    let hooks = path.join(git(&path, &["rev-parse", "--git-path", "hooks"]));
+    write(&hooks, "pre-commit", "#!/bin/sh\ngit add -A\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let all = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(hooks.join("pre-commit"), all).unwrap();
+    }
+    write(&path, &board_at("kept.canvas"), "changed\n");
+    write(&path, &board_at("new.canvas"), "new\n");
+    write(&path, "work.js", "1\n");
+    let files = |commit: &str| git(&path, &["show", "--name-only", "--format=", commit]);
+    let work = commit_changes(&path, "Work\n", &[], false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(files(&work), "work.js");
+    assert_eq!(git(&path, &["rev-parse", "HEAD"]), work);
+    // The last commit may be empty, and stays so.
+    let last = commit_changes(&path, "Last\n", &[], true).unwrap().unwrap();
+    assert_eq!(files(&last), "");
+    assert_eq!(git(&path, &["rev-parse", "HEAD^"]), work);
+    assert_eq!(git(&path, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(read(&path, &board_at("kept.canvas")), "changed\n");
+    assert_eq!(read(&path, &board_at("new.canvas")), "new\n");
+}
+
+#[test]
+fn a_board_that_is_off_limits_is_left_for_the_guard() {
+    let cases = [
+        (".plan2code/", false),
+        (".plan2code/boards/", false),
+        (".plan2code/boards/kept.canvas", true),
+    ];
+    for (n, (entry, other_goes_back)) in cases.into_iter().enumerate() {
+        let (repo, path) =
+            boards_project(&format!("boards off {n}"), &["kept.canvas", "other.canvas"]);
+        let mut project = settings(&repo);
+        project.off_limits_files = vec![entry.into()];
+        write(&path, &board_at("kept.canvas"), "changed\n");
+        write(&path, &board_at("other.canvas"), "changed too\n");
+        let names = guard::put_back_boards(&path, &project).unwrap();
+        assert_eq!(names.len(), usize::from(other_goes_back), "{entry}");
+        assert_eq!(read(&path, &board_at("kept.canvas")), "changed\n");
+        assert!(
+            rules_broken(&path, &project).contains(&(board_at("kept.canvas"), Rule::OffLimits)),
+            "{entry}"
+        );
+    }
+}
+
+#[test]
+fn a_board_is_never_put_back_through_a_link() {
+    for (n, linked) in [BOARDS, ".plan2code"].into_iter().enumerate() {
+        let (repo, path) = boards_project(&format!("boards link {n}"), &["kept.canvas"]);
+        let mine = folder(&format!("boards link {n} mine"));
+        let under = if linked == BOARDS { "" } else { "boards/" };
+        write(&mine, &format!("{under}kept.canvas"), "my own\n");
+        write(&mine, &format!("{under}extra.canvas"), "mine too\n");
+        std::fs::remove_dir_all(path.join(linked)).unwrap();
+        link_folder(&mine, &path.join(linked));
+
+        let names = guard::put_back_boards(&path, &settings(&repo)).unwrap();
+        assert!(!names.is_empty());
+        assert!(!std::fs::symlink_metadata(path.join(linked))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(read(&path, &board_at("kept.canvas")), board("kept.canvas"));
+        assert!(!path.join(board_at("extra.canvas")).exists());
+        assert_eq!(read(&mine, &format!("{under}kept.canvas")), "my own\n");
+        assert_eq!(read(&mine, &format!("{under}extra.canvas")), "mine too\n");
+        assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    }
+}
+
+#[test]
+fn a_link_inside_a_folder_standing_at_a_boards_name_keeps_what_it_points_to() {
+    let (repo, path) = boards_project("boards inner link", &["kept.canvas"]);
+    let mine = folder("boards inner link mine");
+    write(&mine, "precious.txt", "my own\n");
+    let at = path.join(board_at("kept.canvas"));
+    std::fs::remove_file(&at).unwrap();
+    std::fs::create_dir(&at).unwrap();
+    link_folder(&mine, &at.join("link"));
+
+    let names = guard::put_back_boards(&path, &settings(&repo)).unwrap();
+    assert!(names.contains(&board_at("kept.canvas")), "{names:?}");
+    assert_eq!(read(&path, &board_at("kept.canvas")), board("kept.canvas"));
+    assert_eq!(read(&mine, "precious.txt"), "my own\n");
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_link_inside_a_folder_standing_at_a_linked_boards_name_keeps_what_it_points_to() {
+    let repo = Repo::new("boards linked entry");
+    repo.write("target.txt", "kept.canvas");
+    let blob = repo.git(&["hash-object", "-w", "target.txt"]);
+    // A board git holds as a link.
+    let entry = format!("120000,{blob},{}", board_at("kept.canvas"));
+    repo.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    repo.git(&["commit", "-q", "-m", "A linked board"]);
+    let path = make_copy(&copy_of(&repo, "boards linked entry")).unwrap();
+    let mine = folder("boards linked entry mine");
+    write(&mine, "precious.txt", "my own\n");
+    let at = path.join(board_at("kept.canvas"));
+    std::fs::remove_file(&at).unwrap();
+    std::fs::create_dir(&at).unwrap();
+    link_folder(&mine, &at.join("link"));
+
+    let names = guard::put_back_boards(&path, &settings(&repo)).unwrap();
+    assert!(names.contains(&board_at("kept.canvas")), "{names:?}");
+    assert_eq!(read(&mine, "precious.txt"), "my own\n");
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn saved_unfinished_work_holds_no_board() {
+    let repo = Repo::new("boards saved");
+    repo.write(&board_at("kept.canvas"), &board("kept.canvas"));
+    repo.commit("A board");
+    let copy = copy_of(&repo, "boards saved");
+    let path = make_copy(&copy).unwrap();
+    write(&path, &board_at("kept.canvas"), "changed\n");
+    assert_eq!(project_copy::save_unfinished(&copy, "1").unwrap(), None);
+    write(&path, "work.js", "1\n");
+    let saved = project_copy::save_unfinished(&copy, "1").unwrap().unwrap();
+    assert_eq!(
+        git(&path, &["diff", "--name-only", "HEAD", &saved]),
+        "work.js"
+    );
 }

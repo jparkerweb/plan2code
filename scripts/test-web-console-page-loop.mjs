@@ -23,9 +23,22 @@ const PROJECT = {
 
 const MENU = { menu: { note: "Ready when you are." }, agent: { status: "waiting" } };
 
-async function openSetup(t, { clock = false } = {}) {
+// PROJECT committed to a git repository, with one new board beside it.
+function projectWithBoard() {
+  const dir = tempProject(PROJECT);
+  const g = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).status, 0, a.join(" "));
+  g("init", "-q", "-b", "feature/x");
+  g("add", "-A");
+  g("commit", "-q", "-m", "first");
+  fs.mkdirSync(path.join(dir, ".plan2code", "boards"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".plan2code", "boards", "a.canvas"), "{}\n");
+  return dir;
+}
+const ONE_BOARD = "1 board has uncommitted changes. The loop leaves boards alone and never commits them.";
+
+async function openSetup(t, { clock = false, project = tempProject(PROJECT) } = {}) {
   const browser = await suite.browser();
-  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT), clock });
+  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project, clock });
   // Past Planny's wake-up and, on a first run, the Welcome.
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
@@ -1193,4 +1206,39 @@ test("both end screens link each phase's checks, leave a phase without them blan
   await sent;
   await until(() => opened.length > 0);
   assert.deepEqual(opened, [RUN_URL]);
+});
+
+/* ------------------------------------------------------------- boards */
+
+test("a changed board is said on the setup screen, with commits on or off, and Start stays lit", async (t) => {
+  const s = await openSetup(t, { project: projectWithBoard() });
+  const answer = await frameInFakeApp(s);
+  await answer({ plan2code: "loop-facts", facts: { permissionMode: "skip", promptSupport: true } });
+  await s.page.getByText(ONE_BOARD, { exact: true }).waitFor();
+  await s.page.waitForFunction(() => !document.getElementById("loop-start").disabled);
+  assert.equal(await textOf(s.page.locator(".loop-fact", { hasText: "Uncommitted changes" }).locator("dd")), "0");
+  await s.page.locator("#loop-commit").uncheck();
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#loop-start").isDisabled(), false);
+
+  await s.page.locator("#loop-start").click();
+  await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "loop-start"));
+  const saved = await s.page.evaluate(async () => (await fetch("/loop-setup")).json());
+  assert.equal(saved.remembered, true);
+  assert.equal("boardsPending" in saved, false, "the count is never saved with the setup");
+});
+
+test("both ends say how many boards are left to commit, and nothing with none or from an older app", async (t) => {
+  const s = await openSetup(t);
+  const seen = await s.page.evaluate(async (stop) => {
+    const m = await import(new URL("screens/ending.js", document.baseURI).href);
+    const finish = { kind: "finished", line: "All 1 phases built", phases: [], uncommitted: [], can: ["finalize", "dashboard"] };
+    const said = (end, boards) => {
+      const line = [...m.renderLoopEnd({ ...end, boards }).children].find((c) => /changes left for you to commit/.test(c.textContent));
+      return line ? line.textContent : null;
+    };
+    return [stop, finish].map((end) => [2, 1, 0, undefined].map((boards) => said(end, boards)));
+  }, HARD_STOP);
+  const lines = ["2 boards have changes left for you to commit.", "1 board has changes left for you to commit.", null, null];
+  assert.deepEqual(seen, [lines, lines]);
 });

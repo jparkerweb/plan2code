@@ -1,7 +1,7 @@
 // Plan2Code Web Console - how a Review Loop run ends: the stop screens, the sign-off and the finished screen; defines only.
 
 import { el } from "./render.js";
-import { field, toggle } from "./loop-parts.js";
+import { boardsLeftLine, field, toggle } from "./loop-parts.js";
 import { blockBody } from "./doc-files.js";
 import { docs } from "./selectors.js";
 import { tellApp } from "./app-bridge.js";
@@ -12,6 +12,7 @@ import { page, redraw } from "./state.js";
 //   report  a doc on the page holding the Markdown report
 //   partial after Stop now: the partial diff doc and its stats, until Keep or Discard
 //   suggestions, canSquash, canContinue, open, signedOff, note
+//   boards  how many boards have changes left for the person to commit
 // Before sign-off the card offers Continue (when allowed), the Suggestions pick,
 // the squash switch and Sign off; after it, the finished screen's three ways on.
 
@@ -105,6 +106,8 @@ export function renderReviewLoopEnd(end) {
   if (end.line) card.appendChild(el("p", "loop-line review-end-line", end.line));
   if (end.reason === "clean") card.appendChild(el("p", "loop-line review-end-not-proof", NOT_PROOF));
   if (end.note) card.appendChild(el("p", "callout is-info review-end-note", end.note));
+  const boards = boardsLeftLine(end.boards);
+  if (boards) card.appendChild(el("p", "loop-line", boards));
 
   const report = docs().find((d) => d.id === end.report);
   if (report) {

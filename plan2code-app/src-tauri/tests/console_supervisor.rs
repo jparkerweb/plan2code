@@ -43,6 +43,8 @@ fn setup() -> Option<PathBuf> {
     );
     std::env::set_var("PLAN2CODE_CONSOLE_DIR", &console);
     std::env::set_var("PLAN2CODE_CONSOLE_HOME", temp_dir("home"));
+    // The console makes a boards folder for each project it opens.
+    std::env::set_var("PLAN2CODE_BOARDS_DIR", temp_dir("boards"));
     std::env::set_var("PLAN2CODE_NO_BROWSER", "1");
     // Run inside the desktop app, the agent's in-app variables would have this
     // console announce itself to the live window and take it over.

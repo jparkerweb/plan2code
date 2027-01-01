@@ -13,6 +13,7 @@ export const HELP_TABS = Object.freeze([
   tab("about", "What this page is", true),
   tab("stuck", "When something looks stuck", true),
   tab("around", "Finding your way around", true),
+  tab("canvas", "Canvas", false),
   tab("workspace", "Your workspace", false),
   tab("planny", "Reading Planny", true),
   tab("answering", "Answering questions", false),

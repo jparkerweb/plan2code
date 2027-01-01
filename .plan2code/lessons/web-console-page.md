@@ -164,3 +164,8 @@ Paths: src/web-console/public/**
 - Kind: how-it-works
 - About: src/web-console/public/screens/core.js, src/web-console/public/screens/ending.js
 - Noted: 2026-12-28, implement-review
+
+### While a canvas save is on its way the page does not show the agent's lock; a refused save redraws the board first and only then tells the code that sent it.
+- Kind: how-it-works
+- About: src/web-console/public/canvas/ops.js, src/web-console/public/canvas/cards.js
+- Noted: 2026-12-31, implement

@@ -175,7 +175,7 @@ next check-in, and it never holds up your answers.
 
 **Lay it out on a board.** **Canvas** in the top bar opens boards of cards, notes, pictures and arrows
 that you and your agent both work on, with an Undo for what the agent did. Boards stay on your
-machine ([the Canvas guide](.readme/canvas.md)).
+machine unless you keep one with the project ([the Canvas guide](.readme/canvas.md)).
 
 There is more on the page when you need it. Notes on any question can carry screenshots and
 documents. The folder label in the bottom bar opens your workspace, where you add other folders

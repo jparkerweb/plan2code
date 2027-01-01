@@ -25,6 +25,8 @@ All notable changes to Plan2Code will be documented in this file.
 
 - **Web console**: the Subagents control moved from the top bar into User Preferences, on its own tab.
 - **Welcome**: the last setup step now offers **Ask for suggestions automatically**, checked for a new person. People who have already seen the Welcome keep their setting.
+- **Implementation Loop and Review Loop**: with commits on, neither loop starts, resumes or continues while a merge, rebase, cherry-pick or revert is open. It says which one, so you can finish it or abort it first.
+- **Web console**: Finalize's **Rate this run** question has a **Don't ask again** button, which ticks **Hide the "Rate this run" question** in User Preferences for you.
 
 ### 🐛 Fixed
 

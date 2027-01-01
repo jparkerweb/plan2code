@@ -735,7 +735,7 @@ The gear button in the top bar opens **User Preferences**, always on its first t
 
 | Tab | What it holds |
 | --- | --- |
-| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role, Feedback (hide Finalize's "Rate this run" question) and Intro (skip the wake-up intro) |
+| **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role, Feedback (hide Finalize's "Rate this run" question, also ticked by **Don't ask again** on that question) and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
 | **Subagents** | Whether each skill hands work to subagents, how many and how strong, for the project you are in (see [Subagents](#subagents)) |
 | **System** | Cleanup, Suggestions, and Desktop app (only inside the desktop app) |

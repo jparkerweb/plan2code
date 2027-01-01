@@ -11,11 +11,13 @@
 // `console.mjs open` and `post` with the payloads in scripts/screenshots/.
 // Each screen is saved light and dark, at 1280x800 and twice the pixel
 // density, as `<out>/<shot>-light.webp` and `<out>/<shot>-dark.webp`.
+// The canvas shot seeds a small private board first, in a throwaway boards
+// folder (PLAN2CODE_BOARDS_DIR), never the real one.
 // The shots use the console's Ocean highlight rather than its default orange:
 // it is the console's nearest to the Plan2Code blue the site and README use.
 //
 // Shots: dashboard, dashboard-plan, dashboard-utilities, question, doc, build, signoff, signoff-changes, finish, ask, git,
-// notebook, learning, lessons, deps, activities and prototypes.
+// notebook, learning, lessons, deps, activities, prototypes and canvas.
 // --app takes the desktop app's five pictures instead (app-launch, app-terminal,
 // loop-setup, loop-banner, loop-stop; dark only): the app's own page with a
 // stand-in for its Rust side, framing a real staged console. See
@@ -176,6 +178,89 @@ const SHOTS = {
     },
   },
 };
+
+// The canvas over the plan question, with the seeded board's cards, note,
+// arrow and region in view: a doc, a project picture, an HTML page (not
+// running) and a board link among them.
+SHOTS.canvas = {
+  workflow: "plan",
+  posts: ["question"],
+  board: true,
+  open: async (page) => {
+    await page.click("#btn-canvas");
+    await page.waitForSelector(".cv-card", { timeout: 10000 });
+    // The file cards fill in once the server has said what is there.
+    for (const drawn of [".cv-doc-text .md", ".cv-page-acts button", ".cv-board-link button"]) await page.waitForSelector(drawn, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector(".cv-picture img")?.naturalWidth > 0, null, { timeout: 15000 });
+    await page.click("#canvas-fit");
+    await sleep(800);
+  },
+};
+
+// The project files the seeded board's cards point at.
+function makeBoardFiles(project) {
+  const write = (file, lines) => {
+    fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    fs.writeFileSync(path.join(project, file), lines.join("\n") + "\n");
+  };
+  write("docs/paging.md", [
+    "## Paging rules",
+    "",
+    "Every list endpoint pages with a **cursor**, never an offset.",
+    "",
+    "- `limit` defaults to 50",
+    "- `nextCursor` is `null` on the last page",
+    "- Tasks come oldest first",
+    "",
+    "## Errors",
+    "",
+    "| Case | Status |",
+    "| --- | --- |",
+    "| Unknown cursor | 400 |",
+    "| Limit over 50 | 400 |",
+    "| No API key | 401 |",
+  ]);
+  const row = (y, words, fill) => `<rect x="40" y="${y}" width="280" height="34" rx="6" fill="${fill}"/><text x="56" y="${y + 22}" fill="#ffffff">${words}</text>`;
+  write("docs/paging-flow.svg", [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 360 270" font-family="sans-serif" font-size="15">',
+    '<rect width="360" height="270" fill="#eef4fa"/>',
+    '<text x="40" y="38" font-size="18" font-weight="bold" fill="#16324f">Cursor paging</text>',
+    row(58, "Page 1: tasks 1 to 50", "#1f6f9f"),
+    row(132, "Page 2: tasks 51 to 100", "#2b86b8"),
+    row(206, "Page 3: tasks 101 to 120", "#3f9dcc"),
+    '<path d="M180 96v28m-6-8 6 8 6-8M180 170v28m-6-8 6 8 6-8" fill="none" stroke="#16324f" stroke-width="2"/>',
+    "</svg>",
+  ]);
+  write("prototypes/task-list.html", ["<!doctype html>", "<title>Task list prototype</title>", "<h1>Task list</h1>"]);
+}
+
+// A board in the scratch boards folder. The store reads the folder's name once
+// as it loads, so it is imported only after the variable is set.
+async function seedBoard(project) {
+  process.env.PLAN2CODE_BOARDS_DIR = ENV.PLAN2CODE_BOARDS_DIR;
+  const store = await import("../src/web-console/board-store.mjs");
+  const root = fs.realpathSync.native(project);
+  const { id } = store.createBoard(root, { title: "Task paging" }).board.meta;
+  const linked = store.createBoard(root, { title: "Rate limits" }).board.meta.id;
+  makeBoardFiles(project);
+  const at = (n) => n.toString(16).padStart(16, "0");
+  const text = (n, words, x, y) => ({ op: "add", kind: "text", id: at(n), text: words, place: { x, y } });
+  const ops = [
+    { op: "add", kind: "region", id: at(1), label: "GET /tasks", width: 830, height: 330, place: { x: 0, y: 0 } },
+    text(2, "### Request\n\nReads `cursor` and `limit` from the query.", 30, 60),
+    text(3, "### Response\n\nUp to 50 tasks and a `nextCursor`.", 480, 60),
+    { op: "add", kind: "text", look: "note", color: "3", id: at(4), text: "Ask the team: should the page size be capped lower?", place: { x: 865, y: 40 } },
+    text(5, "## To do\n\n- [x] cursor paging\n- [ ] filter by status\n- [ ] filter by assignee", 350, 370),
+    { op: "add", kind: "link", id: at(6), url: "https://example.com/paging", place: { x: 0, y: 370 } },
+    { op: "add", kind: "board", id: at(7), board: linked, text: "Rate limits", place: { x: 0, y: 480 } },
+    { op: "add", kind: "page", id: at(8), file: "prototypes/task-list.html", width: 320, height: 160, place: { x: 0, y: 590 } },
+    { op: "add", kind: "image", id: at(9), file: "docs/paging-flow.svg", width: 360, height: 270, place: { x: 700, y: 370 } },
+    { op: "add", kind: "doc", id: at(10), file: "docs/paging.md", width: 380, height: 640, place: { x: 1100, y: 0 } },
+    { op: "connect", from: at(2), to: at(3), label: "then" },
+  ];
+  store.saveOps(root, id, { fingerprint: store.readBoard(root, id).fingerprint, ops, by: "page" });
+  store.saveUi(root, { open: [id], last: id });
+}
 
 // --compare only: the screens the docs never show, shot so a change to the
 // console can be checked against a "before" set by eye. `open` runs on the
@@ -683,6 +768,7 @@ async function main() {
     PLAN2CODE_CONSOLE_HOME: HOME,
     PLAN2CODE_NOTEPADS_DIR: path.join(SCRATCH, "notepads"),
     PLAN2CODE_LEARNING_DIR: path.join(SCRATCH, "learning"),
+    PLAN2CODE_BOARDS_DIR: path.join(SCRATCH, "boards"),
     PLAN2CODE_NO_BROWSER: "1",
     ...(appUi ? { PLAN2CODE_IN_APP: "1", PLAN2CODE_EMBED_ORIGIN: appUi.origin } : {}),
   };
@@ -717,6 +803,7 @@ async function main() {
             : spec.project === "prototypes"
               ? makePrototypesProject()
               : project;
+      if (spec.board) await seedBoard(where);
       const { sid, url } = stage(where, table[name]);
       try {
         if (table[name].ask) await captureAsk(browser, where, sid, url, table[name].ask);

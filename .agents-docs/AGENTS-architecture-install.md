@@ -16,6 +16,7 @@ plan2code/
 │   │   ├── handoff.md                      # Clearing gate + PLAN-DRAFT handoff
 │   │   └── trail.md                        # Every-response map visual + pathed resume command
 │   ├── shared-references/              # Reference files shared across skills
+│   │   ├── board.md                        # Canvas boards: when one may be changed, how, the operations (every skill)
 │   │   ├── building-habits.md              # Find the cause, test first, pin behavior (quick-task, implement, implement-review, test)
 │   │   ├── helper-strength.md              # How strong a model and how much effort each helper gets (dashboard, for the lesson check only, init, init-update, pathfinder, plan, revise-plan, document, quick-task, implement, implement-review, review, finalize, xray, diagnose, pr-prep, test)
 │   │   ├── lesson-check.md                 # Learning: the lesson checker's brief, four tests, verdicts and reasons, never edits (dashboard, implement, implement-review, review, quick-task, xray, diagnose, test)
@@ -44,7 +45,7 @@ plan2code/
 │   │   ├── ui-prototype-design.md          # Making each variant look designed: structure, type, color, the dials
 │   │   ├── ui-prototype-rounds.md          # Rounds, the paste back, the save into a spec
 │   │   └── ui-prototype-shell/             # The page shell the script assembles every round from (shell.html, shell.js, shell.css, base.css)
-│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, secrets, changes, ui-prototype*, overview* and map-read (the Visual overview), common)
+│   ├── skill-scripts/                # Scripts shared across skills: install.js copies the ones a skill lists into skills/<skill>/scripts/ (specs, commit-msg, review-scope, agents-md, agent-files, glob, test-map, test-match, test-commands, run-check, lessons, secrets, changes, board, ui-prototype*, overview* and map-read (the Visual overview), common)
 │   └── plan2code-<skill>-scripts/    # A skill's own scripts, same copy rule (init-update, pathfinder, finalize, changelog, git, xray, pr-prep, test, dead-code, deps and themes each have one)
 ├── plan2code-bot/            # Autonomous end-to-end workflow test runner (TypeScript, tsup, Claude Agent SDK, vitest); user docs in .readme/test-bot.md
 ├── plan2code-metrics/        # Recursive self-improvement toolchain

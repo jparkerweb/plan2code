@@ -38,6 +38,10 @@ Determine it like this:
 If the user passed a focus area as an argument, treat it as a strong signal for
 the next task (and shape the whole document around it), but still confirm.
 
+## Canvas boards
+
+**Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"` (`<S>` is `scripts/` beside this SKILL.md).
+
 ## Where to write it
 
 No question to ask: every handoff lives in `~/.plan2code/handoffs/`, outside every repo. From the project root, let the console name the file:

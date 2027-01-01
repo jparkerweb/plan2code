@@ -85,7 +85,7 @@ export function attachMentions(box) {
       node.id = "mention-pop";
       node.setAttribute("role", "listbox");
       node.setAttribute("aria-label", "Workspace folders");
-      document.body.appendChild(node);
+      ((box.el ?? box).closest("dialog") ?? document.body).appendChild(node); // a page behind an open dialog shows nothing
       page.mentionPop = { box, node, at: 0, matches: [], mention: null, query: "" };
       addEventListener("scroll", placeMentions, true);
       box.setAttribute("aria-expanded", "true");

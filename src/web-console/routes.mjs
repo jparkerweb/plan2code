@@ -40,11 +40,14 @@ import { takeSpecCarry } from "./spec-carry.mjs";
 import { resolveStrengths } from "./strengths.mjs";
 import { MARKERS, phaseChecklist } from "./spec-files.mjs";
 import {
+  allSubagentSettings,
   PR_HOST_KINDS,
   readSubagentSetting,
   sameSetting,
+  saveAllSubagentEntries,
   saveSubagentStoreEntry,
   savePrHost,
+  subagentStoreEntry,
   writeSubagentSetting,
 } from "./settings.mjs";
 import { DOC_TYPES, MAX_ATTACHMENTS, MAX_DOC_BYTES, docExt, isDeletableSpecDir, workflowLabel, workflowTitle } from "./public/answers.js";
@@ -69,6 +72,7 @@ import {
   deleteTab,
   imagePath,
   markTabSent,
+  markTabSentToBoard,
   readNotepad,
   removeImage,
   renameTab,
@@ -76,6 +80,11 @@ import {
   saveNote,
   setLastTab,
 } from "./notepads.mjs";
+import { boardRoutes, cleanBoardContext } from "./board-routes.mjs";
+import { sendNote } from "./board-send.mjs";
+import { BoardProblems, BoardRefusal } from "./board-store.mjs";
+import { noteWords } from "./public/notepad.js";
+import { consolePages, pageRoute } from "./page-frame.mjs";
 
 /* ---------------------------------------------------------------- routes */
 
@@ -90,6 +99,8 @@ const ROUTES = [
   // Open on purpose: the caller is another Plan2Code process handing the
   // setup tab over, not a cookied browser. It has its own token (state.setup).
   { path: "/handover", method: "POST", open: true, run: handover },
+  // Open too: a page running on a board has no cookie, only the key in its address.
+  { match: (p, req) => p.startsWith("/page/") || req.url.startsWith("/page/"), open: true, run: pageRoute({ send, sendStream, readRaw }) },
   { path: "/", method: "GET", run: page },
   { match: (p, req) => req.method === "GET" && SERVABLE.has(p.slice(1)), run: publicFile },
   { path: "/overview", method: "GET", run: overview },
@@ -109,6 +120,7 @@ const ROUTES = [
   { path: "/themes", method: "GET", run: themesGet },
   { path: "/themes/copy", method: "POST", origin: true, run: themesCopy },
   { path: "/themes/delete", method: "POST", origin: true, run: themesDelete },
+  { path: "/subagents", method: "GET", run: subagentsGet },
   { path: "/subagents", method: "POST", origin: true, run: subagentsPost },
   { path: "/learning/pause", method: "POST", origin: true, run: learningPause },
   { path: "/learning/tidy-quiet", method: "POST", origin: true, run: learningTidyQuiet },
@@ -135,7 +147,9 @@ const ROUTES = [
   { path: "/notepad/tab/order", method: "POST", origin: true, run: notepadTabOrder },
   { path: "/notepad/tab/last", method: "POST", origin: true, run: notepadTabLast },
   { path: "/notepad/tab/sent", method: "POST", origin: true, run: notepadTabSent },
+  { path: "/board/send-tab", method: "POST", origin: true, run: boardSendTab },
   { match: (p, req) => p.startsWith("/notepad/images/") || req.url.startsWith("/notepad/images/"), method: "GET", run: notepadImageGet },
+  ...boardRoutes({ json, send, readBody, readJpeg }),
   { match: (p, req) => p.startsWith("/attachments/") || req.url.startsWith("/attachments/"), run: attachment },
   { match: (p, req) => p.startsWith("/shots/") || req.url.startsWith("/shots/"), run: shot },
   { match: (p, req) => p.startsWith("/uploads/") || req.url.startsWith("/uploads/"), run: uploads },
@@ -325,9 +339,13 @@ function page(req, res, ctx) {
   // No 'unsafe-inline'. That is why the client is separate .js/.css files
   // rather than one inlined page: it makes an injected inline <script> or
   // onerror= attribute inert even if the renderer has a bug.
+  //
+  // frame-src is the one address a board's HTML page runs at (page-frame.mjs).
+  // It is also what stops such a page from sending its own frame elsewhere.
   const csp =
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
     "font-src 'self'; connect-src 'self'; media-src 'self'; " +
+    `frame-src http://${req.headers.host}/page/; ` +
     "base-uri 'none'; form-action 'none'; frame-ancestors " + embedAncestor();
   return send(res, 200, html, TYPES[".html"], { "content-security-policy": csp });
 }
@@ -848,6 +866,7 @@ function events(req, res, ctx, url) {
   res.setTimeout(0);
   ctx.clients.add(res);
   ctx.browsers = ctx.clients.size;
+  consolePages(ctx.browsers);
   res.write(`retry: 2000\n\n`);
   const state = ctx.readState();
   // pendingResult belongs in the FIRST frame as much as in every later one.
@@ -866,6 +885,7 @@ function events(req, res, ctx, url) {
   req.on("close", () => {
     ctx.clients.delete(res);
     ctx.browsers = ctx.clients.size;
+    consolePages(ctx.browsers);
     // The last page gone without its `/bye` (an app that crashed or was force
     // quit, a killed browser) counts as a closed tab, so the server still stops
     // two minutes later rather than at the end of the idle window. closedTab()
@@ -1069,36 +1089,58 @@ function themesDelete(req, res) {
   });
 }
 
-// The Subagents switch for the session's workflow. Saved per project folder
-// for the next session, and applied to this one with a bumped revision, which
-// is what console.mjs hands the agent at its next pickup. Never blocked by,
-// and never blocking, a card send.
+// Every skill's Subagents setting for this project, for User Preferences'
+// Subagents tab. No project folder: no rows, and the page says so.
+function subagentsGet(req, res, ctx) {
+  const worktree = ctx.worktree();
+  return json(res, 200, { ok: true, project: worktree ? path.basename(worktree) : null, rows: worktree ? allSubagentSettings(worktree) : [] });
+}
+
+// A change to the Subagents settings, saved per project folder: one skill's
+// (`workflow`, the session's own when left out), or the switch, the count and
+// the strength of every skill at once (`all`). Only the session's own skill is
+// also applied to this session with a bumped revision, which is what
+// console.mjs hands the agent at its next pickup. Never blocked by, and never
+// blocking, a card send.
 function subagentsPost(req, res, ctx) {
   return readBody(req, res, (err, body) => {
     if (err) return json(res, err.tooBig ? 413 : 400, { error: err.tooBig ? "too large" : "body must be JSON" });
+    const asked = body && typeof body === "object" ? body : {};
     const state = ctx.readState();
-    if (!state || !offered(state.workflow)) return json(res, 400, { error: "not-offered" });
-    const clean = cleanSetting(body);
+    const own = state && offered(state.workflow) ? state.workflow : null;
+    const everySkill = Object.hasOwn(asked, "all");
+    const workflow = everySkill ? own : (asked.workflow ?? own);
+    if (!everySkill && !offered(workflow)) return json(res, 400, { error: "not-offered" });
+    const clean = cleanSetting(everySkill ? asked.all : asked);
     if (clean.error) return json(res, 400, { error: clean.error });
-    const { on, instruction, max, strength } = clean;
-    const current = readSubagentSetting(ctx.dir);
-    const next = { workflow: state.workflow, on, instruction, max, strength };
-    // The store is per project, so another session may have moved it since
-    // this one synced: it always takes the person's latest pick. Only a
-    // real change to this session's setting bumps what the agent hears.
-    const unchanged = Boolean(current && sameSetting(current, next));
+    const worktree = ctx.worktree();
+    if (!worktree && (everySkill || workflow !== own)) return json(res, 400, { error: "no-project" });
+    let setting = null;
     try {
-      saveSubagentStoreEntry(ctx.worktree(), state.workflow, { on, instruction, max, strength });
-      if (!unchanged) writeSubagentSetting(ctx.dir, { ...next, revision: (current ? current.revision : 0) + 1 });
+      // The store is per project, so another session may have moved it since
+      // this one synced: it always takes the person's latest pick.
+      if (everySkill) saveAllSubagentEntries(worktree, clean);
+      else saveSubagentStoreEntry(worktree, workflow, clean);
+      if (own && workflow === own) {
+        const instruction = everySkill ? subagentStoreEntry(worktree, own).instruction : clean.instruction;
+        setting = applyOwnSubagents(ctx, { ...clean, workflow: own, instruction });
+      }
     } catch (e) {
       return json(res, 500, { error: String(e.message) });
     }
-    if (unchanged) return json(res, 200, { ok: true, setting: current });
-    const setting = readSubagentSetting(ctx.dir);
-    noteEvent(ctx.dir, { type: "subagents", on, revision: setting.revision });
-    ctx.pushState();
-    return json(res, 200, { ok: true, setting });
+    return json(res, 200, { ok: true, ...(setting ? { setting } : {}), rows: allSubagentSettings(worktree) });
   });
+}
+
+// This session's own setting. Only a real change bumps what the agent hears.
+function applyOwnSubagents(ctx, next) {
+  const current = readSubagentSetting(ctx.dir);
+  if (current && sameSetting(current, next)) return current;
+  writeSubagentSetting(ctx.dir, { ...next, revision: (current ? current.revision : 0) + 1 });
+  const setting = readSubagentSetting(ctx.dir);
+  noteEvent(ctx.dir, { type: "subagents", on: setting.on, revision: setting.revision });
+  ctx.pushState();
+  return setting;
 }
 
 // Learning's Pause for me (learning.mjs). The one thing the console writes for
@@ -1614,7 +1656,8 @@ function cleanup(req, res, ctx) {
 // The person's private notepad for the folder this session runs in, kept by
 // notepads.mjs outside the session. Nothing here writes to ctx.dir or the
 // event log: the agent reads both, and the agent CLI never imports the store.
-// A tab leaves it only through a send the person starts on the dashboard.
+// A tab leaves it only through a send the person starts, on the dashboard or
+// with Send to board.
 const notepadRoot = (ctx) => ctx.worktree() || ctx.project;
 
 function notepadFail(res, e) {
@@ -1737,6 +1780,43 @@ function notepadTabLast(req, res, ctx) {
 }
 function notepadTabSent(req, res, ctx) {
   return notepadTabRoute((root, body) => markTabSent(root, body.id, { workflow: body.workflow, spec: body.spec }))(req, res, ctx);
+}
+
+// Send to board. It lives here, beside the Notebook's routes, because only a
+// route may read a tab: no board module learns to. The page is answered with the
+// board, or with the board store's own word for why nothing was changed.
+function boardSendTab(req, res, ctx) {
+  return readBody(req, res, (err, body) => {
+    if (err || !body || typeof body !== "object") return json(res, err?.tooBig ? 413 : 400, { ok: false, error: "bad" });
+    try {
+      const root = notepadRoot(ctx);
+      const { tab, board, title, feature } = body;
+      if (typeof tab !== "string") return json(res, 404, { ok: false, error: "no-such-tab" });
+      if (board === undefined ? typeof title !== "string" : typeof board !== "string" || !/^[a-f0-9]{16}$/.test(board)) {
+        return json(res, 400, { ok: false, error: "bad" });
+      }
+      const note = readNotepad(root, tab);
+      const name = note.tabs.find((t) => t.id === tab).name;
+      if (!noteWords(name, note.text) && !note.images.length) return json(res, 400, { ok: false, error: "empty" });
+      const pictures = note.images.map((image) => {
+        const file = imagePath(root, tab, image.id, false);
+        if (!file) throw new NotepadError("not-found", 404);
+        return fs.readFileSync(file);
+      });
+      const target = board === undefined ? { title, feature: typeof feature === "string" ? feature : "" } : { board };
+      const sent = sendNote(root, target, { name, text: note.text, pictures });
+      // The note is on the board by now: a mark that cannot be written takes nothing back.
+      try {
+        markTabSentToBoard(root, tab, sent);
+      } catch {}
+      return json(res, 200, { ok: true, ...sent });
+    } catch (e) {
+      if (e instanceof NotepadError) return notepadFail(res, e);
+      if (e instanceof BoardRefusal) return json(res, e.reason === "missing" ? 404 : 409, { ok: false, refused: e.reason });
+      if (e instanceof BoardProblems) return json(res, 400, { ok: false, problems: e.problems });
+      return json(res, 500, { ok: false, error: "the board could not be read or saved" });
+    }
+  });
 }
 
 // Matched on the raw request line too, as /uploads/ is: URL parsing folds
@@ -2255,7 +2335,8 @@ function chat(req, res, ctx) {
         ["card", "section", "spec"].includes(a.kind) &&
         typeof a.id === "string" &&
         typeof a.label === "string");
-    if (!aboutOk) return json(res, 400, { error: "bad" });
+    const board = body.board === undefined ? undefined : cleanBoardContext(body.board);
+    if (!aboutOk || board === null) return json(res, 400, { error: "bad" });
     const ok = attachmentsOk(ctx, body.images, body.files);
     if (!ok.images) return json(res, 400, { error: "image" });
     if (!ok.files) return json(res, 400, { error: "file" });
@@ -2270,6 +2351,7 @@ function chat(req, res, ctx) {
       conversation: current,
       text,
       about: a ? { kind: a.kind, id: a.id, label: a.label } : undefined,
+      board,
       // Names cleaned as /upload cleans them: a newline would split the line.
       images: body.images
         ? body.images.map((img) => ({ path: img.path, name: cleanLabel(img.name, "image.jpg") }))
@@ -2384,6 +2466,7 @@ function loopSetupGet(req, res, ctx, url) {
   const state = ctx.readState() || {};
   const phasesLeft = phasesLeftOf(loopProject(ctx), spec) || [];
   const pending = state.scan && Number.isInteger(state.scan.pending) ? state.scan.pending : null;
+  const boardsPending = state.scan && Number.isInteger(state.scan.boardsPending) ? state.scan.boardsPending : 0;
   // What to prefill an empty quick check with: the project's own build, then
   // lint, script. Text only; nothing here runs it.
   let suggestedQuickCheck = "";
@@ -2396,7 +2479,7 @@ function loopSetupGet(req, res, ctx, url) {
   }
   const agent = url.searchParams.get("agent");
   const picks = Array.isArray(answer.strengths[spec]) ? answer.strengths[spec] : [];
-  return json(res, 200, { ...answer, phasesLeft, branch: state.branch || "", pending, suggestedQuickCheck, picks, resolved: resolvedStrengthsFor(agent) });
+  return json(res, 200, { ...answer, phasesLeft, branch: state.branch || "", pending, boardsPending, suggestedQuickCheck, picks, resolved: resolvedStrengthsFor(agent) });
 }
 
 function loopSetupPost(req, res, ctx) {
@@ -2427,7 +2510,8 @@ function reviewLoopSetupGet(req, res, ctx, url) {
   if (url && url.searchParams.get("facts") === "1") {
     const state = ctx.readState() || {};
     const pending = state.scan && Number.isInteger(state.scan.pending) ? state.scan.pending : null;
-    answer = { ...answer, branch: state.branch || "", pending };
+    const boardsPending = state.scan && Number.isInteger(state.scan.boardsPending) ? state.scan.boardsPending : 0;
+    answer = { ...answer, branch: state.branch || "", pending, boardsPending };
   }
   const agent = url && url.searchParams.get("agent");
   if (agent) answer = { ...answer, resolved: resolvedStrengthsFor(agent) };
@@ -2587,6 +2671,11 @@ function baseHeaders(extra = {}) {
 function send(res, code, body, type = "application/json", extra = {}) {
   res.writeHead(code, baseHeaders({ "content-type": type, ...extra }));
   res.end(body);
+}
+
+// The same head for a body the caller streams after it.
+function sendStream(res, code, type, extra = {}) {
+  res.writeHead(code, baseHeaders({ "content-type": type, ...extra }));
 }
 
 function json(res, code, obj, extra = {}) {

@@ -46,6 +46,9 @@ approve.
   as blocked.
 - Never run `git` in any form (no add, commit, stash, checkout), and never
   `commit-msg.mjs`.
+- Boards are read-only: never run `board.mjs new` or `apply`, or edit a
+  `.canvas` file. Asked for a change? Put this in `decisions`: "1 board change
+  was not made: boards are not changed in unattended runs".
 - No Stop-with-handoff, no `__dashboard`, no finish screen: the app ends the
   session.
 - Where the prompt would stop and ask, report instead of posting a card:

@@ -45,6 +45,26 @@ test("the page itself never scrolls: oversized content stays inside its own pane
   assert.equal(page.scrolled, 0, "the page does not move when asked to scroll");
 });
 
+test("at 960 wide the top bar's second row holds every button and the tabs on one line", async (t) => {
+  // Pathfinder shows the most at once: Write a brief and Visual overview too.
+  const s = await openSession(await suite.browser(), { t, workflow: "pathfinder", payload: { ...PLAN_QUESTION, docs: [{ id: "map", title: "Map", blocks: [{ id: "b1", md: "One line." }] }] } });
+  await s.page.setViewportSize({ width: 960, height: 600 });
+  await s.page.locator("#views .view-tab", { hasText: "Map" }).waitFor();
+  await s.page.locator("#btn-overview").waitFor();
+  const boxes = await s.page.evaluate(() =>
+    ["#btn-home", "#stop-slot", "#btn-brief", "#btn-canvas", "#btn-notepad", "#views .view-tab", "#views .view-tab:last-of-type", ".overview-slot"].map((sel) => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { sel, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    })
+  );
+  const row = await s.page.locator(".topbar-row.second").boundingBox();
+  for (const b of boxes) {
+    assert.ok(b.right > b.left && b.right <= 960, `${b.sel} is on the page: ${JSON.stringify(b)}`);
+    assert.ok(b.top < row.y + row.height / 2 && b.bottom > row.y + row.height / 2, `${b.sel} sits on the row's one line: ${JSON.stringify({ b, row })}`);
+  }
+  assert.ok(row.height < 60, `the row did not wrap (${row.height} tall)`);
+});
+
 test("the one-column layout (900px and narrower) keeps its page scroll", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.setViewportSize({ width: 600, height: 700 });

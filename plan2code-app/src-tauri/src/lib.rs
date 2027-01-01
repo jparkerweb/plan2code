@@ -4,6 +4,7 @@ pub mod agent_manager;
 pub mod agents;
 pub mod announce;
 pub mod attention;
+pub mod board_files;
 pub mod brief;
 pub mod console_supervisor;
 pub mod handoff;

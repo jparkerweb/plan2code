@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
 import { MODELS_DIR } from "./web-console-test-helpers.mjs";
 
@@ -34,10 +35,23 @@ function installShippedModels() {
   fs.copyFileSync(path.join(ROOT, "src", "launcher", "models.json"), shipped);
 }
 
-async function openReview(t, { spec = null } = {}) {
+// PROJECT committed to a git repository, with one new board beside it.
+function projectWithBoard() {
+  const dir = tempProject(PROJECT);
+  const g = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).status, 0, a.join(" "));
+  g("init", "-q", "-b", "feature/x");
+  g("add", "-A");
+  g("commit", "-q", "-m", "first");
+  fs.mkdirSync(path.join(dir, ".plan2code", "boards"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".plan2code", "boards", "a.canvas"), "{}\n");
+  return dir;
+}
+const ONE_BOARD = "1 board has uncommitted changes. The loop leaves boards alone and never commits them.";
+
+async function openReview(t, { spec = null, project = tempProject(PROJECT) } = {}) {
   installShippedModels();
   const browser = await suite.browser();
-  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT) });
+  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project });
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
   const welcomeDone = s.page.getByRole("button", { name: "Start building" });
@@ -158,11 +172,22 @@ test("turning commits off drops the tick, and the app is told the work needs no 
   assert.equal(sent.setup.preRunCommitAgreed, false);
 });
 
+test("a changed board is said on the setup screen, with commits on or off, needs no tick and leaves Start lit", async (t) => {
+  const s = await openReview(t, { project: projectWithBoard() });
+  await s.answer({ plan2code: "review-loop-facts", facts: FACTS });
+  await s.page.waitForFunction(() => !document.getElementById("review-loop-start").disabled);
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#review-loop-agree").count(), 0, "nothing the loop would commit first");
+  await s.page.locator("#review-loop-commit").uncheck();
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#review-loop-start").isDisabled(), false);
+});
+
 test("the hands-off line and the reviewer note are on the screen", async (t) => {
   const s = await openReview(t);
   const main = await textOf(s.page.locator(".review-loop-setup"));
   assert.ok(main.includes("Please do not edit this project's files while rounds run: anything changed goes into the round."));
-  assert.ok(main.includes("Each round's reviewer runs fresh, whatever the Subagents switch says; the switch still governs other helpers."));
+  assert.ok(main.includes("Each round's reviewer runs fresh, whatever the Subagents setting says; the setting still governs other helpers."));
 });
 
 test("an agent with no strengths mapped grays the strength choice and links to Agents & models", async (t) => {
@@ -253,6 +278,18 @@ test("the end screen heads each reason in words, with the line under it and the 
   }
   await s.page.getByRole("button", { name: "Read the full report" }).click();
   await s.page.getByText("Two rounds ran.").waitFor();
+});
+
+test("the end screen says how many boards are left to commit, before and after sign-off, and nothing with none", async (t) => {
+  const s = await openEnd(t, { ...END, boards: 2 });
+  await s.page.getByText("2 boards have changes left for you to commit.", { exact: true }).waitFor();
+  s.post({ loopEnd: { ...END, signedOff: true, line: "All signed off", boards: 1 } });
+  await s.page.getByText("1 board has changes left for you to commit.", { exact: true }).waitFor();
+  for (const boards of [0, undefined]) {
+    s.post({ loopEnd: { ...END, line: `Boards: ${boards}`, boards } });
+    await s.page.getByText(`Boards: ${boards}`).waitFor();
+    assert.doesNotMatch(await textOf(s.page.locator(".review-end")), /left for you to commit/);
+  }
 });
 
 test("an ending with no Critical or Warning never says clean and says a quiet round is not proof", async (t) => {

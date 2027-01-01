@@ -1,7 +1,7 @@
 /* The Notebook: the top bar button, the dialog, the tab bar and the pictures.
    The editor's own look is notepad-editor.css, inside its shadow root. */
 
-/* The top bar's Notebook button: drawn and lit like the Subagents button. */
+/* The top bar's Notebook button. */
 .notepad-btn { border-color: var(--rule-2); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: calc(6px * var(--density)); }
 /* `hidden` loses to the display above without this (agent-less sessions hide it). */
 .notepad-btn[hidden] { display: none; }
@@ -49,6 +49,7 @@
 /* Add image, then wrapping thumbnails. Capped at two rows so many pictures
    never squeeze the editor; the strip scrolls. Lights up on drag-over. */
 .notepad-images {
+  position: relative;
   flex: none;
   display: flex;
   align-items: flex-start;
@@ -59,6 +60,35 @@
   border-radius: var(--radius-md);
 }
 .notepad-add { flex: none; }
+/* Send to board, and its picker folded out above the button. */
+.notepad-send-open { flex: none; }
+.notepad-send-open[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.notepad-send {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  width: min(420px, 100%);
+  max-height: min(420px, 55vh);
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--density));
+  padding: calc(14px * var(--density));
+  background: var(--panel);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+}
+.notepad-send[hidden] { display: none; }
+.notepad-send h3, .notepad-send p { margin: 0; }
+.notepad-send-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.notepad-send-row { display: flex; align-items: center; gap: calc(8px * var(--density)); padding: calc(5px * var(--density)) 2px; cursor: pointer; }
+.notepad-send-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.notepad-send-mark { flex: none; font-size: var(--fs-sm); color: var(--ink-3); }
+.notepad-send-status:empty, .notepad-send-kept[hidden] { display: none; }
+.notepad-send-actions { display: flex; justify-content: flex-end; gap: calc(8px * var(--density)); }
+.notepad-send-actions [aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.notepad-sent .notepad-open-board { vertical-align: baseline; }
 .notepad-strip {
   flex: 1 1 auto;
   min-width: 0;

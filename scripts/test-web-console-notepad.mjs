@@ -1461,3 +1461,46 @@ test("page rules: nextDelete takes two confirms and any cancel backs out", () =>
   assert.equal(rules.nextDelete("sure", "nonsense"), "sure");
   assert.deepEqual(Object.values(rules.DELETE_STAGES), ["none", "ask", "sure"]);
 });
+
+test("a tab sent to a board keeps that record, replacing any other, and a bad one is dropped", () => {
+  const folder = freshFolder();
+  const id = tabOf(folder, "Ideas");
+  store.markTabSent(folder, id, { workflow: "plan" });
+  const { sent } = store.markTabSentToBoard(folder, id, { board: "0123456789abcdef", title: "Ideas" });
+  assert.deepEqual(Object.keys(sent), ["board", "title", "at"]);
+  assert.deepEqual(readNotepad(folder).tabs[0].sent, sent);
+  assert.throws(() => store.markTabSentToBoard(folder, id, { board: "nope", title: "Ideas" }), /bad-sent/);
+  assert.throws(() => store.markTabSentToBoard(folder, id, { board: "0123456789abcdef", title: " " }), /bad-sent/);
+
+  const file = path.join(notepadFolder(folder), "tabs.json");
+  const index = JSON.parse(fs.readFileSync(file, "utf8"));
+  index.tabs[id].sent = { board: "../x", title: "Ideas", at: sent.at };
+  fs.writeFileSync(file, JSON.stringify(index));
+  assert.deepEqual(readNotepad(folder).tabs, [{ id, name: "Ideas" }]);
+});
+
+test("POST /board/send-tab puts the tab on a board and marks it, and refuses what it cannot send", async (t) => {
+  const s = openSession();
+  fs.rmSync(notepadFolder(ROOT), { recursive: true, force: true });
+  t.after(() => fs.rmSync(notepadFolder(ROOT), { recursive: true, force: true }));
+  const made = await (await s.send("/notepad/tab", { name: "Ideas" })).json();
+  const send = async (body) => {
+    const res = await s.send("/board/send-tab", body);
+    return { status: res.status, body: await res.json() };
+  };
+
+  assert.equal((await send({ tab: "0123456789ab", title: "Ideas" })).status, 404);
+  assert.deepEqual(await send({ tab: made.id, title: "Ideas" }), { status: 400, body: { ok: false, error: "empty" } }, "a tab with only its own heading holds nothing");
+  assert.equal((await send({ tab: made.id })).status, 400);
+
+  await s.send(`/notepad/text?tab=${made.id}`, { text: "## Ideas\n\nA thought" });
+  assert.deepEqual(await send({ tab: made.id, board: "0123456789abcdef" }), { status: 404, body: { ok: false, refused: "missing" } });
+
+  const sent = await send({ tab: made.id, title: "Ideas", feature: "" });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(sent.body.title, "Ideas");
+  const board = (await getJson(s, `/board?id=${sent.body.board}`)).body.board;
+  assert.equal(board.nodes[0].text, "## Ideas\n\nA thought");
+  const [tab] = (await getJson(s, "/notepad")).body.tabs;
+  assert.deepEqual([tab.sent.board, tab.sent.title], [sent.body.board, "Ideas"]);
+});

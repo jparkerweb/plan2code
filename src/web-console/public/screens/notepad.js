@@ -3,7 +3,8 @@
 // The person's own notes for the folder this session runs in, kept by the
 // server under ~/.plan2code/notepads/ through the /notepad routes, never in
 // the session. The agent CLI never imports the store: a tab leaves it only
-// through a send the person starts on the dashboard. A notepad is a row of
+// through a send the person starts, on the dashboard or with Send to board
+// (a copy on a board, which the agent can read). A notepad is a row of
 // tabs, each its own note with its own pictures; one tab is on screen. The
 // editor is CodeMirror (notepad-editor.js), loaded the first time the Notebook
 // opens. When to save, what the status line says, the tab name rules and the
@@ -36,6 +37,7 @@ import { el, icon, lightDismiss } from "../render.js";
 import { postJson } from "../net.js";
 import { reencode, openPicview } from "../uploads.js";
 import { createTabs } from "../notepad-tabs.js";
+import { offerBoard, refreshSend, wireSend } from "../notepad-send.js";
 import { skillFor } from "../skills.js";
 
 const $ = (id) => document.getElementById(id);
@@ -186,6 +188,7 @@ function changed(text) {
   rev += 1;
   saveTab = activeId;
   dispatch({ type: "typed", bytes: noteBytes(text) });
+  refreshSend();
 }
 
 // Save now rather than after the debounce: closing, the tab going hidden.
@@ -251,23 +254,29 @@ const nameOf = (id) => (tabs.find((t) => t.id === id) || {}).name || "";
 // the dashboard.
 const tabEntry = (t) => ({ id: t.id, name: t.name, ...(t.sent ? { sent: t.sent } : {}) });
 
-// "Sent to Plan · Oct 27", or "Sent to Revise plan (lunch-vote) · Oct 27",
-// for a tab's last send; "" when it has none.
+// "Sent to Plan · Oct 27", "Sent to Revise plan (lunch-vote) · Oct 27", or, for
+// a board, "Sent to Ideas · Oct 27": a tab's last send, "" when it has none.
 export function sentLine(sent) {
-  if (!sent || typeof sent.workflow !== "string") return "";
-  const skill = skillFor(sent.workflow);
+  if (!sent) return "";
   const at = new Date(sent.at);
-  if (!skill || Number.isNaN(at.getTime())) return "";
+  if (Number.isNaN(at.getTime())) return "";
+  const on = " · " + at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (typeof sent.board === "string") return "Sent to " + sent.title + on;
+  const skill = typeof sent.workflow === "string" ? skillFor(sent.workflow) : null;
+  if (!skill) return "";
   const spec = typeof sent.spec === "string" && sent.spec ? " (" + sent.spec.replace(/^specs\//, "") + ")" : "";
-  return "Sent to " + skill.name + spec + " · " + at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return "Sent to " + skill.name + spec + on;
 }
 
 // The muted line under the editor for the tab on screen.
 function drawSent() {
   const line = $("notepad-sent");
-  const text = sentLine((tabs.find((t) => t.id === activeId) || {}).sent);
+  const sent = (tabs.find((t) => t.id === activeId) || {}).sent;
+  const text = sentLine(sent);
   line.textContent = text;
   line.hidden = !text;
+  delete line.dataset.board;
+  if (text && sent.board) offerBoard(line, sent.board);
 }
 
 function drawTabs() {
@@ -276,6 +285,7 @@ function drawTabs() {
   $("notepad-tab-new").disabled = busy;
   $("notepad-empty-new").disabled = busy;
   $("notepad-name-save").disabled = busy || nameTooLong();
+  refreshSend();
 }
 
 // Put a read tab on screen: its text, its pictures, the bar. `keep` leaves
@@ -728,6 +738,7 @@ function drawStrip() {
   const was = active && strip.contains(active) ? active.closest("li") : null;
   const control = was && THUMB_CONTROLS.find((cls) => active.classList.contains(cls));
   strip.replaceChildren(...images.map((entry, i) => thumbItem(entry, i + 1)));
+  refreshSend();
   if (!was) return;
   if (!(control && focusIn(was.dataset.key, "." + control)) && !focusIn(was.dataset.key, ".attach-open")) {
     $("notepad-add").focus();
@@ -943,6 +954,26 @@ export function wireNotepad() {
   });
   lightDismiss(dlg);
   wireImages(dlg);
+  wireSend({
+    tab: () => ({
+      id: loaded ? activeId : null,
+      name: nameOf(activeId),
+      text: editor ? editor.getValue() : "",
+      pictures: images.length,
+      waiting: images.some((img) => img.status !== "ready"),
+    }),
+    save: async () => {
+      if (await settled()) return true;
+      tell("This note could not be sent: its latest words are not saved yet.");
+      return false;
+    },
+    sent: (id, sent) => {
+      const tab = tabs.find((t) => t.id === id);
+      if (tab) tab.sent = sent;
+      drawTabs();
+    },
+    say: (words) => tell(words),
+  });
   $("btn-notepad").addEventListener("click", openNotepad);
   $("notepad-close").addEventListener("click", () => dlg.close());
   $("notepad-retry").addEventListener("click", () => load());

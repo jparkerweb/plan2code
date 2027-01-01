@@ -55,6 +55,7 @@ Read `./AGENTS.md` when it exists: its stack, its style files and its convention
 - **Read the app, never run it**: source files and the person's screenshots only; no build, no start.
 - Plain words for product and design people: say variant, dial, carry over, freed up. Never use developer words for the page's parts.
 - US English. No em dashes in anything you write.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Process
 

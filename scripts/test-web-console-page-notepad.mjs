@@ -140,13 +140,13 @@ test("the notepad icon shows on the dashboard, a skill session and a finished sc
 
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await iconUsable(s, "a skill session");
-  // Right of Stop and Subagents, in the same row.
+  // Right of Stop, Write a brief and Canvas, in the same row.
   const order = await s.page.evaluate(() =>
     // Stop sits in .stop-slot beside its Finished or Stopped marker, so look one level down too.
     [...document.querySelectorAll(".topbar-row.second .row-left > button, .topbar-row.second .row-left > .stop-slot > button")].map((b) => b.id),
   );
   assert.ok(order.indexOf("btn-notepad") > order.indexOf("btn-stop"), order.join(", "));
-  assert.equal(order.indexOf("btn-notepad"), order.indexOf("btn-subagents") + 1, order.join(", "));
+  assert.equal(order.indexOf("btn-notepad"), order.indexOf("btn-canvas") + 1, order.join(", "));
 
   s.post({ settle: true, finish: { headline: "The plan is done", body: "All written down." } });
   await s.page.locator(".handoff, .end-pane, #main").first().waitFor();

@@ -43,6 +43,7 @@ The FIRST thing you do, before anything else in this file: **terminal** or **web
 - Size caps: each SVG at most 100 KB, the whole theme file at most 300 KB.
 - Readability: body text under 3:1 contrast on the page, the panel or any color of a page gradient (`bg-image`) breaks the theme (never applied); weaker pairs come back as `warnings`. Fix every warning you can before offering a save, and say which ones are left.
 - The ways back to Default always work, during a preview too: the Use Default button in User Preferences, Appearance; Ctrl+Shift+D (Cmd+Shift+D on a Mac); `node "<D>/console.mjs" theme default`; and the app's "Use Default theme" menu item. Name them once, at the first preview.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Tasks
 

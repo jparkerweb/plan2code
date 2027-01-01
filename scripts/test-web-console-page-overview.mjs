@@ -119,7 +119,7 @@ test("the button sits in the tab strip right before Ask, and stays there as tabs
   s.post({ docs: [{ id: "draft", title: "Plan draft", blocks: [{ id: "b1", md: "## Draft\n\nSteps." }] }] });
   await s.page.locator("#views .view-tab", { hasText: "Plan draft" }).waitFor();
   got = await order();
-  assert.deepEqual(got.slice(-3), ["Plan draft", "OVERVIEW", "Ask"]);
+  assert.deepEqual(got.slice(-4), ["Plan draft", "Subagents", "OVERVIEW", "Ask"]);
   // On the line of the tabs: the button's middle sits inside the Ask tab's height.
   const box = await button(s).boundingBox();
   const ask = await s.page.locator("#views .view-tab", { hasText: "Ask" }).boundingBox();

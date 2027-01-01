@@ -37,6 +37,7 @@ Optional: a note on what the work is, for example `/plan2code-changelog the expo
 - One entry per change a reader would notice, in one sentence about what changed and why. Not one per commit; leave out internal-only work and say you did.
 - Never align `package.json` to an Unreleased heading.
 - Keep the file's own wording and voice. Do not tidy old entries.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Steps
 

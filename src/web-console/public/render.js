@@ -65,9 +65,12 @@ function takeMarker(item) {
 }
 
 // While md() runs with a `link` option: a function that takes a link's href and
-// returns a click handler to make it an in-page link, or null to leave it to the
-// usual rules. Set only for the duration of one md() call.
+// returns a click handler to make it an in-page link, false to leave it as text,
+// or null to leave it to the usual rules. Set only for the duration of one md() call.
+// Its `image` option goes the same way: a function that takes an image's href and
+// returns the address to load it from, false to leave it as text, or null for the usual rules.
 let linkHook = null;
+let imageHook = null;
 
 function safeHref(href) {
   if (!href) return null;
@@ -123,6 +126,11 @@ function inlineInto(parent, tokens) {
         break;
       case "link": {
         const onOpen = linkHook && linkHook(String(t.href || "").trim());
+        if (onOpen === false) {
+          inlineInto(parent, t.tokens);
+          unreachable(parent, t.href);
+          break;
+        }
         if (onOpen) {
           const a = el("a");
           a.href = "#";
@@ -151,7 +159,8 @@ function inlineInto(parent, tokens) {
         break;
       }
       case "image": {
-        const src = safeHref(t.href);
+        const own = imageHook ? imageHook(String(t.href || "").trim()) : null;
+        const src = own ?? safeHref(t.href);
         // Only same-origin images load (the CSP's img-src is 'self'), so a
         // remote one gets the text-and-path treatment rather than a broken
         // image and a console error.
@@ -372,10 +381,12 @@ export function md(source, className = "md", options = {}) {
   }
   // `options.link`: see linkHook above.
   linkHook = typeof options.link === "function" ? options.link : null;
+  imageHook = typeof options.image === "function" ? options.image : null;
   try {
     blockInto(host, tokens);
   } finally {
     linkHook = null;
+    imageHook = null;
   }
   return host;
 }

@@ -905,6 +905,7 @@ impl RunJob {
                     home,
                     record: &mut going.record,
                     copy: &path,
+                    checks: Arc::clone(&self.shared.jobs),
                     agent: going.agent.clone(),
                     ctx: ctx.clone(),
                     rules: rules.to_path_buf(),

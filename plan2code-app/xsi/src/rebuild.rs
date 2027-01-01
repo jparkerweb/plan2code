@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::checks::{new_failures, run_checks, CheckResult};
 use crate::git::{self, GitError, Options};
+use crate::guard;
 use crate::project_check::BRANCH;
 use crate::project_copy::{
     cut_links_out, drop_stale_lock, place_private_files, ref_part, run_setup, save_unfinished,
@@ -851,6 +852,11 @@ fn stack(
                             "Repaired where it clashed in {}.",
                             files.join(", ")
                         ));
+                        if let Some(line) = guard::boards_note(&repaired.boards) {
+                            if !run.stack.notes.contains(&line) {
+                                run.stack.notes.push(line);
+                            }
+                        }
                         current = repaired.commit;
                         pass.steps.push((number, current.clone()));
                         pass.repaired.push(number);

@@ -48,6 +48,7 @@ Read `./AGENTS.md` when it exists: its commands, its `## Test map` and anything 
 - **Record honestly.** Say which tests ran and which did not; never report a run that did not happen.
 - Never run `git commit`, `git push` or `git add`: the person commits the new tests.
 - Plain words: name the file, the runner and the command.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Helpers
 

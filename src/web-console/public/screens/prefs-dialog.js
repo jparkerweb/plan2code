@@ -8,7 +8,15 @@ import { ROLE_NOT_SET } from "../starters.js";
 import { PREFS_TABS, RESET_UNDO_MS, prefsOpenTab, prefsResetScope } from "../prefs.js";
 import { wireTabs } from "../tabs.js";
 import { el, lightDismiss } from "../render.js";
-import { hooks, redraw } from "../state.js";
+import { hooks, page, redraw } from "../state.js";
+import { loopDriving } from "../selectors.js";
+import { postJson } from "../net.js";
+import { NOT_CONNECTED } from "../labels.js";
+import { skillFor } from "../skills.js";
+import { offered } from "../subagents.js";
+import {
+  askingSubagents, buildSetAll, buildSubagentsTable, closeSubagentsRow, confirmSubagentsDiscard, keepEditingSubagents, subagentsDirty,
+} from "../subagents-table.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,9 +94,76 @@ function markReset(fieldset, undo) {
   markTimers.set(mark, setTimeout(end, RESET_UNDO_MS));
 }
 
-// Every way in: the gear, the dashboard's Set up preferences, or a caller
-// naming the tab it wants. Agents and models load each time it opens.
-export function openPrefs(tab) {
+/* ------------------------------------------------------- the Subagents tab */
+
+const SUBAGENTS_ERRORS = {
+  max: "Pick a number from 1 to 20.",
+  "too-long": "The instruction is over 2,000 characters.",
+  strength: "That strength is not one of the four choices.",
+  "not-offered": "This skill does not use subagents.",
+};
+
+async function saveSubagents(body) {
+  const res = await postJson("subagents", body);
+  if (res.status === 200) return { ok: true, rows: res.body.rows };
+  const lost = res.status === 403 || res.status === 0;
+  return { ok: false, error: lost ? `${NOT_CONNECTED} Try again once it is back.` : SUBAGENTS_ERRORS[res.body.error] || "That did not save. Try again." };
+}
+
+// Read from the server each time the tab shows, so a change made in another
+// window shows. `row` is the skill to open for editing. Only the newest load draws.
+let subagentsLoad = 0;
+
+async function loadSubagents(row) {
+  const mine = ++subagentsLoad;
+  let got = null;
+  try {
+    const res = await fetch("subagents");
+    if (res.ok) got = await res.json();
+  } catch {}
+  // Left behind by a newer load, by another tab, or by a row opened meanwhile.
+  if (mine !== subagentsLoad || prefsTabs.current() !== "subagents" || subagentsDirty()) return;
+  closeSubagentsRow();
+  const rows = (got && got.rows) || [];
+  const locked = loopDriving();
+  $("subagents-project").textContent = rows.length ? `Project: ${got.project}` : "";
+  const note = $("subagents-note");
+  note.hidden = rows.length > 0 && !locked;
+  note.textContent = rows.length
+    ? "The loop is running, so these cannot change until it ends."
+    : "Subagents are set per project. Open Plan2Code in a project to change them.";
+  $("subagents-all").replaceChildren();
+  $("subagents-table").replaceChildren();
+  if (!rows.length) return;
+
+  const current = offered(page.S && page.S.workflow) ? page.S.workflow : null;
+  const labels = Object.fromEntries(rows.map((r) => [r.workflow, skillFor(r.workflow).name]));
+  const drawTable = (list) =>
+    $("subagents-table").replaceChildren(buildSubagentsTable({ rows: list, current, labels, onSave: saveSubagents, locked }));
+  drawTable(rows);
+  const applyAll = async (body) => {
+    const res = await saveSubagents(body);
+    if (res.ok) {
+      closeSubagentsRow();
+      drawTable(res.rows);
+    }
+    return res;
+  };
+  $("subagents-all").replaceChildren(buildSetAll({ start: rows.find((r) => r.workflow === current) || rows[0], onSave: applyAll, locked }));
+  if (row) $("subagents-table").querySelector(`[data-workflow="${CSS.escape(row)}"] .subs-edit`)?.click();
+}
+
+/* --------------------------------------------------------------- open, close */
+
+// What had focus when the dialog opened, by id: a redraw behind the dialog
+// may replace the element itself, and then the browser cannot hand focus back.
+let openedFrom = "";
+
+// Every way in: the gear, the dashboard's Set up preferences, the Subagents
+// tab's Change, or a caller naming the tab it wants (and, on Subagents, the
+// skill's `row` to open). Agents and models load each time it opens.
+export function openPrefs(tab, { row } = {}) {
+  openedFrom = document.activeElement ? document.activeElement.id : "";
   // A Random roll's line belongs to the visit it was rolled in.
   $("looks-random-note").hidden = true;
   // Space held under the pointer on the last visit (looks.js).
@@ -99,6 +174,7 @@ export function openPrefs(tab) {
   // The theme list is read each time Appearance opens, so a theme saved
   // meanwhile (by the Themes skill, or by hand) shows.
   if (prefsTabs.current() === "appearance") hooks.loadThemePicker();
+  if (prefsTabs.current() === "subagents") loadSubagents(row);
   $("looks-modal").showModal();
   $("prefs-tab-" + prefsTabs.current()).focus();
 }
@@ -141,8 +217,11 @@ export function confirmUnsaved() {
 }
 
 // Plain true while nothing is unsaved, so a tab switch or a close happens in
-// this same tick.
-const guard = () => (hooks.hasUnsaved() || asking ? confirmUnsaved() : true);
+// this same tick. An edited Subagents row asks its own question.
+const guard = () => {
+  if (askingSubagents() || subagentsDirty()) return confirmSubagentsDiscard();
+  return hooks.hasUnsaved() || asking ? confirmUnsaved() : true;
+};
 
 async function closePrefs() {
   if (await guard()) $("looks-modal").close();
@@ -197,18 +276,26 @@ export function wirePrefs() {
   // Esc: held while a form has an unsaved edit, and Keep editing while the prompt asks.
   dlg.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (asking) {
+    if (asking || askingSubagents()) {
       e.preventDefault();
-      endAsking(false);
-    } else if (hooks.hasUnsaved()) {
+      if (asking) endAsking(false);
+      else keepEditingSubagents();
+    } else if (hooks.hasUnsaved() || subagentsDirty()) {
       e.preventDefault();
       closePrefs();
     }
   });
   dlg.addEventListener("cancel", (e) => {
-    if (!asking && !hooks.hasUnsaved()) return;
+    const prompt = asking || askingSubagents();
+    if (!prompt && !hooks.hasUnsaved() && !subagentsDirty()) return;
     e.preventDefault();
-    if (!asking) closePrefs();
+    if (!prompt) closePrefs();
+  });
+  dlg.addEventListener("close", () => {
+    if (askingSubagents()) keepEditingSubagents();
+    closeSubagentsRow();
+    const held = document.activeElement;
+    if (openedFrom && (held === document.body || dlg.contains(held))) $(openedFrom)?.focus();
   });
   hooks.wireAgentsView();
   prefsTabs = wireTabs({
@@ -230,6 +317,8 @@ export function wirePrefs() {
     onSelect: (id) => {
       showResetFor(id);
       if (id === "appearance" && $("looks-modal").open) hooks.loadThemePicker();
+      if (id !== "subagents") closeSubagentsRow();
+      else if ($("looks-modal").open) loadSubagents();
       $("looks-modal").querySelector(".prefs-body").scrollTop = 0;
     },
   });

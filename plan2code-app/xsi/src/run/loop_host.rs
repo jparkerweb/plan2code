@@ -43,6 +43,7 @@ use crate::agent_entry::{unattended_for, Limit, Unattended};
 use crate::agent_runner::{self, custom_for, limit_seen, model_for, AgentJob, RunContext};
 use crate::checks::{CheckResult, NOT_BUILT};
 use crate::git;
+use crate::guard::{self, CheckJobs};
 use crate::project_check::BRANCH;
 use crate::project_copy::back_on_branch;
 use crate::safe_env;
@@ -334,6 +335,8 @@ pub struct BuildRun<'a> {
     pub record: &'a mut RunRecord,
     /// The project copy the loop builds in.
     pub copy: &'a Path,
+    /// The runs' checks, which name the canvas boards they put back.
+    pub checks: Arc<CheckJobs>,
     /// The project's agent.
     pub agent: Agent,
     /// The run's own entry at the door.
@@ -1214,6 +1217,20 @@ impl BuildRun<'_> {
         // An agent may have left the copy on another branch, whose files and
         // commits are not the run's.
         let elsewhere = back_on_branch(self.copy).err();
+        // Boards the loop's checks put back, and any changed since the last.
+        let mut boards = self.checks.take_boards(&self.ctx.run);
+        if elsewhere.is_none() {
+            match guard::put_back_boards(self.copy, &self.record.settings) {
+                Ok(names) => boards.extend(names),
+                Err(why) => self
+                    .record
+                    .notes
+                    .push(format!("The canvas boards could not be put back: {why}")),
+            }
+        }
+        boards.sort();
+        boards.dedup();
+        self.record.note_boards(&boards);
         let mut off_branch = seen.off_branch;
         let mut unread = None;
         // The commits the loop made, from the branch itself.

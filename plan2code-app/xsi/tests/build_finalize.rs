@@ -201,7 +201,7 @@ struct Scene {
     models: Models,
     /// The first prompt of every phase agent, in order.
     prompts: Arc<Mutex<Vec<String>>>,
-    _jobs: Arc<CheckJobs>,
+    jobs: Arc<CheckJobs>,
 }
 
 fn spec_files(copy: &Path, phases: u32) {
@@ -292,7 +292,7 @@ impl Scene {
             quick_check,
             models,
             prompts: Arc::new(Mutex::new(Vec::new())),
-            _jobs: jobs,
+            jobs,
         }
     }
 
@@ -376,6 +376,7 @@ impl Scene {
             home: &self.home,
             record: &mut self.record,
             copy: &self.copy.dir,
+            checks: Arc::clone(&self.jobs),
             agent: fake_agent(),
             ctx: self.ctx.clone(),
             rules: self.rules.clone(),
@@ -606,6 +607,39 @@ fn an_off_limits_change_is_stopped_by_the_quick_check() {
     }
     assert!(scene.commits_since(&base).is_empty());
     let _ = &scene.door;
+}
+
+#[test]
+fn a_board_changed_in_a_phase_is_put_back_noted_and_never_committed() {
+    let _one = serial();
+    let mut scene = Scene::new("boards in a phase", 2, true);
+    const BOARD: &str = ".plan2code/boards/design.canvas";
+    write(&scene.copy.dir, BOARD, "as it was\n");
+    scene.copy.git(&["add", "--", BOARD]);
+    scene.copy.git(&["commit", "-q", "-m", "A kept board"]);
+    let base = scene.head();
+    let plain = plain_work();
+    let result = scene.build(Arc::new(move |phase, copy| {
+        write(copy, BOARD, &format!("changed in phase {phase}\n"));
+        write(copy, ".plan2code/boards/new.canvas", "new\n");
+        plain(phase, copy)
+    }));
+    assert!(matches!(result, BuildResult::Finished { .. }), "{result:?}");
+    let commits = scene.commits_since(&base);
+    assert_eq!(commits.len(), 2);
+    for commit in &commits {
+        let files = scene.files_in(commit);
+        assert!(!files.iter().any(|f| f.contains("boards/")), "{files:?}");
+    }
+    assert_eq!(read(&scene.copy.dir, BOARD), "as it was\n");
+    assert!(!scene.copy.dir.join(".plan2code/boards/new.canvas").exists());
+    let line = "XSI left out changes to 2 canvas boards (design.canvas, new.canvas): boards are not changed in a run.";
+    assert_eq!(
+        scene.record.notes.iter().filter(|n| *n == line).count(),
+        1,
+        "{:?}",
+        scene.record.notes
+    );
 }
 
 #[test]
@@ -999,6 +1033,41 @@ fn a_new_failure_after_the_build_is_fixed_and_committed_or_fails_the_run() {
         .unwrap();
     assert_eq!(after, AfterChecks::Passed);
     assert!(steps.names().is_empty());
+}
+
+#[test]
+fn a_fix_of_the_checks_commits_no_board_and_says_so() {
+    let _one = serial();
+    let mut scene = Scene::new("fix a board", 2, true);
+    built(&mut scene);
+    write(&scene.copy.dir, "results.json", &results(&["share works"]));
+    let steps = Steps::new(scene.ctx.tool.clone());
+    steps.on(
+        "checks",
+        Arc::new(|job: &StepJob| {
+            write(&job.folder, "results.json", &results(&[]));
+            write(&job.folder, "src/fix.js", "export const fixed = true;\n");
+            write(&job.folder, ".plan2code/boards/map.canvas", "new\n");
+            done()
+        }),
+    );
+    let after = drive(&mut scene, steps)
+        .check_after_build(&main_passes())
+        .unwrap()
+        .unwrap();
+    let AfterChecks::Fixed {
+        commit: Some(commit),
+    } = after
+    else {
+        panic!("{after:?}");
+    };
+    let files = scene.files_in(&commit);
+    assert!(!files.iter().any(|f| f.contains("boards/")), "{files:?}");
+    assert!(scene
+        .record
+        .notes
+        .iter()
+        .any(|n| n.contains("1 canvas board (map.canvas)")));
 }
 
 #[test]

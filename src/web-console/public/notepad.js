@@ -246,3 +246,15 @@ export function step(index, delta, count) {
   if (!(count > 0)) return -1;
   return (((index + delta) % count) + count) % count;
 }
+
+/**
+ * A note's own words: without the heading a new tab is seeded with, when it
+ * still says the tab's name, and trimmed. "" for a note with nothing in it.
+ */
+export function noteWords(name, text) {
+  const all = String(text ?? "").replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "");
+  const [first = ""] = all.split("\n", 1);
+  const heading = /^#{1,6}[ \t]+(.*?)[ \t]*$/.exec(first);
+  const own = heading && heading[1].toLowerCase() === String(name ?? "").toLowerCase();
+  return (own ? all.slice(first.length) : all).replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+}

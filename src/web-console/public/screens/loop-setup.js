@@ -11,7 +11,7 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
-import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
+import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, boardsPendingLine, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 let justPicked = ""; // the strength node picked a moment ago, which alone plays its grow
 // Suggest for me was pressed and has just come back (answer, time-out or failed
@@ -79,7 +79,7 @@ export async function openLoopSetup(spec, handoff = "") {
     redraw();
     return;
   }
-  const { phasesLeft, branch, pending, suggestedQuickCheck, remembered, saved, picks, resolved, ...setup } = answer;
+  const { phasesLeft, branch, pending, boardsPending, suggestedQuickCheck, remembered, saved, picks, resolved, ...setup } = answer;
   mine.form = {
     review: setup.review !== false,
     reviewRounds: Number.isInteger(setup.reviewRounds) && setup.reviewRounds >= 0 && setup.reviewRounds <= 6 ? setup.reviewRounds : 2,
@@ -109,6 +109,7 @@ export async function openLoopSetup(spec, handoff = "") {
     phasesLeft: Array.isArray(phasesLeft) ? phasesLeft : [],
     branch: typeof branch === "string" ? branch : "",
     pending: Number.isInteger(pending) ? pending : null,
+    boardsPending: Number.isInteger(boardsPending) ? boardsPending : 0,
     // The loop agent's strengths: undefined until the app has named the agent
     // and the console has answered, then null (no such agent) or { word: { model, effort? } }.
     resolved: undefined,
@@ -262,7 +263,7 @@ export function renderLoopSetup(main) {
 }
 
 /**
- * The rising-bar badge of the Subagents tab for a strength level: bars up to
+ * The rising-bar badge the Subagents settings and tab wear for a strength level: bars up to
  * `level` (1 to 3) are on. Level 0 (Match my session) has no rank, so it draws
  * three flat bars with the middle one lighter. `text` adds the name after the bars.
  */
@@ -588,6 +589,8 @@ function drawBody(pane, s) {
   factRow(facts, "Branch", s.facts.branch || "unknown");
   factRow(facts, "Uncommitted changes", s.facts.pending === null ? "unknown" : String(s.facts.pending));
   pane.appendChild(facts);
+  const boards = boardsPendingLine(s.facts.boardsPending);
+  if (boards) pane.appendChild(el("p", "loop-line", boards));
 
   // The fields (FR-2, FR-4).
   const form = el("div", "loop-form");

@@ -66,6 +66,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: Unasked Restart handoffs piled up as dashboard chips the person had to delete by hand.
 - Noted: 2026-12-08, quick-task
 
+### Every way the desktop app or XSI runs git commit goes through keep_boards_out in loop_tools.rs, which checks the finished commit.
+- Kind: convention
+- About: plan2code-app/src-tauri/src/loop_tools.rs, plan2code-app/xsi/src/run/steps.rs
+- Why: Hooks stage files after the index was cleaned, so clearing boards out before the commit proves nothing about what is in it.
+- Noted: 2026-12-31, implement
+
 ### Give a new LoopSetup field a skip_serializing_if check for its default, so pinned_setup_json passes and a setup with the feature off keeps its JSON shape.
 - Kind: convention
 - About: plan2code-app/src-tauri/src/loop_driver.rs

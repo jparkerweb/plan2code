@@ -1236,6 +1236,9 @@ pub struct Approved {
     pub dropped: Vec<FileReport>,
     pub unsure: Vec<String>,
     pub flaky: Vec<String>,
+    /// The canvas boards each run's repair put back, for that run's notes.
+    #[serde(skip)]
+    pub boards: Vec<(u32, Vec<String>)>,
 }
 
 /// Why no branch was made.
@@ -1367,7 +1370,7 @@ pub fn approve(
     done.commit = current;
     let branch = format!("refs/heads/{}", done.branch);
     git::git(folder, &["update-ref", &branch, &done.commit, ""]).map_err(said)?;
-    if let Err(why) = mark_approved(a, &plan.runs, &done.branch) {
+    if let Err(why) = mark_approved(a, &plan.runs, &done) {
         let _ = git::git(folder, &["update-ref", "-d", &branch, &done.commit]);
         return Err(why.into());
     }
@@ -1453,6 +1456,7 @@ fn one_commit(
             .cloned(),
     );
     done.unsure.extend(repaired.report.unsure);
+    done.boards.push((number, repaired.boards));
     Ok(repaired.commit)
 }
 
@@ -1493,7 +1497,8 @@ fn check_the_branch(
 
 /// The runs are approved, in `run.json` and the log. They stay on the stack
 /// until they are in main.
-fn mark_approved(a: &Approver, runs: &[u32], branch: &str) -> Result<(), String> {
+fn mark_approved(a: &Approver, runs: &[u32], done: &Approved) -> Result<(), String> {
+    let branch = &done.branch;
     let _held = stack_lock();
     let all = load_runs(a.home, &a.copy.name)?;
     // Rejected while the branch was being made: the press counts.
@@ -1502,6 +1507,13 @@ fn mark_approved(a: &Approver, runs: &[u32], branch: &str) -> Result<(), String>
         let mut run = all[number].clone();
         run.stack.approved = true;
         run.stack.approved_branches.push(branch.to_string());
+        for (_, names) in done.boards.iter().filter(|(n, _)| n == number) {
+            if let Some(line) = guard::boards_note(names) {
+                if !run.stack.notes.contains(&line) {
+                    run.stack.notes.push(line);
+                }
+            }
+        }
         run.stack.notes.push(format!("Approved onto {branch}."));
         save_run(a.home, &a.copy.name, *number, &run)?;
     }

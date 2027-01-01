@@ -60,9 +60,9 @@ export function writeCursor(dir, seq) {
 export function currentConversation(entries) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (e.kind === "reset") return { conversation: e.conversation, workflow: e.workflow || "", sinceSeq: e.seq };
+    if (e.kind === "reset") return { conversation: e.conversation, workflow: e.workflow || "", sinceSeq: e.seq, since: e.at || null };
   }
-  return { conversation: 0, workflow: "", sinceSeq: 0 };
+  return { conversation: 0, workflow: "", sinceSeq: 0, since: null };
 }
 
 // Typed messages only: Approve / Decline and resets never count to the limit.
@@ -74,9 +74,10 @@ export function typedCount(entries, conversation) {
  * The chat block of a page frame: the current conversation's person entries
  * from the inbox and the agent's replies from the state, as one list. A reply
  * sits straight after the entry it answers; one naming nothing here goes last.
+ * `since` is when the conversation began.
  */
 export function chatForFrame(entries, state) {
-  const { conversation } = currentConversation(entries);
+  const { conversation, since } = currentConversation(entries);
   const person = entries
     .filter((e) => (e.kind === "message" || e.kind === "decision") && e.conversation === conversation)
     .sort((a, b) => a.seq - b.seq);
@@ -92,7 +93,7 @@ export function chatForFrame(entries, state) {
     });
   }
   replies.forEach((r, i) => placed.has(i) || messages.push({ from: "agent", ...r }));
-  return { conversation, messages, typed: typedCount(entries, conversation), limit: CHAT_LIMIT };
+  return { conversation, since, messages, typed: typedCount(entries, conversation), limit: CHAT_LIMIT };
 }
 
 /**
@@ -135,6 +136,14 @@ export function pendingChatCount(dir, state) {
   return collectChat(dir, state).filter((e) => e.kind !== "reset").length;
 }
 
+// The board a question was typed beside, and what was selected on it.
+function boardLines({ id, title, path: file, selected, selectedCount }) {
+  const lines = [`  Board: ${title} (id ${id}, ${file})`];
+  if (!selected.length) return lines;
+  const more = selectedCount > selected.length ? ` (the first ${selected.length} of ${selectedCount})` : "";
+  return [...lines, `  Selected: ${selected.map((s) => `${s.title} (${s.id})`).join(", ")}${more}`];
+}
+
 // The chat entries as the lines appended to `reply`, in the note's shape.
 // Whatever the person typed is indented past its first line, so only a real
 // entry ever starts a line: a typed "Approved: edit p1" must not read as one.
@@ -145,6 +154,7 @@ export function chatReplyLines(entries) {
     if (e.kind === "message") {
       lines.push(`Quick question (${e.seq}): ${indent(e.text, "  ")}`);
       if (e.about && e.about.label) lines.push(`  About: ${indent(e.about.label, "    ")}`);
+      if (e.board) lines.push(...boardLines(e.board));
       for (const img of e.images || []) lines.push(`  Image: ${img.path} (${img.name})`);
       for (const f of e.files || []) lines.push(`  File: ${f.path} (${f.name})`);
     } else if (e.kind === "decision") {

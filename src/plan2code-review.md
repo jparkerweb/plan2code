@@ -24,6 +24,7 @@ The FIRST thing you do, before anything else in this file — before the scope d
 
 - Follow `./AGENTS.md` if it exists -- use all rules and conventions. If missing, warn and proceed with caution.
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`).
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 - **Fresh eyes.** Question everything -- even work just implemented by another workflow.
 - **Read every changed file completely.** Never skip. Full context before flagging.
 - **Spec compliance.** Verify implementation matches acceptance criteria, paths, requirements.

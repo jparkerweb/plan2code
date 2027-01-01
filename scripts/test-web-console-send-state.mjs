@@ -199,7 +199,7 @@ test("the not-connected phrase is one exported constant and the sites use it", a
   assert.equal(sendState().why, NOT_CONNECTED);
   const fs = await import("node:fs");
   const root = new URL("../src/web-console/public/", import.meta.url);
-  const sites = ["send-state.js", "notepad.js", "screens/core.js", "screens/cleanup.js", "screens/learning-row.js", "screens/ask.js", "screens/notepad.js", "screens/ending.js"];
+  const sites = ["send-state.js", "notepad.js", "screens/core.js", "screens/cleanup.js", "screens/learning-row.js", "screens/prefs-dialog.js", "screens/notepad.js", "screens/ending.js"];
   for (const file of sites) {
     const text = fs.readFileSync(new URL(file, root), "utf8");
     assert.match(text, /labels\.js"/, `${file} imports the constant`);
