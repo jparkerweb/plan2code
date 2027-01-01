@@ -50,7 +50,8 @@ export const DEFAULT_LOOKS = {
   // Hide Finalize's "Rate this run" question, off by default. Finalize reads it with `console.mjs prefs` (hidesRating() in files.mjs).
   hideRating: false,
   // Ask for suggestions automatically (System tab): the page presses Ask for
-  // suggestions itself, once per card, whenever it is live. Off by default.
+  // suggestions itself, once per card, whenever it is live. Off by default; the
+  // first-run setup turns it on for a new person (screens/welcome-setup.js).
   autoSuggest: false,
   // First launch: set once a skill has been launched from this machine, and
   // never cleared (not by Back to default either). Until then the dashboard

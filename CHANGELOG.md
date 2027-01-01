@@ -4,6 +4,27 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
+## v3.6.0 (2026-12-31)
+
+### Highlights
+
+- Canvas: boards of cards, notes, pictures and arrows that you and your agent both work on, with Undo for what the agent did.
+- Keep a board with the repository, and show your project's docs, pictures and HTML pages on it.
+- Start from a ready-made ask or starter, link boards to each other, or send a Notebook tab to a board.
+
+### ✨ Added
+
+- **Canvas**: a new button in the top bar opens boards that you and your agent both add to and rearrange: Markdown cards and notes, pictures, arrows, tinted regions and web links. The agent changes a board only when you ask, and **Undo** takes back one set of its changes. Boards work with no agent running, and private boards stay in your home folder.
+- **Canvas**: **Keep with the project** moves a board and its pictures into `.plan2code/boards/` for you to commit, and **Stop keeping** moves it back. The Implementation Loop, the Review Loop and XSI leave boards out of their commits.
+- **Canvas**: a board can show the project's own Markdown docs, pictures and HTML pages as they are on disk. A page runs only when you press **Run**, in a locked frame with no way to the web or to the console. Where the lock has not held or been checked (Firefox, Safari's engine and Chromium older than 152), the card offers **Open in browser** instead.
+- **Desktop app**: switch agents without closing the app. The agent's menu lists the installed agents (pick one to switch) and **Model and options** for a different model, effort or permission checks; the New Session box offers **Use a different agent**. The app asks before it ends the running agent, with the same handoff offer as New Session.
+- **Canvas**: boards can link to each other, a finished feature's boards move under **Finished**, ready-made asks and three starters fill the Ask box without sending anything, and **Send to board** copies a Notebook tab, pictures included, onto a board.
+
+### 🔄 Changed
+
+- **Web console**: the Subagents control moved from the top bar into User Preferences, on its own tab.
+- **Welcome**: the last setup step now offers **Ask for suggestions automatically**, checked for a new person. People who have already seen the Welcome keep their setting.
+
 ## v3.5.0 (2026-12-28)
 
 ### Highlights

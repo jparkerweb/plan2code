@@ -5,7 +5,7 @@
 - [New here? A two-minute tour](#new-here-a-two-minute-tour)
 - [Quick start](#quick-start)
 - [What you get](#what-you-get)
-- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, themes, keyboard
+- [Using it](#using-it): the dashboard, no agent found, your role, your workspace, subagents, the canvas, your notebook, Activities, the session meter, building, review, ending a session, attachments, Ask, updates, themes, keyboard
 - [User Preferences](#user-preferences)
 - [Troubleshooting](#troubleshooting)
 - [Is it safe?](#is-it-safe)
@@ -31,7 +31,7 @@ inside it, or add `--web` to a skill (`/plan2code-1-plan --web plan a lunch voti
 **The first time.** Planny's wake-up plays with no Skip button (Escape still ends it); later ones have one. Your first dashboard then opens a Welcome. Press **Choose my look** for four short
 steps: Light or dark, a theme (each click tries it on live, listed as in Appearance, built-ins then **Yours**,
 with a **Surprise me**), how wide the page should be (Ultra wide unless you pick another), then your
-highlight color, Moving art, sounds and whether to skip the wake-up intro. Every choice saves as you
+highlight color, Moving art, sounds, **Ask for suggestions automatically** (checked for a new person) and whether to skip the wake-up intro. Every choice saves as you
 make it; **Skip and start building** keeps Default, and Help's **Show the welcome again** (or **Run the guided setup** at the top of User Preferences,
 Appearance) brings the steps back.
 
@@ -98,7 +98,7 @@ Scroll down for the utilities. Outside a git repository the **Git** card says so
 - **Yours to set up.** Light or dark and a highlight color, a **Card width** of Narrow (720px), Comfortable (880px), Wide (1080px) or Ultra wide (1440px, the default; on a smaller window it simply fills the space), and a role that puts the most useful starters first (see *Your role*). All remembered on your machine.
 - **Files in your notes, and a notebook of your own.** Attach a screenshot or a document to any note or quick question (see *Attachments in notes and questions*), and keep a private notebook per folder (see *Your notebook*).
 - **Where you are, at the bottom.** The footer names the folder and its git branch; click it to open the Workspace dialog (see *Your workspace*).
-- **Help.** The **?** at the top right opens a Help dialog with 25 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
+- **Help.** The **?** at the top right opens a Help dialog with 26 topics, one per tab, opening on the one for where you are. It is part of the page, so it reads fully even when the page has lost its program.
 - Works offline, on your own machine only. No account, no install, no network.
 
 An Implement phase ends on a sign-off card: read the completion report, then review the code first, approve the phase, or ask for changes. Implement + Review has already reviewed the code, so its card has no review button. Finalize always offers one last review of the whole feature after its checks, before the summary is written and the spec is archived.
@@ -270,38 +270,44 @@ it is remembered for next time:
 
 ### Subagents
 
-On most skills (all but the dashboard, Finalize, Changelog, Git and Handoff),
-the agent can
-hand independent pieces of work to subagents
+On most skills (all but the dashboard, Changelog, Git, Handoff, UI Prototype and
+Themes), the agent can hand independent pieces of work to subagents
 while it keeps the conversation with you.
 
-- **The button.** An icon in the top bar, after Stop (and Write a
-  brief on Pathfinder): one larger node linked to three smaller ones, lit in
-  your highlight color while subagents are on. It shows only on those skills,
-  and only when the skill's copy of the console can pass the setting on.
-- **The dialog.** A click opens it; the button never switches anything by
-  itself. **Use subagents** or **Work alone**, the instruction the agent follows
-  (**Reset to default** puts the shipped one back), and how many subagents may
-  run at once (1 to 20; your agent's own limit still applies). Under Subagents,
-  **Subagent strength** sets how strong a model and how much effort subagents get:
-  **Balanced** (the default), **Thrifty** (one step lighter; reviews never
-  below standard), **Best** (strongest and high effort, except lookups) or
-  **Match my session** (nothing set on subagents). **Save** sends
-  it; the agent hears of it at its next check-in, as a setting, not as
-  something you typed.
+- **The setting.** It lives in [User Preferences](#user-preferences), on the
+  **Subagents** tab: one table of every skill that uses subagents, for the
+  project you are in, with the skill you are in on top. From a skill, **Change**
+  on the Subagents tab beside Ask opens that skill's row.
+- **A row.** **Edit** opens it: **Use subagents** or **Work alone**, how many
+  subagents may run at once (1 to 20; your agent's own limit still applies), and
+  the instruction the agent follows (**Reset to default** puts the shipped one
+  back). **Subagent strength** sets how strong a model and how much effort
+  subagents get: **Balanced** (the default), **Thrifty** (one step lighter;
+  reviews never below standard), **Best** (strongest and high effort, except
+  lookups) or **Match my session** (nothing set on subagents). **Save** keeps
+  it; for the skill you are in, the agent hears of it at its next check-in, as a
+  setting, not as something you typed.
+- **Set all**, above the table, sets on or off, the count and the strength for
+  every skill at once and leaves each skill's instruction as it is.
 - **Saved per project and per skill**, on until switched off, in
   `~/.plan2code/console/subagents.json`. The next session of the same skill
   in the same folder starts the same way.
-- **The Subagents tab.** With the first subagent the agent reports, a tab
-  appears before Ask: one row per subagent with what it was asked and whether it
+- **The Subagents tab beside Ask.** There from the start on every skill that
+  uses subagents, when the skill's copy of the console can pass the setting on.
+  It says what the skill is set to, with **Change** beside it, then shows one
+  row per subagent with what it was asked and whether it
   is running, done or failed, plus a one-line result at the end. Rows change at
   the agent's check-ins, not live. *Working alone* means your agent has no way
   to start subagents here. Each row may carry one quiet line such as "Standard,
   medium effort" ("Session model" when the subagent runs on yours). The rules
-  live in `helper-strength.md` and apply in terminal sessions too. The tab
-  clears when you go back to the dashboard.
-- **Pathfinder's research** always uses subagents, whatever the switch says, and
+  live in `helper-strength.md` and apply in terminal sessions too. The rows
+  clear when you go back to the dashboard.
+- **Pathfinder's research** always uses subagents, whatever the setting says, and
   they show in the tab too.
+
+### The canvas
+
+The top bar's **Canvas** button, left of **Notebook** on every screen, opens full-screen boards for the folder you are working in: Markdown cards and sticky notes, pictures, arrows, regions and web links that you and your agent both add to. **Ask** sits beside the board, and you can undo what the agent did. It works with no agent running, and boards stay on your machine unless you keep one with the project. The Subagents control is no longer in the top bar: it is in [User Preferences](#user-preferences). See [the Canvas guide](canvas.md).
 
 ### Your notebook
 
@@ -343,10 +349,13 @@ working in.
   folder per tab, `tabs/<id>/`, holding its `note.md` and `images/`. Two pages
   open on one folder share it, and the last save wins.
 - **Private.** It never goes into your project, your session or anything the
-  agent reads, so the agent never sees it, unless you send a tab (next
-  bullet). It stays on this machine. A box filled from a tab is an ordinary
-  draft from then on: like anything you type, its text is kept with the
-  session's draft and its pictures with its uploads, unread until you send it.
+  agent reads, so the agent never sees it, unless you send a tab: to a skill
+  (next bullet) or to a canvas board with **Send to board**, where the agent can
+  read the copy. The notebook itself stays on this machine; a copy on a kept
+  board is saved with the project, so it can end up in a commit. A box filled
+  from a tab is an ordinary draft from then on: like anything you type, its text
+  is kept with the session's draft and its pictures with its uploads, unread
+  until you send it.
 - **Sent from the dashboard.** On a lit Pathfinder, Plan or UI Prototype card
   with *Start fresh*, on a lit Diagnose card whatever is picked, on a lit
   Quick task card whatever is picked except a folder of saved prototypes
@@ -509,7 +518,8 @@ after a long skill, since a fresh conversation starts with a clean context.
 The Implementation Loop is app only: with a spec picked, open **Implement** on the dashboard, or pick
 a handoff for it, tick its **Loop** checkbox, and press **Set up Implementation Loop**. Its setup asks how many review rounds
 per phase to allow (default 2): when a phase's own review leaves Critical or Warning, fresh reviewers
-run up to that many more rounds before the phase is committed. Its own end screen works the same way:
+run up to that many more rounds before the phase is committed. Its commits leave canvas boards
+alone: a kept board is yours to commit. Its own end screen works the same way:
 finished or stopped, its actions sit beside a **Back to the dashboard** button that opens
 a fresh dashboard in the frame, no agent needed, and its status line marks it
 as your move rather than leaving a stale "starting" line behind.
@@ -519,7 +529,8 @@ tick its **Loop** checkbox, and press **Set up Review Loop**. It reviews and fix
 finished change in rounds while you are away (round 1 the whole change, each later round only the last
 round's fixes, a fresh reviewer every time), stops on a round with no Critical or Warning, the round cap, your stop or a failure,
 and ends on its own screen with the report, **Continue**, the Suggestions pick, an optional squash, **PR
-Prep**, **Fix what's left by hand** and **Back to the dashboard**. The desktop app's guide covers it under
+Prep**, **Fix what's left by hand** and **Back to the dashboard**. It leaves canvas boards out of its
+commits, and **Discard** leaves your board edits alone. The desktop app's guide covers it under
 "Review Loop".
 
 A stopped loop also offers **Ask a question**, first in the row. The app ended
@@ -619,7 +630,8 @@ named `<slug of your file name>-<8 characters of the upload id>.<ext>`, so
 keeping the same upload twice reuses it. Attachments nothing cites stay in the
 session, and quick-question attachments are never kept. `keep` is run by the
 agent, in its own shell; the server itself still never writes into your
-project (its one delete there is Cleanup's, below).
+project, except boards you keep, under `.plan2code/boards/` (apart from those,
+its one delete there is Cleanup's, below).
 
 ### Ask a quick question
 
@@ -712,23 +724,24 @@ The selected card's detail offers **Make a copy** and **Delete** (Yours only; a 
 | In the Ask box: `Enter` / `Ctrl` + `Enter` (`⌘` + `Enter`) | `Enter` is a new line; `Ctrl` + `Enter` sends the quick question, never the cards |
 | `Esc` | Closes whichever dialog is open; on the dashboard, backs out of a pick |
 | In Help: arrow keys, `Home`, `End` | Move between topics (the arrows wrap). `Ctrl` + `Enter` does nothing inside Help |
-| In User Preferences: arrow keys, `Home`, `End` | Move between its four tabs (up and down in the side list, left and right in the strip on a narrow window) |
+| In User Preferences: arrow keys, `Home`, `End` | Move between its five tabs (up and down in the side list, left and right in the strip on a narrow window) |
 
 Every control is a real button, radio or checkbox, so screen readers and
 keyboard-only navigation work.
 
 ## User Preferences
 
-The gear button in the top bar opens **User Preferences**, always on its first tab. Its four tabs sit in a side list, or in a strip along the top on a window narrower than 720px, and the arrow keys, `Home` and `End` move between them:
+The gear button in the top bar opens **User Preferences**, always on its first tab. Its five tabs sit in a side list, or in a strip along the top on a window narrower than 720px, and the arrow keys, `Home` and `End` move between them:
 
 | Tab | What it holds |
 | --- | --- |
 | **Appearance** | Mode (Follow my system, Light or Dark), Card width, Highlight color, Theme (a picker for the look; see [Themes](../README.md#themes)), Moving art, Role, Feedback (hide Finalize's "Rate this run" question) and Intro (skip the wake-up intro) |
 | **Agents & models** | The agents `plan2code` can start, and the models each one offers |
+| **Subagents** | Whether each skill hands work to subagents, how many and how strong, for the project you are in (see [Subagents](#subagents)) |
 | **System** | Cleanup, Suggestions, and Desktop app (only inside the desktop app) |
 | **Sounds & activities** | Sounds and Activities |
 
-On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models or System: Agents & models has its own Save and Discard, and System's one switch (Ask for suggestions automatically) saves as you change it and is not reset by any tab.
+On Appearance and Sounds & activities each change saves the moment you make it, and a small **Saved** mark shows beside it. **Close** (or `Esc`) shuts the dialog. **Reset this tab** resets only the tab on screen, and offers **Undo** for a few seconds: every Appearance setting (Theme back to Default, Role back to *Not set*), or every sound and the two Activities switches (Show Activities and Play activity sounds); Activities best scores stay. It is not shown on Agents & models, Subagents or System: Agents & models has its own Save and Discard, each Subagents row its own Save, and System's one switch (Ask for suggestions automatically) saves as you change it and is not reset by any tab.
 
 ### Agents & models
 
@@ -751,9 +764,9 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 
 ### System
 
-**Cleanup** lists what Plan2Code does not need in `~/.plan2code/`, with sizes, before anything is deleted (**Find files to clean up**, then tick what to delete and press **Delete N items**: sessions, named by skill, title and age, and strays start ticked, Notebooks and old completed specs start unticked); what it offers and what always stays is under *Or clean up on demand* below.
+**Cleanup** lists what Plan2Code does not need in `~/.plan2code/`, with sizes, before anything is deleted (**Find files to clean up**, then tick what to delete and press **Delete N items**: sessions, named by skill, title and age, and strays start ticked, Notebooks and old completed specs start unticked); what it offers and what always stays is under *Or clean up on demand* below. Your canvas boards, in `~/.plan2code/boards/`, always stay.
 
-**Suggestions** holds one switch, **Ask for suggestions automatically** (off by default, saved the moment you change it). While it is on, the page presses **Ask for suggestions** for you as soon as it can be pressed: in the Notes panel of a question with options to pick (a choice, a pick list, a yes or no, the lessons card) and in the dashboard's lessons dialog. Each question is asked once, one at a time; one you already asked about, by hand or automatically, is never asked again, and switching it on asks the open questions not yet asked. It never asks while the Implementation Loop drives the page.
+**Suggestions** holds one switch, **Ask for suggestions automatically** (off by default; the first-run Welcome turns it on for a new person, on its last step; saved the moment you change it). While it is on, the page presses **Ask for suggestions** for you as soon as it can be pressed: in the Notes panel of a question with options to pick (a choice, a pick list, a yes or no, the lessons card) and in the dashboard's lessons dialog. Each question is asked once, one at a time; one you already asked about, by hand or automatically, is never asked again, and switching it on asks the open questions not yet asked. It never asks while the Implementation Loop drives the page.
 
 **Desktop app** appears only when the page is open inside the desktop app. Its switch, **Show on the taskbar when Plan2Code needs me** (on by default), controls the app's taskbar signal: on Windows a green dot on your move and a red one when it needs attention, plus one short burst of flashes when the window is not focused (the button stays lit until you look); on macOS a red `!` dock badge when it needs attention and one bounce; on Linux a badge where your desktop supports it. Turning it off clears the dot and stops flashes. The choice is kept by the app in its own `~/.plan2code/app.json`.
 
@@ -774,8 +787,8 @@ Most people never need this tab: Plan2Code finds the agents installed on the mac
 
 ## Is it safe?
 
-The console is a local server on `127.0.0.1`, bound to your own machine, that reads files in your project and never writes to it. Its state lives in your home folder, and every request needs a per-session token. The full model, with every route, is in [the internals guide](web-console-internals.md#security).
+The console is a local server on `127.0.0.1`, bound to your own machine, that reads files in your project and never writes to it, except boards you keep, under `.plan2code/boards/`. Its state lives in your home folder, your canvas boards included (`~/.plan2code/boards/`), and every request needs a per-session token. The full model, with every route, is in [the internals guide](web-console-internals.md#security).
 
 ---
 
-More: [the Activities guide](activities.md) · [how it works, routes and security](web-console-internals.md) · [the .readme index](README.md)
+More: [the Canvas guide](canvas.md) · [the Activities guide](activities.md) · [how it works, routes and security](web-console-internals.md) · [the .readme index](README.md)

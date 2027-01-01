@@ -477,6 +477,46 @@ test("the setup's last step offers the highlight colors under a theme that uses 
   await row.waitFor({ state: "hidden" });
 });
 
+test("the setup's last step turns automatic suggestions on for a new person, and leaves anyone who has seen the Welcome as they were", async (t) => {
+  const browser = await suite.browser();
+  const walk = async (looks) => {
+    savedLooks(t, looks);
+    const s = await openSession(browser, { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
+    await toTheDashboard(s);
+    const welcome = s.page.locator("#welcome-modal");
+    if (looks) {
+      await openHelp(s);
+      await tabButton(s, HELP_TABS[0].id).click();
+      await s.page.getByRole("button", { name: "Show the welcome again" }).click();
+    }
+    await welcome.waitFor();
+    await welcome.getByRole("button", { name: "Choose my look" }).click();
+    for (let i = 0; i < 3; i++) await welcome.getByRole("button", { name: "Next", exact: true }).click();
+    const saved = () => s.page.evaluate(async () => ((await (await fetch("/looks")).json()).looks || {}));
+    return { welcome, saved, box: welcome.getByRole("checkbox", { name: "Ask for suggestions automatically" }) };
+  };
+
+  const fresh = await walk(null);
+  assert.equal(await fresh.box.isChecked(), true, "a new person starts with it checked");
+  const lefts = await fresh.welcome.locator(".welcome-ready-toggle input").evaluateAll((boxes) => boxes.map((b) => Math.round(b.getBoundingClientRect().left)));
+  assert.equal(new Set(lefts).size, 1, `the boxes do not share a left edge: ${lefts}`);
+  assert.ok(await until(async () => (await fresh.saved()).autoSuggest === true), "the checked box was saved");
+  assert.equal(await fresh.welcome.getByRole("checkbox", { name: "Skip the wake-up intro from now on" }).isChecked(), false);
+  await fresh.box.uncheck();
+  assert.ok(await until(async () => (await fresh.saved()).autoSuggest === false), "unticking was saved");
+  await fresh.welcome.getByRole("button", { name: "Back", exact: true }).click();
+  await fresh.welcome.getByRole("button", { name: "Next", exact: true }).click();
+  assert.equal(await fresh.box.isChecked(), false, "coming back to the step turned it on again");
+
+  const seen = await walk({ welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  assert.equal(await seen.box.isChecked(), false, "someone who has seen the Welcome keeps it off");
+  assert.notEqual((await seen.saved()).autoSuggest, true);
+
+  const kept = await walk({ welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION, autoSuggest: true });
+  assert.equal(await kept.box.isChecked(), true, "someone who has seen the Welcome keeps it on");
+  assert.equal((await kept.saved()).autoSuggest, true);
+});
+
 test("What's New shows once after an update, saves the version on close, and stays away after a reload", async (t) => {
   savedLooks(t, { welcomeSeen: true, whatsNewSeen: "0.0.1" });
   const s = await openSession(await suite.browser(), { t, workflow: "dashboard", payload: { agent: { status: "waiting" } }, project: tempProject() });
