@@ -12,6 +12,7 @@ const tab = (id, label, hint, sections) => Object.freeze({ id, label, hint, sect
 export const PREFS_TABS = Object.freeze([
   tab("appearance", "Appearance", "Mode, width, color, theme, moving art, role, feedback, intro", ["mode", "width", "accent", "theme", "role", "feedback", "intro"]),
   tab("agents", "Agents & models", "Your CLIs and models", ["agents"]),
+  tab("subagents", "Subagents", "Hand independent work to subagents, skill by skill", ["subagents"]),
   tab("system", "System", "Cleanup, suggestions, desktop app", ["cleanup", "suggestions", "desktop"]),
   tab("sounds", "Sounds & activities", "What plays", ["sounds", "activities"]),
 ]);

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { SPEC_STATES as TABLE, stateFor } from "../src/web-console/public/spec-states.js";
 import { SKILLS } from "../src/web-console/public/skills.js";
 import { SKILL_CATALOG, cardAvailability, defaultSpec, launchTarget, launchVariant } from "../src/web-console/public/answers.js";
-import { scanProject } from "../src/web-console/scan.mjs";
+import { completedNames, scanProject } from "../src/web-console/scan.mjs";
 import { MARKERS, TASK_LINE_RE, TASK_ID_RE, CHECKBOX_RE, STATUS_RE, statusOf, countTasks, deriveSpecState, pickPhaseFiles } from "../src/web-console/spec-files.mjs";
 
 // The task pattern specs.mjs used before spec-files.mjs: TASK_ID_RE must take
@@ -901,4 +901,16 @@ test("the dashboard skill: its prose names every spec state", () => {
     'src/plan2code.md mentions neither `building` nor "Building"',
     'src/plan2code.md mentions neither `exploring` nor "Exploring"',
   ]);
+});
+
+test("completedNames(): the folder names in specs--completed/, and nothing else", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-completed-"));
+  try {
+    assert.deepEqual(completedNames(root), [], "no folder yet");
+    for (const name of ["canvas", "lunch-vote", ".hidden"]) fs.mkdirSync(path.join(root, "specs--completed", name), { recursive: true });
+    fs.writeFileSync(path.join(root, "specs--completed", "notes.md"), "x\n");
+    assert.deepEqual(completedNames(root).sort(), ["canvas", "lunch-vote"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

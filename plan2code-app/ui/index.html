@@ -256,11 +256,21 @@
     #app-menu .menu-key { float: right; margin-left: 18px; color: var(--ink-3); }
 
     #launch-card {
-      position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column;
-      align-items: stretch; justify-content: center; gap: 10px; background: var(--bg);
-      padding: 24px; box-sizing: border-box; width: min(360px, 100%); margin: 0 auto;
+      position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+      background: var(--bg); padding: 24px; box-sizing: border-box;
     }
     #launch-card[hidden] { display: none; }
+    #launch-panel { display: flex; flex-direction: column; gap: 10px; width: min(368px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 4px; }
+    /* Model and options: the same card as a dialog over the dashboard. */
+    #launch-card.is-dialog { background: var(--scrim); }
+    #launch-card.is-dialog #launch-panel { padding: 18px 20px; background: var(--panel); border: 1px solid var(--rule-2); border-radius: var(--radius); box-shadow: var(--shadow-3); }
+    #launch-cancel { padding: 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--rule-2); border-radius: var(--radius-sm); font: inherit; font-weight: 600; cursor: pointer; }
+    #launch-cancel:hover { background: var(--panel-2); }
+    #launch-cancel[hidden] { display: none; }
+    /* The agent menu's rows: a name, a line under it, a tick on the one running. */
+    #bar .bar-dropdown #agent-list button { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .agent-row-text small { display: block; color: var(--ink-3); font-size: var(--fs-2xs); }
+    .agent-row-tick { color: var(--accent); }
     #launch-card h2 { margin: 0 0 6px; font-size: 17px; text-align: center; }
     #launch-card label { font-size: 12px; color: var(--ink-2); }
     #launch-card select, #launch-card input[type="text"] {
@@ -443,7 +453,8 @@
     <div id="agent-menu" class="bar-dropdown" role="menu" aria-label="Agent" tabindex="-1" hidden>
       <p id="agent-menu-head" class="bar-dropdown-head"></p>
       <p id="agent-menu-more"></p>
-      <button id="change-agent" role="menuitem" hidden>Change agent...</button>
+      <div id="agent-list" role="group" aria-label="Switch agent"></div>
+      <button id="change-agent" role="menuitem" hidden>Model and options...</button>
     </div>
     <div id="app-menu" class="bar-dropdown" role="menu" aria-label="Plan2Code" tabindex="-1" hidden>
       <button id="app-about" role="menuitem">About Plan2Code</button>
@@ -526,7 +537,8 @@
         <button id="first-run-start" type="button" disabled>Start</button>
       </div>
       <form id="launch-card" hidden>
-        <h2>Start an agent</h2>
+       <div id="launch-panel">
+        <h2 id="launch-title">Start an agent</h2>
         <label for="launch-agent">Agent</label>
         <select id="launch-agent">
           <option value="claude">Claude Code</option>
@@ -550,6 +562,8 @@
         </label>
         <p id="launch-bypass-warning">Permission checks will be off: the agent can run commands and change files without asking first.</p>
         <button id="launch-start" type="submit">Start agent</button>
+        <button id="launch-cancel" type="button" hidden>Cancel</button>
+       </div>
       </form>
     </main>
     <!-- The splitter: arrow keys, Home and End, and a double-click that returns it to the default (app.js). -->

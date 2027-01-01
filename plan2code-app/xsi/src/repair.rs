@@ -64,6 +64,8 @@ pub struct Repaired {
     /// The run as one commit on top of the branch as it stood.
     pub commit: String,
     pub report: RepairReport,
+    /// The canvas boards put back before the commit was made.
+    pub boards: Vec<String>,
 }
 
 /// Starts the one fresh agent a repair needs.
@@ -440,6 +442,8 @@ pub fn repair(job: &RepairJob, agent: &dyn RepairAgent) -> Result<Repaired, Stri
     let _ = std::fs::remove_file(path.join(REPORT_FILE));
     let _ = std::fs::remove_dir(path.join("specs/_xsi"));
 
+    // The repair's commit holds no board either.
+    let boards = guard::put_back_boards(&path, job.project)?;
     let changed = guard::changed_files(&path)?;
     let names: Vec<String> = changed.iter().map(|c| c.path.clone()).collect();
     if let Some(file) = marker_left(&path, &names) {
@@ -471,7 +475,11 @@ pub fn repair(job: &RepairJob, agent: &dyn RepairAgent) -> Result<Repaired, Stri
     )
     .map_err(said)?;
     drop(scratch);
-    Ok(Repaired { commit, report })
+    Ok(Repaired {
+        commit,
+        report,
+        boards,
+    })
 }
 
 #[cfg(test)]

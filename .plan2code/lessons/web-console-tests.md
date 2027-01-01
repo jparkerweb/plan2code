@@ -1,6 +1,12 @@
 # Web console tests
 Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/web-console-test-helpers.mjs
 
+### A canvas page test that waits with until() on a board listing asserts the listing it waited for, never a second one.
+- Kind: correction
+- About: scripts/test-web-console-page-canvas.mjs
+- Why: A second listing can miss a board while its file is being renamed, and the test failed 2 runs in 4.
+- Noted: 2026-12-31, implement-review
+
 ### A new route in src/web-console/routes.mjs's ROUTES list also joins ROUTE_ORDER in scripts/test-web-console-shape.mjs, at the same position.
 - Kind: convention
 - About: src/web-console/routes.mjs, scripts/test-web-console-shape.mjs

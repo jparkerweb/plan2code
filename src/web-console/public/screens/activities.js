@@ -184,6 +184,88 @@ function showNote(text) {
 
 const hasKeyboard = () => typeof matchMedia !== "function" || matchMedia("(any-pointer: fine)").matches;
 
+/* ------------------------------------------------- controls and how-to */
+
+// What each key name in a game's `controls` reads as on its cap.
+const CAPS = Object.freeze({ left: "←", right: "→", up: "↑", down: "↓", space: "Space", mouse: "Mouse" });
+
+function caps(names) {
+  const group = el("span", "activities-caps");
+  for (const name of names) group.append(el("kbd", name === "space" || name === "mouse" ? "wide" : null, CAPS[name]));
+  return group;
+}
+
+// The legend in the bottom bar (and in the panel in full screen): the game on
+// screen's keys. Nothing on the picker or a course dashboard.
+function paintLegend() {
+  const entry = view === "game" ? entryOf(currentId) : null;
+  const legend = $("activities-legend");
+  const controls = (entry && entry.controls) || [];
+  legend.hidden = !controls.length;
+  legend.replaceChildren(
+    ...controls.map((c) => {
+      const item = el("span", "activities-control");
+      item.title = c.label;
+      item.append(caps(c.keys), " ", el("span", "activities-control-label", c.label));
+      return item;
+    })
+  );
+}
+
+// The legend never costs the board a row: where the bottom bar is too narrow
+// for it, it drops its labels (the caps keep them as tooltips), and where even
+// the caps do not fit, it steps aside (the card still names the keys). In full
+// screen it stands in the panel, which has room.
+function fitLegend() {
+  const legend = $("activities-legend");
+  const entry = view === "game" ? entryOf(currentId) : null;
+  legend.classList.remove("compact");
+  legend.hidden = true;
+  if (!(entry && entry.controls)) return;
+  if (full) {
+    legend.hidden = false;
+    return;
+  }
+  const bar = legend.parentElement;
+  const without = bar.offsetHeight;
+  legend.hidden = false;
+  const taller = () => bar.offsetHeight > without || bar.scrollWidth > bar.clientWidth;
+  if (taller()) legend.classList.add("compact");
+  if (taller()) legend.hidden = true;
+}
+
+// The how-to card over a board waiting to start: what the game is, how it
+// works and its controls. The overlay under it says how to start. Built once
+// a game, since every frame asks.
+function paintIntro(g) {
+  const intro = $("activities-intro");
+  const entry = view === "game" && g && g.state === "ready" ? entryOf(currentId) : null;
+  const show = Boolean(entry && entry.controls);
+  intro.hidden = !show;
+  intro.parentElement.classList.toggle("with-intro", show);
+  if (!show || intro.dataset.game === entry.id) return;
+  intro.dataset.game = entry.id;
+  const dl = el("dl");
+  for (const c of entry.controls) {
+    const term = el("dt");
+    term.append(caps(c.keys));
+    dl.append(term, el("dd", null, c.label));
+  }
+  intro.replaceChildren(el("h3", null, entry.title), el("p", null, entry.blurb || ""), el("p", null, entry.about || ""), dl);
+}
+
+// A click on the card or on the note under the board's middle: plays on, or
+// starts the round.
+function clickOverlay() {
+  const g = game();
+  if (!g || counting > 0) return;
+  // A paused game plays on through resume(), as from the keys: a game
+  // never turns itself back to running.
+  play(g, () => (g.state === "paused" ? g.resume() : g.key("action")));
+  follow();
+  $("activities-board").focus({ preventScroll: true });
+}
+
 /* ------------------------------------------------------------ drawing */
 
 const entryOf = (id) => list.find((e) => e.id === id) || null;
@@ -342,6 +424,7 @@ function paintOverlay() {
   const overlay = $("activities-overlay");
   // A game played by pointer also starts and plays on with a click.
   const click = g && typeof g.pointer === "function";
+  paintIntro(g);
   let text = "";
   if (g && g.state === "running" && counting > 0) text = String(Math.ceil(counting / countStepMs));
   else if (g && g.state === "ready") text = click ? "Press space or click to start" : "Press space to start";
@@ -417,6 +500,7 @@ function layout() {
   if (!hasKeyboard()) {
     board.hidden = true;
     $("activities-picker").hidden = true;
+    $("activities-legend").hidden = true;
     return showNote(NEED_KEYBOARD);
   }
   if (view === "picker" || view === "courses") {
@@ -424,6 +508,7 @@ function layout() {
     return showNote("");
   }
   if (!g) return;
+  fitLegend();
   board.hidden = false;
   if ((full ? fitFull(g) : g.resize(board.clientWidth, board.clientHeight)) === false) {
     board.hidden = true;
@@ -491,11 +576,12 @@ function setFull(on) {
   // The score line and the Music slider go into the rail while full screen.
   if (full) {
     $("activities-rail-score").append($("activities-score"));
-    $("activities-rail-score").after($("activities-music"));
+    $("activities-rail-score").after($("activities-music"), $("activities-legend"));
     wakePointer();
   } else {
     stage.after($("activities-score"));
     $("activities-full").before($("activities-music"));
+    $("activities-back").after($("activities-legend"));
     stage.classList.remove("idle");
     delete stage.dataset.dock;
     stage.style.removeProperty("--bar");
@@ -699,6 +785,8 @@ function applyView() {
   back.hidden = view === "picker" || (!toCourses && !hasPicker());
   $("activities-full").hidden = view !== "game";
   paintMusic();
+  paintLegend();
+  if (picking) paintIntro(null);
   if (picking) {
     $("activities-board").hidden = true;
     setFull(false);
@@ -1657,15 +1745,8 @@ export function wireActivities() {
   $("activities-reset").addEventListener("click", resetBest);
   $("activities-goto").addEventListener("click", goToIt);
   $("activities-unpause").addEventListener("click", unpause);
-  $("activities-overlay").addEventListener("click", () => {
-    const g = game();
-    if (!g || counting > 0) return;
-    // A paused game plays on through resume(), as from the keys: a game
-    // never turns itself back to running.
-    play(g, () => (g.state === "paused" ? g.resume() : g.key("action")));
-    follow();
-    $("activities-board").focus({ preventScroll: true });
-  });
+  $("activities-overlay").addEventListener("click", clickOverlay);
+  $("activities-intro").addEventListener("click", clickOverlay);
   dlg.addEventListener("keydown", onKey);
   dlg.addEventListener("keyup", onKeyUp);
   for (const type of Object.keys(POINTER)) $("activities-canvas").addEventListener(type, onPointer);

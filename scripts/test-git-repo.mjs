@@ -13,9 +13,11 @@ import { execFileSync } from "node:child_process";
 import { tmp, write, gitInit, gitIn, copyFixture, slashed, fixtureCleanup } from "./skill-script-helpers.mjs";
 import {
   GIT_TIMEOUT_MS,
+  countBoards,
   countPending,
   git,
   gitFloor,
+  isBoardPath,
   parseRemoteUrl,
   parseStatusV2,
   prUrl,
@@ -473,3 +475,139 @@ test("snapshot: only an untracked folder with a held-back file inside is marked 
   ]);
 });
 
+
+/* ---------------------------------------------------------------- boards */
+
+const ID_A = "0123456789abcdef";
+const ID_B = "fedcba9876543210";
+// A board file as the console keeps it, as far as the count reads it. The name
+// is longer in bytes than in characters, as a board's text can be.
+const board = (id, name = "Überblick 計画") => JSON.stringify({ nodes: [], edges: [], plan2code: { id, name } }) + "\n";
+const CASES = JSON.parse(fs.readFileSync(new URL("./fixtures/board-path-cases.json", import.meta.url), "utf8")).cases;
+
+test("isBoardPath answers every shared case, as the desktop app does", () => {
+  for (const c of CASES) assert.equal(isBoardPath(c.path), c.board, c.path);
+});
+
+test("countPending agrees with isBoardPath on every shared case, in a repository", () => {
+  const { repo, g } = repoWithCommit("board-cases");
+  for (const c of CASES) write(repo, c.path, "x\n");
+  const others = CASES.filter((c) => !c.board).map((c) => c.path).sort();
+  g("add", "-A"); // staged, so each file is a line of its own
+  assert.equal(countPending(repo), others.length);
+  const listed = git(["status", "--porcelain=v2", "-z", "--", ":(top)", ":(top,exclude,glob)**/.plan2code/boards/**"], repo, { raw: true });
+  assert.deepEqual(parseStatusV2(listed.out).files.map((f) => f.path).sort(), others);
+});
+
+test("countPending and countBoards: an untracked .plan2code/ counts as pending only when it holds something else", () => {
+  const { repo } = repoWithCommit("boards-untracked");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 0], "nothing changed");
+  write(repo, ".plan2code/boards/ideas.canvas", board(ID_A));
+  write(repo, `.plan2code/boards/${ID_A}.pictures/${ID_B}.jpg`, "jpg");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 1], "a board and its picture are one board");
+  write(repo, ".plan2code/settings.json", "{}\n");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [1, 1]);
+  write(repo, ".plan2code/boards/notes.txt", "x\n");
+  write(repo, ".plan2code/boards/old/ideas.canvas", board(ID_B));
+  assert.deepEqual([countPending(repo), countBoards(repo)], [1, 1], "anything else in the folder is no board");
+});
+
+test("countBoards: in a repository with no commit yet, and 0 outside one", () => {
+  const repo = tmp("boards-unborn");
+  const g = gitInit(repo);
+  write(repo, ".plan2code/boards/a.canvas", board(ID_A));
+  write(repo, ".plan2code/boards/b.canvas", board(ID_B));
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 2]);
+  g("add", "-A");
+  fs.rmSync(path.join(repo, ".plan2code/boards/a.canvas"));
+  assert.equal(countBoards(repo), 2, "one staged, then deleted, with no commit to read it from");
+  assert.equal(countBoards(tmp("boards-plain")), 0);
+});
+
+// A repo whose two boards, one with a picture, are committed.
+function repoWithBoards(name) {
+  const repo = copyFixture(name, "boards", (dir) => {
+    const g = gitInit(dir);
+    write(dir, "a.txt", "a\n");
+    write(dir, ".plan2code/boards/Überblick é.canvas", board(ID_A));
+    write(dir, `.plan2code/boards/${ID_A}.pictures/1111111111111111.jpg`, "jpg");
+    write(dir, ".plan2code/boards/b.canvas", board(ID_B));
+    g("add", "-A");
+    g("commit", "-q", "-m", "init");
+  });
+  const at = (rel) => path.join(repo, ".plan2code", "boards", rel);
+  return { repo, g: gitIn(repo), at };
+}
+
+test("countBoards: tracked boards, edited, staged and taken out of the index", () => {
+  const { repo, g } = repoWithBoards("boards-tracked");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 0]);
+  write(repo, ".plan2code/boards/b.canvas", board(ID_B, "Renamed inside"));
+  write(repo, "a.txt", "changed\n");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [1, 1]);
+  g("add", "-A");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [1, 1], "staged counts the same");
+  g("rm", "-q", "--cached", "-f", ".plan2code/boards/b.canvas");
+  assert.equal(countBoards(repo), 1, "git lists it twice, deleted and untracked: still one board");
+  write(repo, ".plan2code/boards/b.canvas", "not JSON");
+  assert.equal(countBoards(repo), 1, "a board that cannot be read is still one");
+});
+
+test("countBoards: a deleted board counts once with its pictures", () => {
+  const { repo, at } = repoWithBoards("boards-deleted");
+  fs.rmSync(at("Überblick é.canvas"));
+  fs.rmSync(at(`${ID_A}.pictures`), { recursive: true });
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 1]);
+  // The second one read from the same git process, after the first one's bytes.
+  fs.rmSync(at("b.canvas"));
+  write(repo, `.plan2code/boards/${ID_B}.pictures/2222222222222222.jpg`, "jpg");
+  assert.equal(countBoards(repo), 2);
+});
+
+test("countBoards: a renamed board is one board, staged or not", () => {
+  const { repo, g, at } = repoWithBoards("boards-renamed");
+  fs.renameSync(at("b.canvas"), at("Neuer Name.canvas"));
+  assert.equal(countBoards(repo), 1);
+  g("add", "-A");
+  assert.match(g("status", "--porcelain"), /^R /m, "git calls it a rename once staged");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 1]);
+});
+
+test("countBoards: pictures changed on their own count once per folder", () => {
+  const { repo } = repoWithBoards("boards-pictures");
+  write(repo, `.plan2code/boards/${ID_A}.pictures/2222222222222222.jpg`, "jpg");
+  write(repo, `.plan2code/boards/${ID_A}.pictures/3333333333333333.jpg`, "jpg");
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 1]);
+  write(repo, `.plan2code/boards/${ID_B}.pictures/4444444444444444.jpg`, "jpg");
+  assert.equal(countBoards(repo), 2);
+  write(repo, ".plan2code/boards/b.canvas", board(ID_B, "Edited"));
+  assert.equal(countBoards(repo), 2, "the second folder now counts with its board");
+});
+
+test("countPending and countBoards: an ignored boards folder counts nothing", () => {
+  const { repo, g } = repoWithCommit("boards-ignored");
+  write(repo, ".gitignore", ".plan2code/boards/\n");
+  g("add", "-A");
+  g("commit", "-q", "-m", "ignore");
+  write(repo, ".plan2code/boards/a.canvas", board(ID_A));
+  assert.deepEqual([countPending(repo), countBoards(repo)], [0, 0]);
+});
+
+test("countPending and countBoards: a project in a subfolder is answered for the whole repository", () => {
+  const { repo, g } = repoWithCommit("boards-subfolder");
+  const project = path.join(repo, "apps", "web");
+  write(project, ".plan2code/boards/a.canvas", board(ID_A));
+  write(project, "app.js", "1\n");
+  g("add", "-A");
+  g("commit", "-q", "-m", "app");
+  assert.deepEqual([countPending(project), countBoards(project)], [0, 0]);
+  write(project, ".plan2code/boards/a.canvas", board(ID_A, "Edited"));
+  assert.deepEqual([countPending(project), countBoards(project)], [0, 1]);
+  fs.rmSync(path.join(project, ".plan2code/boards/a.canvas"));
+  write(project, `.plan2code/boards/${ID_A}.pictures/1111111111111111.jpg`, "jpg");
+  assert.equal(countBoards(project), 1, "the deleted board's id is found from the subfolder");
+  // The same id in another project's folder is another board.
+  write(repo, ".plan2code/boards/copy.canvas", board(ID_A));
+  write(repo, "a.txt", "changed\n");
+  assert.deepEqual([countPending(project), countBoards(project)], [1, 2]);
+});

@@ -1,20 +1,23 @@
-// Plan2Code Web Console - the Ask chat, the Subagents tab, and attaching files to notes.
+// Plan2Code Web Console - the Ask chat (on its tab, or beside a canvas board), the Subagents tab, and attaching files to notes.
 
-import { NOT_CONNECTED } from "../labels.js";
 import { page, saveNow, redraw, freshChat, hooks, scrollMemory, setDraft } from "../state.js";
-import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newestReplyId, CHAT_MAX_CHARS, nextAbout, CHAT_MAX_ATTACHMENTS, contextOptions } from "../chat.js";
-import { finish, activity, agentAbsent, agentAdrift, agentClosed, isDashboard, selSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
-import { el, icon, md, isMac, lightDismiss, shortTime } from "../render.js";
+import { chatAnswering, chatOffline, chatView, sendState as chatSendState, newestReplyId, withChanges, CHAT_MAX_CHARS, nextAbout, CHAT_MAX_ATTACHMENTS, contextOptions } from "../chat.js";
+import { consoleAsks } from "../canvas/asks.js";
+import { boardAsks, boardContext, openCanvasAsk, setAskFiller, setAskTakes, showBoardTab } from "../canvas/context.js";
+import { NEWER, WAIT, turnSet } from "../canvas/ops.js";
+import { SINCE, askText, keptLines, landedSets, setLines, whyNotTurned } from "../canvas/record.js";
+import { boardList, freshenList, listIsStale, onBoards } from "../canvas/store.js";
+import { finish, activity, agentAbsent, agentAdrift, agentClosed, isDashboard, selSpec, overviewSpec, byId, isOpen, loopAskLocked, loopDriving, markEnded, sessionEnded } from "../selectors.js";
+import { el, icon, md, isMac, shortTime } from "../render.js";
 import { startersFor } from "../starters.js";
 import { looks, saveLooks, paintAsideHeight, ASIDE_MIN_HEIGHT } from "../looks.js";
 import { thumbs, uploadUrl, docChip, attachTray, CHAT_IMAGES, attachFiles, incomingFiles, deleteUrl, sentAttachments, noteImages, attachRow, openPicview, refocusThumb } from "../uploads.js";
 import { attachMentions } from "../mention-box.js";
 import { destroyFields, makeMdField } from "../md-field.js";
 import { pickerAccept, attachmentKind, noteAwaiting, threadWho, threadText } from "../answers.js";
-import { postJson } from "../net.js";
 import { reconnectOffer } from "../continue-button.js";
 import { SUGGEST_KINDS, suggestState } from "../send-state.js";
-import { CHECKIN_LINE, helperRows, showSwitch, switchLabel, defaultInstruction, PATHFINDER_RESEARCH_LINE, STRENGTHS, DEFAULT_STRENGTH, STRENGTH_HELP } from "../subagents.js";
+import { CHECKIN_LINE, helperRows, statusLine } from "../subagents.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,18 +33,13 @@ export const declineOpen = new Map();
 
 const deciding = new Set();
 
-// The Subagents dialog's instruction box, a Markdown field made the first
-// time the dialog needs it, into its #subagents-instruction mount: made at
-// start-up, it would pull CodeMirror into every page load (md-field.js).
-let instrField = null;
-
-function instr() {
-  if (!instrField) {
-    instrField = makeMdField({ className: "subagents-instruction", label: "Instruction", maxLength: 2000 });
-    $("subagents-instruction").appendChild(instrField.el);
-  }
-  return instrField;
-}
+// The agent's board changes, as lines between the messages: which are opened,
+// which wait on an Undo or a Put it back, and the lines under each since then.
+const setsOpen = new Set();
+const setsTurning = new Set();
+const setNotes = new Map(); // set id -> { lines, state }: true only while the set is in that state
+let changesDrawn = ""; // what the pane on screen was drawn from
+let pane = null; // that pane
 
 // The frame's chat block, with `offline` worked out now rather than when the
 // frame was sent: the agent comes and goes between frames, and /ping keeps
@@ -87,8 +85,34 @@ export function askState() {
 // frame for the moment after a 409 stale, before the new frame lands.
 const askConversation = () => page.local.chat.conversation ?? askFrame().conversation;
 
+// The sets of this conversation, as the board list last gave them. A set the
+// agent is still saving is not there yet.
+function changeRows({ since }) {
+  const list = boardList();
+  if (!list || !since) return [];
+  const boards = new Map(list.boards.map((b) => [b.id, b]));
+  const lock = (set) => {
+    const b = boards.get(set.board);
+    return b?.locked ? { by: b.locked, since: b.lockedSince } : null;
+  };
+  const why = (set) => (boards.get(set.board)?.readOnly ? NEWER : lock(set)?.by === "agent" ? WAIT : "");
+  return list.sets
+    .filter((set) => Date.parse(set.at) >= Date.parse(since) && landedSets([set], lock(set)).length)
+    .map((set) => ({ ...set, kind: "change", why: why(set) }));
+}
+
+// The board list was read again, or went out of date. Only a pane on screen needs it now.
+function boardsMoved() {
+  if (!pane?.isConnected) return;
+  if (listIsStale()) setTimeout(freshenList); // after the canvas, which reads the list itself while it is open
+  else if (JSON.stringify(changeRows(askFrame())) !== changesDrawn) redraw();
+}
+
+/** Draws Ask into `main`: the page's main column, or the panel beside a canvas board. */
 export function renderAsk(main, held = null) {
   const { frame, view: v, send: ss } = askState();
+  const beside = main.id === "canvas-ask-body";
+  const board = beside ? boardContext() : null;
   // Anything drawn here has been seen: no dot for it later.
   const newest = newestReplyId(frame);
   if (newest && page.local.chat.lastSeenReplyId !== newest) {
@@ -111,18 +135,27 @@ export function renderAsk(main, held = null) {
   // keeps every row that would draw the same, so a redraw announces nothing
   // and a new message is one appended row, the only thing read out.
   const kept = held && held.querySelector(":scope > .ask-list");
+  const place = kept ? kept.scrollTop : null;
   const list = kept || el("div", "ask-list");
   if (!kept) {
     list.setAttribute("role", "log");
     list.setAttribute("aria-live", "polite");
   }
   const notes = new Map(v.rows.filter((r) => r.kind === "decision").map((r) => [r.re, r.text]));
-  const wanted = v.rows.length
-    ? v.rows.map((r) => [askRowKey(r, ss, notes), () => askRow(r, ss, notes)])
-    : [[askStartersKey(ss), () => askStarters(ss)]];
+  if (listIsStale()) freshenList();
+  const changes = changeRows(frame);
+  changesDrawn = JSON.stringify(changes);
+  const wanted = withChanges(v.rows, changes).map((r) =>
+    r.kind === "change" ? [changeKey(r, beside, board), () => changeRow(r, beside, board)] : [askRowKey(r, ss, notes), () => askRow(r, ss, notes)]
+  );
+  const rowCount = wanted.length;
+  // Beside a board, the asks about it stand in for the starter questions, and fold behind Ideas once the conversation starts.
+  const asks = beside ? boardAsks() : [];
+  if (!v.rows.length && !beside) wanted.push([askStartersKey(ss), () => askStarters(ss)]);
+  if (!v.rows.length && asks.length) wanted.push([JSON.stringify(["asks", ss.canType, asks]), () => boardAskList(ss, asks)]);
   syncRows(list, wanted);
 
-  const composer = askComposer(ss);
+  const composer = askComposer(ss, beside, board, v.rows.length ? asks : []);
   if (kept) {
     const oldHead = held.querySelector(":scope > .ask-head");
     const oldComposer = held.querySelector(":scope > .ask-composer");
@@ -133,22 +166,90 @@ export function renderAsk(main, held = null) {
       oldComposer.replaceWith(composer);
     } else held.appendChild(composer);
     if (held.parentNode !== main) main.appendChild(held);
+    pane = held;
   } else {
     if (held) {
       destroyFields(held);
       held.remove();
     }
-    const pane = el("section", "ask-pane");
+    pane = el("section", "ask-pane");
     pane.append(head, list, composer);
     main.appendChild(pane);
   }
 
   // Back where the person left the list, unless something new arrived (or it
   // is the first look), which brings the newest row into view.
-  const saved = scrollMemory.get("ask");
-  const grew = v.rows.length > page.askRowCount;
-  page.askRowCount = v.rows.length;
-  list.scrollTop = !saved || grew ? list.scrollHeight : saved.top;
+  // The two places are not equally wide, so neither goes by the other's.
+  if (beside) scrollMemory.delete("ask");
+  const top = place ?? scrollMemory.get("ask")?.top;
+  const grew = rowCount > page.askRowCount;
+  page.askRowCount = rowCount;
+  list.scrollTop = top === undefined || grew ? list.scrollHeight : top;
+}
+
+/* -------------------------------------------- the agent's board changes */
+
+const notesOf = (set) => {
+  const note = setNotes.get(set.id);
+  return note?.state === set.state ? note.lines : [];
+};
+const changeKey = (set, beside, board) =>
+  JSON.stringify([set, setsOpen.has(set.id), setsTurning.has(set.id), notesOf(set), beside && board?.id !== set.board]);
+
+// A button that keeps the keyboard through a redraw. With `why` it waits, grayed, and says why.
+function setButton(className, text, id, act, why = "") {
+  const b = el("button", className, text);
+  b.type = "button";
+  b.id = id;
+  b.dataset.keepFocus = "1";
+  if (why) {
+    b.setAttribute("aria-disabled", "true");
+    b.title = why;
+  } else b.addEventListener("click", act);
+  return b;
+}
+
+// One set of the agent's changes: its own sentence, what the console counted, and the way back.
+function changeRow(set, beside, board) {
+  const row = el("div", "ask-row change");
+  row.dataset.set = set.id;
+  if (set.say) row.appendChild(el("p", "ask-text", set.say));
+  const lines = setLines({ cards: set.cards });
+  if (lines.length) {
+    const open = setsOpen.has(set.id);
+    const line = setButton("ask-change-line", askText(set), `ask-set-${set.id}`, () => {
+      if (!setsOpen.delete(set.id)) setsOpen.add(set.id);
+      redraw();
+    });
+    line.title = "What happened to each card";
+    line.setAttribute("aria-expanded", String(open));
+    row.appendChild(line);
+    if (open) {
+      const list = el("ul", "ask-change-list");
+      list.append(...lines.map((text) => el("li", "", text)));
+      row.appendChild(list);
+    }
+  } else row.appendChild(el("p", "ask-change-line", askText(set)));
+  for (const text of notesOf(set)) row.appendChild(el("p", "ask-change-note", text));
+
+  const back = set.state === "undone";
+  const why = set.why || (setsTurning.has(set.id) ? "One moment." : back && !set.canPutBack ? SINCE : "");
+  const actions = el("div", "ask-change-actions");
+  actions.appendChild(setButton("btn xs", back ? "Put it back" : "Undo", `ask-turn-${set.id}`, () => turnChange(set, back), why));
+  if (beside && board?.id !== set.board) actions.appendChild(setButton("btn xs ghost", "Open board", `ask-board-${set.id}`, () => showBoardTab(set.board)));
+  row.appendChild(actions);
+  return row;
+}
+
+async function turnChange(set, back) {
+  setsTurning.add(set.id);
+  redraw();
+  const came = await turnSet(set.board, set.id, { back });
+  await freshenList();
+  setsTurning.delete(set.id);
+  const state = boardList()?.sets.find((s) => s.id === set.id)?.state;
+  setNotes.set(set.id, { state, lines: came.ok ? keptLines(came.kept ?? [], set.board) : [whyNotTurned(came)] });
+  redraw();
 }
 
 // What a row draws from: the row itself and every outside fact askRow() reads,
@@ -171,22 +272,22 @@ function askRowKey(r, ss, notes) {
 }
 
 const askStartersKey = (ss) =>
-  JSON.stringify(["starters", ss.canType, page.S.workflow, looks.role, Boolean(page.local.chat.about)]);
+  JSON.stringify(["starters", ss.canType, page.S.workflow, looks.role, Boolean(page.local.chat.about), overviewSpec()]);
 
 // Brings the live list's children in line with `wanted` ([key, make] pairs,
-// in order): a child whose key matches stays untouched, a changed one is
-// redrawn in its place, new ones are appended and leftovers removed.
+// in order): a child whose key is still wanted stays untouched, also when a
+// line came in or went before it; the others go and the new ones are drawn.
 function syncRows(list, wanted) {
-  const have = [...list.children];
+  const keys = new Set(wanted.map(([key]) => key));
+  for (const row of [...list.children]) if (!keys.has(row.dataset.rowKey)) row.remove();
   wanted.forEach(([key, make], i) => {
-    const cur = have[i];
-    if (cur && cur.dataset.rowKey === key) return;
-    const node = make();
+    const at = list.children[i] ?? null;
+    if (at?.dataset.rowKey === key) return;
+    const node = [...list.children].slice(i).find((row) => row.dataset.rowKey === key) ?? make();
     node.dataset.rowKey = key;
-    if (cur) cur.replaceWith(node);
-    else list.appendChild(node);
+    list.insertBefore(node, at);
   });
-  for (const extra of have.slice(wanted.length)) extra.remove();
+  while (list.children.length > wanted.length) list.lastElementChild.remove();
 }
 
 // An empty conversation offers a few questions for this step, the role's
@@ -194,19 +295,22 @@ function syncRows(list, wanted) {
 function askStarters(ss) {
   const box = el("div", "ask-starters");
   box.appendChild(el("p", "ask-starters-lead", "Not sure what to ask? Try one of these:"));
-  for (const starter of startersFor(page.S.workflow, looks.role, { hasContext: Boolean(page.local.chat.about) })) {
+  const questions = startersFor(page.S.workflow, looks.role, { hasContext: Boolean(page.local.chat.about) });
+  // The asks about boards come after the first two questions.
+  const asks = consoleAsks({ workflow: page.S.workflow, specDir: overviewSpec() });
+  for (const starter of [...questions.slice(0, 2), ...asks.map((a) => ({ ...a, ask: true })), ...questions.slice(2)]) {
+    if (starter.ask) {
+      box.appendChild(askButton(ss, starter, () => {
+        // Opened first: the canvas draws a box of its own, and the words and the cursor belong in that one.
+        if (starter.starter) openCanvasAsk();
+        fillAsk(starter.text);
+      }));
+      continue;
+    }
     const b = el("button", "btn sm ask-starter", starter.text);
     b.type = "button";
     b.disabled = !ss.canType;
-    b.addEventListener("click", () => {
-      page.local.chat.draft = starter.text;
-      saveNow();
-      redraw();
-      const ta = $("ask-input");
-      if (!ta || !ta.field) return;
-      ta.field.focus();
-      ta.field.setSelectionRange(ta.field.value.length, ta.field.value.length);
-    });
+    b.addEventListener("click", () => fillAsk(starter.text));
     box.appendChild(b);
   }
   return box;
@@ -243,6 +347,11 @@ function askRow(r, ss, notes) {
   const row = el("div", "ask-row person" + (r.pending ? " pending" : ""));
   if (r.about && r.about.label) row.appendChild(el("p", "ask-about", "About: " + r.about.label));
   row.appendChild(el("p", "ask-text", r.text));
+  if (r.board) {
+    const chip = el("p", "ask-board", r.board.title);
+    chip.title = "Asked beside this board";
+    row.appendChild(chip);
+  }
   const hasImages = r.images && r.images.length;
   const hasFiles = r.files && r.files.length;
   if (hasImages || hasFiles) {
@@ -356,9 +465,67 @@ function askProposal(r, ss, note) {
   return box;
 }
 
+// A ready-made ask about a board: a starter question's look.
+function askButton(ss, ask, press) {
+  const b = el("button", "btn sm ask-starter", ask.text);
+  b.type = "button";
+  b.dataset.ask = ask.id;
+  b.disabled = !ss.canType;
+  b.addEventListener("click", press);
+  return b;
+}
+
+// Puts words in the Ask box with the cursor after them; typed words stay, on the line above.
+function fillAsk(text) {
+  const typed = (page.local.chat.draft || "").trimEnd();
+  page.local.chat.draft = typed ? `${typed}\n${text}` : text;
+  saveNow();
+  redraw();
+  const ta = $("ask-input");
+  if (!ta || !ta.field) return;
+  ta.field.focus();
+  ta.field.setSelectionRange(ta.field.value.length, ta.field.value.length);
+}
+setAskFiller(fillAsk);
+setAskTakes(() => askState().send.canType);
+
+function boardAskList(ss, asks) {
+  const box = el("div", "ask-starters");
+  box.appendChild(el("p", "ask-starters-lead", "About this board:"));
+  for (const ask of asks) box.appendChild(askButton(ss, ask, () => fillAsk(ask.text)));
+  return box;
+}
+
+// Whether the Ideas list beside the box is folded out.
+let ideasOpen = false;
+
+function foldIdeas(on) {
+  ideasOpen = on;
+  redraw();
+}
+
+// The same asks once the conversation has started, behind a button.
+function ideas(ss, asks) {
+  const toggle = el("button", "btn sm ghost", "Ideas");
+  toggle.type = "button";
+  toggle.id = "ask-ideas";
+  toggle.dataset.keepFocus = "1";
+  toggle.setAttribute("aria-expanded", String(ideasOpen));
+  toggle.addEventListener("click", () => foldIdeas(!ideasOpen));
+  if (!ideasOpen) return [toggle, null];
+  const list = el("div", "ask-ideas");
+  for (const ask of asks) {
+    list.appendChild(askButton(ss, ask, () => {
+      ideasOpen = false;
+      fillAsk(ask.text);
+    }));
+  }
+  return [toggle, list];
+}
+
 const COUNTER_FROM = 3500;
 
-function askComposer(ss) {
+function askComposer(ss, beside, board, asks) {
   const comp = el("div", "ask-composer");
   const about = page.local.chat.about;
   if (about) {
@@ -376,17 +543,26 @@ function askComposer(ss) {
     chip.appendChild(x);
     comp.appendChild(chip);
   }
+  if (board) comp.appendChild(el("p", "ask-about", "About: " + board.title));
   if (page.local.chat.images.length) comp.appendChild(attachTray(CHAT_IMAGES, page.local.chat.images));
 
   const ta = makeMdField({
     id: "ask-input",
-    placeholder: "Ask anything about this project",
-    label: "Your question",
+    placeholder: board ? "Ask about this board" : "Ask anything about this project",
+    label: board ? "About: " + board.title : "Your question",
     value: page.local.chat.draft || "",
     disabled: !ss.canType,
   });
   attachMentions(ta);
+  const [ideasButton, ideasList] = asks.length ? ideas(ss, asks) : [null, null];
+  if (ideasList) comp.appendChild(ideasList);
   comp.appendChild(ta.el);
+  comp.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !ideasList) return;
+    e.preventDefault(); // or the same press goes on to the canvas
+    foldIdeas(false);
+    $("ask-ideas")?.focus();
+  });
 
   const row = el("div", "ask-actions");
   const add = el("button", "btn sm ghost", "+ Attach file");
@@ -406,6 +582,7 @@ function askComposer(ss) {
   row.appendChild(add);
   row.appendChild(picker);
   if (!page.local.chat.about) row.appendChild(addContext(ss));
+  if (ideasButton) row.appendChild(ideasButton);
 
   // Where the counter sits, the reason Send is off when it cannot be typed in:
   // the limit, the last question still waiting, or nobody there to answer.
@@ -453,7 +630,7 @@ function askComposer(ss) {
     e.stopPropagation();
     if (!(e.ctrlKey || e.metaKey) || e.isComposing) return;
     e.preventDefault();
-    if (!go.disabled) sendChat();
+    if (!go.disabled) sendChat(beside);
   });
   ta.addEventListener("paste", (e) => {
     const files = incomingFiles(e.clipboardData && e.clipboardData.files);
@@ -478,7 +655,7 @@ function askComposer(ss) {
     e.preventDefault();
     attachFiles(CHAT_IMAGES, e.dataTransfer.files);
   });
-  go.addEventListener("click", sendChat);
+  go.addEventListener("click", () => sendChat(beside));
   return comp;
 }
 
@@ -571,7 +748,8 @@ const CHAT_ERRORS = {
   file: "One of the files could not be attached. Remove it and try again.",
 };
 
-async function sendChat() {
+// `beside`: typed beside a canvas board, so the message says which, and what is selected on it.
+async function sendChat(beside) {
   const text = (page.local.chat.draft || "").trim();
   const { send: ss } = askState();
   if (!text || chatSending || !ss.canType || text.length > CHAT_MAX_CHARS) return;
@@ -581,6 +759,7 @@ async function sendChat() {
     tempId: crypto.randomUUID(),
     text,
     about: page.local.chat.about,
+    board: (beside && boardContext()) || undefined,
     images: ofKind("image").map(({ key, path, name, url }) => ({ key, path, name, url })),
     files: ofKind("file").map(({ key, path, name, size }) => ({ key, path, name, size })),
   };
@@ -610,6 +789,7 @@ async function postChat(pend) {
       body: JSON.stringify({
         text: pend.text,
         about: pend.about || undefined,
+        board: pend.board,
         images: pend.images.length ? pend.images.map(({ path, name }) => ({ path, name })) : undefined,
         files: pend.files && pend.files.length ? pend.files.map(({ path, name }) => ({ path, name })) : undefined,
         conversation: askConversation(),
@@ -760,6 +940,7 @@ function asideGrip(aside) {
     const startH = Math.round(aside.getBoundingClientRect().height);
     let h = startH;
     const move = (m) => {
+      if (!(m.buttons & 1)) return up(); // its release was never heard
       h = clamp(startH + startY - m.clientY);
       paintAsideHeight(h);
       announce();
@@ -967,17 +1148,34 @@ function suggestTag() {
   return el("span", "pill is-accent suggest-tag", "Asked for suggestions");
 }
 
-// The helpers the agent reported, as it last posted them. Everything here is
-// the agent's text, so it goes in as text, never as markup.
+// What this skill is set to, with the way to change it, then the helpers the
+// agent reported, as it last posted them. Everything in a row is the agent's
+// text, so it goes in as text, never as markup.
 export function renderSubagents(main) {
   const card = el("section", "card sa-card");
   card.appendChild(el("h2", null, "Subagents"));
+  const status = el("div", "sa-status");
+  status.appendChild(el("span", null, statusLine(page.subagentsFrame)));
+  const change = el("button", "linky", "Change");
+  change.type = "button";
+  change.id = "subagents-change";
+  change.setAttribute("aria-label", "Change the Subagents setting");
+  change.setAttribute("aria-haspopup", "dialog");
+  change.dataset.keepFocus = "1";
+  change.addEventListener("click", () => hooks.openPrefs("subagents", { row: page.S.workflow }));
+  status.appendChild(change);
+  card.appendChild(status);
   card.appendChild(el("p", "help", CHECKIN_LINE));
   const { alone, rows } = helperRows(page.S.helpers);
   if (alone) {
     card.appendChild(
       el("p", "sa-alone", "Working alone: your agent has no way to start subagents here, so it is doing this skill's work itself.")
     );
+    main.appendChild(card);
+    return;
+  }
+  if (!rows.length) {
+    card.appendChild(el("p", "sa-none", "No subagents started yet."));
     main.appendChild(card);
     return;
   }
@@ -1021,222 +1219,13 @@ export function renderSubagents(main) {
   main.appendChild(card);
 }
 
-// Shown only where the skill opts in and the agent's console copy can deliver
-// it. Lit while helpers are on; a click opens the dialog, never toggles.
-export function renderSubagentsButton() {
-  const btn = $("btn-subagents");
-  const offer = showSwitch(page.subagentsFrame);
-  btn.hidden = !offer;
-  if (!offer) return;
-  const label = switchLabel(page.subagentsFrame);
-  // The state lives in the label and a data attribute (the lit look), never in
-  // aria-pressed: the button opens a dialog, it does not toggle.
-  btn.dataset.on = String(Boolean(page.subagentsFrame.on));
-  btn.title = label;
-  btn.setAttribute("aria-label", label);
-  $("subagents-label").textContent = label;
-  // The Subagents switch is the person's setting for the next agent; the loop's phases are already started.
-  btn.disabled = page.gone || loopDriving();
-}
-
-// The Subagents dialog, filled from the frame each time it opens. A null
-// instruction is the shipped default, shown as its text so it can be edited.
-export function openSubagents() {
-  if (!showSwitch(page.subagentsFrame)) return;
-  const on = Boolean(page.subagentsFrame.on);
-  for (const radio of document.querySelectorAll('input[name="subagents-on"]')) {
-    radio.checked = radio.value === (on ? "on" : "off");
-  }
-  instr().value = page.subagentsFrame.instruction ?? defaultInstruction(page.S.workflow);
-  $("subagents-max").value = String(page.subagentsFrame.max);
-  const strength = STRENGTHS.includes(page.subagentsFrame.strength) ? page.subagentsFrame.strength : DEFAULT_STRENGTH;
-  for (const radio of document.querySelectorAll('input[name="subagents-strength"]')) radio.checked = radio.value === strength;
-  syncStrengthHelp();
-  loadedSubagents = subagentsFields();
-  $("subagents-checkin").textContent = CHECKIN_LINE;
-  const research = $("subagents-research");
-  research.textContent = PATHFINDER_RESEARCH_LINE;
-  research.hidden = page.S.workflow !== "pathfinder";
-  $("subagents-status").textContent = "";
-  $("subagents-save").disabled = false;
-  syncSubagentsFields();
-  $("subagents-modal").showModal();
-  const checked = document.querySelector('input[name="subagents-on"]:checked');
-  if (checked) checked.focus();
-}
-
-// The dialog's four fields as they stand now: the Instruction (the default's
-// text and an empty box both count as the default), the number, the switch and
-// the strength. Compared with what openSubagents loaded to see an edit.
-let loadedSubagents = null;
-function subagentsFields() {
-  const on = document.querySelector('input[name="subagents-on"]:checked');
-  const strength = document.querySelector('input[name="subagents-strength"]:checked');
-  return {
-    on: Boolean(on && on.value === "on"),
-    max: String($("subagents-max").value),
-    strength: strength ? strength.value : DEFAULT_STRENGTH,
-    instruction: instr().value.trim(),
-  };
-}
-export function subagentsDirty() {
-  if (!loadedSubagents) return false;
-  const now = subagentsFields();
-  return Object.keys(now).some((k) => now[k] !== loadedSubagents[k]);
-}
-
-// The unsaved prompt, inside the dialog (never confirm()), in Preferences'
-// order: Keep editing, Discard, Save, with focus on Keep editing. Resolves true
-// when the dialog may close.
-let askingSubagents = null;
-function wireSubagentsPrompt() {
-  const box = el("div", "prefs-unsaved");
-  box.id = "subagents-unsaved";
-  box.hidden = true;
-  box.setAttribute("role", "alertdialog");
-  box.setAttribute("aria-labelledby", "subagents-unsaved-title");
-  const inner = el("div", "prefs-unsaved-box");
-  const title = el("h3", null, "Discard your changes?");
-  title.id = "subagents-unsaved-title";
-  const keep = el("button", "btn sm ghost", "Keep editing");
-  keep.type = "button";
-  keep.id = "subagents-unsaved-keep";
-  const discard = el("button", "btn sm ghost", "Discard");
-  discard.type = "button";
-  discard.id = "subagents-unsaved-discard";
-  const save = el("button", "btn sm primary", "Save");
-  save.type = "button";
-  save.id = "subagents-unsaved-save";
-  const end = (go) => {
-    box.hidden = true;
-    for (const n of behindSubagentsPrompt()) n.inert = false;
-    const { resolve } = askingSubagents;
-    askingSubagents = null;
-    resolve(go);
-  };
-  keep.addEventListener("click", () => {
-    end(false);
-    const first = document.querySelector('input[name="subagents-on"]:checked');
-    if (first) first.focus();
-  });
-  discard.addEventListener("click", () => end(true));
-  save.addEventListener("click", async () => {
-    save.disabled = true;
-    const saved = await saveSubagents();
-    save.disabled = false;
-    if (askingSubagents) end(saved === true);
-  });
-  const actions = el("div", "prefs-unsaved-actions");
-  actions.append(keep, discard, save);
-  inner.append(title, actions);
-  box.append(inner);
-  $("subagents-modal").append(box);
-}
-const behindSubagentsPrompt = () => [$("subagents-title"), ...$("subagents-modal").querySelectorAll(":scope > :not(#subagents-unsaved)")];
-export function confirmSubagentsDiscard() {
-  if (!subagentsDirty()) return Promise.resolve(true);
-  if (askingSubagents) return askingSubagents.promise;
-  let resolve;
-  const promise = new Promise((r) => (resolve = r));
-  askingSubagents = { resolve, promise };
-  for (const n of behindSubagentsPrompt()) n.inert = true;
-  $("subagents-unsaved").hidden = false;
-  $("subagents-unsaved-save").disabled = false;
-  $("subagents-unsaved-keep").focus();
-  return promise;
-}
-async function closeSubagents() {
-  if (await confirmSubagentsDiscard()) $("subagents-modal").close();
-}
-
-// Instruction, "at most" and strength only mean anything with helpers on, so
-// they are inert under Work alone (kept as picked, for when helpers go back on).
-export function syncSubagentsFields() {
-  const picked = document.querySelector('input[name="subagents-on"]:checked');
-  const off = !picked || picked.value !== "on";
-  instr().disabled = off;
-  for (const id of ["subagents-max", "subagents-default"]) $(id).disabled = off;
-  for (const radio of document.querySelectorAll('input[name="subagents-strength"]')) radio.disabled = off;
-}
-
-// The line under the strength radios explains the picked one.
-function syncStrengthHelp() {
-  const picked = document.querySelector('input[name="subagents-strength"]:checked');
-  $("subagents-strength-help").textContent = STRENGTH_HELP[picked ? picked.value : DEFAULT_STRENGTH];
-}
-
-const SUBAGENTS_ERRORS = {
-  max: "Pick a number from 1 to 20.",
-  "too-long": "The instruction is over 2,000 characters.",
-  strength: "That strength is not one of the four choices.",
-  "not-offered": "This skill does not use subagents.",
-  bad: "That did not save. Try again.",
-};
-
-const SUBAGENTS_LOST = `${NOT_CONNECTED} Try again once it is back.`;
-
-export async function saveSubagents() {
-  const save = $("subagents-save");
-  const status = $("subagents-status");
-  const picked = document.querySelector('input[name="subagents-on"]:checked');
-  const text = instr().value.trim();
-  // The shipped default is stored as null, so a later release's wording
-  // reaches everyone who never changed it.
-  const instruction = text === defaultInstruction(page.S.workflow) ? null : text;
-  const strength = document.querySelector('input[name="subagents-strength"]:checked');
-  const body = {
-    on: Boolean(picked && picked.value === "on"),
-    instruction,
-    max: Number($("subagents-max").value),
-    strength: strength ? strength.value : DEFAULT_STRENGTH,
-  };
-  save.disabled = true;
-  status.textContent = "";
-  const res = await postJson("subagents", body);
-  save.disabled = false;
-  // The next state frame redraws the button.
-  if (res.status === 200) {
-    $("subagents-modal").close();
-    return true;
-  }
-  if (res.status === 400) status.textContent = SUBAGENTS_ERRORS[res.body && res.body.error] || SUBAGENTS_ERRORS.bad;
-  else if (res.status === 403 || res.status === 0) status.textContent = SUBAGENTS_LOST;
-  else status.textContent = SUBAGENTS_ERRORS.bad;
-  return false;
-}
-
 // Whether the agent coming or going has changed what the Ask pane painted,
 // with no frame to say so (the page's clock asks, once a second).
 export const askOfflineFlipped = () => (askState().send.state === "offline") !== askPaintedOffline;
 
-// The Subagents dialog's buttons, and dropping files onto the notes panel.
+// Dropping files onto the notes panel.
 export function wireAsk() {
-  for (const radio of document.querySelectorAll('input[name="subagents-on"]')) radio.addEventListener("change", syncSubagentsFields);
-  for (const radio of document.querySelectorAll('input[name="subagents-strength"]')) radio.addEventListener("change", syncStrengthHelp);
-  wireSubagentsPrompt();
-  lightDismiss($("subagents-modal"), confirmSubagentsDiscard);
-  $("subagents-modal").addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if (askingSubagents) {
-      e.preventDefault();
-      $("subagents-unsaved-keep").click();
-    } else if (subagentsDirty()) {
-      e.preventDefault();
-      closeSubagents();
-    }
-  });
-  $("subagents-modal").addEventListener("cancel", (e) => {
-    if (!askingSubagents && !subagentsDirty()) return;
-    e.preventDefault();
-  });
-  $("btn-subagents").addEventListener("click", openSubagents);
-  $("subagents-default").addEventListener("click", () => {
-    instr().value = defaultInstruction(page.S.workflow);
-  });
-  $("subagents-save").addEventListener("click", saveSubagents);
-  $("subagents-cancel").addEventListener("click", closeSubagents);
-  $("subagents-modal").addEventListener("close", () => $("btn-subagents").focus());
-
+  onBoards(boardsMoved);
   // Dropping files onto the notes panel attaches them to the selected
   // question's note. Bound once here: the panel's contents are redrawn on every
   // render, the panel itself is not.

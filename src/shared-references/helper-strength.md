@@ -53,7 +53,7 @@ Set it explicitly wherever you can. A helper left unset usually inherits the ses
 
 ## The person's choice (web console)
 
-On the web console the person picks a profile in the Subagents dialog. A `Helper strength:` line in a `Subagents:` block replaces the Balanced default:
+On the web console the person picks a profile in User Preferences, on the Subagents tab. A `Helper strength:` line in a `Subagents:` block replaces the Balanced default:
 
 | Choice | Effect |
 |---|---|

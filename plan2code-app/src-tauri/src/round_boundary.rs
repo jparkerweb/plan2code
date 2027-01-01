@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::loop_tools;
+use crate::{board_files, loop_tools};
 
 /// A point in the project's history a round can be measured from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,8 +74,19 @@ pub fn head(project: &Path) -> Result<Boundary, String> {
     loop_tools::git_head_full(project).map(Boundary::Commit)
 }
 
-/// Deletes the copied index on every path out of `snapshot`.
-struct TempIndex(PathBuf);
+/// An index file beside the real one, deleted on every path out.
+pub(crate) struct TempIndex(pub(crate) PathBuf);
+
+impl TempIndex {
+    /// A name of its own in the temp folder; git makes the file.
+    pub(crate) fn new() -> TempIndex {
+        TempIndex(std::env::temp_dir().join(format!(
+            "plan2code-round-index-{}-{}",
+            std::process::id(),
+            SNAPSHOTS.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+}
 
 impl Drop for TempIndex {
     fn drop(&mut self) {
@@ -86,7 +97,8 @@ impl Drop for TempIndex {
 static SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
 
 /// Snapshot the working tree (tracked, changed and untracked, ignored files
-/// left out) as a tree id, without touching the real index, `HEAD` or any file.
+/// and boards left out) as a tree id, without touching the real index, `HEAD`
+/// or any file.
 pub fn snapshot(project: &Path) -> Result<Boundary, String> {
     let located = git(project, &["rev-parse", "--git-path", "index"])
         .output()
@@ -98,11 +110,7 @@ pub fn snapshot(project: &Path) -> Result<Boundary, String> {
         ));
     }
     let real = String::from_utf8_lossy(&located.stdout).trim().to_string();
-    let temp = TempIndex(std::env::temp_dir().join(format!(
-        "plan2code-round-index-{}-{}",
-        std::process::id(),
-        SNAPSHOTS.fetch_add(1, Ordering::Relaxed)
-    )));
+    let temp = TempIndex::new();
     if !real.is_empty() {
         let source = project.join(&real);
         if source.is_file() {
@@ -121,6 +129,18 @@ pub fn snapshot(project: &Path) -> Result<Boundary, String> {
         return Err(format!(
             "git could not snapshot the working tree: {}",
             why(&added.stderr, "git add failed")
+        ));
+    }
+    // Boards are the person's: no snapshot holds one, so no diff shows one and
+    // no Discard puts one back. Forced, since a board saved in this very moment
+    // differs from the index; with --cached no file is touched.
+    let mut leave_out = vec!["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch"];
+    leave_out.extend(["--", board_files::ONLY]);
+    let left_out = run(&leave_out)?;
+    if !left_out.status.success() {
+        return Err(format!(
+            "git could not leave the boards out of the snapshot: {}",
+            why(&left_out.stderr, "git rm failed")
         ));
     }
     let written = run(&["write-tree"])?;
@@ -147,6 +167,11 @@ pub fn exists(project: &Path, b: &Boundary) -> bool {
         .map(|status| status.success())
         .unwrap_or(false)
 }
+
+/// The end of a `git diff` between two boundaries: every file but the boards. A
+/// commit holds boards and a snapshot does not, so without it each board would
+/// read as deleted.
+pub const NO_BOARDS: [&str; 3] = ["--", ":(top)", board_files::EXCLUDE];
 
 /// Write the plain unified diff from `from` to `to` into `out`, and say how big
 /// it is. A boundary gone from the repository is refused by name.
@@ -175,6 +200,7 @@ pub fn diff(
         .args(base)
         .arg(from.id())
         .arg(to.id())
+        .args(NO_BOARDS)
         .stdout(Stdio::from(file))
         .stderr(Stdio::piped())
         .output()
@@ -192,6 +218,7 @@ pub fn diff(
     let numstat = git(project, &["diff", "--numstat", "--no-ext-diff"])
         .arg(from.id())
         .arg(to.id())
+        .args(NO_BOARDS)
         .output()
         .map_err(|err| {
             let _ = std::fs::remove_file(out);
@@ -221,6 +248,7 @@ pub fn diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board_files::tests::write;
 
     fn git_in(repo: &Path, args: &[&str]) -> String {
         let out = git(repo, args).output().expect("git runs");
@@ -359,6 +387,49 @@ mod tests {
         let out = repo.parent().unwrap().join("mixed.diff");
         let stats = diff(&repo, &start, &now, &out).unwrap();
         assert_eq!(stats.removed, 1);
+        cleanup(&repo);
+    }
+
+    #[test]
+    fn no_snapshot_holds_a_board_and_no_diff_shows_one() {
+        const BOARD: &str = "sub/.plan2code/boards/plan.canvas";
+        let repo = scratch("boards");
+        write(&repo, BOARD, "one\n");
+        write(&repo, "sub/b.txt", "b\n");
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "with a board"]);
+        let start = head(&repo).unwrap();
+        let out = repo.parent().unwrap().join("boards.diff");
+        // The project is a folder inside the repository.
+        let project = repo.join("sub");
+        let none = DiffStats::default();
+        let same = snapshot(&project).unwrap();
+        let held = git_in(&repo, &["ls-tree", "-r", "--name-only", same.id()]);
+        assert_eq!(held, "a.txt\nsub/b.txt\n");
+        assert_eq!(diff(&project, &start, &same, &out).unwrap(), none);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "");
+
+        // Edited, added and staged boards alike.
+        write(&repo, BOARD, "two\n");
+        write(&repo, "sub/.plan2code/boards/new.canvas", "new\n");
+        git_in(&repo, &["add", "-A"]);
+        write(&repo, BOARD, "three\n");
+        assert_eq!(snapshot(&project).unwrap(), same);
+        assert_eq!(
+            std::fs::read_to_string(repo.join(BOARD)).unwrap(),
+            "three\n"
+        );
+        let staged = git_in(&repo, &["diff", "--cached", "--name-only"]);
+        assert_eq!(staged.lines().count(), 2, "the real index is untouched");
+
+        // Between two commits too: the person may commit a board mid-run.
+        write(&repo, "a.txt", "one\n");
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "a board and a file"]);
+        let stats = diff(&project, &start, &head(&repo).unwrap(), &out).unwrap();
+        assert_eq!((stats.files, stats.removed), (1, 1));
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(!text.contains(".plan2code"), "{text}");
         cleanup(&repo);
     }
 

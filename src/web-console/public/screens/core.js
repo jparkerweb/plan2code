@@ -12,7 +12,7 @@
 // keep the draft through saveNow(), never by importing this file.
 
 import { looks, saveLooks } from "../looks.js";
-import { notConnected } from "../labels.js";
+import { ASK_BUSY_LINE, CLOSED_DONE_LINE, CLOSED_LINE, CLOSED_PENDING_LINE, CLOSED_PRESS_LINE, notConnected } from "../labels.js";
 import { fresh, freshChat, page, redraw, saveNow, scrollMemory } from "../state.js";
 import {
   CATALOG_GROUPS,
@@ -97,10 +97,12 @@ import { noticeRandomRoll, noticeThemeDraft, noticeThemeReset, useDefault } from
 import { isDefaultThemeKey } from "../themes.js";
 import { continueButton, newSessionButton } from "../continue-button.js";
 import { dropPresses } from "../dropped-presses.js";
-import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents, renderSubagentsButton } from "./ask.js";
+import { askOfflineFlipped, askState, declineOpen, renderAside, renderAsk, renderSubagents } from "./ask.js";
 import { forgetReviewEnd } from "../review-loop-end.js";
 import { endPressQuiet, forgetLoopEnd, renderHandoff, renderLoopEnd, renderHomeButton, renderStopButton, renderStopControls, renderStopping, renderFooterDashboard, stopInProgress, stopWarning } from "./ending.js";
 import { renderNotepadButton } from "./notepad.js";
+import { canvasAskSlot, renderCanvasButton } from "./canvas.js";
+import { onBoardEvent } from "../canvas/events.js";
 import { renderActivities } from "./activities.js";
 import { renderSetup, setupMoved } from "./setup.js";
 import { mountAgentsView } from "./agents-view.js";
@@ -138,6 +140,7 @@ export function themeChanged() {
 export { discardOpen, focusOpen, hasUnsaved, loadAgentsView, saveOpen, unsavedName, wireAgentsView } from "./agents-view.js";
 export { wireEnding } from "./ending.js";
 export { wireNotepad } from "./notepad.js";
+export { wireCanvas } from "./canvas.js";
 export { wireActivities } from "./activities.js";
 export { openLoopSetup, wireLoopSetup } from "./loop-setup.js";
 export { openReviewLoopSetup } from "./review-loop-setup.js";
@@ -648,7 +651,7 @@ export function adopt(body) {
   pruneNewQuestions();
   // A reply that lands while another tab is open: a dot on Ask, and one chime.
   // Not on the first load, which has nothing new to announce.
-  const dot = unreadDot({ lastSeenReplyId: page.local.chat.lastSeenReplyId, frameChat: page.chatFrame, viewIsAsk: page.view === "ask" });
+  const dot = unreadDot({ lastSeenReplyId: page.local.chat.lastSeenReplyId, frameChat: page.chatFrame, viewIsAsk: askShows() });
   if (!firstLoad && shouldChime(page.chatDot, dot)) sound("chatReply");
   page.chatDot = dot;
   render();
@@ -866,6 +869,7 @@ export function connect() {
       }
     } catch {}
   });
+  es.addEventListener("board", (e) => onBoardEvent(JSON.parse(e.data)));
   es.addEventListener("submitted", (e) => {
     // Drop only what was actually sent.
     //
@@ -980,9 +984,9 @@ export function render() {
     renderStatus();
     renderBriefButton();
     renderOverviewButton();
-    renderSubagentsButton();
     renderStopButton();
     renderNotepadButton();
+    renderCanvasButton();
     renderActivities();
     renderHomeButton();
     tabAdded = renderViews();
@@ -1043,10 +1047,10 @@ function autoSuggest() {
   }, 0);
 }
 
-// An agent-less session's top bar is down to Help: every button listed here
-// either sends to the agent or reports on it, and there is no agent to reach.
+// An agent-less session's top bar is down to Help and Canvas (boards need no
+// agent): every button listed here either sends to the agent or reports on it, and there is no agent to reach.
 // Runs after the other renders, which may re-show their button each pass.
-const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-subagents", "btn-notepad", "btn-home", "btn-stop", "stop-slot", "btn-brief", "btn-overview"];
+const AGENTLESS_CHROME = ["meter-pill", "btn-activities", "btn-notepad", "btn-home", "btn-stop", "stop-slot", "btn-brief", "btn-overview"];
 
 function agentlessChrome() {
   if (!isAgentless(page.S && page.S.workflow)) return;
@@ -1415,14 +1419,6 @@ let moodVar = 0;
 // "not running" would be untrue: it has only left the page.
 const quietLead = (words) => (agentAlive() ? "Plan2Code has stopped checking in here." : words);
 
-// The app's word that the agent ended: nothing in the terminal is left to wake.
-// A new session opens a page of its own and never reads what this one was sent.
-const CLOSED_LINE = "The agent has closed, so answers here cannot reach it. Press **New Session** to start a fresh one.";
-const CLOSED_PENDING_LINE =
-  "The agent closed before it picked up what you sent, and a new session does not read it. Note anything you want to keep, then press **New Session**.";
-const CLOSED_PRESS_LINE = "The agent closed before it acted on your choice. Press **New Session** to carry on.";
-const CLOSED_DONE_LINE = "All done, and the agent has closed. Press **New Session** for what comes next.";
-
 // Nothing on the page yet, and nobody checking in: before its first post an
 // agent can sit on a prompt of its own that only the terminal shows.
 const START_QUIET_LINE =
@@ -1440,10 +1436,6 @@ const HOMEWARD_QUIET_LINE = `Your way back to the dashboard is saved and waiting
 // The same two once the agent has collected them: nothing is saved for it any more.
 const HOMEWARD_TAKEN_LINE = `Plan2Code was taking you back to the dashboard, then stopped checking in. ${WAKE_TAIL}`;
 const launchTakenLine = (title) => `Plan2Code picked up ${title}, then stopped checking in. ${WAKE_TAIL}`;
-
-// The agent is out of `wait` answering an Ask message (askBusy()), so a send
-// waits for it to finish that first.
-const ASK_BUSY_LINE = "Plan2Code is answering your Ask message. Your answers are saved, and it picks them up after that.";
 
 // A finished screen's press that nothing is collecting, or that the agent
 // collected and went silent on (pressStranded()).
@@ -1738,9 +1730,9 @@ function renderViews() {
   if (agentsTabShown()) tabs.splice(1, 0, { id: AGENTS_VIEW, label: "AGENTS.md", count: 0 });
   else if (page.view === AGENTS_VIEW) page.view = "questions";
   for (const d of docs()) tabs.push({ id: "doc:" + d.id, label: d.title || "Document", count: 0 });
-  // The helpers the agent reported, from the first one on; cleared by a
-  // dashboard hop, which sends the person home like the Overview tab does.
-  if (showTab(page.subagentsFrame, page.S.helpers) && !isAgentless(page.S.workflow)) {
+  // On every skill that offers subagents, from the start; a dashboard hop
+  // drops it, which sends the person home like the Overview tab does.
+  if (showTab(page.subagentsFrame) && !isAgentless(page.S.workflow)) {
     // From the rows the tab draws, so the badge never counts helpers the
     // working-alone note hides.
     const running = helperRows(page.S.helpers).rows.filter((r) => r.state === "running").length;
@@ -1979,11 +1971,21 @@ function renderMain() {
     if (heldAsk) discard(heldAsk);
     heldAsk = null;
   }
+  paintBoardAsk();
   refreshOpenDiff();
   // Inside the render pass, before withFocus restores the card's scroll, so
   // the restore is measured against the box's final height.
   fitGrowBox();
   markMore();
+}
+
+// Ask has one place at a time: beside the board while the canvas is open.
+const askShows = () => ($("canvas-modal").open ? Boolean(canvasAskSlot()) : page.view === "ask");
+
+function paintBoardAsk() {
+  const slot = canvasAskSlot();
+  if (slot) renderAsk(slot, slot.querySelector(":scope > .ask-pane"));
+  else for (const child of [...$("canvas-ask-body").children]) discard(child);
 }
 
 function paintMain(main) {
@@ -2002,6 +2004,7 @@ function paintMain(main) {
   if (page.view === AGENTS_VIEW) return renderAgentsDoc(main);
   if (page.view === PROTOTYPES_VIEW) return renderPrototypes(main);
   if (page.view === "ask") {
+    if ($("canvas-modal").open) return; // Ask is beside the board, or folded away there
     const held = heldAsk;
     heldAsk = null;
     return renderAsk(main, held);
@@ -2671,11 +2674,18 @@ function settleClear() {
   clearedUndo = null;
 }
 
+function saveHideRating(on) {
+  looks.hideRating = on;
+  saveLooks();
+}
+
 function clearUnsent() {
   // A second Clear closes the first one's window.
   settleClear();
   const count = Object.keys(page.local.staged).length + pendingNotes().length;
   const kept = { staged: page.local.staged, seeded: { ...(page.local.seeded || {}) }, images: page.local.images, drafts: {} };
+  // Don't ask again saved its setting on the click, so clearing the pick takes it back.
+  if (Object.values(page.local.staged).some((v) => v?.dontAsk)) saveHideRating(false);
   page.local.staged = {};
   page.local.images = {};
   // Every typed box, the same set markSent clears: a draft left behind would
@@ -2717,6 +2727,7 @@ function undoClear() {
   const seeding = seedStaged(seedItems(), page.local.staged, page.local.seeded, seedSent());
   page.local.staged = seeding.staged;
   page.local.seeded = seeding.seeded;
+  if (Object.values(page.local.staged).some((v) => v?.dontAsk)) saveHideRating(true);
   for (const [key, text] of Object.entries(was.drafts)) if (!(key in page.local.drafts)) page.local.drafts[key] = text;
   // Per note, so a picture attached during the window sits beside the restored ones.
   for (const [itemId, list] of Object.entries(was.images)) {
@@ -2977,6 +2988,6 @@ export function startClock() {
     // frame to say so: redraw the Ask pane when that flips. Even mid-typing:
     // the draft is saved on every keystroke and withFocus() keeps the caret,
     // and a composer that looks open while the agent has gone is the worse lie.
-    if (page.S && page.view === "ask" && askOfflineFlipped()) redraw();
+    if (page.S && askShows() && askOfflineFlipped()) redraw();
   }, 1000);
 }

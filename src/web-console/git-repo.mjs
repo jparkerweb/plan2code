@@ -26,13 +26,17 @@ export { prUrl };
 // 0 means none.
 export const GIT_TIMEOUT_MS = 10000;
 
-/** Run git with an args array (never a shell). { ok, out, err }. */
-export function git(args, cwd, { raw = false, timeout = GIT_TIMEOUT_MS } = {}) {
+/**
+ * Run git with an args array (never a shell), and `input` on its stdin when
+ * given. { ok, out, err }; with `raw` and encoding "buffer", `out` is the bytes.
+ */
+export function git(args, cwd, { raw = false, timeout = GIT_TIMEOUT_MS, input, encoding = "utf8" } = {}) {
   try {
     const stdout = execFileSync("git", args, {
       cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+      encoding,
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      input,
       maxBuffer: 64 * 1024 * 1024,
       windowsHide: true,
       timeout,
@@ -497,6 +501,108 @@ export function prLink(root, { branch, base, prHosts = {} } = {}) {
   return { url: prUrl(remote, { base: into, head: b }), host: remote.host, kind: remote.kind, needsKind: !!remote.host && !remote.kind, branch: b, base: into, ahead: row.ahead };
 }
 
+/* ---------------------------------------------------------------- boards */
+
+// A board kept with the project is the person's to commit, so the loops leave
+// it out. The desktop app's twin of this rule, pathspecs included, is
+// board_files.rs; both answer scripts/fixtures/board-path-cases.json.
+const ONLY_BOARDS = ":(top,glob)**/.plan2code/boards/**";
+const NOT_BOARDS = ":(top,exclude,glob)**/.plan2code/boards/**";
+// The path up to the first .plan2code/boards/, and what follows it.
+const BOARD_PATH = /^((?:.*?\/)??\.plan2code\/boards\/)(.+)$/s;
+
+/** Whether `file`, as git prints it, is below a .plan2code/boards/ folder at any depth (whole path parts, exact case). */
+export function isBoardPath(file) {
+  return BOARD_PATH.test(file);
+}
+
+function boardId(text) {
+  try {
+    const id = JSON.parse(text)?.plan2code?.id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Each path's text in the last commit, from one git process; null where there is none. Paths are from the repository's top folder. */
+function headTexts(dir, paths) {
+  const texts = paths.map(() => null);
+  // One request a line, so a name holding a line break cannot be asked for.
+  const asked = paths.map((_, i) => i).filter((i) => !paths[i].includes("\n"));
+  if (!asked.length) return texts;
+  // Bytes in as well: Node reads a string input by the same `encoding`.
+  const input = Buffer.from(asked.map((i) => `HEAD:${paths[i]}\n`).join(""));
+  const res = git(["cat-file", "--batch"], dir, { raw: true, timeout: 3000, input, encoding: "buffer" });
+  if (!res.ok) return texts;
+  let at = 0;
+  for (const i of asked) {
+    const eol = res.out.indexOf(10, at);
+    if (eol < 0) break;
+    // "<hash> <type> <size>", or "HEAD:<path> missing" with no text after it.
+    const head = res.out.toString("utf8", at, eol).match(/^[0-9a-f]+ \w+ (\d+)$/);
+    at = eol + 1;
+    if (!head) continue;
+    const end = at + Number(head[1]); // bytes, not characters
+    texts[i] = res.out.toString("utf8", at, end);
+    at = end + 1;
+  }
+  return texts;
+}
+
+/**
+ * How many boards have uncommitted changes in the repository holding `dir`; 0
+ * when git cannot say. A board's pictures count with it, a renamed board counts
+ * once, and a pictures folder changed on its own counts as one more.
+ */
+export function countBoards(dir) {
+  const res = git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ONLY_BOARDS], dir, { raw: true, timeout: 3000 });
+  if (!res.ok || !res.out) return 0;
+  // A Set: a file taken out of the index and still on disk is listed twice.
+  const changed = new Set();
+  const fields = res.out.split("\0");
+  for (let i = 0; i < fields.length; i++) {
+    if (!fields[i]) continue;
+    changed.add(fields[i].slice(3));
+    if (/[RC]/.test(fields[i].slice(0, 2))) i++; // the name it had before
+  }
+  const top = git(["rev-parse", "--show-toplevel"], dir, { timeout: 3000 });
+  if (!top.ok) return 0;
+
+  const seen = new Set(); // the boards folder and id of every board counted
+  const gone = [];
+  const pictures = [];
+  let count = 0;
+  for (const file of changed) {
+    const [, folder, rest] = file.match(BOARD_PATH) || [];
+    if (!folder) continue;
+    const owner = rest.match(/^([0-9a-f]{16})\.pictures\//i);
+    if (owner) pictures.push(folder + owner[1]);
+    if (rest.includes("/") || !rest.endsWith(".canvas")) continue;
+    const full = path.join(top.out, file);
+    const st = safe(() => fs.lstatSync(full), null);
+    if (!st) {
+      gone.push({ folder, file });
+      continue;
+    }
+    count++;
+    const id = st.isFile() ? boardId(safe(() => fs.readFileSync(full, "utf8"), "")) : null;
+    if (id !== null) seen.add(folder + id);
+  }
+  // A board file that is gone says its id only in the last commit.
+  const texts = headTexts(dir, gone.map((g) => g.file));
+  gone.forEach(({ folder }, i) => {
+    const id = boardId(texts[i]);
+    if (id === null || !seen.has(folder + id)) count++;
+    if (id !== null) seen.add(folder + id);
+  });
+  for (const key of pictures) {
+    if (!seen.has(key)) count++;
+    seen.add(key);
+  }
+  return count;
+}
+
 /* ------------------------------------------------- snapshot and the count */
 
 const MARKER = /^(<{7}|={7}|>{7})( |$)/m;
@@ -578,9 +684,14 @@ export function snapshot(worktree, { prHosts = {} } = {}) {
   };
 }
 
-/** How many paths a commit would take from `dir` (an untracked folder counts once); null when git cannot say. */
+/**
+ * How many paths a commit would take from `dir` (an untracked folder counts
+ * once), boards left out; null when git cannot say. git leaves the boards out
+ * itself: a wholly untracked .plan2code/ is one line, listed only when it holds
+ * something else too.
+ */
 export function countPending(dir) {
-  const res = git(["status", "--porcelain=v2", "-z", "--untracked-files=normal"], dir, { raw: true, timeout: 3000 });
+  const res = git(["status", "--porcelain=v2", "-z", "--untracked-files=normal", "--", ":(top)", NOT_BOARDS], dir, { raw: true, timeout: 3000 });
   if (!res.ok) return null;
   try {
     const parsed = parseStatusV2(res.out);

@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake, waitInPage } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake, styleOf, waitInPage } from "./page-test-helpers.mjs";
 import { until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -2727,4 +2727,63 @@ test("the server serves the activities' scripts, golf's seventeen, Light Trails,
     assert.ok(servable.includes(`"activities/flock-dash/${n}.mp3"`), `SERVABLE includes activities/flock-dash/${n}.mp3`);
   }
   assert.ok(!servable.includes("activities/bounce-road/"), "Bounce Road's music is synthesized: no mp3 of its own is served");
+});
+
+test("the bottom bar's controls legend names the game's keys, and a how-to card covers a waiting board until the round starts", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
+  await openPicker(s);
+  const legend = s.page.locator("#activities-legend");
+  const intro = s.page.locator("#activities-intro");
+  assert.ok(await legend.isHidden(), "no legend on the picker");
+  await card(s, "rapids").click();
+  await until(async () => (await overlay(s)) === "Press space to start", 5000);
+  assert.match(await legend.innerText(), /Steer/);
+  assert.match(await legend.innerText(), /Space/);
+  assert.match(await intro.innerText(), /Rapids Run/);
+  assert.match(await intro.innerText(), /battery/);
+  assert.match(await intro.innerText(), /Hold to fire/);
+  await handTicks(s);
+  await intro.click();
+  await until(async () => intro.isHidden(), 5000);
+  assert.ok(await legend.isVisible(), "the legend stays while the round plays");
+  await s.page.keyboard.press("p");
+  assert.ok(await intro.isHidden(), "a paused round has no card");
+  await s.page.keyboard.press("f");
+  await until(async () => (await s.page.locator("#activities-rail #activities-legend").count()) === 1, 5000);
+  await s.page.keyboard.press("f");
+  await until(async () => (await s.page.locator("#activities-rail #activities-legend").count()) === 0, 5000);
+  await s.page.click("#activities-back");
+  assert.ok(await legend.isHidden(), "the legend leaves with the game");
+});
+
+test("on a narrow window the legend drops its labels, then hides, and never shrinks the board", async (t) => {
+  savedLooks(t, { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION });
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_WORKING });
+  await openPicker(s);
+  await card(s, "bounce").click();
+  await until(async () => (await overlay(s)) === "Press space to start", 5000);
+  const legend = s.page.locator("#activities-legend");
+  const label = legend.locator(".activities-control-label").first();
+  const seen = async () => ((await legend.isHidden()) ? "hidden" : (await legend.getAttribute("class")).includes("compact") ? "compact" : "full");
+  // The bar's height with the legend as fitted, against its height with the legend taken out.
+  const bars = () => legend.evaluate((n) => {
+    const was = n.hidden;
+    const withIt = n.parentElement.offsetHeight;
+    n.hidden = true;
+    const without = n.parentElement.offsetHeight;
+    n.hidden = was;
+    return [withIt, without];
+  });
+  const noTaller = async (size) => { const [withIt, without] = await bars(); assert.equal(withIt, without, `the legend adds no row ${size}`); };
+  assert.equal(await seen(), "full");
+  await noTaller("at full size");
+  await s.page.setViewportSize({ width: 1000, height: 700 });
+  await until(async () => (await seen()) === "compact", 5000);
+  assert.equal((await label.boundingBox()).width <= 1, true, "the label is out of sight");
+  assert.notEqual(await styleOf(label, "display"), "none", "but still read out");
+  await noTaller("when compact");
+  await s.page.setViewportSize({ width: 800, height: 600 });
+  await until(async () => (await seen()) === "hidden", 5000);
+  assert.ok(await s.page.locator("#activities-board").isVisible(), "the board still fits");
 });

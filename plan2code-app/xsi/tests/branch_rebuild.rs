@@ -702,6 +702,36 @@ fn a_repair_that_works_is_one_commit_marked_changed_with_what_was_dropped() {
 }
 
 #[test]
+fn a_repair_commits_no_board_and_the_run_says_so() {
+    let p = Project::new("repair board");
+    p.run(1, &[&[("a.txt", &a_with(1, "TWO"))]]);
+    p.on_main(&[("a.txt", &a_with(1, "two from main"))], "Main moves on");
+    let repaired = "one\ntwo from main\nTWO\nthree\nfour\nfive\nsix\nseven\n";
+    let agent = Pretend::new(
+        "repair board",
+        Box::new(move |job, _| {
+            agent_writes(job, ".plan2code/boards/map.canvas", "new\n");
+            agent_writes(job, "a.txt", repaired);
+            agent_writes(job, "specs/_xsi/repair.json", GOOD_REPORT);
+            say(job, "SIGNAL done repaired");
+        }),
+    );
+    assert_eq!(
+        rebuild::rebuild(&p.builder(Some(&agent))).unwrap().repaired,
+        [1]
+    );
+    assert_eq!(
+        p.repo
+            .git(&["ls-tree", "-r", "--name-only", "XSI", ".plan2code"]),
+        ""
+    );
+    let line =
+        "XSI left out changes to 1 canvas board (map.canvas): boards are not changed in a run.";
+    let notes = load_runs(&p.home, "proj").unwrap()[&1].stack.notes.clone();
+    assert_eq!(notes.iter().filter(|n| *n == line).count(), 1, "{notes:?}");
+}
+
+#[test]
 fn a_repair_that_leaves_a_marker_moves_head_or_runs_out_of_time_sets_the_run_aside() {
     // The guard looks before XSI commits what the agent left.
     let forbidden: Script = Box::new(|job, _| {

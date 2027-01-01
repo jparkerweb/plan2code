@@ -63,7 +63,7 @@ Added folders are read-only reference because the person added them as context, 
 
 ## console-subagents.md
 
-The setting arrives as a standing instruction only when it changes, so a long session is not repeated at. Pathfinder research always uses helpers whatever the switch says; the switch governs recon and lookups. Questions for the person stay with the agent, because a helper has no way to ask and an answer only reaches the agent holding the session. Helpers add no session meter points.
+The setting arrives as a standing instruction only when it changes, so a long session is not repeated at. Pathfinder research always uses helpers whatever the setting says; the setting governs recon and lookups. Questions for the person stay with the agent, because a helper has no way to ask and an answer only reaches the agent holding the session. Helpers add no session meter points.
 
 ## building.md and building-review.md
 
@@ -71,7 +71,7 @@ A build is mostly the agent working, so each task's checkbox write is posted at 
 
 ## console-launches.md and console-trouble.md
 
-A session handed over by the dashboard is resumed, never re-opened, because a fresh `open` strands the page the person is watching. The console never writes into a project, so deletes go through `delete-spec` and `delete-handoff`, which refuse links and anything outside `specs/<name>`.
+A session handed over by the dashboard is resumed, never re-opened, because a fresh `open` strands the page the person is watching. The console never writes into a project, except boards the person keeps, under `.plan2code/boards/`, so deletes go through `delete-spec` and `delete-handoff`, which refuse links and anything outside `specs/<name>`.
 
 ## console-meter.md
 

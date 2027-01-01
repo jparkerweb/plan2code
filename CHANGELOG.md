@@ -4,12 +4,29 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
-## v3.5.1 (2026-12-31)
+## v3.6.0 (2026-12-31)
 
-A release about pages that looked stuck: the page now says when its agent has closed, a button whose press went nowhere works again, and a loop that ends with no agent offers a way on.
+### Highlights
 
-### 🔧 Changed
+- Canvas: boards of cards, notes, pictures and arrows that you and your agent both work on, with Undo for what the agent did.
+- Keep a board with the repository, show your project's docs, pictures and HTML pages on it, or start one from a ready-made ask, a starter or a Notebook tab.
+- Pages that looked stuck: the page says when its agent has closed and offers New Session, and a button whose press went nowhere works again.
 
+### ✨ Added
+
+- **Canvas**: a new button in the top bar opens boards that you and your agent both add to and rearrange: Markdown cards and notes, pictures, arrows, tinted regions and web links. The agent changes a board only when you ask, and **Undo** takes back one set of its changes. Boards work with no agent running, and private boards stay in your home folder.
+- **Canvas**: **Keep with the project** moves a board and its pictures into `.plan2code/boards/` for you to commit, and **Stop keeping** moves it back. The Implementation Loop, the Review Loop and XSI leave boards out of their commits.
+- **Canvas**: a board can show the project's own Markdown docs, pictures and HTML pages as they are on disk. A page runs only when you press **Run**, in a locked frame with no way to the web or to the console. Where the lock has not held or been checked (Firefox, Safari's engine and Chromium older than 152), the card offers **Open in browser** instead.
+- **Desktop app**: switch agents without closing the app. The agent's menu lists the installed agents (pick one to switch) and **Model and options** for a different model, effort or permission checks; the New Session box offers **Use a different agent**. The app asks before it ends the running agent, with the same handoff offer as New Session.
+- **Canvas**: boards can link to each other, a finished feature's boards move under **Finished**, ready-made asks and three starters fill the Ask box without sending anything, and **Send to board** copies a Notebook tab, pictures included, onto a board.
+- **Activities**: each game now opens on a short how-to card (what it is, how it works and its controls), and a legend of its keys stays in the bottom bar while you play.
+
+### 🔄 Changed
+
+- **Web console**: the Subagents control moved from the top bar into User Preferences, on its own tab.
+- **Welcome**: the last setup step now offers **Ask for suggestions automatically**, checked for a new person. People who have already seen the Welcome keep their setting.
+- **Implementation Loop and Review Loop**: with commits on, neither loop starts, resumes or continues while a merge, rebase, cherry-pick or revert is open. It says which one, so you can finish it or abort it first.
+- **Web console**: Finalize's **Rate this run** question has a **Don't ask again** button, which ticks **Hide the "Rate this run" question** in User Preferences for you.
 - **Web console**: an answer you type in the terminal is recorded on the page too, so the question closes instead of staying open (Claude Code, Codex, Gemini CLI and Devin, through Plan2Code's prompt hook). A card you already sent from the page is left as it was.
 - **Web console**: "Still working on it" gives way to a line that says Plan2Code has gone quiet and where to look, after eight more minutes of silence on top of any quiet time the agent asked for.
 - **Web console**: when the agent waits while the page has nothing for you to answer, its `wait` now tells it so, so the two of you no longer wait on each other.
@@ -18,6 +35,8 @@ A release about pages that looked stuck: the page now says when its agent has cl
 
 ### 🐛 Fixed
 
+- **Ask**: pressing a starter question no longer replaces what you had typed. It goes on the line below it.
+- **Implementation Loop and Review Loop**: a phase's commit no longer stops with a git error when the agent deleted a file with `git rm`.
 - **Desktop app**: when the agent closes, the page says so at once and offers New Session, instead of "Still working on it" or "Starting up" for good, or "Your turn" for minutes. Every button that needs an agent is off until a new one starts, and the page says why. A handoff's Loop box and the Git page's side by side view still work, since neither needs an agent, and the side by side view's commit tick says the agent has closed rather than that Plan2Code is working.
 - **Desktop app**: a running agent that has gone quiet is described as having stopped checking in, no longer as not running.
 - **Desktop app**: the continue web console button checks that its words reached the agent's prompt before it presses Enter. At a permission or trust question it presses nothing, opens the terminal and says so, and tells you to press Enter yourself if the words are waiting there.

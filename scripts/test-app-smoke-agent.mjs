@@ -70,7 +70,7 @@ test("smoke agent: is an executable Node script with no dependencies", { skip: p
 test("smoke agent: opens a live dashboard session, then ends when its input closes", async (t) => {
   const consoleHome = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-smoke-agent-home-"));
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "p2c-smoke-agent-project-"));
-  const env = outsideAppEnv({ PLAN2CODE_CONSOLE_HOME: consoleHome, PLAN2CODE_NO_BROWSER: "1", PLAN2CODE_CONSOLE_DIR: CONSOLE_DIR });
+  const env = outsideAppEnv({ PLAN2CODE_CONSOLE_HOME: consoleHome, PLAN2CODE_BOARDS_DIR: path.join(consoleHome, "boards"), PLAN2CODE_NO_BROWSER: "1", PLAN2CODE_CONSOLE_DIR: CONSOLE_DIR });
   let agent;
   t.after(() => {
     if (agent && agent.exitCode === null) agent.kill("SIGKILL");

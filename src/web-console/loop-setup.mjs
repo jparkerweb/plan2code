@@ -11,7 +11,8 @@ import { foldKey } from "./workspace.mjs";
 //
 //   { "schema": 1, "projects": { "<folded worktree>": { ...setup, "saved": "<iso>" } } }
 //
-// Never under specs/: the server never writes into a project. The quick check
+// Never under specs/: the server never writes into a project, except boards
+// the person keeps, under `.plan2code/boards/`. The quick check
 // is stored text only; nothing in the console ever runs it.
 export const LOOP_SETUP_FILE = path.join(HOME_DIR, "loop-setup.json");
 export const LOOP_SETUP_LOCK = "loop-setup.json.lock";

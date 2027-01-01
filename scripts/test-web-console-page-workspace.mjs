@@ -68,6 +68,17 @@ test("a folder added in Workspace is listed with its @name, and the next send te
 
 // What a person sees break: an @ that offers nothing, or a pick that leaves
 // the box as it was.
+test("an @ in a one-line answer box offers the workspace's folders too", async (t) => {
+  const question = { ...PLAN_QUESTION, items: [{ ...PLAN_QUESTION.items[0], id: "n1", kind: "text", options: undefined, pattern: "^.{1,100}$", patternHint: "At most 100 characters." }] };
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: question });
+  await addFolderFromDialog(s, datasetsFolder());
+  await s.page.locator("#workspace-done").click();
+  await s.page.locator("#workspace-modal[open]").waitFor({ state: "detached" });
+  await s.page.waitForFunction(() => (document.getElementById("footer-where").dataset.key || "").includes("+ 1 folder"));
+  await s.page.locator('input[type="text"][aria-controls="mention-pop"]').pressSequentially("Look in @da");
+  await s.page.locator("#mention-pop .mention-opt", { hasText: "@datasets" }).waitFor();
+});
+
 test("an @ in a note offers the workspace's folders, and picking one writes its @name into the note", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await addFolderFromDialog(s, datasetsFolder());

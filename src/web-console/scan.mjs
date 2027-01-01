@@ -6,6 +6,7 @@ import path from "node:path";
 import { isDeletableSpecDir } from "./public/answers.js";
 import { SPEC_STATES as STATE_TABLE } from "./public/spec-states.js";
 import { nowIso, readText } from "./files.mjs";
+import { countBoards } from "./git-repo.mjs";
 import { insideGitRepo, pendingFiles } from "./sessions.mjs";
 import { briefLeft, deriveSpecState, laterSlices, pickPhaseFiles, statusOf } from "./spec-files.mjs";
 
@@ -225,16 +226,11 @@ function isDir(p) {
   }
 }
 
-/**
- * Scan <root>/specs into picker entries, most recently touched first.
- * `touched` is the newest file mtime inside the folder — last write wins,
- * which is the honest reading of "the one you were working on".
- * `isGit` says whether `root` sits inside a git repository (no git process);
- * `pending` is how many paths a commit would take, or null when unknown.
- */
-export function scanProject(root) {
+// Every spec folder under <root>/specs with the names in it, for the scan and
+// for the canvas's board list.
+function specFolders(root) {
   const specsDir = path.join(root, "specs");
-  const specs = [];
+  const folders = [];
   let names = [];
   try {
     names = fs.readdirSync(specsDir);
@@ -245,12 +241,38 @@ export function scanProject(root) {
     if (!isDir(dir)) continue;
     // A spec deleted mid-scan (or unreadable) must not kill `open`: the
     // picker just never shows it.
-    let files;
     try {
-      files = fs.readdirSync(dir);
-    } catch {
-      continue;
-    }
+      folders.push({ name, dir, files: fs.readdirSync(dir) });
+    } catch {}
+  }
+  return folders;
+}
+
+/** The names of the folders in specs--completed/, the features Finalize has put away. Names only. */
+export function completedNames(root) {
+  try {
+    return fs.readdirSync(path.join(root, "specs--completed"), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** Each spec folder's name and state alone, with no file dates and no git: cheap enough for a list read often. */
+export function specStates(root) {
+  return specFolders(root).map(({ name, dir, files }) => ({ name, state: classifySpec(dir, files).state }));
+}
+
+/**
+ * Scan <root>/specs into picker entries, most recently touched first.
+ * `touched` is the newest file mtime inside the folder — last write wins,
+ * which is the honest reading of "the one you were working on".
+ * `isGit` says whether `root` sits inside a git repository (no git process);
+ * `pending` is how many paths a commit would take, boards left out, or null
+ * when unknown; `boardsPending` is how many boards have uncommitted changes.
+ */
+export function scanProject(root) {
+  const specs = [];
+  for (const { name, dir, files } of specFolders(root)) {
     const tally = { files: 0 };
     specs.push({
       dir: `specs/${name}`,
@@ -267,6 +289,7 @@ export function scanProject(root) {
     hasAgents: fs.existsSync(path.join(root, "AGENTS.md")),
     isGit,
     pending: isGit ? pendingFiles(root) : null,
+    boardsPending: isGit ? countBoards(root) : 0,
     specs,
   };
 }

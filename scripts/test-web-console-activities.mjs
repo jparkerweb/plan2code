@@ -6529,3 +6529,22 @@ test("Snake game: every boss and the toad's landing ring draw, and the HUD shows
   }
   assert.equal(g.state, "running");
 });
+
+test("every game says how it works and which keys it uses", () => {
+  const known = new Set(["left", "right", "up", "down", "space", "mouse"]);
+  for (const entry of ACTIVITIES) {
+    assert.ok(entry.about && entry.about.length <= 170, `${entry.id} has a short about`);
+    assert.ok(entry.controls && entry.controls.length, `${entry.id} lists controls`);
+    for (const c of entry.controls) {
+      assert.ok(c.label, `${entry.id}: a control has a label`);
+      assert.ok(c.keys.length && c.keys.every((k) => known.has(k)), `${entry.id}: ${c.keys} are known keys`);
+    }
+  }
+});
+
+test("every game that takes a pointer lists the mouse in its controls", async () => {
+  for (const { entry, game } of await listedGames()) {
+    const g = game.create({ canvas: stubCanvas().canvas, tone: () => {}, onScore: () => {} });
+    if (typeof g.pointer === "function") assert.ok(entry.controls.some((c) => c.keys.includes("mouse")), `${entry.id} lists the mouse`);
+  }
+});

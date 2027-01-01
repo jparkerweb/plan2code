@@ -166,10 +166,9 @@ import {
   helperRows,
   offered,
   offLine,
-  showSwitch,
   showTab,
   SUBAGENT_WORKFLOWS,
-  switchLabel,
+  statusLine,
 } from "../src/web-console/public/subagents.js";
 import { applyMention, matchNames, mentionAt } from "../src/web-console/public/mentions.js";
 import { cardModel, groupThemes, isDefaultThemeKey } from "../src/web-console/public/themes.js";
@@ -1335,6 +1334,9 @@ test("the Git card is never grayed", () => {
   const dirty = cardAvailability(entry, { hasAgents: true, isGit: true, pending: 3 }, null);
   assert.deepEqual(dirty, { on: true, note: "3 files to commit" });
   assert.equal(pendingNote(1), "1 file to commit");
+  // Canvas boards are counted apart, and are the person's to commit too.
+  const note = (pending, boardsPending) => cardAvailability(entry, { hasAgents: true, isGit: true, pending, boardsPending }, null).note;
+  assert.deepEqual([note(2, 1), note(0, 1), note(null, 2), note(3, 0), note(0, 0)], ["2 files and 1 board to commit", "1 board to commit", "2 boards to commit", "3 files to commit", undefined]);
   // git could not say: stay clickable, and no repository still offers git init.
   assert.deepEqual(cardAvailability(entry, { hasAgents: true, isGit: true, pending: null }, null), { on: true });
   assert.equal(cardAvailability(entry, { hasAgents: true, isGit: false, pending: 0 }, null).note, GIT_INIT_NOTE);
@@ -3081,21 +3083,18 @@ test("subagents: checkHelper and checkHelpers name the helper behind every probl
   assert.deepEqual(checkHelpers("nope"), ["helpers must be an array"]);
 });
 
-test("subagents: the page shows the switch only when offered and supported, and the tab only with a helper", () => {
-  assert.equal(showSwitch(null), false);
-  assert.equal(showSwitch({ offered: false, supported: true, on: true }), false);
-  assert.equal(showSwitch({ offered: true, supported: false, on: true }), false);
-  assert.equal(showSwitch({ offered: true, supported: true, on: false }), true);
-  assert.equal(switchLabel({ on: true }), "Subagents: on");
-  assert.equal(switchLabel({ on: false }), "Subagents: off");
+test("subagents: the tab shows from the start, only when offered and supported, and says what the skill is set to", () => {
+  assert.equal(showTab(null), false);
+  assert.equal(showTab({ offered: false, supported: true, on: true }), false);
+  assert.equal(showTab({ offered: true, supported: false, on: true }), false);
+  assert.equal(showTab({ offered: true, supported: true, on: true }), true);
+  assert.equal(showTab({ offered: true, supported: true, on: false }), true, "off too: Pathfinder's research helpers still show");
 
-  const on = { offered: true, supported: true, on: true };
-  const off = { offered: true, supported: true, on: false };
-  const helper = { id: "h1", title: "Research", ask: "Check the docs", state: "running" };
-  assert.equal(showTab(on, []), false, "never an empty tab, even when on");
-  assert.equal(showTab(on, undefined), false);
-  assert.equal(showTab(off, [helper]), true, "a helper shows with the switch off (Pathfinder research)");
-  assert.equal(showTab({ ...on, supported: false }, [helper]), false, "no tab where the switch cannot show");
+  assert.equal(statusLine({ on: true, strength: "balanced", max: 3 }), "Subagents: on, Balanced, at most 3 at once.");
+  assert.equal(statusLine({ on: true, strength: "session", max: 1 }), "Subagents: on, Match my session, at most 1 at once.");
+  assert.equal(statusLine({ on: true, max: 5 }), "Subagents: on, Balanced, at most 5 at once.", "a missing strength is Balanced");
+  assert.equal(statusLine({ on: false, strength: "best", max: 3 }), "Subagents: off.");
+  assert.equal(statusLine(null), "Subagents: off.");
   assert.ok(CHECKIN_LINE.includes("checks in, not live"));
 });
 
@@ -3155,27 +3154,27 @@ test("subagents: helperRows gives each reported strength and effort a badge rank
   ]);
 });
 
-test("page: the Subagents button sits right after Write a brief, Visual overview sits in the tab strip, and the Subagents dialog is in the page with no inline styles or scripts", () => {
+test("page: the top bar holds no Subagents button, Visual overview sits in the tab strip, and the Subagents row fields are a template with no inline styles or scripts", () => {
   const html = fs.readFileSync(path.join(ROOT, "src", "web-console", "public", "index.html"), "utf8");
   const row = html.match(/<div class="row-left">([\s\S]*?)<\/div>\s*<div class="views-group">/);
   assert.ok(row, "index.html has the second row's left cluster");
   const ids = [...row[1].matchAll(/<button[^>]*\bid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["btn-home", "btn-stop", "btn-brief", "btn-subagents", "btn-notepad"], "Dashboard, Stop, Write a brief, Subagents, Notebook");
+  assert.deepEqual(ids, ["btn-home", "btn-stop", "btn-brief", "btn-canvas", "btn-notepad"], "Dashboard, Stop, Write a brief, Canvas, Notebook");
   // Visual overview and its popover live in the tab strip, where renderViews()
   // puts every tab but Ask before the slot.
   const nav = html.match(/<nav class="views" id="views"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(nav, "index.html has the tab strip");
   assert.match(nav[1], /<span class="overview-slot">\s*<button[^>]*id="btn-overview"/, "the slot holds the button");
   assert.ok(nav[1].includes('id="overview-pop"'), "and its popover");
-  assert.match(row[1], /<button[^>]*id="btn-subagents"[^>]*\bhidden\b/, "the button starts hidden");
-  for (const part of ["sa-hub", "sa-node", "sa-link"]) assert.ok(row[1].includes(`class="${part}"`), `the icon has ${part}`);
-  const dialog = html.match(/<dialog class="modal looks subagents" id="subagents-modal" aria-labelledby="subagents-title">([\s\S]*?)<\/dialog>/);
-  assert.ok(dialog, "index.html has the Subagents dialog");
-  for (const id of ["subagents-instruction", "subagents-default", "subagents-max", "subagents-checkin", "subagents-research", "subagents-status", "subagents-cancel", "subagents-save"]) {
-    assert.ok(dialog[1].includes(`id="${id}"`), `the dialog carries #${id}`);
+  for (const gone of ["btn-subagents", "subagents-modal"]) assert.ok(!html.includes(gone), `no #${gone} is left`);
+  const fields = html.match(/<template id="subagents-row-fields">([\s\S]*?)<\/template>/);
+  assert.ok(fields, "index.html has the row's fields");
+  for (const part of ["max", "strengths", "strength-help", "instruction-slot", "default", "checkin", "research", "actions", "cancel", "save"]) {
+    assert.match(fields[1], new RegExp(`class="[^"]*\\bsubagents-${part}(?![\\w-])`), `the fields carry .subagents-${part}`);
   }
-  assert.doesNotMatch(dialog[1], /\sstyle=/);
-  assert.doesNotMatch(dialog[1], /<script/i);
+  assert.doesNotMatch(fields[1], /\sid=/, "cloned, so no ids");
+  assert.doesNotMatch(fields[1], /\sstyle=/);
+  assert.doesNotMatch(fields[1], /<script/i);
 });
 
 test("subagents: the store round-trips per project and workflow under the console home", () => {

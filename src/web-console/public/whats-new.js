@@ -11,6 +11,24 @@
 
 export const WHATS_NEW = Object.freeze([
   {
+    version: "3.6.0",
+    title: "Canvas: boards you and your agent share",
+    items: [
+      {
+        title: "Cards, notes, pictures and arrows",
+        text: "The new Canvas button opens boards of cards, notes, pictures and arrows that you and your agent both work on, with Undo for what the agent did. The Subagents control moved into User Preferences.",
+      },
+      {
+        title: "Boards that hold your project",
+        text: "Keep a board with the project, show its docs, pictures and HTML pages on it, link boards to each other, start from a ready-made ask, or send a Notebook tab to one.",
+      },
+      {
+        title: "Pages that say when their agent has closed",
+        text: "When the agent closes, the page says so at once and offers New Session, and a button whose press went nowhere works again.",
+      },
+    ],
+  },
+  {
     version: "3.5.0",
     title: "Meet XSI (experimental), and theme drafts as pictures",
     items: [

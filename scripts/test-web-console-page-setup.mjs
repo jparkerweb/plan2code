@@ -430,9 +430,10 @@ test("the setup page keeps no agent-silence UI: no adrift or offline lines, no A
     assert.equal(await s.page.locator("#btn-about").isVisible(), true, `${when}: Help stays`);
     const tabs = (await s.page.locator(".view-tab").allInnerTexts()).map((x) => x.trim());
     assert.equal(tabs.some((x) => /ask|subagents/i.test(x)), false, `${when}: no Ask or Subagents tab (${tabs})`);
-    for (const id of ["meter-pill", "btn-activities", "btn-subagents", "btn-home", "btn-stop", "btn-brief", "btn-notepad"]) {
+    for (const id of ["meter-pill", "btn-activities", "btn-home", "btn-stop", "btn-brief", "btn-notepad"]) {
       assert.equal(await s.page.locator("#" + id).isHidden(), true, `${when}: #${id} is hidden`);
     }
+    assert.equal(await s.page.locator("#btn-canvas").isVisible(), true, `${when}: Canvas stays, since boards need no agent`);
   };
   await check("on load");
   // A quiet stretch changes nothing: the silence states are switched off.

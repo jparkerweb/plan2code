@@ -1,4 +1,4 @@
-// Page tests for User Preferences: its four tabs, the saved looks (highlight
+// Page tests for User Preferences: its five tabs, the saved looks (highlight
 // and theme), the Agents & models tab (the launcher's model menus and the
 // person's agents) and Cleanup. Run with:
 // node --test scripts/test-web-console-page-prefs.mjs
@@ -11,9 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake, sendAndCollect, itemCard } from "./page-test-helpers.mjs";
 import { HOME, MODELS_DIR, backdate, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
+import { SUBAGENT_WORKFLOWS } from "../src/web-console/public/subagents.js";
 
 const suite = pageSuite(test);
 
@@ -873,13 +874,13 @@ const selectedTab = (s) => s.page.evaluate(() => document.querySelector('#prefs-
 const focusedId = (s) => s.page.evaluate(() => document.activeElement?.id);
 const visiblePanels = (s) => s.page.evaluate(() => [...document.querySelectorAll("#prefs-panels [role=tabpanel]")].filter((p) => !p.hidden).map((p) => p.id));
 
-test("the gear opens User Preferences on Appearance, with four tabs in order and one panel shown", async (t) => {
+test("the gear opens User Preferences on Appearance, with five tabs in order and one panel shown", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.setViewportSize({ width: 1000, height: 800 });
   await s.page.click("#btn-looks");
   await s.page.locator("#looks-modal[open]").waitFor();
-  assert.deepEqual(await tabNames(s), ["Appearance", "Agents & models", "System", "Sounds & activities"]);
+  assert.deepEqual(await tabNames(s), ["Appearance", "Agents & models", "Subagents", "System", "Sounds & activities"]);
   assert.equal(await selectedTab(s), "prefs-tab-appearance");
   assert.equal(await focusedId(s), "prefs-tab-appearance", "focus is on the selected tab");
   assert.equal(await s.page.locator('#prefs-tabs [tabindex="0"]').count(), 1, "one tab in the tab order");
@@ -901,7 +902,8 @@ test("Preferences' tabs move with the arrow, Home and End keys, wrapping at the 
     assert.deepEqual(await visiblePanels(s), [want.replace("-tab-", "-panel-")]);
   };
   await press("ArrowDown", "prefs-tab-agents");
-  await press("ArrowRight", "prefs-tab-system");
+  await press("ArrowRight", "prefs-tab-subagents");
+  await press("ArrowDown", "prefs-tab-system");
   await press("End", "prefs-tab-sounds");
   await press("ArrowDown", "prefs-tab-appearance");
   await press("ArrowUp", "prefs-tab-sounds");
@@ -994,7 +996,7 @@ test("Set your role on the dashboard opens on Appearance with agents and models 
   assert.doesNotMatch(await s.page.locator("#agents-status").innerText(), /could not be loaded/);
 });
 
-test("Reset this tab resets only the tab on screen, and is hidden on Agents & models and System", async (t) => {
+test("Reset this tab resets only the tab on screen, and is hidden on Agents & models, Subagents and System", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
@@ -1006,6 +1008,8 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
 
   await s.page.click("#prefs-tab-agents");
   assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on Agents & models");
+  await s.page.click("#prefs-tab-subagents");
+  assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on Subagents");
   await s.page.click("#prefs-tab-system");
   assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on System");
 
@@ -1150,39 +1154,114 @@ test("a Preferences tab is named by its label alone, with the hint as its descri
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
-  for (const name of ["Appearance", "Agents & models", "System", "Sounds & activities"]) {
+  for (const name of ["Appearance", "Agents & models", "Subagents", "System", "Sounds & activities"]) {
     assert.equal(await s.page.getByRole("tab", { name, exact: true }).count(), 1, `a tab named ${name}`);
   }
   const tab = s.page.locator("#prefs-tab-system");
   assert.equal(await textOf(s.page.locator("#" + (await tab.getAttribute("aria-describedby")))), "Cleanup, suggestions, desktop app");
 });
 
-// Read from the Subagents dialog at 1000 px before Preferences moved to tabs:
-// it borrows Preferences' .looks classes, and must not change with them.
-const SUBAGENTS_BEFORE = {
-  modal: { "max-width": "none", width: "900px" },
-  row: { display: "grid", "grid-template-columns": "repeat(2, minmax(0px, 1fr))", "margin-top": "0px" },
-  second: { "margin-top": "0px" },
-  actions: { display: "flex", "justify-content": "flex-end" },
-};
+// What GET /subagents answers, read by the page itself.
+const subagentRows = (s) => s.page.evaluate(async () => (await (await fetch("subagents")).json()).rows);
+const lineOf = (s, workflow) => s.page.locator(`.subs-line[data-workflow="${workflow}"]`);
 
-test("the Subagents dialog looks as it did before Preferences moved to tabs", async (t) => {
+test("Subagents: every skill that offers them is a row, the current one first and marked, and Save changes one row", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "review", payload: { agent: { status: "working", activity: "Reading" } } });
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  await lineOf(s, "review").waitFor();
+  assert.match(await textOf(s.page.locator("#subagents-project")), /^Project: ./);
+  const order = await s.page.locator(".subs-line").evaluateAll((lines) => lines.map((l) => l.dataset.workflow));
+  assert.deepEqual(order, ["review", ...Object.keys(SUBAGENT_WORKFLOWS).filter((w) => w !== "review")]);
+  assert.equal(await s.page.locator(".subs-now").count(), 1);
+  assert.match(await textOf(lineOf(s, "review")), /^Review \(now\)/);
+
+  const before = await subagentRows(s);
+  await lineOf(s, "plan").getByRole("button", { name: "Edit Plan", exact: true }).click();
+  const form = s.page.locator(".subagents-form");
+  await form.locator(".subagents-max").fill("99");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.locator(".prefs-saved.error").waitFor();
+  assert.equal(await textOf(form.locator(".prefs-saved")), "Pick a number from 1 to 20.", "a refused save keeps the row open");
+  await form.locator(".subagents-max").fill("6");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await lineOf(s, "plan").locator(".prefs-saved.is-saved").waitFor();
+  assert.equal(await form.count(), 0, "the row closes");
+  assert.equal(await lineOf(s, "plan").locator(".subs-edit").evaluate((b) => b === document.activeElement), true, "and focus is on its Edit");
+  assert.deepEqual(await lineOf(s, "plan").locator(".subs-value").allTextContents(), ["On", "6", "Balanced"]);
+  assert.deepEqual(await subagentRows(s), before.map((r) => (r.workflow === "plan" ? { ...r, max: 6 } : r)), "only Plan changed");
+
+  // An instruction of their own is kept, and Reset to default gives the shipped one back.
+  const planNow = async () => (await subagentRows(s)).find((r) => r.workflow === "plan");
+  const box = form.getByRole("textbox", { name: "Instruction" });
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  await box.fill("One subagent per module.");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.waitFor({ state: "detached" });
+  assert.deepEqual(await planNow(), { workflow: "plan", on: true, max: 6, strength: "balanced", instruction: "One subagent per module.", usesDefault: false });
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  assert.equal(await textOf(box), "One subagent per module.");
+  await form.getByRole("button", { name: "Reset to default" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.waitFor({ state: "detached" });
+  assert.deepEqual([(await planNow()).instruction, (await planNow()).usesDefault], [null, true]);
+
+  // A bad count left behind does not refuse Work alone, which grays it.
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  await form.locator(".subagents-max").fill("");
+  await form.locator('input[name="subagents-on"][value="off"]').check();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await s.page.waitForFunction(() => document.querySelector('.subs-line[data-workflow="plan"] .subs-value').textContent === "Off");
+  assert.deepEqual(await lineOf(s, "plan").locator(".subs-value").allTextContents(), ["Off", "-", "-"]);
+  assert.equal((await planNow()).max, 6, "the saved count stands");
+});
+
+test("Subagents: Set all changes every row and leaves each instruction as it is", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 2" } } });
-  await s.page.setViewportSize({ width: 1000, height: 800 });
-  const modal = s.page.locator("#subagents-modal");
-  await s.page.locator("#btn-subagents").click();
-  await modal.waitFor();
-  const got = {
-    modal: await stylesOf(modal, ["max-width", "width"]),
-    row: await stylesOf(modal.locator("fieldset.looks-row").first(), ["display", "grid-template-columns", "margin-top"]),
-    second: await stylesOf(modal.locator("fieldset.modal-ranges").nth(1), ["margin-top"]),
-    actions: await stylesOf(modal.locator(".modal-actions"), ["display", "justify-content"]),
-  };
-  // Chrome 158 reads `justify-content: flex-end` back as "flow-end"; older Chrome and Edge
-  // say "flex-end". The stylesheet is the same either way, so count them as one.
-  if (got.actions["justify-content"] === "flow-end") got.actions["justify-content"] = "flex-end";
-  if (process.env.P2C_PRINT_SUBAGENTS) console.log("SUBAGENTS " + JSON.stringify(got));
-  assert.deepEqual(got, SUBAGENTS_BEFORE);
+  await s.page.evaluate(() =>
+    fetch("subagents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workflow: "deps", on: false, max: 2, strength: "best", instruction: "One per package." }) })
+  );
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  const all = s.page.locator(".subs-all");
+  await all.getByLabel("Subagents").selectOption("off");
+  for (const label of ["At once", "Strength"]) assert.equal(await all.getByLabel(label).isEnabled(), true, `${label} is written under Off too, so it stays open`);
+  await all.getByLabel("Subagents").selectOption("on");
+  await all.getByLabel("At once").fill("5");
+  await all.getByLabel("Strength").selectOption("thrifty");
+  await all.getByRole("button", { name: "Apply to all skills" }).click();
+  await all.locator(".prefs-saved.is-saved").waitFor();
+  assert.equal(await s.page.locator(".prefs-saved.is-saved").count(), 1, "one Saved mark, on the Set all row");
+  for (const values of await s.page.locator(".subs-line").evaluateAll((lines) => lines.map((l) => [...l.querySelectorAll(".subs-value")].map((c) => c.textContent)))) {
+    assert.deepEqual(values, ["On", "5", "Thrifty"]);
+  }
+  const rows = await subagentRows(s);
+  assert.deepEqual(rows.filter((r) => !r.usesDefault).map((r) => [r.workflow, r.instruction]), [["deps", "One per package."]]);
+});
+
+test("Subagents: with nothing to list the tab says why and draws no table", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.route(/\/subagents$/, (route) => route.fulfill({ status: 500, body: "" }));
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  await s.page.locator("#subagents-note:not([hidden])").waitFor();
+  assert.equal(await textOf(s.page.locator("#subagents-note")), "Subagents are set per project. Open Plan2Code in a project to change them.");
+  assert.equal(await s.page.locator(".subs-table, .subs-all").count(), 0);
+});
+
+test("Subagents: the settings are locked while the loop drives", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 2" } } });
+  await s.page.click("#btn-looks");
+  // In one step with the press, so no frame from the server replaces it first.
+  await s.page.evaluate(async () => {
+    const { page } = await import("/state.js");
+    page.S = { ...page.S, loop: { driving: true } };
+    document.getElementById("prefs-tab-subagents").click();
+  });
+  await lineOf(s, "implement").waitFor();
+  assert.match(await textOf(s.page.locator("#subagents-note")), /The loop is running/);
+  assert.equal(await s.page.locator(".subs-edit:enabled").count(), 0);
+  assert.equal(await s.page.getByRole("button", { name: "Apply to all skills" }).isDisabled(), true);
 });
 
 // The sound picker: a select of the 19 files and a play button for each of the
@@ -1398,11 +1477,61 @@ test("Hide the Rate this run question sits between Role and Intro, starts off, s
   assert.ok(await until(() => prefs() === false), "and the reset is saved too");
 });
 
+test("Don't ask again on the Rate this run card saves the hide setting and answers no, and another pick undoes it", async (t) => {
+  noSavedLooks(t);
+  const card = { id: "rate", kind: "confirm", title: "Rate this run", body: "Would you like to rate this run?", yesLabel: "Rate it", noLabel: "No thank you", dontAsk: "hideRating" };
+  const s = await openSession(await suite.browser(), { t, workflow: "finalize", payload: { items: [card], agent: { status: "waiting" } } });
+  const prefs = () => cli(["prefs"]).json.hideRating;
+  const button = (name) => itemCard(s.page, "rate").getByRole("button", { name, exact: true });
+  const labels = await itemCard(s.page, "rate").locator(".btn-row button").allTextContents();
+  assert.deepEqual(labels, ["Rate it", "No thank you", "Don't ask again"]);
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true), "saved on the click");
+  await button("Rate it").click();
+  assert.ok(await until(() => prefs() === false), "and undone by picking Rate it");
+
+  // Only the button picked is lit, and a second click or the other no undoes it.
+  const lit = () => itemCard(s.page, "rate").locator(".btn-row button.primary").allTextContents();
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  assert.deepEqual(await lit(), ["Don't ask again"]);
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === false), "undone by a second click");
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  await button("No thank you").click();
+  assert.ok(await until(() => prefs() === false), "undone by No thank you");
+  assert.deepEqual(await lit(), ["No thank you"]);
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  await s.page.click("#btn-clear");
+  assert.ok(await until(() => prefs() === false), "undone by Clear");
+  await s.page.getByRole("button", { name: "Undo", exact: true }).click();
+  assert.ok(await until(() => prefs() === true), "and Clear's Undo puts it back");
+  await s.page.click("#btn-clear");
+  assert.ok(await until(() => prefs() === false));
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  assert.match((await sendAndCollect(s)).reply, /Rate this run: no/);
+  assert.equal(prefs(), true, "still hidden after the send");
+  await itemCard(s.page, "rate").getByText("Don't ask again").first().waitFor();
+  assert.deepEqual(await itemCard(s.page, "rate").locator(".answered-values li").allTextContents(), ["Don't ask again"], "the record names the button pressed");
+});
+
+test("A confirm card that does not ask for it has no Don't ask again", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: { items: [{ id: "c1", kind: "confirm", title: "Keep going", body: "Continue?" }], agent: { status: "waiting" } } });
+  assert.deepEqual(await itemCard(s.page, "c1").locator(".btn-row button").allTextContents(), ["Yes", "No"]);
+});
+
 test("Reset this tab shows Reset with an Undo that puts the tab back, and the dialog says what saves itself", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
-  assert.match(await textOf(s.page.locator("#prefs-lead")), /^Changes save as you make them\. Agents have their own Save\.$/);
+  assert.match(await textOf(s.page.locator("#prefs-lead")), /^Changes save as you make them\. Agents and subagents have their own Save\.$/);
   assert.equal(await textOf(s.page.locator("#looks-reset")), "Reset this tab");
   assert.match(await textOf(s.page.locator("#looks-skip-intro + span")), /^Skip the wake-up intro$/);
   await s.page.locator('input[name="looks-theme"][value="dark"]').check();

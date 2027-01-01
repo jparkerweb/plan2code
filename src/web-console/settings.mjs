@@ -2,7 +2,7 @@
 
 import path from "node:path";
 
-import { cleanSetting, defaultSetting, DEFAULT_STRENGTH, offered, STRENGTHS } from "./public/subagents.js";
+import { cleanSetting, defaultSetting, DEFAULT_STRENGTH, offered, STRENGTHS, SUBAGENT_WORKFLOWS } from "./public/subagents.js";
 import { ensureDir, fileStamp, HOME_DIR, readJson, readJsonLines, withStateLock, writeJsonAtomic } from "./files.mjs";
 import { foldKey } from "./workspace.mjs";
 
@@ -26,14 +26,29 @@ function readSubagentStore() {
 // The saved `{ on, instruction, max, strength }` for this folder and workflow,
 // or the default's when nothing (or something malformed) is saved.
 export function subagentStoreEntry(worktree, workflow) {
+  return storeEntry(offered(workflow) ? readSubagentStore() : {}, worktree, workflow);
+}
+
+function storeEntry(store, worktree, workflow) {
   const { on, instruction, max, strength } = defaultSetting(workflow);
-  const project = offered(workflow) ? readSubagentStore()[foldKey(worktree)] : null;
+  const project = store[foldKey(worktree)];
   const saved = project && typeof project === "object" ? cleanSetting(project[workflow]) : null;
   return saved && !saved.error ? saved : { on, instruction, max, strength };
 }
 
-// Single-writer rule: only the server may call this (its routes).
-export function saveSubagentStoreEntry(worktree, workflow, value) {
+// Every skill that offers the switch, with this folder's setting for it: the
+// rows of User Preferences' Subagents tab. `usesDefault` means the skill's
+// shipped instruction.
+export function allSubagentSettings(worktree) {
+  const store = readSubagentStore();
+  return Object.keys(SUBAGENT_WORKFLOWS).map((workflow) => {
+    const { on, max, strength, instruction } = storeEntry(store, worktree, workflow);
+    return { workflow, on, max, strength, instruction, usesDefault: instruction === null };
+  });
+}
+
+// `entriesFrom(store)` is the workflows to write, merged into the folder's own.
+function saveSubagentEntries(worktree, entriesFrom) {
   ensureDir(path.dirname(SUBAGENTS_FILE));
   withStateLock(
     path.dirname(SUBAGENTS_FILE),
@@ -41,10 +56,26 @@ export function saveSubagentStoreEntry(worktree, workflow, value) {
       const store = readSubagentStore();
       const key = foldKey(worktree);
       const project = store[key] && typeof store[key] === "object" ? store[key] : {};
-      store[key] = { ...project, [workflow]: { on: value.on, instruction: value.instruction, max: value.max, strength: value.strength } };
+      store[key] = { ...project, ...entriesFrom(store) };
       writeJsonAtomic(SUBAGENTS_FILE, store);
     },
     SUBAGENTS_LOCK
+  );
+}
+
+// Single-writer rule: only the server may call this (its routes).
+export function saveSubagentStoreEntry(worktree, workflow, value) {
+  const { on, instruction, max, strength } = value;
+  saveSubagentEntries(worktree, () => ({ [workflow]: { on, instruction, max, strength } }));
+}
+
+// Set all: the switch, the count and the strength for every skill, in one
+// write. Each skill keeps its own instruction. Single-writer rule, as above.
+export function saveAllSubagentEntries(worktree, { on, max, strength }) {
+  saveSubagentEntries(worktree, (store) =>
+    Object.fromEntries(
+      Object.keys(SUBAGENT_WORKFLOWS).map((w) => [w, { on, instruction: storeEntry(store, worktree, w).instruction, max, strength }])
+    )
   );
 }
 

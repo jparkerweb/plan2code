@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use plan2code_app_lib::loop_tools;
+use plan2code_app_lib::{board_files, loop_tools};
 
 use crate::git::{self, GitError, Options};
 use crate::guard::link_leaves;
@@ -1005,6 +1005,13 @@ pub fn save_unfinished(copy: &CopyOf, run: &str) -> Result<Option<String>, Strin
         }
         open_nested_repos(&path, &options)?;
         git::git_with(&path, &add_all_but(&[]), &options).map_err(said)?;
+        // No commit of XSI's holds a canvas board, this saved one included.
+        git::git_with(
+            &path,
+            &["reset", "-q", "HEAD", "--", board_files::ONLY],
+            &options,
+        )
+        .map_err(said)?;
         let tree = git::text_with(&path, &["write-tree"], &options).map_err(said)?;
         let head_tree = git::text(&path, &["rev-parse", "HEAD^{tree}"]).map_err(said)?;
         if tree == head_tree {
