@@ -40,7 +40,7 @@ Inferred lessons and fixes to `AGENTS.md` (below) are for the seven skills that 
 
 - `correction`: a mistake made and set right; needs `--why`. "A game's saved number goes through the flat keys in looks.json, never browser storage."
 - `convention`: how this codebase does a thing. "Every new top-level entry under ~/.plan2code/ joins the kept list in sessions.mjs."
-- `how-it-works`: how a part behaves, found by reading or running it. "The console server never writes into a project."
+- `how-it-works`: how a part behaves, found by reading or running it. "The console server writes into a project only for kept boards."
 - `command`: a command that works, or a quirk of one. "Run a single page test with node scripts/node-test.mjs <file>."
 
 **Its source.** `--source said` for what the person told you; `--source inferred --seen <files>` for what you saw in the code.

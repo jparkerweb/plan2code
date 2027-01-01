@@ -150,8 +150,14 @@ Do each of Claude Code, Devin and Codex for a few minutes:
       dashboard shows the pick-up chip with a brief that matches the session
 - [ ] macOS and Linux: once New Session's dashboard shows, `ps -Ao pid,command | grep server.mjs` lists
       the new console only; the old one has stopped
-- [ ] An agent that ends by itself leaves the app asking nothing until New Session or **Change agent**
-      (in the agent menu) is pressed; Change agent reopens the launch card with a real choice to make again
+- [ ] An agent that ends by itself leaves the app asking nothing until New Session is pressed or an agent
+      is picked in the agent menu
+- [ ] With an agent running, the agent menu lists the installed agents with a tick on that one; picking
+      another asks first (with the handoff question when there is one), and its dashboard loads
+- [ ] **Model and options** opens over the dashboard, filled with the running agent's choices; Cancel and
+      Escape leave the agent running
+- [ ] New Session's box offers **Use a different agent**, which opens the same dialog
+- [ ] Pick an agent that cannot start: the app says so, and New Session brings the earlier one back
 - [ ] Closing the window while an agent runs asks first, and "no" keeps the window open
 - [ ] macOS: Cmd+Q and the app menu's Quit ask the same while an agent works, in the window; Quit
       from the Dock's menu quits at once with no question, and its cleanup still runs

@@ -865,6 +865,40 @@ export function newSessionAsk({ running, offer }) {
   return running ? 'plain' : 'none';
 }
 
+/**
+ * The agent menu's rows: one per installed agent, in the list's order. `current` is the agent
+ * running now (an ended one is not ticked, since picking it starts it again).
+ */
+export function agentMenuRows({ agents, kind, model, running }) {
+  return agents
+    .filter((entry) => entry.installed)
+    .map((entry) => {
+      const current = running && entry.id === kind;
+      return {
+        id: entry.id,
+        label: entry.label || entry.id,
+        current,
+        detail: current ? (model ? `Running now · ${model}` : 'Running now') : 'Installed',
+      };
+    });
+}
+
+/**
+ * The words of Change agent's confirm, from the agent in use (`from`) to the picked one (`to`),
+ * both by name. The same name means only its settings change.
+ */
+export function switchWords({ from, to }) {
+  const same = from === to;
+  return {
+    title: same ? `Start ${to} again?` : `Switch to ${to}?`,
+    ends: same ? `${from} ends and starts again with these settings.` : `${from} ends when ${to} starts.`,
+    line: same
+      ? `${from} starts again with these settings, on a fresh context window. Your work so far stays as it is.`
+      : `${from} ends and ${to} starts on a fresh context window. Your work so far stays as it is.`,
+    primary: same ? 'Start again' : 'Switch agent',
+  };
+}
+
 // Card titles that do not read as the subject of a sentence, with the skill's short name.
 const STEP_NAMES = {
   'Set up this project': 'Init',

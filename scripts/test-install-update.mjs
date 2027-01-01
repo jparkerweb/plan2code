@@ -1233,7 +1233,7 @@ test("uninstall: a yes removes everything, then asks about the data and keeps it
   assert.equal(r.code, 0);
   assert.deepEqual(r.calls, ["remove"]);
   assert.equal(r.asked.length, 2);
-  assert.match(r.asked[1], /Also delete your Plan2Code data/);
+  assert.match(r.asked[1], /Also delete your Plan2Code data \(canvas boards, /);
   assert.match(r.out, /data in .* was kept/);
 });
 
@@ -1752,7 +1752,9 @@ test("uninstall: what stays in the data folder is listed by name with its size, 
   fs.mkdirSync(path.join(data, "notepads"), { recursive: true });
   fs.writeFileSync(path.join(data, "notepads", "a.json"), "x".repeat(2048));
   fs.mkdirSync(path.join(data, "handoffs"), { recursive: true });
+  fs.mkdirSync(path.join(data, "boards"), { recursive: true });
   const listed = installer.listKeptData(data);
+  assert.equal(listed.find((item) => item.name === "boards").label, "Canvas boards");
   const notebooks = listed.find((item) => item.name === "notepads");
   assert.equal(notebooks.label, "Notebooks");
   assert.equal(notebooks.bytes, 2048);

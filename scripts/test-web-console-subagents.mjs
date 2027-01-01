@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { defaultInstruction, offered, onLines, STRENGTH_LINES, STRENGTHS } from "../src/web-console/public/subagents.js";
+import { defaultInstruction, offered, onLines, STRENGTH_LINES, STRENGTHS, SUBAGENT_WORKFLOWS } from "../src/web-console/public/subagents.js";
 import { spawnSync } from "node:child_process";
 import { readSubagentCursor, readSubagentSetting } from "../src/web-console/settings.mjs";
 import { foldKey } from "../src/web-console/workspace.mjs";
@@ -272,6 +272,62 @@ test("subagents: a workflow without the switch refuses it, bad bodies name the f
     assert.equal("subagents" in (await submitAndWait(s)).json, false);
   } finally {
     cli(["stop", "--session", plain.sid, "--force"]);
+    cli(["stop", "--session", s.sid, "--force"]);
+  }
+});
+
+test("subagents: every skill's setting is listed, another skill's save stays with the store, and Set all keeps each instruction", async () => {
+  const s = subagentsSession();
+  const dash = consoleSession(["--workflow", "dashboard"]);
+  const listSubagents = async () => (await fetch(`${s.base}/subagents`, { headers: { cookie: s.cookie, connection: "close" } })).json();
+  const skills = Object.keys(SUBAGENT_WORKFLOWS);
+  const rowOf = (rows, workflow) => rows.find((r) => r.workflow === workflow);
+  try {
+    const listed = await listSubagents();
+    assert.equal(listed.ok, true);
+    assert.ok(listed.project, "the project is named");
+    assert.deepEqual(listed.rows.map((r) => r.workflow), skills);
+    assert.deepEqual(rowOf(listed.rows, "review"), { workflow: "review", on: true, max: 3, strength: "balanced", instruction: null, usesDefault: true });
+    const before = readSubagentSetting(s.session).revision;
+    await submitAndWait(s);
+
+    // Another skill's row: stored, and nothing for the agent.
+    const other = await setSubagents(s, { workflow: "review", on: true, instruction: "Split by folder.", max: 7, strength: "best" });
+    assert.equal(other.status, 200);
+    assert.equal("setting" in other.body, false);
+    assert.deepEqual(rowOf(other.body.rows, "review"), { workflow: "review", on: true, max: 7, strength: "best", instruction: "Split by folder.", usesDefault: false });
+    assert.equal(rowOf(other.body.rows, "implement").max, 3, "no other row moved");
+    assert.equal(readSubagentSetting(s.session).revision, before);
+    assert.deepEqual(subagentLines((await submitAndWait(s)).json.reply), []);
+
+    // The session's own, named: as without a name.
+    assert.equal((await setSubagents(s, { workflow: "implement", ...ON3, instruction: "Mine.", max: 4 })).body.setting.max, 4);
+    assert.match(subagentLines((await submitAndWait(s)).json.reply)[0], /at most 4 helpers/);
+
+    // Set all: every row, instructions kept, and the agent hears of its own.
+    const all = await setSubagents(s, { all: { on: true, max: 2, strength: "thrifty" } });
+    assert.equal(all.status, 200);
+    assert.deepEqual(all.body.rows.map((r) => [r.on, r.max, r.strength]), skills.map(() => [true, 2, "thrifty"]));
+    assert.deepEqual(all.body.rows.filter((r) => !r.usesDefault).map((r) => [r.workflow, r.instruction]).sort(), [["implement", "Mine."], ["review", "Split by folder."]]);
+    const reply = (await submitAndWait(s)).json.reply;
+    assert.match(subagentLines(reply)[0], /thrifty strength, at most 2 helpers/);
+    assert.match(reply, /Mine\./, "the agent keeps the person's own instruction");
+
+    // The dashboard has no setting of its own, and can still save for a skill or all.
+    assert.equal((await setSubagents(dash, { workflow: "plan", ...ON3, on: false })).status, 200);
+    assert.equal(rowOf((await listSubagents()).rows, "plan").on, false);
+    const off = await setSubagents(dash, { all: { on: false, max: 2, strength: "thrifty" } });
+    assert.equal("setting" in off.body, false);
+    assert.ok(off.body.rows.every((r) => !r.on));
+
+    for (const workflow of ["git", "nope", "constructor", 5]) {
+      assert.deepEqual(await setSubagents(s, { workflow, ...ON3 }), { status: 400, body: { error: "not-offered" } }, String(workflow));
+    }
+    assert.deepEqual(await setSubagents(s, { all: { on: true, max: 0 } }), { status: 400, body: { error: "max" } });
+    assert.deepEqual(await setSubagents(s, { all: null }), { status: 400, body: { error: "bad" } });
+    assert.ok((await listSubagents()).rows.every((r) => r.max === 2), "a refused save writes nothing");
+  } finally {
+    cli(["stop", "--session", dash.sid, "--force"]);
     cli(["stop", "--session", s.sid, "--force"]);
   }
 });

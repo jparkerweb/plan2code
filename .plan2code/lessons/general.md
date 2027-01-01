@@ -6,11 +6,6 @@
 - Why: A running loop's mark files would have been offered by Cleanup after an hour, and removing a held mark lets XSI start beside the loop.
 - Noted: 2026-12-19, implement-review
 
-### A git diff the console runs passes -c diff.autoRefreshIndex=false: GIT_OPTIONAL_LOCKS=0 stops git status from rewriting .git/index, but not git diff.
-- Kind: how-it-works
-- About: src/web-console/git-diff.mjs
-- Noted: 2026-12-28, implement-review
-
 ### A hands-on check in a spec is a task marked [!] with a BLOCKED line and a User action: Finalize's task audit and a review's Stop wording read only that form.
 - Kind: how-it-works
 - About: src/plan2code-2-document.md, src/shared-references/review-after-fixes.md
@@ -29,17 +24,11 @@
 - Why: A page module missing from static.mjs is answered 404, so every page test timed out with no page error; the shape test fails on any unlisted console file.
 - Noted: 2026-11-14, implement-review
 
-### A no-hop dashboard request goes as a __<name> send; the agent answers with a top-level patch key checked in validate() (patches.mjs), and pointersForSend() maps it to console-launches.md.
-- Kind: convention
-- About: src/web-console/patches.mjs, src/web-console/pointers.mjs
-- Why: A patch key validate() does not know is refused with exit 3, and a send pointersForSend() does not map leaves the agent without console-launches.md.
-- Noted: 2026-11-17, quick-task, checked 2026-11-28
-
-### A validate() rule that allows a state key on one workflow only needs cmd-open.mjs's in-place switch to delete that key, or every post after leaving is refused.
-- Kind: correction
-- About: src/web-console/cmd-open.mjs, src/web-console/patches.mjs
-- Why: A git commit suggestion left in state.board would have blocked all posts after switching from Git to Changelog.
-- Noted: 2026-12-23, implement-review
+### Answer several launcher prompts in scripts/test-launcher.mjs with runAtTerminal(), which sends each answer when its own prompt shows.
+- Kind: how-it-works
+- About: src/launcher/plan2code.js, scripts/test-launcher.mjs
+- Why: Each launcher prompt opens a new readline on stdin, so piping all the answers at once loses every one after the first.
+- Noted: 2026-11-15, implement-review, checked 2026-12-31
 
 ### Fixtures cannot hold a specs/ folder (.gitignore drops it): name it in case.json's spec field and seed its files from a spec/ folder beside project/, as scripts/fixtures/overview/ does.
 - Kind: how-it-works
@@ -79,17 +68,6 @@
 - About: scripts/test-us-english.mjs
 - Why: A new guide such as docs/xsi.md passes the test untested until it is added to git.
 - Noted: 2026-12-19, implement-review, kept over the check
-
-### To drive several launcher prompts in scripts/test-launcher.mjs, use runAtTerminal(): each prompt opens a new readline on stdin, so piping all answers at once loses every one after the first.
-- Kind: how-it-works
-- About: src/launcher/plan2code.js, scripts/test-launcher.mjs
-- Why: Each launcher prompt opens a new readline, so piping all answers at once loses every answer after the first.
-- Noted: 2026-11-15, implement-review
-
-### To give the git board back after a two-card question, settle the answered card and _delete the unanswered one: settle refuses a card nothing was sent for, and one left open keeps the board locked.
-- Kind: how-it-works
-- About: src/web-console/notes/git.md, src/web-console/patches.mjs
-- Noted: 2026-12-23, implement-review
 
 ### To trace a console session after the fact, read events.ndjson in its ~/.plan2code/console/sessions/<sid>/ folder: each open, post, submit and consume with its time, so a resume no agent ran shows.
 - Kind: how-it-works

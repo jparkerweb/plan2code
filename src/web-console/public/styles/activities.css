@@ -385,11 +385,22 @@
   --golf-over: var(--warn);
   --golf-burst: var(--stage);
 }
-.activities-overlay {
+/* The middle of the board: the how-to card, when one shows, with the state
+   note under it. Only those two take the pointer; the rest is the canvas's. */
+.activities-center {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  pointer-events: none;
+}
+.activities-overlay {
+  position: relative;
+  flex: none;
+  pointer-events: auto;
   max-width: 80%;
   padding: 10px 16px;
   border-radius: 8px;
@@ -411,6 +422,53 @@
 }
 .activities-overlay:empty,
 .activities-overlay[hidden] { display: none; }
+
+/* The how-to card over a waiting board, joined to the note that says how to
+   start. It scrolls on a board too short for it. */
+.activities-intro {
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 6px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.activities-intro[hidden] { display: none; }
+.activities-intro h3 { margin: 0 0 6px; font: 800 1.3em / 1.2 var(--serif); }
+.activities-intro p { margin: 0 0 8px; line-height: 1.4; }
+.activities-intro dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; margin: 4px 0 0; }
+.activities-intro dd { margin: 0; }
+.activities-center.with-intro .activities-overlay {
+  width: min(440px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 0 0 var(--radius) var(--radius);
+  border-top: 1px solid var(--rule);
+  clip-path: inset(0 -30px -30px -30px);
+  color: var(--accent);
+}
+
+/* The controls legend in the bottom bar, and the key caps it shares with the
+   card. */
+.activities-caps { display: inline-flex; gap: 3px; vertical-align: middle; }
+.activities-caps kbd { min-width: 1.6em; text-align: center; }
+.activities-caps kbd.wide { min-width: 4.4em; }
+.activities-legend { display: flex; flex: none; align-items: center; gap: 6px 14px; color: var(--ink-2); font-size: 0.9em; }
+.activities-legend[hidden] { display: none; }
+.activities-control { position: relative; white-space: nowrap; }
+.activities-legend.compact { gap: 8px; }
+/* Out of sight, not display: none, so a screen reader still says each one. */
+.activities-legend.compact .activities-control-label { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.modal.activities .modal-actions .activities-legend { margin-right: auto; }
+.modal.activities .activities-back:has(+ .activities-legend:not([hidden])) { margin-right: 0; }
+.activities-rail .activities-legend { flex-direction: column; align-items: flex-start; color: #c8c8c8; }
+.activities-rail .activities-legend.compact .activities-control-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.activities-stage[data-dock="below"] .activities-rail .activities-legend { flex-direction: row; justify-content: center; }
 
 /* The header's best for the game on screen: quieter than the title. */
 .activities-title-best { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }

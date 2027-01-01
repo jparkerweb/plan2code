@@ -13,7 +13,7 @@ import { hooks, page, redraw } from "../state.js";
 import { specList } from "../selectors.js";
 import { postJson } from "../net.js";
 import { tellApp } from "../app-bridge.js";
-import { MATCH_SESSION, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
+import { MATCH_SESSION, STRENGTH_WORDS, boardsPendingLine, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 const SCOPES = [
   ["branch", "Branch against main, with uncommitted changes", "Everything this branch changed since it left main, plus what is not committed yet."],
@@ -22,7 +22,7 @@ const SCOPES = [
 ];
 
 export const HANDS_OFF_LINE = "Please do not edit this project's files while rounds run: anything changed goes into the round.";
-export const REVIEWER_NOTE = "Each round's reviewer runs fresh, whatever the Subagents switch says; the switch still governs other helpers.";
+export const REVIEWER_NOTE = "Each round's reviewer runs fresh, whatever the Subagents setting says; the setting still governs other helpers.";
 export const COMMIT_FIRST_LINE = "Commit my current changes first as Work before Review Loop";
 const CAP_HINT = "Rounds stop sooner on one with no Critical or Warning. You can always add a round later, one at a time, up to 6 in all.";
 
@@ -73,7 +73,12 @@ export async function openReviewLoopSetup(spec, handoff = "") {
   };
   // The picker's spec lives in the form; the saved one only matters on the spec scope.
   if (dir) mine.form.spec = dir;
-  mine.facts = { branch: typeof answer.branch === "string" ? answer.branch : "", pending: Number.isInteger(answer.pending) ? answer.pending : null, resolved: undefined };
+  mine.facts = {
+    branch: typeof answer.branch === "string" ? answer.branch : "",
+    pending: Number.isInteger(answer.pending) ? answer.pending : null,
+    boardsPending: Number.isInteger(answer.boardsPending) ? answer.boardsPending : 0,
+    resolved: undefined,
+  };
   mine.loaded = true;
   redraw();
 }
@@ -275,6 +280,8 @@ function drawBody(pane, s) {
   factRow(facts, "Branch", s.facts.branch || "unknown");
   factRow(facts, "Uncommitted changes", s.facts.pending === null ? "unknown" : String(s.facts.pending));
   pane.appendChild(facts);
+  const boards = boardsPendingLine(s.facts.boardsPending);
+  if (boards) pane.appendChild(el("p", "loop-line", boards));
 
   const form = el("div", "loop-form");
 

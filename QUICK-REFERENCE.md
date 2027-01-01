@@ -18,14 +18,14 @@ The web console is the main way in: a local page where questions, documents, bui
 | Inside any agent          | `/plan2code` (`$plan2code` in Codex) | Opens the dashboard: a card for every skill, launched on the same page                 |
 | Install                   | `npx --allow-git=all git+https://github.com/jparkerweb/plan2code.git#release` | Installs the skills and the `plan2code` command (to update, run `plan2code update`; re-running the install command also works, and removes nothing) |
 | Update                    | `plan2code update`                   | Updates the skills, command, app and status line from the newest slim install ref, with no menu (metrics and the bot only from a git checkout: `node install.js`); never uninstalls anything. Roll back with `plan2code update --tag vX.Y.Z`; use `--main` only for full-source development |
-| Uninstall                 | `plan2code uninstall`                | Removes the skills, command, app and dev tools after a Y/N; then asks whether `~/.plan2code/` (your notebooks, handoffs, settings) goes too. `--yes` skips the questions and keeps your data, `--purge` deletes it |
+| Uninstall                 | `plan2code uninstall`                | Removes the skills, command, app and dev tools after a Y/N; then asks whether `~/.plan2code/` (your canvas boards, notebooks, handoffs, settings) goes too. `--yes` skips the questions and keeps your data, `--purge` deletes it |
 | Straight into a skill     | `/plan2code-1-plan --web` (any step) | Opens the page for this session, whatever your saved default                           |
 
 The install command always opens a menu. Back at your prompt with no output at all? npm could not reach the repository and hid the reason: run `git ls-remote https://github.com/jparkerweb/plan2code.git` to see it (usually the network, a proxy or the VPN).
 
 Pick a skill on the dashboard and the same page becomes that session. Details: [.readme/web-console.md](.readme/web-console.md) · worked example: [.readme/walkthrough.md](.readme/walkthrough.md).
 
-The **Notebook** icon in the top bar opens a private scratch pad for the folder you are in (Markdown and pictures, kept in `~/.plan2code/notepads/`); the agent reads a tab only when you send it by starting a skill from that tab.
+The **Notebook** icon in the top bar opens a private scratch pad for the folder you are in (Markdown and pictures, kept in `~/.plan2code/notepads/`); the agent reads a tab only when you send it by starting a skill from that tab, or by using **Send to board**, which copies it to a canvas board the agent can read.
 
 **Desktop app:** the installer also offers a window with the dashboard and your agent's terminal side by side; once installed, `plan2code` opens it.
 `plan2code --classic` keeps the agent in your terminal instead.

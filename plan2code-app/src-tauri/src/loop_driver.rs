@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 
 use crate::agent_manager::{AgentManager, AgentState};
 use crate::agents::{Agent, PermissionMode};
+use crate::board_files;
 use crate::console_supervisor::find_console_dir;
 use crate::hosts::{self, HostEntry};
 use crate::loop_checks::{self, CheckWait, ExitKind, GreenRun, ResumeWait, StepResult};
@@ -130,6 +131,10 @@ impl Strength {
 /// The env var a strength phase's agent gets; the console reads it so the
 /// phase's helpers follow the phase.
 pub const STRENGTH_ENV: &str = "PLAN2CODE_LOOP_STRENGTH";
+
+/// The env var that tells the agent's tools nobody is watching: `board.mjs`
+/// refuses to change a canvas board while it is `1`. The same for every agent.
+pub const UNATTENDED_ENV: &str = "PLAN2CODE_UNATTENDED";
 
 /// One saved pick: the phase's number and name (a renamed phase drops the pick)
 /// and the strength word chosen for it.
@@ -1754,6 +1759,7 @@ pub fn prepare_with(
     let own_dirty = loop_tools::git_status_porcelain(project).unwrap_or_default();
     let mut resumed_files = None;
     if setup.commit {
+        loop_tools::refuse_open_merge(project)?;
         let dirty = loop_tools::git_status_porcelain(project)?;
         if !dirty.is_empty() {
             // A Resume after this app stopped the spec carries the stopped
@@ -2779,29 +2785,28 @@ pub fn start_with(agent: &AgentManager, launch: &Launch, prompt: String) -> Resu
     }
 }
 
-/// Start a fresh agent on `prompt` for a phase that runs on `word`'s `row`: the
-/// agent starts on that model and effort with `PLAN2CODE_LOOP_STRENGTH` set,
-/// and the stored launch choice stays what it was (an agent the loop stopped
-/// gets the launch choice stored, then the phase's own run on top).
+/// Start a fresh agent on `prompt` for a session of a loop, with
+/// `PLAN2CODE_UNATTENDED` set. With `strength` (the word and its row) it starts
+/// on that row's model and effort with `PLAN2CODE_LOOP_STRENGTH` set too;
+/// without it, on the launch choice. The stored launch choice stays what it was
+/// (an agent the loop stopped gets the launch choice stored, then the session's
+/// own run on top).
 pub fn start_phase_with(
     agent: &AgentManager,
     launch: &Launch,
     prompt: String,
-    row: &StrengthRow,
-    word: Strength,
+    strength: Option<(Strength, &StrengthRow)>,
 ) -> Result<(), String> {
-    let env = vec![(STRENGTH_ENV.to_string(), word.word().to_string())];
+    let mut env = vec![(UNATTENDED_ENV.to_string(), "1".to_string())];
+    if let Some((word, _)) = strength {
+        env.push((STRENGTH_ENV.to_string(), word.word().to_string()));
+    }
+    let on = strength.map(|(_, row)| (row.model.clone(), row.effort.clone()));
     if agent.launch_choice().is_some() {
-        agent.start_phase_on(prompt, row.model.clone(), row.effort.clone(), env)
+        agent.start_phase_on(prompt, on, env)
     } else {
         agent.forget_session();
-        agent.start_transient_on(
-            launch.clone(),
-            prompt,
-            row.model.clone(),
-            row.effort.clone(),
-            env,
-        )
+        agent.start_transient_on(launch.clone(), prompt, on, env)
     }
 }
 
@@ -4647,6 +4652,7 @@ fn stop_loop(ctx: &Ctx, cause: StopCause, line: String, can: &[&str]) {
             "evidence": "evidence",
             "phases": phase_rows(&rec),
             "uncommitted": uncommitted,
+            "boards": board_files::boards_changed(&rec.project),
             "can": stop_can(can),
             "reason": reason_for(&cause, &rec, rec.phases[at].n, built),
             // The page refuses a longer line, and a refused end is never drawn.
@@ -4907,6 +4913,7 @@ fn finish(ctx: &Ctx) {
         "line": one_line(&said),
         "phases": phase_rows(&rec),
         "uncommitted": [],
+        "boards": board_files::boards_changed(&rec.project),
         "can": ["finalize", "dashboard"],
     });
     if let Some(id) = evidence {
@@ -5131,6 +5138,7 @@ pub fn summary_markdown(rec: &RunningRecord, date: &str, finalize: &FinalizeNote
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::board_files::tests::{board_text, commit_everything, open_merge, write};
 
     /// The box-off loop's exact output, taken before the loop learned about
     /// `Loop:` lines: any new word fails these.
@@ -7707,6 +7715,10 @@ second line"
         wait_until("the strength env", || {
             lock(&seen).contains("ENV PLAN2CODE_LOOP_STRENGTH=thrifty")
         });
+        ctx.agent.input(b"ENV PLAN2CODE_UNATTENDED\r").unwrap();
+        wait_until("the unattended env", || {
+            lock(&seen).contains("ENV PLAN2CODE_UNATTENDED=1")
+        });
         // The strip says what the phase runs on.
         let event = state_event(lock(&ctx.slot).as_ref().unwrap());
         assert_eq!(event.strength.as_deref(), Some("thrifty"));
@@ -7762,6 +7774,11 @@ second line"
         ctx.agent.input(b"ENV PLAN2CODE_LOOP_STRENGTH\r").unwrap();
         wait_until("the env line", || {
             lock(&seen).contains("ENV PLAN2CODE_LOOP_STRENGTH=\r")
+        });
+        // Nobody watches this phase either.
+        ctx.agent.input(b"ENV PLAN2CODE_UNATTENDED\r").unwrap();
+        wait_until("the unattended env", || {
+            lock(&seen).contains("ENV PLAN2CODE_UNATTENDED=1")
         });
         let event = state_event(lock(&ctx.slot).as_ref().unwrap());
         assert_eq!(
@@ -9660,8 +9677,7 @@ second line"
             &agent,
             &launch,
             "resume prompt".into(),
-            &row,
-            Strength::Balanced,
+            Some((Strength::Balanced, &row)),
         )
         .unwrap();
         wait_for_generations(&seen, 2);
@@ -10762,6 +10778,7 @@ process.stdin.on("end", () =>
                           "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
                     ],
                     "uncommitted": [],
+                    "boards": 0,
                     "can": ["finalize", "dashboard"],
                     "evidence": "loop-summary",
                 },
@@ -10804,6 +10821,7 @@ process.stdin.on("end", () =>
                       "fixed": 0, "skipped": 0, "left": 0, "assumed": 0, "decisions": 0 },
                 ],
                 "uncommitted": ["specs/lunch/phase-2.md", "work.txt"],
+                "boards": 0,
                 "can": ["ask", "resume", "fix", "dashboard"],
                 "reason": "Phase 2 stopped on a problem the loop cannot fix by itself.",
                 "advice": "Press Fix together with an agent: it can read the report below, sort out the problem, and then you can press Continue building.",
@@ -10811,6 +10829,117 @@ process.stdin.on("end", () =>
                 "phase": 2,
             })
         );
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn boards_never_hold_up_a_loop_or_join_its_commits_and_the_end_counts_them() {
+        if !harness_ready("loop boards") {
+            return;
+        }
+        const BOARD: &str = ".plan2code/boards/plan.canvas";
+        const GONE: &str = ".plan2code/boards/gone.canvas";
+        const NEW: &str = ".plan2code/boards/new.canvas";
+        let repo = throwaway_repo("boards");
+        write(&repo, BOARD, &board_text("0000000000000001", "was"));
+        write(&repo, GONE, &board_text("0000000000000002", "was"));
+        commit_everything(&repo, "Two boards");
+
+        // Changed, new and deleted boards, one staged: Start takes the tree.
+        write(&repo, BOARD, &board_text("0000000000000001", "edited"));
+        write(&repo, NEW, &board_text("0000000000000003", "new"));
+        std::fs::remove_file(repo.join(GONE)).unwrap();
+        git_in(&repo, &["add", BOARD]);
+        let rec = prepare_with(
+            &repo,
+            "specs/lunch",
+            prepare_setup(),
+            &LoopReport::new("specs/lunch", "now"),
+            PermissionMode::Bypass,
+            true,
+            false,
+        )
+        .expect("changed boards leave the tree clean");
+        assert!(rec.own_dirty.is_empty(), "{:?}", rec.own_dirty);
+        assert_eq!(phase_baseline(&repo, &[]), Some(Vec::new()));
+        // The person at work on a board is no sign of the agent working.
+        assert_eq!(newest_work(&repo.join("no-session"), &repo), None);
+
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        for n in [2, 3] {
+            lock(&ctx.slot).as_mut().unwrap().sid = Some("s1".into());
+            finish_phase_tasks(&repo, n);
+            write(&repo, &format!("work{n}.txt"), "work\n");
+            // The agent staged everything, boards too.
+            git_in(&repo, &["add", "-A"]);
+            write_session(&home, json!({ "loopOutcome": good_report(n) }));
+            assert_eq!(tick(&ctx), n == 2);
+            assert_eq!(
+                last_commit(&repo).0,
+                format!("specs/lunch/overview.md\nspecs/lunch/phase-{n}.md\nwork{n}.txt")
+            );
+        }
+        let read = |path: &str| std::fs::read_to_string(repo.join(path)).ok();
+        assert_eq!(read(BOARD), Some(board_text("0000000000000001", "edited")));
+        assert_eq!(read(NEW), Some(board_text("0000000000000003", "new")));
+        assert_eq!(read(GONE), None);
+        let ends = end_patches(&posts);
+        assert_eq!(ends[0]["loopEnd"]["kind"], "finished");
+        assert_eq!(ends[0]["loopEnd"]["boards"], 3);
+        end_the_test(&ctx);
+    }
+
+    #[test]
+    fn a_loop_that_commits_never_starts_inside_an_open_merge() {
+        if !harness_ready("open merge") {
+            return;
+        }
+        let repo = throwaway_repo("open-merge");
+        // Only a board is in conflict, which leaves the tree clean for a loop.
+        open_merge(&repo, None);
+        assert!(loop_tools::git_status_porcelain(&repo).unwrap().is_empty());
+        let head = git_in(&repo, &["rev-parse", "HEAD"]);
+        let start = |commit: bool, resuming: bool| {
+            let setup = LoopSetup {
+                commit,
+                ..prepare_setup()
+            };
+            let report = LoopReport::new("specs/lunch", "now");
+            let mode = PermissionMode::Bypass;
+            prepare_with(&repo, "specs/lunch", setup, &report, mode, true, resuming)
+        };
+        for resuming in [false, true] {
+            let err = start(true, resuming).expect_err("the merge is open");
+            assert!(err.starts_with("A merge is still open."), "{err}");
+        }
+        assert!(
+            start(false, false).is_ok(),
+            "with commits off nothing ends it"
+        );
+        assert_eq!(git_in(&repo, &["rev-parse", "HEAD"]), head);
+        assert!(repo.join(".git/MERGE_HEAD").exists());
+    }
+
+    #[test]
+    fn a_stopped_loop_counts_boards_apart_from_the_uncommitted_files() {
+        if !harness_ready("stopped boards") {
+            return;
+        }
+        let repo = throwaway_repo("boards-stopped");
+        let (mut ctx, home) = running_loop(&repo, Limits::default());
+        let posts = record_posts(&mut ctx);
+        lock(&ctx.slot).as_mut().unwrap().setup.review_rounds = 0;
+        write(&repo, "work.txt", "work\n");
+        write(&repo, ".plan2code/boards/plan.canvas", "one\n");
+        let mut report = good_report(2);
+        report["review"]["left"] = json!({ "critical": 0, "warning": 1, "suggestion": 0 });
+        write_session(&home, json!({ "loopOutcome": report }));
+        assert!(!tick(&ctx));
+        let end = &end_patches(&posts)[0]["loopEnd"];
+        assert_eq!(end["kind"], "stopped");
+        assert_eq!(end["uncommitted"], json!(["work.txt"]));
+        assert_eq!(end["boards"], 1);
         end_the_test(&ctx);
     }
 

@@ -10,9 +10,9 @@ import { foldKey } from "./workspace.mjs";
 //
 //   { "schema": 1, "projects": { "<folded worktree>": { ...setup, "saved": "<iso>" } } }
 //
-// Never under specs/: the server never writes into a project. The notify
-// address and kind are not kept here: the Review Loop reads them from the
-// Implementation Loop's setup (FR-26).
+// Never under specs/: the server never writes into a project, except boards
+// the person keeps, under `.plan2code/boards/`. The notify
+// address and kind are not kept here: the Review Loop reads them from the Implementation Loop's setup (FR-26).
 export const REVIEW_LOOP_SETUP_FILE = path.join(HOME_DIR, "review-loop-setup.json");
 export const REVIEW_LOOP_SETUP_LOCK = "review-loop-setup.json.lock";
 

@@ -24,7 +24,8 @@ export function useCli(cli) {
 
 // Copy one of the session's note attachments into specs/<idea>/attachments/, so
 // a spec file can cite it after the session is swept. Run by the agent, never
-// the server: the server still never writes into a project.
+// the server: the server still never writes into a project, kept boards aside
+// (`.plan2code/boards/`).
 export function cmdKeep() {
   const usage = "keep needs --session <sid> --upload <path> --name <name> --spec specs/<idea>";
   if ([args.upload, args.name, args.spec].some((v) => typeof v !== "string")) die(usage, 2);
@@ -126,7 +127,7 @@ export function cmdForget() {
 /* ---------------------------------------------------------- delete-spec */
 
 // The dashboard's Delete button, carried out by the agent: the page never
-// writes into a project. removeSpec() does every check; a refusal is exit 3
+// writes into a project, kept boards aside. removeSpec() does every check; a refusal is exit 3
 // with the reason, and the remembered workspace for the spec goes with it.
 export function cmdDeleteSpec() {
   if (typeof args.spec !== "string" || !args.spec.trim()) die("delete-spec needs --spec specs/<name>", 2);

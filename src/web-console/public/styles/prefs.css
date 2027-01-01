@@ -76,6 +76,41 @@
   .prefs-saved.is-saved { opacity: 1; }
 }
 
+/* ------------------------------------------------------- Subagents tab */
+
+.subs { display: grid; gap: calc(12px * var(--density)); }
+.subs-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: calc(4px * var(--density)) calc(12px * var(--density)); }
+.subs-head > *, .subs > .help { margin: 0; }
+.subs > .help, .subs-head .help, .subagents-form .help { color: var(--ink-3); font-size: var(--fs-sm); }
+.subs-all {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8px * var(--density)) calc(14px * var(--density));
+  /* Room for the Saved mark above the fields. */
+  padding: calc(22px * var(--density)) calc(12px * var(--density)) calc(12px * var(--density));
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+}
+.subs-all > .prefs-saved { top: calc(5px * var(--density)); right: calc(12px * var(--density)); }
+.subs-field { display: inline-flex; align-items: center; gap: calc(6px * var(--density)); font-size: var(--fs-md); color: var(--ink-2); }
+.subs-field input { width: 4.5em; }
+.subs-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+.subs-table th, .subs-table td { padding: calc(6px * var(--density)) calc(8px * var(--density)); text-align: left; font-weight: 400; }
+.subs-table thead th { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); }
+.subs-line { border-top: 1px solid var(--rule); }
+.subs-line .subs-skill { font-weight: 600; }
+.subs-now { font-weight: 400; color: var(--accent); }
+.subs-line .subs-act { position: relative; text-align: right; white-space: nowrap; }
+/* The Saved mark sits in the row, before Edit, out of the flow so no column moves for it. */
+.subs-act > .prefs-saved { top: 50%; right: 100%; max-width: none; transform: translateY(-50%); }
+.subs-detail > td { padding: calc(4px * var(--density)) calc(8px * var(--density)) calc(16px * var(--density)); }
+.subagents-form { padding: calc(14px * var(--density)); border: 1px solid var(--rule-2); border-radius: var(--radius-md); }
+.subagents-actions { position: relative; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: calc(8px * var(--density)); margin-top: calc(14px * var(--density)); }
+.subagents-actions > .prefs-saved { position: static; order: -1; align-self: center; margin-right: auto; text-align: left; }
+
 /* --------------------------------------------------------- unsaved prompt */
 
 /* Over the dialog, inside it: never the browser's confirm(). */

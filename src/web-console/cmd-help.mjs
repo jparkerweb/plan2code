@@ -55,7 +55,7 @@ port, and the filesystem as transport; this CLI is the whole agent surface.
           console session reads as context, addressed as @name. The list is
           remembered per folder and spec in workspaces.json beside looks.json.
           May also print a reply holding only its "Subagents: ..." lines,
-          when a standing instruction (the page's Subagents switch) is owed
+          when a standing instruction (the Subagents setting) is owed
           to you. workspace only when more than one folder is listed.
   post    --session <sid> --file <patch.json | -> [--wait <N>]
           Merge a patch into the session. Prints { ok, open } (open = the

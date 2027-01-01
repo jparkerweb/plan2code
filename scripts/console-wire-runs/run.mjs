@@ -72,6 +72,7 @@ function runEnv(home) {
     PLAN2CODE_CONSOLE_HOME: home,
     PLAN2CODE_HANDOFFS_DIR: path.join(home, "handoffs"),
     PLAN2CODE_NOTEPADS_DIR: path.join(home, "notepads"),
+    PLAN2CODE_BOARDS_DIR: path.join(home, "boards"),
     PLAN2CODE_NO_BROWSER: "1",
   };
 }

@@ -42,6 +42,7 @@ The FIRST thing you do, before anything else in this file — before exploring t
 - Omit: obvious instructions, generic dev practices, easily discoverable file structures, made-up sections
 - Keep under 500 lines with focused, actionable, scoped rules
 - Every AGENTS.md or Failure log line you write follows the wording step in Keeping this file current (in the template below)
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 Prefix the file with:
 

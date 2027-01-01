@@ -73,6 +73,18 @@ export function kindForUrl(url) {
   return "";
 }
 
+/** The Start screens' line on boards with uncommitted changes, or "" with none. It never holds Start. */
+export function boardsPendingLine(count) {
+  if (!(count > 0)) return "";
+  return `${count} ${count === 1 ? "board has" : "boards have"} uncommitted changes. The loop leaves boards alone and never commits them.`;
+}
+
+/** The end screens' line on boards the loop left alone, or "" with none (an older app sends no count). */
+export function boardsLeftLine(count) {
+  if (!(count > 0)) return "";
+  return `${count} ${count === 1 ? "board has" : "boards have"} changes left for you to commit.`;
+}
+
 export function field(label, hint) {
   const box = el("div", "loop-field");
   box.appendChild(el("p", "loop-label", label));

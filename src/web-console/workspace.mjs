@@ -42,7 +42,8 @@ export function initialWorkspace(worktree, remembered = null) {
 // The folder list outlives the console session: one file for the person,
 // beside looks.json, keyed by the folder a session runs in and then by spec.
 // Never under specs/: the paths are this machine's, and the server never
-// writes into a project.
+// writes into a project, kept boards aside. What it writes is in the home folder, under
+// ~/.plan2code/: this file, and the canvas boards in boards/, among it.
 //
 //   { "projects": { "<folded worktree>": {
 //       "path": "<worktree>",

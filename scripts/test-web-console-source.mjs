@@ -489,7 +489,25 @@ test("no agent CLI module imports notepads.mjs, directly or through a module it 
   }
 });
 
-test("prefs: the dialog is four tab panels in PREFS_TABS order, each section in the one panel that lists it", () => {
+test("the board modules never import notepads.mjs, directly or through a module they import", () => {
+  const dir = path.join(ROOT, "src", "web-console");
+  const store = path.join(dir, "notepads.mjs");
+  for (const file of ["board-store.mjs", "board-moves.mjs", "board-places.mjs", "board-send.mjs", "project-files.mjs", "page-frame.mjs", "public/canvas/board-core.js"]) {
+    const seen = new Set();
+    const queue = [path.join(dir, file)];
+    while (queue.length) {
+      const next = queue.shift();
+      if (seen.has(next) || !fs.existsSync(next)) continue;
+      seen.add(next);
+      // Cleanup's lazy import is the one allowed way in, which the test above holds to.
+      queue.push(...relativeImports(next).filter((dep) => !(dep.dynamic && dep.file === store && path.basename(dep.from) === "sessions.mjs")).map((dep) => dep.file));
+    }
+    assert.ok(seen.size > 0, `${file} was read`);
+    assert.equal(seen.has(store), false, file);
+  }
+});
+
+test("prefs: the dialog is five tab panels in PREFS_TABS order, each section in the one panel that lists it", () => {
   const html = publicSource("index.html");
   const dialog = html.match(/<dialog class="modal looks prefs" id="looks-modal"[^>]*>([\s\S]*?)<\/dialog>/)[1];
   assert.match(dialog, /<div id="prefs-tabs" class="prefs-tabs" role="tablist"/, "a tablist for the tabs");
@@ -509,6 +527,7 @@ test("prefs: the new modules are served and preloaded, and Preferences' styles l
   for (const m of [
     "tabs.js",
     "prefs.js",
+    "subagents-table.js",
     "screens/prefs-dialog.js",
     "screens/agents-view.js",
     "screens/agents/agents-data.js",
@@ -522,7 +541,7 @@ test("prefs: the new modules are served and preloaded, and Preferences' styles l
   for (const sheet of ["styles/prefs.css", "styles/agents.css"]) {
     const css = publicSource(sheet);
     for (const cls of ["looks", "looks-row", "modal-ranges"]) {
-      assert.ok(!new RegExp(`\\.${cls}(?![\\w-])`).test(css), `${sheet} does not style .${cls} (the Subagents dialog shares it)`);
+      assert.ok(!new RegExp(`\\.${cls}(?![\\w-])`).test(css), `${sheet} does not style .${cls} (other dialogs share it)`);
     }
   }
 });
@@ -583,4 +602,11 @@ test("help: the four group headings split the topics in order, so grouping never
   assert.ok(at.every((i) => i >= 0), "every group starts at a real topic");
   assert.equal(helpGroupStart("planny"), null, "a topic inside a group opens no heading");
   assert.equal(HELP_TABS.findIndex((t) => t.id === "stuck"), 1, "stuck stays second");
+});
+
+test("no page script holds a regex lookbehind, which stops the whole page in WebKit before Safari 16.4", () => {
+  const dir = path.join(ROOT, "src", "web-console", "public");
+  const scripts = fs.readdirSync(dir, { recursive: true }).filter((n) => n.endsWith(".js"));
+  assert.ok(scripts.length > 50);
+  assert.deepEqual(scripts.filter((n) => /\(\?<[=!]/.test(fs.readFileSync(path.join(dir, n), "utf8"))), []);
 });

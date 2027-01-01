@@ -16,6 +16,7 @@ The FIRST thing you do, before anything else in this file — before Step 1, bef
 
 - Follow `./AGENTS.md` if it exists
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`); note only what the person asks you to remember (references/lessons.md, While working).
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 - Never remove completed `[x]` tasks without explicit approval
 - Warn if changes invalidate completed work
 - Keep task numbers sequential

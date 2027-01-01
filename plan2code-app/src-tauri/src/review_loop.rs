@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use crate::agent_manager::{AgentManager, AgentState};
 use crate::agents::Agent;
+use crate::board_files;
 #[cfg(not(test))]
 use crate::console_supervisor::find_console_dir;
 use crate::loop_commit;
@@ -768,10 +769,12 @@ pub fn scope_files(
             }
             None => {}
         }
-        files.extend(lines_of(&git_text(
+        // NUL-separated: a quoted name would not read as a board's.
+        files.extend(nul_lines(&git_text(
             project,
-            &["ls-files", "--others", "--exclude-standard"],
+            &["ls-files", "--others", "--exclude-standard", "-z"],
         )?));
+        files.retain(|file| !board_files::is_board_path(file));
         Ok(())
     };
     match scope {
@@ -1015,6 +1018,9 @@ pub fn prepare_run(
         Shape::TwoSession
     };
     let mut pre_run_commit = None;
+    if mode == Mode::Commit {
+        loop_tools::refuse_open_merge(project)?;
+    }
     if mode == Mode::Commit && is_dirty(project)? {
         if !setup.pre_run_commit_agreed {
             return Err(
@@ -2155,6 +2161,7 @@ pub fn end_patch_for(run: &ReviewRun, partial_doc: bool, report_md: &str) -> Val
         "canContinue": can_continue(run),
         "canSquash": can_squash(run),
         "can": [],
+        "boards": board_files::boards_changed(&run.project),
     });
     if let Some(partial) = run.partial.as_ref().filter(|p| p.pending && partial_doc) {
         docs.push(json!({
@@ -2531,6 +2538,10 @@ pub fn sign_off(
         if run.partial.as_ref().is_some_and(|partial| partial.pending) {
             return Err("Keep or discard the partial changes first.".to_string());
         }
+        // Fixing what was ticked ends in a commit.
+        if run.setup.commit && !picks.is_empty() {
+            loop_tools::refuse_open_merge(&run.project)?;
+        }
         let mut chosen: Vec<usize> = Vec::new();
         for id in picks {
             let at =
@@ -2774,20 +2785,19 @@ fn stop_now_finish(rc: &RoundCtx) {
                 partial.files = stats.files;
                 partial.added = stats.added;
                 partial.removed = stats.removed;
-                partial.new_files = git_text(
-                    &project,
-                    &[
-                        "diff",
-                        "--name-only",
-                        "-z",
-                        "--no-renames",
-                        "--diff-filter=A",
-                        from.id(),
-                        now.id(),
-                    ],
-                )
-                .map(|text| nul_lines(&text))
-                .unwrap_or_default();
+                let mut args = vec![
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--no-renames",
+                    "--diff-filter=A",
+                    from.id(),
+                    now.id(),
+                ];
+                args.extend(round_boundary::NO_BOARDS);
+                partial.new_files = git_text(&project, &args)
+                    .map(|text| nul_lines(&text))
+                    .unwrap_or_default();
             }
             Err(e) => evidence = Some(format!("the partial changes could not be listed ({e})")),
         },
@@ -2824,9 +2834,7 @@ pub fn partial(slot: &ReviewSlot, keep: bool) -> Result<(), String> {
         // may be a folder inside it: put back and remove from the top.
         let top = loop_tools::git_toplevel(&project).unwrap_or_else(|| project.clone());
         match &boundary {
-            Boundary::Commit(id) => {
-                git_text(&top, &["checkout", id, "--", "."])?;
-            }
+            Boundary::Commit(id) => restore_commit(&top, id)?,
             Boundary::Tree(id) => restore_tree(&top, id)?,
         }
         for file in &new_files {
@@ -2842,6 +2850,21 @@ pub fn partial(slot: &ReviewSlot, keep: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Put the working tree's files back to a commit, with boards left as they are.
+/// `top` is the repository's top folder.
+fn restore_commit(top: &Path, id: &str) -> Result<(), String> {
+    // git refuses a pathspec that matches nothing, so a commit that holds only
+    // boards is asked about first: it has nothing to put back.
+    let held = git_text(top, &["ls-tree", "-r", "--name-only", "-z", id])?;
+    if nul_lines(&held)
+        .iter()
+        .all(|path| board_files::is_board_path(path))
+    {
+        return Ok(());
+    }
+    git_text(top, &["checkout", id, "--", ".", board_files::EXCLUDE]).map(drop)
 }
 
 /// Put the working tree's files back to a tree id, through a temp index so the
@@ -2905,6 +2928,9 @@ pub fn continue_run(
         }
         if run.partial.as_ref().is_some_and(|partial| partial.pending) {
             return Err("Keep or discard the partial changes first.".to_string());
+        }
+        if run.setup.commit {
+            loop_tools::refuse_open_merge(&run.project)?;
         }
         let rounds_run = u32::try_from(run.rounds.len()).unwrap_or(u32::MAX);
         match run.stop_reason {
@@ -3064,9 +3090,10 @@ impl ReviewRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board_files::tests::{board_text, commit_everything, open_merge, write};
     use crate::loop_driver::tests::{
-        bare_remote, fake_agent_launch, fake_agent_manager, fake_host_entry, git_in, harness_ready,
-        wait_until,
+        bare_remote, fake_agent_launch, fake_agent_manager, fake_host_entry, git_in, git_ready,
+        harness_ready, wait_until,
     };
     use serde_json::json;
 
@@ -4506,6 +4533,182 @@ mod tests {
             "a tracked file outside the project folder is put back too"
         );
         assert!(!repo.join("sub/new.txt").exists());
+        let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    const BOARD: &str = "sub/.plan2code/boards/plan.canvas";
+    const GONE_BOARD: &str = "sub/.plan2code/boards/gone.canvas";
+    const NEW_BOARD: &str = "sub/.plan2code/boards/new.canvas";
+
+    /// Edit one committed board, delete another and add a third.
+    fn touch_boards(repo: &Path) {
+        write(repo, BOARD, &board_text("0000000000000001", "edited"));
+        write(repo, NEW_BOARD, &board_text("0000000000000003", "new"));
+        std::fs::remove_file(repo.join(GONE_BOARD)).unwrap();
+    }
+
+    fn boards_are_as_left(repo: &Path, name: &str) {
+        let read = |path: &str| std::fs::read_to_string(repo.join(path)).ok();
+        assert_eq!(
+            read(BOARD),
+            Some(board_text("0000000000000001", "edited")),
+            "{name}: the edit stays"
+        );
+        assert_eq!(
+            read(NEW_BOARD),
+            Some(board_text("0000000000000003", "new")),
+            "{name}: the new board stays"
+        );
+        assert_eq!(read(GONE_BOARD), None, "{name}: the deleted one stays gone");
+    }
+
+    /// A scratch repo whose project, `sub`, keeps two committed boards.
+    fn repo_with_boards(name: &str) -> PathBuf {
+        let repo = scratch_repo(name);
+        write(&repo, "sub/y.txt", "y\n");
+        write(&repo, BOARD, &board_text("0000000000000001", "was"));
+        write(&repo, GONE_BOARD, &board_text("0000000000000002", "was"));
+        commit_everything(&repo, "with boards");
+        repo
+    }
+
+    #[test]
+    fn boards_edited_during_a_round_stay_out_of_it_and_discard_leaves_them_alone() {
+        if !harness_ready("review boards") {
+            return;
+        }
+        for (commit, name) in [(true, "boards-commit"), (false, "boards-snapshot")] {
+            let repo = repo_with_boards(name);
+            let setup = ReviewSetup {
+                commit,
+                ..ReviewSetup::default()
+            };
+            // The rig keeps its console home beside the project, inside the repo here.
+            write(&repo, ".git/info/exclude", "console-home/\n");
+            // Changed before the start: no say-so is asked for.
+            touch_boards(&repo);
+            assert!(!is_dirty(&repo.join("sub")).unwrap(), "{name}");
+            let mut rig = rig_on(repo.join("sub"), setup, Shape::OneSession);
+            edit(&rig, "f1.txt", "x\n");
+            assert!(answer(&rig, "s1", outcome(1, "both", 0, 1, &["Fix"])));
+            if commit {
+                assert_eq!(
+                    git_in(&repo, &["show", "--name-only", "--format=", "HEAD"]).trim(),
+                    "sub/f1.txt"
+                );
+            }
+            edit(&rig, "y.txt", "changed\n");
+            edit(&rig, "p.txt", "new\n");
+            request_stop_now(&rig.rc.slot, Some(&rig.rc.ctx.agent), |_| {}).unwrap();
+            assert!(!tick(&rig.rc));
+            let info = snap(&rig).partial.expect("partial data");
+            assert_eq!(info.files, 2, "{name}: y.txt and p.txt, no board");
+            assert_eq!(info.new_files, vec!["sub/p.txt".to_string()], "{name}");
+            partial(&rig.rc.slot, false).unwrap();
+            let y = std::fs::read_to_string(repo.join("sub/y.txt")).unwrap();
+            assert_eq!(y, "y\n", "{name}");
+            assert!(!repo.join("sub/p.txt").exists(), "{name}");
+            boards_are_as_left(&repo, name);
+            assert_eq!(
+                end_patch_for(&snap(&rig), false, "report")["loopEnd"]["boards"],
+                3,
+                "{name}"
+            );
+            rig.repo = repo;
+            done(&rig);
+        }
+    }
+
+    #[test]
+    fn discard_from_a_commit_that_holds_only_boards_has_nothing_to_put_back() {
+        if !git_ready("only boards") {
+            return;
+        }
+        let repo = scratch_repo("only-boards");
+        git_in(&repo, &["rm", "-q", "a.txt", ".gitignore"]);
+        write(&repo, BOARD, "one\n");
+        commit_everything(&repo, "only a board");
+        let id = git_in(&repo, &["rev-parse", "HEAD"]);
+        write(&repo, BOARD, "two\n");
+        restore_commit(&repo, id.trim()).unwrap();
+        assert_eq!(std::fs::read_to_string(repo.join(BOARD)).unwrap(), "two\n");
+        assert!(restore_commit(&repo, "0123456789abcdef").is_err());
+        let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn a_review_that_commits_never_starts_or_goes_on_inside_an_open_merge() {
+        if !harness_ready("review open merge") {
+            return;
+        }
+        let setup = ReviewSetup {
+            pre_run_commit_agreed: true,
+            ..ReviewSetup::default()
+        };
+        // A code file in conflict was put right and staged; the merge brought
+        // a teammate's new board.
+        let repo = scratch_repo("open-merge");
+        open_merge(&repo, Some("both.txt"));
+        write(&repo, "both.txt", "both\n");
+        git_in(&repo, &["add", "both.txt"]);
+        let head = git_in(&repo, &["rev-parse", "HEAD"]);
+        let home = repo.parent().unwrap().join("console-home");
+        let err = prepare_run(&repo, &fake_agent_launch(), setup.clone(), &home)
+            .expect_err("the merge is open");
+        assert!(err.starts_with("A merge is still open."), "{err}");
+        assert_eq!(git_in(&repo, &["rev-parse", "HEAD"]), head);
+        assert!(repo.join(".git/MERGE_HEAD").exists());
+        let staged = git_in(&repo, &["diff", "--cached", "--name-only"]);
+        assert!(staged.contains("incoming.canvas"), "{staged}");
+        let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+
+        // The person stops a run, starts a merge, and presses Continue.
+        let rig = rig("open-merge-continue", setup, Shape::OneSession);
+        request_stop_now(&rig.rc.slot, Some(&rig.rc.ctx.agent), |_| {}).unwrap();
+        assert!(!tick(&rig.rc));
+        partial(&rig.rc.slot, true).unwrap();
+        open_merge(&rig.repo, Some("both.txt"));
+        let err = go_on(&rig).unwrap_err();
+        assert!(err.starts_with("A merge is still open."), "{err}");
+        let err = sign(&rig, &["s1"], false).unwrap_err();
+        assert!(err.starts_with("A merge is still open."), "{err}");
+        assert!(!snap(&rig).running, "the run can be continued later");
+        git_in(&rig.repo, &["merge", "--abort"]);
+        go_on(&rig).expect("the merge is gone");
+        done(&rig);
+    }
+
+    #[test]
+    fn no_scope_names_a_board() {
+        if !git_ready("board scopes") {
+            return;
+        }
+        let repo = repo_with_boards("board-scopes");
+        git_in(&repo, &["checkout", "-q", "-b", "feature"]);
+        write(&repo, BOARD, "committed on the branch\n");
+        write(&repo, "sub/z.txt", "z\n");
+        commit_everything(&repo, "on the branch");
+        touch_boards(&repo);
+        // git quotes such a name unless asked not to.
+        write(&repo, "sub/.plan2code/boards/Übersicht.canvas", "x\n");
+        write(&repo, "sub/new é.txt", "new\n");
+        write(&repo, "sub/specs/lunch/overview.md", "# Lunch\n");
+        let project = repo.join("sub");
+        for (scope, spec) in [
+            (ReviewScope::Uncommitted, None),
+            (ReviewScope::Branch, None),
+            (ReviewScope::Spec, Some("specs/lunch")),
+        ] {
+            let (_, files) = scope_files(&project, scope, spec).unwrap();
+            assert!(
+                files.iter().any(|file| file.ends_with("new é.txt")),
+                "{files:?}"
+            );
+            assert!(
+                files.iter().all(|file| !file.contains("boards")),
+                "{files:?}"
+            );
+        }
         let _ = std::fs::remove_dir_all(repo.parent().unwrap());
     }
 

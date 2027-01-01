@@ -11,7 +11,7 @@
 //
 // This file is start-up and lifecycle: reading the handle and binding through
 // the handover, the cached reads the page's frame is built from, SSE, the
-// update check, state watching, the heartbeat, the idle deadline and listen.
+// update check, state and board watching, the heartbeat, the idle deadline and listen.
 // Every request goes to routes.mjs, which lists every URL; the page's own
 // files are served by static.mjs, and the Workspace and Subagents helpers
 // live in workspace.mjs and settings.mjs.
@@ -52,6 +52,7 @@ import { meterView } from "./public/meter.js";
 import { SERVABLE, asset } from "./static.mjs";
 import { handle } from "./routes.mjs";
 import { checkForUpdate } from "./update-check.mjs";
+import { watchBoards } from "./board-watch.mjs";
 
 const args = parseArgs(process.argv.slice(2));
 // Canonicalize before anything derives a path from it: a session dir reached
@@ -519,7 +520,24 @@ setInterval(() => {
   try {
     checkLedger();
   } catch {}
+  try {
+    if (listening) followBoards();
+  } catch {}
 }, 1000).unref();
+
+// The canvas boards of the session's folder, whoever changes them. A resume
+// from another worktree moves the session, and the watch with it.
+let boardsRoot = null;
+let stopBoards = () => {};
+function followBoards() {
+  const root = sessionWorktree() || PROJECT;
+  if (!root || root === boardsRoot) return;
+  stopBoards();
+  stopBoards = () => {};
+  boardsRoot = null; // a start that fails is tried again in a second
+  stopBoards = watchBoards(root, (change) => broadcast("board", change));
+  boardsRoot = root;
+}
 
 /* ------------------------------------------------------------ heartbeat */
 
@@ -585,6 +603,7 @@ process.on("uncaughtException", (e) => {
 // resume may already have started a replacement that wrote its own handle.
 // A hard kill skips this, and reapHandles() plus stop's /health check cover it.
 process.on("exit", () => {
+  stopBoards();
   try {
     const file = handleFile(PROJECT, SID);
     if (readJson(file)?.pid === process.pid) fs.rmSync(file, { force: true });
@@ -662,6 +681,11 @@ function onListening(port) {
   try {
     process.send?.({ type: "listening", port });
   } catch {}
+  setImmediate(() => {
+    try {
+      followBoards();
+    } catch {}
+  });
   // Warm the asset cache while the browser is still on its way. Not with a
   // game's songs: megabytes read for a game that may never be played.
   setImmediate(() => {

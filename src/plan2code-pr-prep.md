@@ -45,6 +45,7 @@ Read `./AGENTS.md` when it exists: its commands, its `## Test map` and anything 
 - **Record honestly.** A check that did not run is never reported as passed, and nothing unrun is ever Ready.
 - No code review and no fixes: a failing check is reported, not repaired.
 - Plain words: name the check, the file and the command.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Helpers
 

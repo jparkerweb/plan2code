@@ -22,6 +22,8 @@ The FIRST thing you do, before anything else in this file — before the Awarene
 
 `<S>` is `scripts/` beside this SKILL.md (`~/.agents/skills/plan2code-init-update/scripts/` globally). Run from the project root; each prints one JSON object, and on a non-zero exit `next` says what to do.
 
+**Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
+
 - `node "<S>/agents-md.mjs" inspect`: AGENTS.md's facts (exists, `lines` and `budget` against 500, `structure`, `sections` with their `details` link, `.agents-docs/` files, `brokenLinks`, `orphans`, `problems`).
 - `node "<S>/agents-md.mjs" filename "<Section Name>"`: a new section file's name, link line and header.
 - `node "<S>/agent-files.mjs" detect` / `apply <id> ...`: Step 7.

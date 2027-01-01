@@ -66,6 +66,11 @@ process.env.PLAN2CODE_LEARNING_DIR = LEARNING_DIR;
 // Yours (~/.plan2code/themes/) under HOME too, so no test lists or writes the real one.
 export const THEMES_DIR = path.join(HOME, "themes");
 process.env.PLAN2CODE_THEMES_DIR = THEMES_DIR;
+// Canvas boards (~/.plan2code/boards) likewise. A test that wants another
+// folder sets the variable before importing this file: board-store.mjs reads
+// it once at load.
+export const BOARDS_DIR = process.env.PLAN2CODE_BOARDS_DIR || path.join(HOME, "boards");
+process.env.PLAN2CODE_BOARDS_DIR = BOARDS_DIR;
 // A spawned console server or CLI must not inherit relocation vars (an
 // exported GIT_DIR would redirect the board's reads), SSH markers (they set
 // `remote` in open output) or leftover PLAN2CODE_* knobs.
@@ -87,7 +92,7 @@ const AMBIENT_ENV_KEYS = [
 // would otherwise frame every plain-browser test as in the app. Dropped from
 // this process too, so what a test works out in-process (terminalLine(), the
 // cookie a server would set) matches the servers and CLIs it starts.
-const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_APP_SERVER", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN"];
+const APP_ENV_KEYS = ["PLAN2CODE_IN_APP", "PLAN2CODE_APP_SERVER", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN", "PLAN2CODE_UNATTENDED"];
 for (const k of APP_ENV_KEYS) delete process.env[k];
 const scrubbed = { ...process.env };
 for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];
@@ -95,7 +100,7 @@ for (const k of AMBIENT_ENV_KEYS) delete scrubbed[k];
 // cannot open. An empty file is the portable "no global config".
 const EMPTY_GITCONFIG = path.join(HOME, "empty-gitconfig");
 fs.writeFileSync(EMPTY_GITCONFIG, "");
-export const ENV = { ...scrubbed, PLAN2CODE_CONSOLE_HOME: HOME, PLAN2CODE_MODELS_DIR: MODELS_DIR, PLAN2CODE_HANDOFFS_DIR: HANDOFFS_DIR, PLAN2CODE_NOTEPADS_DIR: NOTEPADS_DIR, PLAN2CODE_LEARNING_DIR: LEARNING_DIR, PLAN2CODE_THEMES_DIR: THEMES_DIR, PLAN2CODE_NO_BROWSER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: EMPTY_GITCONFIG };
+export const ENV = { ...scrubbed, PLAN2CODE_CONSOLE_HOME: HOME, PLAN2CODE_MODELS_DIR: MODELS_DIR, PLAN2CODE_HANDOFFS_DIR: HANDOFFS_DIR, PLAN2CODE_NOTEPADS_DIR: NOTEPADS_DIR, PLAN2CODE_LEARNING_DIR: LEARNING_DIR, PLAN2CODE_THEMES_DIR: THEMES_DIR, PLAN2CODE_BOARDS_DIR: BOARDS_DIR, PLAN2CODE_NO_BROWSER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: EMPTY_GITCONFIG };
 // Every server these tests start runs the release check at boot. A fresh
 // cached failure keeps the whole suite off the network and bannerless.
 fs.writeFileSync(path.join(HOME, "update-check.json"), JSON.stringify({ checkedAt: Date.now(), latest: null }));

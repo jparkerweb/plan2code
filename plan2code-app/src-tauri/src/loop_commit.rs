@@ -311,7 +311,8 @@ pub enum StageError {
 /// marked. `baseline` is what `git status` listed when the phase began (the
 /// person's own changes, left out); `None` when it could not be read. The
 /// phase's files are what `git status` lists now less the baseline, staged by
-/// name, never with `git add -A`. A baseline or a list that cannot be read
+/// name, never with `git add -A`; boards are never among them, and one staged
+/// before is taken out of the index. A baseline or a list that cannot be read
 /// stops here with nothing staged. Any secret-looking or oversized file, or
 /// one whose size cannot be read, takes everything out of the index again and
 /// returns every offending path.
@@ -353,6 +354,15 @@ pub fn stage_and_check(project: &Path, baseline: Option<&[String]>) -> Result<()
             stage: Stage::Add,
             first_line: first_line(&added.output),
             output: added.output,
+        }));
+    }
+    // `git commit` takes the whole index, so a board the person or the agent
+    // staged comes out of it before the list is read.
+    if let Some(run) = loop_tools::git_unstage_boards(project).filter(|run| !run.ok) {
+        return Err(StageError::Add(CommitFailure {
+            stage: Stage::Add,
+            first_line: first_line(&run.output),
+            output: run.output,
         }));
     }
     let staged = loop_tools::git_staged(project).map_err(|output| {
@@ -536,6 +546,7 @@ pub fn reopen(project: &Path, spec: &str, phases: &[u32]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board_files::tests::{board_text, commit_everything, write};
     use serde_json::json;
 
     fn temp_spec(name: &str) -> (PathBuf, PathBuf) {
@@ -1012,6 +1023,111 @@ mod tests {
         assert_eq!(staged, vec!["made/a.txt", "scratch/new.txt"]);
     }
 
+    const CHANGED: &str = ".plan2code/boards/changed.canvas";
+    const NEW: &str = ".plan2code/boards/new.canvas";
+    const GONE: &str = ".plan2code/boards/gone.canvas";
+
+    /// A project folder inside a new repository, two boards and a file committed.
+    fn repo_with_boards(name: &str, inside: &str) -> (PathBuf, PathBuf) {
+        let repo = init_repo(name);
+        let project = repo.join(inside);
+        write(&project, "a.txt", "a");
+        write(&project, CHANGED, &board_text("0000000000000001", "was"));
+        write(&project, GONE, &board_text("0000000000000002", "was"));
+        commit_everything(&repo, "First");
+        (repo, project)
+    }
+
+    fn staged_now(repo: &Path) -> String {
+        git_in(repo, &["diff", "--cached", "--name-only", "--no-renames"])
+    }
+
+    #[test]
+    fn no_board_joins_a_commit_even_one_already_staged() {
+        if !git_ready() {
+            return;
+        }
+        for (name, inside, prefix) in [
+            ("boards-top", "", ""),
+            ("boards-subfolder", "apps/web", "apps/web/"),
+        ] {
+            let (repo, project) = repo_with_boards(name, inside);
+            // The person staged one board and edited it again; the agent
+            // staged a new one and a deletion.
+            let later = board_text("0000000000000001", "later");
+            let new = board_text("0000000000000003", "new");
+            write(&project, CHANGED, &board_text("0000000000000001", "staged"));
+            git_in(&project, &["add", CHANGED]);
+            write(&project, CHANGED, &later);
+            write(&project, NEW, &new);
+            git_in(&project, &["rm", "-q", GONE]);
+            git_in(&project, &["add", NEW]);
+            assert!(
+                loop_tools::git_status_porcelain(&project)
+                    .unwrap()
+                    .is_empty(),
+                "{name}: boards leave the tree clean"
+            );
+            write(&project, "a.txt", "b");
+            write(&project, "new.rs", "x");
+            stage_and_check(&project, Some(&[])).expect("the phase's files pass");
+            assert_eq!(
+                staged_now(&repo),
+                format!("{prefix}a.txt\n{prefix}new.rs"),
+                "{name}"
+            );
+            // Every board is on disk as it was left, and still to be committed.
+            let read = |path: &str| std::fs::read_to_string(project.join(path)).ok();
+            assert_eq!(read(CHANGED), Some(later), "{name}");
+            assert_eq!(read(NEW), Some(new), "{name}");
+            assert_eq!(read(GONE), None, "{name}");
+            assert_eq!(crate::board_files::boards_changed(&project), 3, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_board_staged_before_the_first_commit_comes_out_of_the_index() {
+        if !git_ready() {
+            return;
+        }
+        let repo = init_repo("boards-no-head");
+        write(&repo, "a.txt", "a");
+        write(&repo, NEW, "one");
+        git_in(&repo, &["add", "-A"]);
+        // Edited since: git drops such a file from the index only by force.
+        write(&repo, NEW, "two");
+        stage_and_check(&repo, Some(&[])).expect("the phase's files pass");
+        assert_eq!(staged_now(&repo), "a.txt");
+        assert_eq!(std::fs::read_to_string(repo.join(NEW)).unwrap(), "two");
+    }
+
+    #[test]
+    fn a_board_moved_out_of_its_folder_is_not_committed_as_deleted() {
+        if !git_ready() {
+            return;
+        }
+        let (repo, project) = repo_with_boards("boards-moved", "");
+        // The staged list shows such a rename by its new name only.
+        git_in(&repo, &["mv", CHANGED, "moved.canvas"]);
+        stage_and_check(&project, Some(&[])).expect("the phase's files pass");
+        assert_eq!(staged_now(&repo), "moved.canvas");
+    }
+
+    #[test]
+    fn a_boards_folder_git_ignores_changes_nothing_for_a_commit() {
+        if !git_ready() {
+            return;
+        }
+        let repo = init_repo("boards-ignored");
+        write(&repo, ".gitignore", ".plan2code/boards/\n");
+        commit_everything(&repo, "First");
+        write(&repo, NEW, "one");
+        write(&repo, "a.txt", "a");
+        stage_and_check(&repo, Some(&[])).expect("the phase's files pass");
+        assert_eq!(staged_now(&repo), "a.txt");
+        assert_eq!(crate::board_files::boards_changed(&repo), 0);
+    }
+
     #[test]
     fn staging_fails_closed_when_the_phases_files_cannot_be_listed() {
         if !git_ready() {
@@ -1066,5 +1182,42 @@ mod tests {
         assert_eq!(problem.files, vec!["caf\u{fffd}.bin"]);
         assert_eq!(problem.why, "are over 5 MB");
         assert_eq!(git_in(&repo, &["diff", "--cached", "--name-only"]), "");
+    }
+
+    #[test]
+    fn a_deletion_or_rename_the_agent_staged_itself_is_committed() {
+        if !git_ready() {
+            return;
+        }
+        let repo = init_repo("stage-gone");
+        for name in ["gone.txt", "moved.txt", "ignored.txt", "back.txt"] {
+            write(&repo, name, &format!("{name}\n"));
+        }
+        commit_everything(&repo, "First");
+        git_in(&repo, &["rm", "-q", "gone.txt"]);
+        git_in(&repo, &["mv", "moved.txt", "new.txt"]);
+        // Out of the index and still on disk: once ignored, once not.
+        git_in(&repo, &["rm", "-q", "--cached", "ignored.txt", "back.txt"]);
+        write(&repo, ".gitignore", "ignored.txt\n");
+        write(&repo, "back.txt", "changed\n");
+        stage_and_check(&repo, Some(&[])).expect("git refuses no path of the list");
+        assert_eq!(
+            staged_now(&repo),
+            ".gitignore\nback.txt\ngone.txt\nignored.txt\nmoved.txt\nnew.txt"
+        );
+    }
+
+    #[test]
+    fn a_file_moved_into_the_boards_folder_is_still_a_listed_deletion() {
+        if !git_ready() {
+            return;
+        }
+        let (repo, project) = repo_with_boards("boards-moved-in", "");
+        // Long enough for git to call it a rename.
+        write(&project, "plan.txt", "one\ntwo\nthree\n");
+        commit_everything(&repo, "A plan");
+        git_in(&repo, &["mv", "plan.txt", NEW]);
+        let changed = loop_tools::git_status_porcelain(&project).unwrap();
+        assert_eq!(changed, ["plan.txt"], "the tree is not clean");
     }
 }

@@ -22,7 +22,7 @@ import {
   adopt, askSuggestions, banner, clearBanner, connect, fillSky, fitGrowBox, loadState, markSent, maybeWelcome, render, renderFooter,
   renderSidebar, renderWhere, save, startClock, startLooks, stagedPayload, syncWorkspaceScope,
   wakeHoldsChime, wireAsk, wireCards, wireChrome, wireCleanup, wireDashboard, wireDocs, wireOverview, wireEnding,
-  wireActivities, wireLoopSetup, wireHelp, launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, wireLooks, wireNotepad, wirePrefs, wireWorkspace,
+  wireActivities, wireLoopSetup, wireHelp, launchSkill, sendLearning, beginLearningSave, renderLearningRow, learningBlocked, openHelpOn, openLoopSetup, openReviewLoopSetup, wireLooks, wireNotepad, wireCanvas, wirePrefs, wireWorkspace,
   openPrefs, markSaved, confirmUnsaved, loadAgentsView, wireAgentsView, hasUnsaved, unsavedName, saveOpen, discardOpen, focusOpen,
   renderCard, send, refreshLessonsSend, loadThemePicker, themeChanged, wireThemePicker, startWelcome, wireWelcomeSetup,
   openWelcome, markVersionSeen, maybeWhatsNew, openWhatsNewFromHelp, wireWhatsNew,
@@ -63,6 +63,7 @@ wireDocs();
 wireOverview();
 wireAsk();
 wireNotepad();
+wireCanvas();
 wireActivities();
 wireLoopSetup();
 wireChrome();

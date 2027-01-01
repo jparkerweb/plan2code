@@ -1038,15 +1038,7 @@ pub fn start_with(
         *slot = Some(Arc::downgrade(&manager));
     }
 
-    let mut env = safe_env::safe_env(&job.folder)?;
-    env.push(("XSI_DOOR".to_string(), ctx.door.url()));
-    env.push(("XSI_KEY".to_string(), ctx.keys.agent.clone()));
-    env.push((
-        "XSI_TOOL".to_string(),
-        ctx.tool.to_string_lossy().into_owned(),
-    ));
-    env.extend(job.extra_env.iter().cloned());
-    manager.set_env(env);
+    manager.set_env(job_env(job, ctx)?);
     let _ = manager.resize(COLS, ROWS);
     // A signal left from an earlier step must not end this one.
     let _ = ctx.door.take_signal(&ctx.run);
@@ -1071,6 +1063,22 @@ pub fn start_with(
         put_back: Mutex::new(Ok(Vec::new())),
         said: Mutex::new(None),
     })
+}
+
+/// The variables an agent gets for `job`, on top of the ones it inherits.
+fn job_env(job: &AgentJob, ctx: &RunContext) -> Result<Vec<(String, String)>, String> {
+    let mut env = safe_env::safe_env(&job.folder)?;
+    env.push(("XSI_DOOR".to_string(), ctx.door.url()));
+    env.push(("XSI_KEY".to_string(), ctx.keys.agent.clone()));
+    env.push((
+        "XSI_TOOL".to_string(),
+        ctx.tool.to_string_lossy().into_owned(),
+    ));
+    env.extend(job.extra_env.iter().cloned());
+    // Nobody is watching: `board.mjs` changes no canvas board. The loop sets
+    // the same on a phase's agent.
+    env.push((loop_driver::UNATTENDED_ENV.to_string(), "1".to_string()));
+    Ok(env)
 }
 
 /// The small job that asks whether an agent at its usage limit answers again,
@@ -1401,6 +1409,25 @@ mod tests {
         }
         assert!(!inherited_session_variable("PATH"));
         assert!(!inherited_session_variable("XSI_KEY"));
+    }
+
+    #[test]
+    fn a_job_s_agent_is_told_nobody_is_watching() {
+        use super::fake_agent_tests::{context, fake_agent, job, temp_dir};
+        let dir = temp_dir("job-env");
+        let ctx = context(&dir.join("home"), "job-env");
+        let job = job(fake_agent(), &dir.join("copy"), &dir.join("run"), false);
+        let env = job_env(&job, &ctx).unwrap();
+        let value = |name: &str| {
+            env.iter()
+                .rev()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(value("PLAN2CODE_UNATTENDED"), Some("1"));
+        assert_eq!(value("XSI_TEST_EXTRA"), Some("yes"));
+        // The scrub takes an inherited one away; the job's own is set after it.
+        assert!(inherited_session_variable("PLAN2CODE_UNATTENDED"));
     }
 
     fn at(text: &str) -> DateTime<Local> {

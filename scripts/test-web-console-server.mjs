@@ -562,6 +562,10 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
     backdate(put(path.join(plan2code, "overviews", "my-app-0123456789ab", "plan.html"), "x"));
     backdate(path.join(plan2code, "overviews", "my-app-0123456789ab"));
     backdate(path.join(plan2code, "overviews"));
+    // Canvas boards, their pictures and their record, however old: never offered here.
+    backdate(put(path.join(plan2code, "boards", "my-app-0123456789ab", "ideas.canvas"), "{}"));
+    backdate(path.join(plan2code, "boards", "my-app-0123456789ab"));
+    backdate(path.join(plan2code, "boards"));
     // XSI's program, settings, logs and copies, however old: never offered here.
     backdate(put(path.join(plan2code, "xsi", "settings.json"), "{}"));
     backdate(path.join(plan2code, "xsi"));
@@ -586,7 +590,7 @@ test("cleanup finds old sessions and strays in both folders, and keeps every pro
       "session:20250801-101010-aaaaaa",
     ]);
     assert.equal(items.some((i) => i.id === "root:handoffs"), false, "the handoffs folder is never a stray");
-    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi", "root:memory-backups"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
+    for (const id of ["root:app", "root:app.json", "root:agents.json", "root:prototypes", "root:learning", "root:themes", "root:overviews", "root:xsi", "root:memory-backups", "root:boards"]) assert.equal(items.some((i) => i.id === id), false, `${id} is never a stray`);
     assert.equal(STRAY_GRACE_MS, 60 * 60 * 1000);
     assert.equal(items.find((i) => i.id === "console:p1.json").bytes, 5);
     // A session row names itself by title, skill and when it was last touched, never by path.
@@ -755,7 +759,6 @@ test("User Preferences: wider, its body scrolls and the button bar stays put, wi
   assert.match(css, /\.modal\.prefs \{ width: min\(1080px, var\(--card-width\), calc\(100vw - 32px\)\); max-width: none; \}/);
   assert.match(css, /\.prefs-body \{[^}]*overflow-y: auto/);
   assert.match(css, /\.modal\.prefs \.modal-actions \{[^}]*flex: none/);
-  assert.match(html, /<dialog class="modal looks subagents" id="subagents-modal"/, "Subagents keeps its own classes");
 });
 
 // A temp project with specs/a (overview) and specs/b (no overview), and a

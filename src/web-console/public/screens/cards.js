@@ -60,7 +60,7 @@ import { draftTile, followPreview, hasPreviews } from "../draft-tiles.js";
 import { attachMentions } from "../mention-box.js";
 import { makeMdField } from "../md-field.js";
 import { TEMPLATE_WORKFLOWS, templatesFor, templateSwap } from "../starters.js";
-import { looks } from "../looks.js";
+import { looks, saveLooks } from "../looks.js";
 import { buildSort } from "./cards/sort-card.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1355,24 +1355,34 @@ function buildConfirm(card, item, staged) {
   const row = el("div", "btn-row");
   const yesLabel = item.yesLabel || "Yes";
   const noLabel = item.noLabel || "No";
+  // `dontAsk: "hideRating"` adds a no that also ticks Hide the "Rate this run"
+  // question. It saves on the click; any other click on the card takes it back.
+  const muted = Boolean(staged && staged.dontAsk);
 
   // An unpicked yes is outlined in the accent, like a review's approve, unless
   // the card is dangerous: then it stays red.
-  const mk = (label, yes, danger) => {
-    const on = staged && staged.yes === yes;
+  const mk = (label, yes, danger, dontAsk = false) => {
+    const on = staged && staged.yes === yes && muted === dontAsk;
     const b = el(
       "button",
       "btn" + (on ? " primary" : "") + (danger && !on ? " danger" : "") + (yes && !danger && !on ? " is-approve" : ""),
       label
     );
     b.type = "button";
-    b.addEventListener("click", () =>
-      stage(item.id, withNote(item, on ? null : { type: "answer", kind: "confirm", yes }))
-    );
+    b.addEventListener("click", () => {
+      const mute = dontAsk && !on;
+      if (mute || page.local.staged[item.id]?.dontAsk) {
+        looks.hideRating = mute;
+        saveLooks();
+      }
+      const answer = { type: "answer", kind: "confirm", yes, ...(dontAsk ? { dontAsk: true } : {}) };
+      stage(item.id, withNote(item, on ? null : answer));
+    });
     return b;
   };
   row.appendChild(mk(yesLabel, true, item.danger));
   row.appendChild(mk(noLabel, false, false));
+  if (item.dontAsk === "hideRating") row.appendChild(mk("Don't ask again", false, false, true));
   card.appendChild(row);
 
   if (item.consequences) {

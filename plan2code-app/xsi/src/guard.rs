@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use plan2code_app_lib::board_files::is_board_path;
 use plan2code_app_lib::loop_commit::{denied, too_big, StagedFile, MAX_STAGED_BYTES};
 use serde_json::{json, Value};
 
@@ -232,6 +233,182 @@ pub fn parse_name_status(bytes: &[u8]) -> Vec<Changed> {
         }
     }
     out
+}
+
+/* ------------------------------------------------------------- the boards */
+
+/// Put every changed canvas board in the copy back to the copy's HEAD: boards
+/// are not changed in a run. A change to an off-limits file is left alone, so
+/// the guard reports it. Returns the names put back, sorted. Nothing is ever
+/// changed through a link: a link standing where the boards are goes itself.
+pub fn put_back_boards(copy: &Path, project: &ProjectSettings) -> Result<Vec<String>, String> {
+    let mut put_back = BTreeSet::new();
+    for change in changed_files(copy)? {
+        let names = [Some(change.path.as_str()), change.old_path.as_deref()];
+        let names = || names.into_iter().flatten();
+        if !names().any(|name| is_board_path(name) || is_boards_link(copy, name))
+            || names().any(|name| is_off_limits(project, name))
+        {
+            continue;
+        }
+        // Both names of a rename.
+        for name in names() {
+            if put_back_board(copy, project, name)
+                .map_err(|why| format!("{name} could not be put back: {why}"))?
+            {
+                put_back.insert(name.to_string());
+            }
+        }
+    }
+    Ok(put_back.into_iter().collect())
+}
+
+/// The one line a run notes for the boards `put_back_boards` named. A board's
+/// pictures count with it and are not named.
+pub fn boards_note(names: &[String]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let boards: BTreeSet<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| is_board_path(name) && name.ends_with(".canvas"))
+        .collect();
+    let what = if boards.is_empty() {
+        "canvas board files".to_string()
+    } else {
+        let short: Vec<&str> = boards
+            .iter()
+            .map(|name| name.rsplit('/').next().unwrap_or(name))
+            .collect();
+        format!(
+            "{} canvas board{} ({})",
+            boards.len(),
+            if boards.len() == 1 { "" } else { "s" },
+            short.join(", ")
+        )
+    };
+    Some(format!(
+        "XSI left out changes to {what}: boards are not changed in a run."
+    ))
+}
+
+/// Whether `name` is a project's `.plan2code` or `.plan2code/boards` itself.
+fn holds_boards(name: &str) -> bool {
+    let mut parts = name.rsplit('/');
+    match parts.next() {
+        Some(".plan2code") => true,
+        Some("boards") => parts.next() == Some(".plan2code"),
+        _ => false,
+    }
+}
+
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// Whether `name` is where boards live and is a link now, which git on unix
+/// lists as one new file of that name.
+fn is_boards_link(copy: &Path, name: &str) -> bool {
+    holds_boards(name) && is_link(&copy.join(name))
+}
+
+/// The first link (a junction included) on the way to `name`, or at it.
+fn link_on_way(copy: &Path, name: &str) -> Option<String> {
+    let mut so_far = String::new();
+    for part in name.split('/') {
+        if !so_far.is_empty() {
+            so_far.push('/');
+        }
+        so_far.push_str(part);
+        if is_link(&copy.join(&so_far)) {
+            return Some(so_far);
+        }
+    }
+    None
+}
+
+/// Put one changed path back to HEAD; false when it was left as it is.
+fn put_back_board(copy: &Path, project: &ProjectSettings, name: &str) -> Result<bool, String> {
+    let said = |e: git::GitError| e.to_string();
+    let mut name = name.to_string();
+    if let Some(link) = link_on_way(copy, &name) {
+        // A link above the project's `.plan2code`, one the last commit holds,
+        // or one with something off-limits behind it: not XSI's to remove.
+        if !(holds_boards(&link) || is_board_path(&link))
+            || touches_off_limits(project, &link)
+            || is_link_at(copy, "HEAD", &link)
+        {
+            return Ok(false);
+        }
+        // The link itself, never what it points to. On Windows a link to a
+        // folder goes with remove_dir.
+        let at = copy.join(&link);
+        std::fs::remove_file(&at)
+            .or_else(|_| std::fs::remove_dir(&at))
+            .map_err(|e| e.to_string())?;
+        // Everything the last commit holds behind it comes back.
+        name = link;
+    }
+    let at = copy.join(&name);
+    let folder = std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_dir());
+    let in_head = is_at(copy, "HEAD", &name).map_err(said)?;
+    if in_head {
+        // A folder standing where HEAD has a file or a link goes first, by XSI:
+        // git on Windows deletes through a junction in it, and this removes
+        // the junction alone.
+        if folder && is_blob_at(copy, "HEAD", &name).map_err(said)? {
+            if touches_off_limits(project, &name) {
+                return Ok(false);
+            }
+            std::fs::remove_dir_all(&at).map_err(|e| e.to_string())?;
+        }
+        git::git(
+            copy,
+            &[
+                "--literal-pathspecs",
+                "restore",
+                "--source=HEAD",
+                "--staged",
+                "--worktree",
+                "--",
+                &name,
+            ],
+        )
+        .map_err(said)?;
+        return Ok(true);
+    }
+    // A folder HEAD does not hold, with something off-limits in it, stays.
+    if folder && touches_off_limits(project, &name) {
+        return Ok(false);
+    }
+    git::git(
+        copy,
+        &[
+            "--literal-pathspecs",
+            "rm",
+            "-r",
+            "-f",
+            "-q",
+            "--cached",
+            "--ignore-unmatch",
+            "--",
+            &name,
+        ],
+    )
+    .map_err(said)?;
+    let removed = if folder {
+        std::fs::remove_dir_all(&at)
+    } else {
+        std::fs::remove_file(&at)
+    };
+    // Gone already, or a file stands where its folder was (a file that was
+    // inside a folder just removed).
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match removed {
+        Err(e) if !matches!(e.kind(), NotFound | NotADirectory) => Err(e.to_string()),
+        _ => Ok(true),
+    }
 }
 
 /* -------------------------------------------------------------- the rules */
@@ -774,6 +951,14 @@ fn is_at(copy: &Path, base: &str, name: &str) -> Result<bool, git::GitError> {
     git::git(copy, &["ls-tree", "-z", base, "--", name]).map(|out| !out.stdout.is_empty())
 }
 
+/// Whether `name` is a blob in `base`: a file or a link, not a folder or a
+/// submodule.
+fn is_blob_at(copy: &Path, base: &str, name: &str) -> Result<bool, git::GitError> {
+    // `<mode> <kind> <id>\t<name>`
+    git::git(copy, &["ls-tree", "-z", base, "--", name])
+        .map(|out| out.stdout.split(|b| *b == b' ').nth(1) == Some(b"blob".as_slice()))
+}
+
 /// Whether `name` is a link (mode 120000) in `base`.
 fn is_link_at(copy: &Path, base: &str, name: &str) -> bool {
     git::git(copy, &["ls-tree", "-z", base, "--", name])
@@ -1184,6 +1369,8 @@ pub struct CheckJob {
 #[derive(Default)]
 pub struct CheckJobs {
     jobs: Mutex<HashMap<String, CheckJob>>,
+    /// The boards each run's checks put back, until the run notes them.
+    boards: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl CheckJobs {
@@ -1197,6 +1384,15 @@ impl CheckJobs {
         if let Ok(mut jobs) = self.jobs.lock() {
             jobs.remove(run);
         }
+    }
+
+    /// The boards put back by `run`'s checks since this was last asked.
+    pub fn take_boards(&self, run: &str) -> Vec<String> {
+        self.boards
+            .lock()
+            .ok()
+            .and_then(|mut boards| boards.remove(run))
+            .unwrap_or_default()
     }
 
     /// The check's answer for `run`. A run XSI knows no copy for, or a check
@@ -1214,8 +1410,13 @@ impl CheckJobs {
             ),
             // The commit this answer allows lands on the branch the copy is on.
             Some(job) => match back_on_branch(&job.copy)
-                .and_then(|()| check_copy(&job.copy, &job.project, &job.base))
-            {
+                .and_then(|()| put_back_boards(&job.copy, &job.project))
+                .and_then(|names| {
+                    if let Ok(mut boards) = self.boards.lock() {
+                        boards.entry(run.to_string()).or_default().extend(names);
+                    }
+                    check_copy(&job.copy, &job.project, &job.base)
+                }) {
                 Ok(result) => result.to_json(),
                 Err(why) => not_passed(format!(
                     "XSI check could not run ({why}), so nothing may be committed."

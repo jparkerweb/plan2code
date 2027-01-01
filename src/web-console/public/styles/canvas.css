@@ -1,0 +1,456 @@
+/* canvas.css: The Canvas: the top bar's button, the full-screen dialog, the board tabs, the Boards panel and the board area.
+   Every class starts with cv-. The Activities covers own cv-panel, cv-rule, cv-ink and cv-accent (activities.css). */
+
+/* The top bar's button, a pair with Notebook beside it. */
+.btn.cv-open {
+  display: inline-flex; align-items: center; justify-content: center; gap: calc(6px * var(--density));
+  align-self: stretch; padding: 0 calc(8px * var(--density));
+  border-color: var(--rule-2); color: var(--ink-2);
+  font-size: var(--fs-sm); line-height: 1; white-space: nowrap;
+}
+.btn.cv-open:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
+.btn.cv-open .mark-icon { width: 16px; height: 16px; }
+
+/* The dialog is the window. .is-asking opens the Ask panel's column. */
+.modal.cv-screen {
+  --cv-bar-h: 44px;
+  --cv-tools-w: 48px;
+  --cv-ask-w: 0px;
+  width: 100vw; height: 100vh; max-width: none; max-height: none;
+  margin: 0; border: 0; border-radius: 0; padding: 0; overflow: hidden;
+  background: var(--bg);
+}
+.modal.cv-screen.is-asking { --cv-ask-w: 280px; }
+.modal.cv-screen[open] { display: flex; flex-direction: column; animation: none; }
+
+.cv-bar {
+  flex: none; height: var(--cv-bar-h);
+  display: flex; align-items: center; gap: calc(6px * var(--density));
+  padding: 0 calc(8px * var(--density));
+  border-bottom: 1px solid var(--rule); background: var(--panel);
+}
+.cv-bar .btn { flex: none; white-space: nowrap; }
+.btn.cv-plus { font-size: var(--fs-lg); line-height: 1; }
+.cv-ask-slot { flex: none; }
+.cv-lock {
+  flex: none; display: flex; align-items: center; gap: calc(8px * var(--density)); padding: calc(5px * var(--density)) calc(12px * var(--density));
+  border-bottom: 1px solid var(--rule); background: var(--accent-soft); color: var(--ink); font-size: var(--fs-sm);
+}
+.cv-lock[hidden] { display: none; }
+.cv-lock-line { flex: 1 1 auto; min-width: 0; margin: 0; }
+.cv-lock .btn { flex: none; }
+/* The agent is at work, on the strip and on a tab; and a tab with changes not seen yet. */
+.cv-spin { flex: none; display: inline-block; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--rule-2); border-top-color: var(--accent); border-radius: 50%; }
+.cv-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.cv-tab > :is(.cv-spin, .cv-dot) { margin-left: calc(10px * var(--density)); }
+.cv-more :is(.cv-spin, .cv-dot) { margin-right: calc(6px * var(--density)); }
+@media (prefers-reduced-motion: no-preference) {
+  .cv-spin { animation: cv-spin 0.9s linear infinite; }
+  @keyframes cv-spin { to { transform: rotate(360deg); } }
+}
+/* What waits for the agent, or for a newer Plan2Code. */
+.cv-screen [aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.cv-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--cv-tools-w) minmax(0, 1fr) var(--cv-ask-w); }
+
+/* Tabs. A tab is at most as wide as TAB_WIDTH in screens/canvas.js. */
+.cv-strip { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: stretch; }
+.cv-tabs { flex: 0 1 auto; min-width: 0; display: flex; }
+.cv-tab {
+  position: relative; flex: 0 1 180px; width: 180px; min-width: 0;
+  display: flex; align-items: center;
+  border-right: 1px solid var(--rule); color: var(--ink-2);
+}
+.cv-tab:first-child { border-left: 1px solid var(--rule); }
+.cv-tab:hover { background: var(--panel-2); }
+.cv-tab.is-on { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.cv-tab-pick {
+  flex: 1 1 auto; min-width: 0; align-self: stretch;
+  padding: 0 calc(4px * var(--density)) 0 calc(12px * var(--density));
+  border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-tab.is-on .cv-tab-pick { font-weight: 600; }
+.cv-tab-x {
+  flex: none; width: 24px; height: 24px; margin-right: calc(4px * var(--density)); padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-xs); background: none; color: inherit; cursor: pointer; opacity: 0.7;
+}
+.cv-tab-x:hover, .cv-tab-x:focus-visible { opacity: 1; background: var(--panel-2); }
+.cv-tab-x .mark-icon { width: 12px; height: 12px; }
+.cv-tab .cv-name { margin: 0 calc(4px * var(--density)); }
+.cv-tab .cv-name-error {
+  position: absolute; z-index: var(--z-menu); top: 100%; left: 0; width: max-content; max-width: 320px;
+  padding: calc(6px * var(--density)) calc(10px * var(--density));
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-2);
+}
+.cv-name-error { margin: calc(4px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--warn); }
+.cv-name-error:empty { display: none; }
+.cv-more { position: relative; flex: none; display: flex; align-items: center; }
+
+/* Menus: a list that drops from its button (.is-up opens upward). */
+.cv-menu {
+  position: absolute; z-index: var(--z-menu); top: 100%; right: 0;
+  min-width: 180px; max-width: 320px; max-height: 60vh; overflow-y: auto;
+  padding: calc(4px * var(--density));
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-2);
+}
+.cv-menu.is-up { top: auto; bottom: calc(100% + 4px); right: auto; left: 0; }
+.cv-menu-item {
+  display: block; width: 100%; padding: calc(6px * var(--density)) calc(10px * var(--density));
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-menu-item:hover:not(:disabled, [aria-disabled="true"]), .cv-menu-item:focus-visible { background: var(--accent-soft); color: var(--accent); }
+.cv-menu-item:disabled { color: var(--ink-3); cursor: default; }
+
+/* The Boards panel, over the board that is open. */
+.cv-list {
+  position: absolute; z-index: var(--z-pop); top: var(--cv-bar-h); left: 0;
+  width: 380px; max-width: 100%; max-height: calc(100% - var(--cv-bar-h));
+  display: flex; flex-direction: column; gap: calc(10px * var(--density));
+  padding: calc(12px * var(--density));
+  border: 1px solid var(--rule-2); border-top: 0; border-left: 0; border-radius: 0 0 var(--radius) 0;
+  background: var(--panel); box-shadow: var(--shadow-2);
+}
+.cv-list[hidden] { display: none; }
+.cv-list:focus { outline: none; }
+.cv-find { flex: none; display: flex; align-items: center; gap: calc(8px * var(--density)); }
+#canvas-search { flex: 1 1 auto; min-width: 0; resize: none; }
+.cv-filter { flex: none; display: flex; border: 1px solid var(--rule-2); border-radius: var(--radius-sm); overflow: hidden; }
+.cv-filter[hidden] { display: none; }
+.cv-filter button { padding: calc(3px * var(--density)) calc(8px * var(--density)); border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.cv-filter button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.cv-groups { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.cv-group + .cv-group { margin-top: calc(12px * var(--density)); }
+.cv-group-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: calc(8px * var(--density));
+  margin: 0; padding: calc(2px * var(--density)) calc(8px * var(--density));
+  font: 600 var(--fs-xs)/var(--lh-ui) var(--sans); color: var(--ink-3);
+}
+.cv-group-name { min-width: 0; overflow-wrap: anywhere; }
+.cv-group-name.is-caps { text-transform: uppercase; letter-spacing: 0.04em; }
+.cv-group-state { flex: none; font-weight: 400; }
+.cv-row { display: flex; flex-wrap: wrap; align-items: center; border-radius: var(--radius-sm); }
+.cv-row:hover { background: var(--panel-2); }
+.cv-row > .cv-name-error { flex: 1 0 100%; }
+.cv-row-open {
+  flex: 1 1 0; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: calc(10px * var(--density));
+  padding: calc(6px * var(--density)) calc(8px * var(--density));
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer;
+}
+.cv-row-open:disabled { color: var(--ink-3); cursor: default; }
+.cv-row-open[aria-current] .cv-row-title { font-weight: 600; color: var(--accent); }
+.cv-row-title, .cv-row-match { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-row-when { font-size: var(--fs-xs); color: var(--ink-3); }
+.cv-row-match { grid-column: 1 / -1; font-size: var(--fs-sm); color: var(--ink-2); }
+/* Where a kept board lives, under its title. */
+.cv-row-marks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: calc(4px * var(--density)); }
+.cv-row-mark { padding: 0 calc(5px * var(--density)); border: 1px solid var(--rule-2); border-radius: var(--radius-sm); font-size: var(--fs-xs); color: var(--ink-3); }
+.cv-row-dots {
+  flex: none; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-2); font: inherit; line-height: 1; cursor: pointer;
+}
+.cv-row-dots:hover, .cv-row-dots[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.cv-row-menu {
+  flex: 1 0 calc(100% - 16px * var(--density)); min-width: 0; margin: 0 calc(8px * var(--density)) calc(6px * var(--density)); padding: calc(4px * var(--density));
+  border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--panel);
+}
+.cv-row-sure { display: flex; gap: calc(8px * var(--density)); padding: calc(4px * var(--density)) calc(8px * var(--density)); }
+.cv-line { margin: 0; padding: calc(4px * var(--density)) calc(8px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); }
+.cv-move-all { margin: 0 0 calc(4px * var(--density)) calc(8px * var(--density)); }
+.cv-group-head .cv-row-dots { margin-left: auto; }
+.cv-finished { margin-top: calc(12px * var(--density)); border-top: 1px solid var(--rule); padding-top: calc(6px * var(--density)); }
+.cv-finished-toggle { display: block; width: 100%; padding: calc(4px * var(--density)) calc(8px * var(--density)); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left; cursor: pointer; }
+.cv-finished-toggle:hover { background: var(--panel-2); }
+.cv-list-foot { flex: none; }
+.cv-new { position: relative; }
+.cv-note { margin: calc(8px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--warn); }
+.cv-note:empty { display: none; }
+
+/* The tool strip, the board and the corner's zoom buttons. */
+.cv-tools {
+  min-width: 0; display: flex; flex-direction: column; align-items: center; gap: calc(4px * var(--density)); padding: calc(6px * var(--density)) 0;
+  border-right: 1px solid var(--rule); background: var(--panel);
+}
+.cv-tool {
+  flex: none; width: 36px; height: 36px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-2); cursor: pointer;
+}
+.cv-tool:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-soft); color: var(--accent); }
+.cv-tool[aria-pressed="true"], .cv-tool.is-on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cv-tool:disabled { opacity: 0.4; cursor: default; }
+.cv-tool .mark-icon { width: 20px; height: 20px; }
+.cv-tools-more { position: relative; flex: none; }
+.cv-menu.is-side { top: auto; bottom: 0; right: auto; left: calc(100% + 8px); min-width: 140px; }
+.cv-tool-item { display: flex; align-items: center; gap: calc(8px * var(--density)); }
+.cv-tool-item .mark-icon { flex: none; width: 18px; height: 18px; }
+/* clip: a card that takes the focus outside the view must not scroll the board from under its layer. */
+.cv-board {
+  position: relative; min-width: 0; overflow: hidden; overflow: clip; background: var(--bg);
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+}
+.cv-board:focus { outline: none; }
+.cv-board:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cv-board.is-dragging { cursor: grabbing; }
+.cv-board.is-armed, .cv-board.is-armed :is(.cv-card, .cv-region-rim, .cv-region-label, .cv-arrow-label, .cv-arrow-hit) { cursor: crosshair; }
+/* A drag that draws may start on anything in a card. */
+.cv-board.is-armed .cv-card :is(a, button, input, .cv-tick) { pointer-events: none; }
+.cv-ask { min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; border-left: 1px solid var(--rule); background: var(--panel); }
+.cv-ask[hidden] { display: none; }
+.cv-ask-top { flex: none; display: flex; align-items: center; gap: calc(8px * var(--density)); padding: calc(6px * var(--density)) calc(8px * var(--density)) calc(6px * var(--density)) calc(12px * var(--density)); }
+.cv-ask-name { flex: 1 1 auto; margin: 0; font: 600 var(--fs-md)/1.2 var(--serif); }
+.cv-ask-fold {
+  flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-2); cursor: pointer;
+}
+.cv-ask-fold:hover { background: var(--panel-2); color: var(--ink); }
+.cv-ask-fold .mark-icon { width: 12px; height: 12px; }
+/* The console's Ask (ask.css) in a column 280 wide, under the panel's own heading. */
+.cv-ask-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.cv-ask-body > .ask-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.cv-ask .ask-head { padding: 0 calc(8px * var(--density)) calc(8px * var(--density)) calc(12px * var(--density)); justify-content: space-between; }
+.cv-ask .ask-head h2 { display: none; }
+.cv-ask .ask-list { padding: calc(10px * var(--density)) calc(12px * var(--density)); }
+.cv-ask .ask-row { max-width: 96%; box-sizing: border-box; padding: calc(8px * var(--density)) calc(10px * var(--density)); }
+.cv-ask .ask-composer { padding: calc(8px * var(--density)) calc(12px * var(--density)) calc(12px * var(--density)); }
+.cv-ask .ask-actions { position: relative; gap: calc(6px * var(--density)); }
+.cv-ask .ask-context { position: static; }
+.cv-ask .ask-context-menu { right: 0; min-width: 0; max-width: none; }
+.cv-empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(6px * var(--density));
+  padding: calc(24px * var(--density)); text-align: center; pointer-events: none;
+}
+.cv-empty[hidden] { display: none; }
+.cv-empty p { margin: 0; max-width: 46ch; }
+.cv-empty-line { font-size: var(--fs-lg); color: var(--ink); }
+.cv-empty-more { font-size: var(--fs-md); color: var(--ink-2); }
+.cv-empty-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(8px * var(--density)); margin-top: calc(10px * var(--density)); pointer-events: auto; }
+/* Over the top of the board: what the agent did, and under it the line about what just happened. */
+.cv-top { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.cv-top > * { pointer-events: auto; }
+.cv-sets { align-self: stretch; cursor: default; }
+.cv-sets:empty { display: none; }
+.cv-set { padding: calc(4px * var(--density)) calc(12px * var(--density)); border-bottom: 1px solid var(--rule-2); background: var(--panel); font-size: var(--fs-sm); }
+.cv-set-row { display: flex; align-items: center; gap: calc(6px * var(--density)); }
+.cv-set-row .btn { flex: none; }
+.cv-set-line {
+  flex: 1 1 auto; min-width: 0; padding: calc(2px * var(--density)) 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-set-line:hover { color: var(--accent); }
+.cv-set-x {
+  flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-2); cursor: pointer;
+}
+.cv-set-x:hover { background: var(--panel-2); color: var(--ink); }
+.cv-set-x .mark-icon { width: 12px; height: 12px; }
+.cv-set-list { max-height: 160px; margin: calc(4px * var(--density)) 0; padding-left: calc(18px * var(--density)); overflow-y: auto; }
+.cv-set-more { margin: calc(2px * var(--density)) 0; color: var(--ink-2); }
+.cv-set-rest { margin: 0; padding: calc(3px * var(--density)) calc(12px * var(--density)); border-bottom: 1px solid var(--rule-2); background: var(--panel); font-size: var(--fs-xs); color: var(--ink-3); }
+.cv-board-note {
+  width: max-content; max-width: calc(100% - 24px);
+  margin: 12px 0 0; padding: calc(6px * var(--density)) calc(12px * var(--density));
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-2);
+}
+.cv-zoom {
+  position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: calc(4px * var(--density));
+  padding: calc(3px * var(--density)); border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); cursor: default;
+}
+.cv-zoom-at { min-width: 4ch; font-size: var(--fs-xs); color: var(--ink-2); text-align: center; }
+
+/* The layer that is panned and zoomed, and the cards on it. The hint keeps a
+   pan with everything in view smooth on a slow machine. */
+.cv-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+/* From back to front: the regions, the arrows, the cards. */
+.cv-under { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+.cv-under.is-arrows { isolation: isolate; }
+.cv-card {
+  position: absolute; top: 0; left: 0; box-sizing: border-box; overflow: hidden;
+  border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--cv-fill, var(--panel)); color: var(--ink); box-shadow: var(--shadow-1);
+  font-size: var(--fs-md); line-height: var(--lh-body); cursor: default;
+}
+.cv-card.is-selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cv-card.is-outlined, .cv-region.is-outlined { outline: 3px solid var(--accent); outline-offset: 3px; }
+/* Read only: a drag anywhere pans, and a double-click takes hold of a card's words. */
+.cv-board.is-locked:not(.is-dragging) :is(.cv-card, .cv-region-rim, .cv-region-label) { cursor: grab; }
+.cv-board.is-locked .cv-card-body { user-select: text; -webkit-user-select: text; }
+.cv-card.is-editing { cursor: auto; user-select: text; -webkit-user-select: text; }
+
+/* The six colors of the file format, each mixed into the theme's own panel. --cv-hue is also a swatch's color. */
+.cv-card, .cv-swatch { --cv-mix: 18%; }
+.cv-card.is-target, .cv-region.is-target { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.is-c1 { --cv-hue: #e5484d; }
+.is-c2 { --cv-hue: #f07b1d; }
+.is-c3 { --cv-hue: #f2c21a; }
+.is-c4 { --cv-hue: #30a46c; }
+.is-c5 { --cv-hue: #12a5b8; }
+.is-c6 { --cv-hue: #8e4ec6; }
+.cv-card:is(.is-c1, .is-c2, .is-c3, .is-c4, .is-c5, .is-c6) {
+  --cv-fill: color-mix(in srgb, var(--cv-hue) var(--cv-mix), var(--panel));
+  border-color: color-mix(in srgb, var(--cv-hue) 50%, var(--panel));
+}
+/* A color of another tool's own, as it is; the text turns light or dark to read on it. */
+.cv-card.is-own { --cv-fill: var(--cv-tint); }
+.cv-card.on-light { --ink: #1d1a17; --ink-2: #3d3832; --ink-3: #4d473f; --accent: #174f90; --panel-2: rgba(255, 255, 255, 0.5); --rule: rgba(0, 0, 0, 0.2); }
+.cv-card.on-dark { --ink: #f6f3ee; --ink-2: #ddd7cd; --ink-3: #cbc4b8; --accent: #b9d5f5; --panel-2: rgba(0, 0, 0, 0.25); --rule: rgba(255, 255, 255, 0.25); }
+
+/* A note: a stronger tint and a slightly larger hand. */
+.cv-card.is-note { --cv-mix: 34%; border-radius: var(--radius-xs); box-shadow: var(--shadow-2); font-size: var(--fs-lg); line-height: var(--lh-ui); }
+
+.cv-card-body { box-sizing: border-box; width: 100%; height: 100%; max-width: none; padding: calc(12px * var(--density)) calc(14px * var(--density)); overflow: auto; }
+.cv-card-body > :first-child { margin-top: 0; }
+.cv-card-body > :last-child { margin-bottom: 0; }
+.cv-card-body .md-h { text-wrap: wrap; }
+.cv-card-body .md-run-hint { display: none; }
+.cv-tick { cursor: pointer; border-radius: var(--radius-2xs); }
+.cv-tick:not(.is-done) { box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--ink-3); color: transparent; line-height: 1; align-self: center; }
+.cv-tick:hover { color: var(--accent); border-color: var(--accent); }
+.cv-tick:not(.is-done):hover { color: transparent; }
+
+/* The editor's own sheet fills its host with --panel, so the card's color is handed to it as that. */
+.cv-card-edit { height: 100%; }
+.cv-card.is-editing:is(.is-c1, .is-c2, .is-c3, .is-c4, .is-c5, .is-c6, .is-own) .notepad-cm-host { --panel: var(--cv-fill); }
+
+.cv-link { display: flex; align-items: center; gap: calc(10px * var(--density)); }
+.cv-link .btn { flex: none; }
+.cv-link-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.cv-link-host, .cv-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-link-url { font-size: var(--fs-sm); color: var(--ink-2); }
+.cv-address { display: flex; flex-direction: column; justify-content: center; gap: calc(2px * var(--density)); }
+.cv-address input { width: 100%; }
+.cv-address-line { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--warn); }
+.cv-address-line:empty { display: none; }
+
+.cv-picture { display: grid; place-items: center; padding: 0; overflow: hidden; }
+.cv-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+/* The project's files: a doc scrolls under its head; a page and a missing file are a few lines. */
+.cv-doc { display: flex; flex-direction: column; height: 100%; }
+.cv-file-head { flex: none; display: flex; align-items: center; gap: calc(8px * var(--density)); padding: calc(7px * var(--density)) calc(10px * var(--density)); border-bottom: 1px solid var(--rule); }
+.cv-file-head .btn { flex: none; }
+.cv-file-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); }
+.cv-file-name, .cv-file-words .cv-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-file-path { font-size: var(--fs-xs); color: var(--ink-3); overflow-wrap: anywhere; }
+.cv-doc-text { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; padding: calc(12px * var(--density)) calc(14px * var(--density)); }
+.cv-doc-text .md { max-width: none; }
+.cv-doc-text .md > :first-child { margin-top: 0; }
+.cv-doc-text .md-h { text-wrap: wrap; }
+.cv-doc-text .md-run-hint { display: none; }
+.cv-board.is-locked .cv-doc-text { user-select: text; -webkit-user-select: text; }
+.cv-page, .cv-missing { display: flex; flex-direction: column; justify-content: center; gap: calc(3px * var(--density)); }
+.cv-page-acts { display: flex; flex-wrap: wrap; gap: calc(6px * var(--density)); margin-top: calc(8px * var(--density)); }
+/* A running page: its head is the board's, and its frame is under a cover unless the page has the mouse. */
+.cv-page-run { display: flex; flex-direction: column; height: 100%; }
+.cv-page-head { flex: none; }
+.cv-page-note { display: flex; align-items: center; gap: calc(8px * var(--density)); padding: calc(4px * var(--density)) calc(10px * var(--density)); border-bottom: 1px solid var(--rule); font-size: var(--fs-sm); }
+.cv-page-note p { flex: 1 1 auto; min-width: 0; margin: 0; }
+.cv-page-note .btn { flex: none; }
+.cv-page-box { position: relative; flex: 1 1 auto; min-height: 0; background: #fff; }
+.cv-page-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.cv-page-cover { position: absolute; inset: 0; }
+.cv-board:not(.is-pressing, .is-armed) .cv-page-box.is-live .cv-page-cover { display: none; }
+.cv-onlyhere {
+  position: absolute; right: 4px; bottom: 4px; padding: 0 calc(5px * var(--density)); pointer-events: none;
+  border: 1px solid var(--rule-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink-3); font-size: var(--fs-xs);
+}
+
+/* The reader, over the board and as wide as the Notebook, and the search that adds a file. */
+.modal.cv-reader { width: min(1200px, 90vw); max-width: none; height: min(900px, 90vh); }
+.modal.cv-reader[open] { display: flex; flex-direction: column; }
+.cv-reader-path { margin: 0 0 calc(8px * var(--density)); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.cv-reader-cut { margin: 0 0 calc(8px * var(--density)); font-size: var(--fs-sm); color: var(--warn); }
+.cv-reader-cut[hidden] { display: none; }
+.cv-reader-text { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; }
+.cv-reader-text > .md { max-width: 80ch; margin: 0 auto; }
+.modal.cv-find-file { width: min(640px, 90vw); max-width: none; }
+.cv-find-input { box-sizing: border-box; width: 100%; }
+.cv-find-list { list-style: none; margin: calc(8px * var(--density)) 0 0; padding: 0; height: min(320px, 45vh); overflow: auto; }
+.cv-find-item { display: flex; align-items: baseline; gap: calc(10px * var(--density)); padding: calc(4px * var(--density)) calc(8px * var(--density)); border-radius: var(--radius-sm); cursor: pointer; }
+.cv-find-item:hover { background: var(--panel-2); }
+.cv-find-item[aria-selected="true"] { background: var(--accent-soft); }
+.cv-find-kind { flex: none; width: 4.5em; font-size: var(--fs-xs); color: var(--ink-3); }
+.cv-find-path { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.cv-find-none { margin: calc(6px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.cv-find-none:empty { margin: 0; }
+
+/* A region takes hold by its rim and its label; a press inside goes to the board. The rim reaches RIM (selection.js) to either side of the edge. */
+.cv-region {
+  --cv-line: var(--rule-2);
+  position: absolute; top: 0; left: 0; box-sizing: border-box; pointer-events: none;
+  border: 1.5px solid var(--cv-line); border-radius: var(--radius); background: color-mix(in srgb, var(--cv-line) 14%, transparent);
+}
+.cv-region:is(.is-c1, .is-c2, .is-c3, .is-c4, .is-c5, .is-c6) { --cv-line: var(--cv-hue); }
+.cv-region.is-own { --cv-line: var(--cv-tint); }
+.cv-region.is-selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cv-region-rim {
+  position: absolute; inset: -9px; pointer-events: auto; cursor: default;
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 16px 16px, calc(100% - 16px) 16px, calc(100% - 16px) calc(100% - 16px), 16px calc(100% - 16px), 16px 16px);
+}
+.cv-region-label, .cv-region > .cv-label-edit { position: absolute; top: 6px; left: 10px; max-width: calc(100% - 20px); }
+.cv-region-label {
+  padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; cursor: default;
+  font-size: var(--fs-md); font-weight: 600; line-height: var(--lh-ui); color: var(--ink);
+}
+.cv-region-label.is-unnamed { font-weight: 400; color: var(--ink-3); }
+.cv-label-edit { pointer-events: auto; }
+.cv-label-edit input { width: 200px; max-width: 100%; }
+
+/* An arrow: only its line takes a press, not the box around it. */
+.cv-arrow { --cv-line: var(--ink-3); position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.cv-arrow:is(.is-c1, .is-c2, .is-c3, .is-c4, .is-c5, .is-c6) { --cv-line: var(--cv-hue); }
+.cv-arrow.is-own { --cv-line: var(--cv-tint); }
+.cv-arrow:is(.is-selected, .is-outlined, .is-preview) { --cv-line: var(--accent); }
+.cv-arrow-line { stroke: var(--cv-line); stroke-width: 2; }
+.cv-arrow:is(.is-selected, .is-outlined) .cv-arrow-line { stroke-width: 3; }
+.cv-arrow-head { fill: var(--cv-line); }
+.cv-arrow-hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.cv-arrow.is-preview .cv-arrow-hit { pointer-events: none; }
+.cv-arrow-label {
+  position: absolute; z-index: 1; top: 0; left: 0; box-sizing: border-box; width: max-content; max-width: 220px; padding: 1px 8px; cursor: pointer;
+  border: 1px solid var(--rule-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-ui); text-align: center; overflow-wrap: anywhere;
+}
+.cv-arrow-label:is(.is-selected, .is-outlined) { border-color: var(--accent); }
+.cv-arrow-label.is-editing { padding: 0; border: 0; }
+
+.cv-card.is-placeholder { border-style: dashed; background: var(--panel-2); box-shadow: none; }
+.cv-other { display: flex; flex-direction: column; gap: calc(2px * var(--density)); font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.cv-other-line { color: var(--ink-3); }
+
+/* What lies over the cards at its own size: the selection's controls and the box being drawn. */
+.cv-over { position: absolute; inset: 0; pointer-events: none; }
+.cv-over > * { position: absolute; top: 0; left: 0; }
+.cv-over > [hidden], .cv-picks.is-away, .cv-picks.is-out, .cv-handle.is-out, .cv-connect.is-out { display: none; }
+.cv-over > .cv-kept, body > .cv-kept {
+  top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: calc(8px * var(--density)); width: min(440px, calc(100% - 24px)); padding: calc(12px * var(--density));
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-2); font-size: var(--fs-sm);
+}
+/* Beside the page while the canvas is closed. */
+body > .cv-kept { position: fixed; z-index: var(--z-toast); }
+.cv-kept-line { margin: 0; }
+.cv-kept-text { box-sizing: border-box; width: 100%; height: 120px; resize: vertical; }
+.cv-kept-row { display: flex; gap: calc(8px * var(--density)); }
+.cv-frame { box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cv-handle {
+  box-sizing: border-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: auto; cursor: nwse-resize;
+  border: 2px solid var(--accent); border-radius: var(--radius-2xs); background: var(--panel);
+}
+.cv-connect {
+  box-sizing: border-box; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: auto; cursor: crosshair;
+  border: 2px solid var(--accent); border-radius: 50%; background: var(--panel);
+}
+.cv-picks {
+  display: flex; align-items: center; gap: calc(4px * var(--density)); padding: calc(4px * var(--density)); pointer-events: auto; cursor: default;
+  border: 1px solid var(--rule-2); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-2);
+}
+.cv-swatch { flex: none; width: 20px; height: 20px; padding: 0; border: 1px solid var(--rule-2); border-radius: 50%; background: var(--cv-hue, var(--panel)); cursor: pointer; }
+.cv-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cv-look, .cv-remove {
+  flex: none; height: 24px; padding: 0 calc(8px * var(--density));
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); line-height: 1; cursor: pointer;
+}
+.cv-look:hover:not([aria-disabled="true"]), .cv-look[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.cv-remove { width: 24px; padding: 0; display: grid; place-items: center; }
+.cv-remove:hover:not([aria-disabled="true"]) { background: var(--warn-soft); color: var(--warn); }
+.cv-remove .mark-icon { width: 14px; height: 14px; }

@@ -38,6 +38,11 @@
 .ask-starters-lead { color: var(--ink-3); font-size: var(--fs-md); margin: 0 0 calc(4px * var(--density)); text-align: center; }
 .ask-starter { width: 100%; font-weight: 400; color: var(--ink-2); text-align: left; }
 .ask-starter:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
+/* Beside a board the column is narrow: a long ask wraps. */
+.ask-starter { white-space: normal; }
+/* The same asks behind Ideas, over the box: it scrolls in a short window. */
+.ask-ideas { display: flex; flex-direction: column; gap: calc(4px * var(--density)); max-height: 40vh; overflow-y: auto; margin-bottom: calc(6px * var(--density)); }
+.ask-ideas .ask-starter { flex: none; }
 
 .ask-row {
   max-width: 86%;
@@ -56,6 +61,21 @@
 .ask-row .attach-tray { margin: calc(8px * var(--density)) 0 0; }
 .ask-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-about { margin: 0 0 calc(4px * var(--density)); font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
+/* The canvas board a message was typed beside. */
+.ask-board {
+  width: fit-content; max-width: 100%; box-sizing: border-box; margin: calc(6px * var(--density)) 0 0; padding: calc(2px * var(--density)) calc(8px * var(--density));
+  border: 1px solid var(--accent-line); border-radius: var(--radius-pill); background: var(--panel); color: var(--accent);
+  font-size: var(--fs-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* What the agent did to a canvas board, between the messages. */
+.ask-row.change { align-self: stretch; max-width: none; background: transparent; }
+.ask-change-line { display: block; width: 100%; margin: calc(2px * var(--density)) 0 0; padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: left; overflow-wrap: anywhere; }
+button.ask-change-line { cursor: pointer; }
+button.ask-change-line:hover { color: var(--accent); }
+.ask-change-list { max-height: 160px; margin: calc(4px * var(--density)) 0; padding-left: calc(18px * var(--density)); overflow-y: auto; font-size: var(--fs-sm); }
+.ask-change-note { margin: calc(4px * var(--density)) 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.ask-change-actions { display: flex; flex-wrap: wrap; gap: calc(6px * var(--density)); margin-top: calc(6px * var(--density)); }
+.ask-change-actions [aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ask-decision { margin: 0; font-weight: 600; }
 .ask-decision.working { display: flex; align-items: center; gap: calc(8px * var(--density)); }
 .ask-waiting { margin: calc(6px * var(--density)) 0 0; font-size: var(--fs-xs); color: var(--ink-3); display: flex; align-items: center; gap: calc(8px * var(--density)); }

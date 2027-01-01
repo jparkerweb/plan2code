@@ -891,6 +891,8 @@ function stampTimes(before, next) {
     if (changed) next.agent = { ...next.agent, since: now };
     else if (!next.agent.since) next.agent = { ...next.agent, since: before.agent?.since || now };
   }
+  // The page places the agent's board changes between the replies by time.
+  for (const r of next.chat?.replies ?? []) if (!r.at) r.at = now;
   if (Array.isArray(next.items)) {
     for (const entry of next.items) {
       if (Array.isArray(entry.thread)) {
@@ -2203,6 +2205,7 @@ function reviewLoopEndProblems(e, state) {
     if (!oneLine(e.note, 200)) bad("note", "must be one line of 1 to 200 characters");
     else prose("note", e.note);
   }
+  if (e.boards !== undefined && !isNonNegInt(e.boards)) bad("boards", "must be a non-negative integer when present");
   if (!Array.isArray(e.can) || !e.can.every((c) => LOOP_CAN.includes(c))) {
     bad("can", `must be an array with entries from ${LOOP_CAN.join(", ")}`);
   }
@@ -2309,6 +2312,8 @@ export function loopEndProblems(e, state) {
     else prose("reason", e.reason);
   }
   if (e.phase !== undefined && !isPosInt(e.phase)) bad("phase", "must be a positive integer");
+  // `boards`: how many boards the loop left for the person to commit.
+  if (e.boards !== undefined && !isNonNegInt(e.boards)) bad("boards", "must be a non-negative integer when present");
   // `advice`: what the person should do next, drawn under the reason on a stop.
   if (e.advice !== undefined) {
     if (!oneLine(e.advice, 300)) bad("advice", "must be one line of 1 to 300 characters");

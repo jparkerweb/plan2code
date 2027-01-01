@@ -22,6 +22,18 @@ export const notConnected = (tail) => (tail ? `${NOT_CONNECTED} ${tail}` : NOT_C
 /** Why a button that only the agent could act on is off once it has closed. */
 export const AGENT_CLOSED_WHY = "The agent has closed, so nothing would act on this. Press New Session for a fresh one.";
 
+// The app's word that the agent ended: nothing in the terminal is left to wake.
+// A new session opens a page of its own and never reads what this one was sent.
+export const CLOSED_LINE = "The agent has closed, so answers here cannot reach it. Press **New Session** to start a fresh one.";
+export const CLOSED_PENDING_LINE =
+  "The agent closed before it picked up what you sent, and a new session does not read it. Note anything you want to keep, then press **New Session**.";
+export const CLOSED_PRESS_LINE = "The agent closed before it acted on your choice. Press **New Session** to carry on.";
+export const CLOSED_DONE_LINE = "All done, and the agent has closed. Press **New Session** for what comes next.";
+
+// The agent is out of `wait` answering an Ask message (askBusy()), so a send
+// waits for it to finish that first.
+export const ASK_BUSY_LINE = "Plan2Code is answering your Ask message. Your answers are saved, and it picks them up after that.";
+
 const PHASE_TASK = /^Task (\d+)\.(\d+) of (\d+)/;
 
 export function taskLabel(text) {

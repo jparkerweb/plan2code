@@ -3,7 +3,7 @@
 // request) with a drag handle.
 
 import { mountTerminal } from './terminal.js';
-import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffWords, handoffChoice, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, WAKE_NO_AGENT_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
+import { CORNER_RADII, THEME_VALUE_NAMES, themeValuesFrom, TERMINAL_FONT_DEFAULT, UPDATE_RECHECK_MS, reasonSentence, releaseNotesUrl, confirmButtons, newSessionAsk, handoffWords, handoffChoice, agentMenuRows, switchWords, xsiUpdateAsk, xsiUpdateChoice, endedView, friendlyError, releaseAfterCheck, shortcutAction, shortcutFromMessage, shortcutLabel, tipWithShortcut, trapTab, waitingView, attentionSignal, barFit, looksFromMessage, splitterAria, splitterFraction, terminalTitle, barNextSteps, commandSegments, defaultRightFraction, wakeAgent, WAKE_HELD_TEXT, WAKE_NO_AGENT_TEXT, folderName, lastAgentNotice, menuStep, pageDetailsLine, pageNotShownView, pickDefaultAgent, plainCommandText, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, folderPickerRows, loopBanner, loopLocks, loopStopLabels, loopWindowTitle, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS } from './meter.js';
 
 const { invoke, Channel } = window.__TAURI__.core;
 
@@ -64,6 +64,12 @@ let loopTypingNoted = false;
 const LOOP_TYPING_NOTE = 'A loop is running. Typing here can derail the phase it is working on.';
 const LOOP_TYPING_NOTE_MS = 8000;
 const changeAgentBtn = document.getElementById('change-agent');
+const agentListEl = document.getElementById('agent-list');
+const launchPanelEl = document.getElementById('launch-panel');
+const launchTitleEl = document.getElementById('launch-title');
+const launchCancelBtn = document.getElementById('launch-cancel');
+// True while the launch card is up as the Model and options dialog, over a started agent.
+let switching = false;
 const changeProjectBtn = document.getElementById('change-project');
 const barRowEl = document.getElementById('bar-row');
 const launchCard = document.getElementById('launch-card');
@@ -217,6 +223,14 @@ function applyAgentState(next, { skipReset } = {}) {
     lastOutputAt = Date.now();
   }
   agent = next;
+  // A fresh agent, however it came: the dialog was about the one before it.
+  if (freshScreen && switching) hideLaunchCard();
+  else if (switching) {
+    // The setup offer follows the agent; the person's picks stay.
+    const picks = [launchModelEl.value, launchEffortEl.value];
+    refreshLaunchCard();
+    [launchModelEl.value, launchEffortEl.value] = picks;
+  }
   const label = agentLabel(agent.kind);
   const active = agentActive();
 
@@ -227,15 +241,14 @@ function applyAgentState(next, { skipReset } = {}) {
     // Only ever auto-*hides* the card (the agent just started); it must
     // never auto-*show* it on 'ended' or 'idle' — that is Change agent's
     // job alone, so the card does not pop up over the dashboard uninvited.
-    launchCard.hidden = true;
+    if (!switching) launchCard.hidden = true;
     hideFirstRun();
   }
   // One rule throughout: New Session and the agent menu while running or
-  // ended (New Session keeps the previous agent, model, effort and mode);
-  // Change agent, in that menu, only once ended, when there is a real choice
-  // to make again.
+  // ended (New Session keeps the previous agent, model, effort and mode), with
+  // the other agents and Model and options in that menu.
   restartBtn.hidden = loopRunning || !(active || ended);
-  changeAgentBtn.hidden = !ended;
+  changeAgentBtn.hidden = !(active || ended);
   // Checked mode needs no marker; bypass always gets the "checks off" badge
   // on the agent, for exactly as long as that agent runs.
   const bypassActive = active && agent.mode === 'bypass';
@@ -255,6 +268,7 @@ function applyAgentState(next, { skipReset } = {}) {
   agentModelEl.title = agentModelEl.textContent ? `Started on ${agentModelEl.textContent}` : '';
   agentBypassEl.hidden = !bypassActive;
   renderAgentMenuHead(label || 'The agent', { active, ended, bypassActive });
+  renderAgentList();
   if (agentMenu.hidden === false && agentMenuBtn.hidden) closeBarMenus();
   restartBtn.title = tipWithShortcut(ended ? 'Start a fresh agent on the same brief' : 'Replace the agent with a fresh one, on a fresh context window', 'new-session', IS_MAC);
   // The agent is back (a fresh generation, running): the restart message stays
@@ -370,10 +384,140 @@ function renderAgentMenuHead(label, { active, ended, bypassActive }) {
     agentMenuHeadEl.replaceChildren(name, ' is running', document.createElement('br'), 'Permission checks are ', mode);
     if (bypassActive) agentMenuHeadEl.append(': it runs commands and changes files without asking');
   } else if (ended) {
-    agentMenuHeadEl.replaceChildren(name, ` ${endedView(agent.reason).sentence}`, document.createElement('br'), 'Nothing starts until you press New Session.');
+    agentMenuHeadEl.replaceChildren(name, ` ${endedView(agent.reason).sentence}`, document.createElement('br'), 'Nothing starts until you press New Session or pick an agent.');
   } else {
     agentMenuHeadEl.replaceChildren();
   }
+}
+
+// The agent menu's rows: pick another installed agent to switch to it. An ended
+// agent with nothing else installed also gets the way to set one up; a running
+// one does not, since the setup page takes the dashboard's place.
+function renderAgentList() {
+  const ended = agent.state === 'ended';
+  if (!agentActive() && !ended) {
+    agentListEl.replaceChildren();
+    return;
+  }
+  const rows = agentMenuRows({ agents: agentList, kind: agent.kind, model: agent.model, running: !ended });
+  const buttons = rows.map((row) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'menuitemradio');
+    button.setAttribute('aria-checked', String(row.current));
+    button.disabled = loopRunning;
+    button.dataset.id = row.id;
+    const text = document.createElement('span');
+    text.className = 'agent-row-text';
+    const detail = document.createElement('small');
+    detail.textContent = row.detail;
+    text.append(row.label, detail);
+    const tick = document.createElement('span');
+    tick.className = 'agent-row-tick';
+    tick.setAttribute('aria-hidden', 'true');
+    tick.textContent = row.current ? '✓' : '';
+    button.append(text, tick);
+    button.onclick = () => {
+      closeBarMenus();
+      if (!row.current) pickAgent(row.id);
+    };
+    return button;
+  });
+  if (ended && rows.length < 2 && !loopRunning) {
+    const setup = setupButton('launch-card');
+    setup.setAttribute('role', 'menuitem');
+    setup.dataset.id = 'set-up';
+    setup.onclick = () => {
+      closeBarMenus();
+      openAgentSetup('launch-card');
+    };
+    buttons.push(setup);
+  }
+  // A redraw under an open menu keeps the keyboard on the same row.
+  const focused = agentListEl.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  agentListEl.replaceChildren(...buttons);
+  if (focused) buttons.find((button) => button.dataset.id === focused)?.focus();
+}
+
+// A pick in the menu starts that agent on its own model and effort, with
+// permission checks as the agent in use has them.
+function pickAgent(kind) {
+  switchAgent({ kind, model: null, effort: null, mode: agent.mode === 'checked' ? 'checked' : 'bypass' });
+}
+
+// Change agent: ask first (with a handoff when there is one to leave), then end
+// the agent and start the picked one. An ended agent with nothing to hand off
+// is not asked: nothing is running to end.
+async function switchAgent(choice) {
+  const running = agent.state === 'running';
+  const words = switchWords({ from: agentLabel(agent.kind) || 'The agent', to: agentLabel(choice.kind) });
+  let offer = null;
+  try {
+    offer = await invoke('restart_brief_offer');
+  } catch {
+    offer = null;
+  }
+  let leaveBrief = false;
+  if (offer) {
+    const handoff = handoffWords(offer);
+    const answer = await confirmModal({
+      title: words.title,
+      lines: [{ kind: 'text', text: running ? `${handoff.line} ${words.ends}` : handoff.line }],
+      choices: [
+        { answer: true, icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5', title: 'With a handoff', detail: handoff.with },
+        { answer: 'secondary', icon: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', title: 'Without a handoff', detail: handoff.without },
+      ],
+      primary: null,
+    });
+    const picked = handoffChoice(answer);
+    if (picked === null) return;
+    leaveBrief = picked;
+  } else if (running) {
+    const yes = await confirmModal({ title: words.title, lines: [{ kind: 'text', text: words.line }], primary: words.primary, danger: true });
+    if (!yes) return;
+  }
+  hideLaunchCard();
+  leaveSetup();
+  restarting = true;
+  currentUrl = null;
+  frameReady = false;
+  setAgentStatus('');
+  beginWait(`Starting ${agentLabel(choice.kind)}. Please wait for the dashboard to load.`, { replacing: agent.generation });
+  try {
+    await invoke('agent_change', { ...choice, leaveBrief });
+    terminal.focus();
+  } catch (error) {
+    restarting = false;
+    endWait();
+    setAgentError(error, 'switch the agent');
+    // Refused before anything ended: the dashboard comes back. Otherwise the
+    // old agent is gone and New Session starts it again.
+    if (agent.state === 'running') await reconnectConsole();
+    else showState('The new agent could not start. Press New Session in the bar to bring the earlier one back.', undefined, undefined, undefined, { busy: false });
+  }
+}
+
+// Model and options: the launch card as a dialog, filled with what the agent in
+// use was started with. Nothing ends until its button is pressed and confirmed.
+function openSwitchDialog() {
+  switching = true;
+  launchCard.classList.add('is-dialog');
+  launchPanelEl.setAttribute('role', 'dialog');
+  launchPanelEl.setAttribute('aria-labelledby', 'launch-title');
+  launchTitleEl.textContent = 'Model and options';
+  launchStartBtn.textContent = 'Switch agent';
+  launchCancelBtn.hidden = false;
+  // The list as it is now, and no startup line about the agent used last time.
+  populateAgentSelect();
+  launchNoticeEl.hidden = true;
+  if (agent.kind) launchAgentEl.value = agent.kind;
+  refreshLaunchCard();
+  launchModelEl.value = agent.model || '';
+  launchEffortEl.value = agent.effort || '';
+  launchBypassEl.checked = agent.mode !== 'checked';
+  launchBypassWarningEl.hidden = !launchBypassEl.checked;
+  launchCard.hidden = false;
+  launchAgentEl.focus();
 }
 
 // The bar's three menus (project, agent, and the "+N more" list of pending
@@ -386,6 +530,7 @@ const barMenus = () => [[projectMenuBtn, projectMenu], [agentMenuBtn, agentMenu]
 
 function closeBarMenus() {
   for (const [button, menu] of barMenus()) {
+    if (menu.contains(document.activeElement)) button.focus();
     menu.hidden = true;
     button.setAttribute('aria-expanded', 'false');
   }
@@ -394,7 +539,7 @@ function closeBarMenus() {
 
 // A menu's items that can take focus now: shown and not off.
 function barMenuItems(menu) {
-  return [...menu.querySelectorAll('[role="menuitem"]')].filter((item) => !item.hidden && !item.disabled);
+  return [...menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].filter((item) => !item.hidden && !item.disabled);
 }
 
 function toggleBarMenu(button, menu) {
@@ -424,7 +569,11 @@ function onBarMenuKey(event) {
 }
 
 projectMenuBtn.onclick = () => toggleBarMenu(projectMenuBtn, projectMenu);
-agentMenuBtn.onclick = () => toggleBarMenu(agentMenuBtn, agentMenu);
+agentMenuBtn.onclick = () => {
+  toggleBarMenu(agentMenuBtn, agentMenu);
+  // A custom agent added, or a CLI installed on PATH, since the app started shows here.
+  if (openBarMenu === agentMenu) loadAgentAvailability().then(renderAgentList);
+};
 nextStepMoreEl.onclick = () => toggleBarMenu(nextStepMoreEl, moreMenu);
 appMenuBtn.onclick = () => toggleBarMenu(appMenuBtn, appMenu);
 appMenu.addEventListener('keydown', onBarMenuKey);
@@ -511,9 +660,14 @@ async function confirmRestart(onYes) {
       choices: [
         { answer: true, icon: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5', title: 'With a handoff', detail: words.with },
         { answer: 'secondary', icon: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', title: 'Without a handoff', detail: words.without },
+        { answer: 'switch', icon: 'M7 7h13l-3-3M17 17H4l3 3', title: 'Use a different agent...', detail: 'Pick another agent, model or permission checks first.' },
       ],
       primary: null,
     });
+    if (answer === 'switch') {
+      openSwitchDialog();
+      return;
+    }
     const choice = handoffChoice(answer);
     if (choice === null) return;
     leave = choice;
@@ -523,9 +677,12 @@ async function confirmRestart(onYes) {
       lines: [{ kind: 'text', text: 'The agent starts again on a fresh context window. Your work so far stays as it is.' }],
       primary: 'New Session',
       danger: true,
+      secondary: 'Use a different agent...',
     });
-    if (!yes) return;
+    if (yes === 'secondary') openSwitchDialog();
+    if (yes !== true) return;
   }
+  leaveSetup();
   // An agent that had already ended leaves its old page up, still saying so:
   // it goes the same way, and the same timed wait says when none comes.
   restarting = true;
@@ -641,6 +798,12 @@ async function openAgentSetup(returnTo) {
   }
 }
 
+// A new agent is about to take the window: the setup page's Back must not act on it.
+function leaveSetup() {
+  setupReturn = null;
+  setupCloseBtn.hidden = true;
+}
+
 // The setup page is done: it found an agent (agent-found carries its id) or
 // the person pressed Back. Return to where the app was, recheck the agents,
 // and pick the found one on the launch card for the person to press Start
@@ -676,12 +839,14 @@ function refreshLaunchCard() {
   launchMissingEl.hidden = installed;
   launchMissingEl.replaceChildren();
   if (!installed) {
-    if (!agentList.some((a) => a.installed)) {
+    // The setup page would take a running agent's dashboard away, as in the menu.
+    const noSetup = switching && agentActive();
+    if (!noSetup && !agentList.some((a) => a.installed)) {
       launchMissingEl.append('No agent found. ', setupButton('launch-card'));
     } else if (info && info.state === 'outside') {
       // Found on the saved PATH, in npm's folder or an install folder, but
       // not on PATH itself: setup, not a fresh install.
-      launchMissingEl.append(`${agentLabel(kind)} was found${info.folder ? ` in ${info.folder}` : ''}, but it is not on PATH. `, setupButton('launch-card'));
+      launchMissingEl.append(`${agentLabel(kind)} was found${info.folder ? ` in ${info.folder}` : ''}, but it is not on PATH. `, noSetup ? 'It can be set up once the running agent has ended.' : setupButton('launch-card'));
     } else {
       launchMissingEl.append(`${agentLabel(kind)} was not found on PATH.`);
       if (info && !info.custom) {
@@ -737,11 +902,19 @@ launchBypassEl.onchange = () => {
 function showLaunchCard() {
   hideState();
   hideFirstRun();
+  hideLaunchCard();
   refreshLaunchCard();
   launchCard.hidden = false;
 }
 
 function hideLaunchCard() {
+  switching = false;
+  launchCard.classList.remove('is-dialog');
+  launchPanelEl.removeAttribute('role');
+  launchPanelEl.removeAttribute('aria-labelledby');
+  launchTitleEl.textContent = 'Start an agent';
+  launchStartBtn.textContent = 'Start agent';
+  launchCancelBtn.hidden = true;
   launchCard.hidden = true;
 }
 
@@ -833,6 +1006,11 @@ async function startAgent(event) {
   const info = agentAvailability[kind];
   const effort = !(info && info.custom) && (EFFORT_OPTIONS[kind] || []).length > 0 ? launchEffortEl.value || null : null;
   const mode = launchBypassEl.checked ? 'bypass' : 'checked';
+  if (switching) {
+    await switchAgent({ kind, model, effort, mode });
+    return;
+  }
+  leaveSetup();
   setAgentStatus('');
   beginWait('Waiting for the agent to open the dashboard...', { replacing: agent.generation });
   const { cols, rows } = terminal.size();
@@ -852,17 +1030,33 @@ async function agentAction(command, args) {
     terminal.focus();
   } catch (error) {
     setAgentError(error, 'do that');
+    // A New Session that could not start must not leave its waiting message up.
+    if (command === 'agent_restart' && restarting) {
+      restarting = false;
+      showState('The agent could not start. Fix what the bar above names, then press New Session.', undefined, undefined, undefined, { busy: false });
+    }
   }
 }
 
 launchCard.addEventListener('submit', startAgent);
 setupCloseBtn.onclick = () => finishSetup();
 restartBtn.onclick = () => confirmRestart((leaveBrief) => agentAction('agent_restart', { leaveBrief }));
-// Only ever enabled once the agent has ended: nothing active to lose, so no confirm.
 changeAgentBtn.onclick = () => {
   closeBarMenus();
-  showLaunchCard();
+  openSwitchDialog();
 };
+launchCancelBtn.onclick = () => {
+  hideLaunchCard();
+  agentMenuBtn.focus();
+};
+// Heard on the document: a click on the backdrop leaves focus on the page.
+document.addEventListener('keydown', (event) => {
+  // The folder picker, open over the dialog, takes Escape first.
+  if (event.defaultPrevented || event.key !== 'Escape' || !switching || !folderPickerEl.hidden) return;
+  if (event.target !== document.body && !launchCard.contains(event.target)) return;
+  event.preventDefault();
+  launchCancelBtn.click();
+});
 
 // The pane's shape: which edge it docks to, its share of the window when it
 // is neither collapsed nor maximized (dragging and the settings file both
@@ -1522,7 +1716,8 @@ function showState(text, buttonLabel, onButton, onCancel, options = {}) {
   if (retryAfter > 0 && !stateBox.hidden && stateText.textContent === text && stateButton.textContent.startsWith('Try reconnecting')) return;
   shownState = { text, buttonLabel, onButton, onCancel, options };
   stopRetryCountdown();
-  hideLaunchCard();
+  // A status line under the Model and options dialog must not close it.
+  if (!switching) hideLaunchCard();
   hideFirstRun();
   // statePlannyEl is an <svg>: unlike HTMLElement, it does not reflect the
   // `.hidden` property to the attribute, so toggling the property alone left
@@ -1952,6 +2147,8 @@ function applyLoopLocks(state) {
     button.disabled = locked;
     button.title = locked ? reason : button === changeProjectBtn ? tipWithShortcut('Change project', 'change-project', IS_MAC) : '';
   }
+  if (locked && switching) hideLaunchCard();
+  renderAgentList();
 }
 
 // Asks the app what the loop is doing: a reloaded window has missed every
@@ -2378,6 +2575,7 @@ async function doChangeProject(prior = null) {
     if (appState) appState.projectDir = dir;
     restarting = false;
     forgetConsole();
+    leaveSetup();
     // An agent was in use: start the same one (agent, model, effort and
     // permission mode) in the new folder, rather than leaving the launch card
     // and an empty terminal. Nothing to carry over: the launch card as before.

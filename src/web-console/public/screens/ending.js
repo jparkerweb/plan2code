@@ -71,6 +71,7 @@ import { docSavedNote, downloadDoc } from "../doc-files.js";
 import { startNewSession, tellApp } from "../app-bridge.js";
 import { pendingNotes } from "../uploads.js";
 import { renderReviewLoopEnd, NOT_PROOF, reviewEndHome, reviewPressQuiet } from "../review-loop-end.js";
+import { boardsLeftLine } from "../loop-parts.js";
 
 // The end of the session, and the only screen in this page whose job is to
 // send someone somewhere else.
@@ -375,6 +376,8 @@ export function renderLoopEnd(end) {
     const lessons = loopLessonsFor(loopEndKey(end));
     if (lessons) card.appendChild(el("p", "loop-line loop-lessons", lessons));
   }
+  const boards = boardsLeftLine(end.boards);
+  if (boards) card.appendChild(el("p", "loop-line", boards));
 
   const evidence = end.evidence && docs().find((d) => d.id === end.evidence);
   if (evidence) {
