@@ -16,6 +16,7 @@ import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
 import { xsiUpdateAsk, xsiUpdateChoice } from "../plan2code-app/ui/meter.js";
+import { agentMenuRows, switchWords } from "../plan2code-app/ui/meter.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(HERE, "../plan2code-app/ui/index.html");
@@ -273,6 +274,35 @@ test("the Restart confirmation is the shell modal, with New Session as its dange
   assert.match(INDEX_HTML, /<svg id="dashboard-state-planny" class="is-plain"[^>]*>/, "the plain Planny is in the markup, visible");
   assert.doesNotMatch(INDEX_HTML, /<svg id="dashboard-state-planny"[^>]*hidden>/);
   assert.match(INDEX_HTML, /<div id="dashboard-state">\s*[\s\S]*?<p id="dashboard-state-text">Starting Plan2Code<\/p>/, "visible from the first frame, saying so");
+});
+
+test("the agent menu lists the installed agents and ticks the one running", () => {
+  const agents = [{ id: "claude", label: "Claude Code", installed: true }, { id: "codex", label: "Codex", installed: true }, { id: "devin", label: "Devin", installed: false }];
+  assert.deepEqual(agentMenuRows({ agents, kind: "claude", model: "opus", running: true }), [
+    { id: "claude", label: "Claude Code", current: true, detail: "Running now · opus" },
+    { id: "codex", label: "Codex", current: false, detail: "Installed" },
+  ]);
+  // An ended agent is not ticked: picking it starts it again.
+  assert.equal(agentMenuRows({ agents, kind: "claude", model: null, running: false })[0].current, false);
+});
+
+test("Change agent asks in words that name both agents, and the same agent as a restart", () => {
+  const other = switchWords({ from: "Claude Code", to: "Codex" });
+  assert.equal(other.title, "Switch to Codex?");
+  assert.equal(other.ends, "Claude Code ends when Codex starts.");
+  assert.equal(other.primary, "Switch agent");
+  const same = switchWords({ from: "Codex", to: "Codex" });
+  assert.deepEqual([same.title, same.primary], ["Start Codex again?", "Start again"]);
+});
+
+test("switching agents asks before it ends one, and writes a handoff only on a yes", () => {
+  const switchAgent = APP_JS.slice(APP_JS.indexOf("async function switchAgent"), APP_JS.indexOf("function openSwitchDialog"));
+  assert.match(switchAgent, /invoke\('restart_brief_offer'\)/);
+  assert.match(switchAgent, /let leaveBrief = false;/);
+  assert.match(switchAgent, /if \(picked === null\) return;/);
+  assert.match(switchAgent, /if \(!yes\) return;[\s\S]*invoke\('agent_change', \{ \.\.\.choice, leaveBrief \}\)/);
+  assert.match(INDEX_HTML, /<div id="agent-list" role="group"/);
+  assert.match(INDEX_HTML, /<button id="launch-cancel" type="button" hidden>Cancel<\/button>/);
 });
 
 test("defaultRightFraction gives the terminal a roomy width when the window has space for it, down to the floor when it does not", () => {
@@ -793,7 +823,7 @@ test("main.rs guards the window's agent and project commands, and registers loop
     assert.ok(at > 0, `${name} exists`);
     return rust.slice(at, rust.indexOf("\n}\n", at));
   };
-  for (const [name, what] of [["agent_start", "agent"], ["agent_restart", "agent"], ["change_project", "project"], ["pick_project_folder", "project"], ["open_recent_folder", "project"]]) {
+  for (const [name, what] of [["agent_start", "agent"], ["agent_restart", "agent"], ["agent_change", "agent"], ["change_project", "project"], ["pick_project_folder", "project"], ["open_recent_folder", "project"]]) {
     assert.ok(body(name).includes(`refuse_while_looping(&state, "${what}")?;`), `${name} refuses while a loop runs`);
   }
   assert.ok(!body("agent_input").includes("refuse_while_looping"), "typing stays open for a trust or login prompt");

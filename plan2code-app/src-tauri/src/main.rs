@@ -631,6 +631,33 @@ fn agent_restart(state: State<'_, AppState>, leave_brief: bool) -> Result<(), St
         .restart(leave_brief)
 }
 
+/// Change agent while one has been started: end it and start the picked one.
+/// `leave_brief` is the person's answer about a handoff, as for New Session.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)] // one argument per key the frontend passes to invoke
+fn agent_change(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    model: Option<String>,
+    effort: Option<String>,
+    mode: String,
+    leave_brief: bool,
+) -> Result<(), String> {
+    refuse_while_looping(&state, "agent")?;
+    let kind = agents::find_agent(&kind).ok_or_else(|| format!("unknown agent: {kind}"))?;
+    let mode =
+        PermissionMode::from_id(&mode).ok_or_else(|| format!("unknown permission mode: {mode}"))?;
+    let agent = current_agent(&state).ok_or("no agent has been started")?;
+    sync_agent_env(&app);
+    agent.change(kind.clone(), model, effort, mode, leave_brief)?;
+    // A settings file that cannot be written must not stop the agent.
+    if let Some(file) = settings::settings_file() {
+        let _ = settings::save_last_agent(&file, kind.id());
+    }
+    Ok(())
+}
+
 /// The handoff New Session could leave for the console session the window is
 /// on, so its confirm can ask about it. `None` when there is nothing to offer.
 #[tauri::command]
@@ -2578,6 +2605,7 @@ fn main() {
             agent_input,
             agent_resize,
             agent_restart,
+            agent_change,
             restart_brief_offer,
             agent_reattach,
             app_state,
@@ -3216,6 +3244,11 @@ mod tests {
         std::env::set_var(
             "PLAN2CODE_CONSOLE_HOME",
             std::env::temp_dir().join(format!("p2c-main-test-home-{pid}")),
+        );
+        // The console makes a boards folder for each project it opens.
+        std::env::set_var(
+            "PLAN2CODE_BOARDS_DIR",
+            std::env::temp_dir().join(format!("p2c-main-test-boards-{pid}")),
         );
         std::env::set_var("PLAN2CODE_NO_BROWSER", "1");
         // Run inside the desktop app, the agent's in-app variables would have this

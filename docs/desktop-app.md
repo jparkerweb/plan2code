@@ -124,8 +124,8 @@ me** under **User Preferences → System → Desktop app** (shown only inside th
 
 A slim top bar reads, left to right: the project folder's name, a menu holding its full path and
 **Change project**; **New Session**, whenever an agent exists; the agent's own menu, with a dot for its
-state, the model (and effort, when it takes one) it was started on, when you picked one, an amber **checks off** badge while permission checks are off, and **Change agent** once it has
-ended; a short line (why the agent ended, a New Session's brief, or what went wrong); and, at the right
+state, the model (and effort, when it takes one) it was started on, when you picked one, an amber **checks off** badge while permission checks are off, and in that menu the installed agents and
+**Model and options** (see [Change agent](#change-agent)); a short line (why the agent ended, a New Session's brief, or what went wrong); and, at the right
 end, the one next step for the console or the skills when there is one (**Reconnect the console**,
 **Update skills**), with "+N more" if anything else is waiting behind it. The console itself, opening inside the
 window (not only the dashboard — every console page, including Ask, Workspace, Notebook, Help,
@@ -152,6 +152,15 @@ app (see "Keep it up to date" below). A slash command still offered to continue 
 exactly as it would in a terminal: paste it into the app's own terminal panel, which runs the real
 agent CLI.
 
+## Change agent
+
+While an agent is running (or after it has ended), open its menu beside **New Session** to switch.
+
+- **Pick an agent in the list** to switch to it. It starts on its own default model and effort, with permission checks as the agent in use has them. The tick marks the one running.
+- **Model and options** opens a dialog to choose the agent, model, effort and permission checks. Nothing ends until you press **Switch agent** and confirm. The same dialog opens from **Use a different agent** in New Session's box.
+
+The app asks before it ends a running agent, and offers a handoff on the same terms as New Session. A custom agent added since the app started, or a CLI installed into a folder already on PATH, shows the next time you open the menu. If the new agent cannot start, the app says so and **New Session** starts the earlier one again. Switching is off while a loop runs.
+
 ## Implementation Loop
 
 The Implementation Loop builds every remaining phase of a documented spec for you, one after another,
@@ -169,7 +178,8 @@ Loop**. Answer a short setup, press **Start the loop**, and the app confirms it 
 conversation. The app, not the agent, decides when a phase counts: it reads the spec's marks, runs the
 quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on, and it
 pushes only with **Push and wait for checks** on. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
-not), so your own edits never end up inside a phase's commit.
+not), so your own edits never end up inside a phase's commit. Canvas boards under
+`.plan2code/boards/` are left alone: they do not count as changes, and no phase commit holds one.
 
 **The setup.** The fields and their defaults:
 
@@ -331,7 +341,8 @@ passed, and no Critical or Warning left.
 - **Round cap** (3, from 1 to 6): the run stops after this many rounds.
 - **Commit each round to the current branch** (on). With uncommitted changes in the tree, tick **Commit my
   current changes first as Work before Review Loop** so your own work stays out of round 1's commit. It
-  never pushes.
+  never pushes. Canvas boards under `.plan2code/boards/` stay out of every one of these commits, and
+  **Discard** leaves your board edits alone.
 - **Suggestions**: **Apply Suggestions on their own** (off) lists them in the report for you to pick; on, they
   are applied in one last pass after the rounds, followed by a final check.
 - **Strength for every round**, as in the Implementation Loop. A retried round goes one step up for that
@@ -383,7 +394,7 @@ skills**, which brings the skills level with the app's own version when you pres
 single click, because it never has to replace the app. Nothing updates on its own.
 
 To remove the app along with the skills and the command, run `plan2code uninstall`. It asks first,
-then asks whether your own data in `~/.plan2code/` (notebooks, handoffs, settings) goes too.
+then asks whether your own data in `~/.plan2code/` (canvas boards, notebooks, handoffs, settings) goes too.
 `--yes` skips both questions and keeps that data; add `--purge` to delete it. Close the app first:
 Windows cannot delete a running file.
 
