@@ -437,6 +437,8 @@ test("switching agents asks before it ends one, and writes a handoff only on a y
   assert.match(switchAgent, /let leaveBrief = false;/);
   assert.match(switchAgent, /if \(picked === null\) return;/);
   assert.match(switchAgent, /if \(!yes\) return;[\s\S]*invoke\('agent_change', \{ \.\.\.choice, leaveBrief \}\)/);
+  // The old agent's end must not cancel the wait for the new one.
+  assert.match(switchAgent, /beginWait\(`Starting [^`]*`, \{ replacing: agent\.generation \}\);/);
   assert.match(INDEX_HTML, /<div id="agent-list" role="group"/);
   assert.match(INDEX_HTML, /<button id="launch-cancel" type="button" hidden>Cancel<\/button>/);
 });

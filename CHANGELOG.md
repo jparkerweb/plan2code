@@ -42,7 +42,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Desktop app**: the continue web console button checks that its words reached the agent's prompt before it presses Enter. At a permission or trust question it presses nothing, opens the terminal and says so, and tells you to press Enter yourself if the words are waiting there.
 - **Desktop app**: New Session says so when its agent ends, or waits on something in its terminal, before the dashboard opens, instead of "The agent is restarting" for good.
 - **Desktop app**: Reconnect no longer fails with "no pid in output" when the console was running after all and only slow to answer.
-- **Desktop app**: the dashboard opened after a loop offers New Session and Change agent, where before it had no agent and no way to start one. If that dashboard cannot open, the loop's end screen stays up.
+- **Desktop app**: the dashboard opened after a loop offers New Session and the agent menu (pick another agent, or **Model and options**), where before it had no agent and no way to start one. If that dashboard cannot open, the loop's end screen stays up.
 - **Desktop app**: a finished screen keeps its buttons when its server restarts after four hours.
 - **Desktop app**: a console the app starts no longer inherits an outer app window's variables, so an app started from another app's terminal never shows its pages in the wrong window.
 - **Implementation Loop and Review Loop**: a loop that ends before its agent opens a page says why on the setup screen, and Start the loop works again.
