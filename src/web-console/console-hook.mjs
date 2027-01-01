@@ -140,12 +140,17 @@ function alive(pid) {
   }
 }
 
-/** Whether the page waits for the person: a send to collect, or something of theirs to answer or press. */
+/**
+ * Whether the page waits for the person: a send to collect, or a page set to waiting. Waiting is
+ * theirs in any workflow, with or without a card open, since the Ask tab takes a Quick question
+ * at any time. markWaiting() in cmd-post-wait.mjs leaves a working page with nothing open working,
+ * so an agent that set itself working is not sent back. The status can still read waiting while
+ * an agent works (an Ask-tab chat send never flips it): then a stop is blocked, which is the
+ * intended bias, since the page is open and nobody listens.
+ */
 function theirTurn(state, result) {
   if (result && !result.consumedAt) return true;
-  if (!state.agent || state.agent.status !== "waiting") return false;
-  if (state.finish || state.workflow === "dashboard" || state.workflow === "git") return true;
-  return (state.items || []).some((i) => i && i.status === "open" && i.kind !== "notice");
+  return !!state.agent && state.agent.status === "waiting";
 }
 
 // The session conversation `claude` waited on last (waiter.json, written by `wait`) that waits for

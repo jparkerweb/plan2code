@@ -279,6 +279,17 @@ test("stop hook: the dashboard, the git board and a finish with buttons are wait
   }
 });
 
+// The Ask tab is always open to the person: a mid-run page left waiting with nothing on it still
+// takes a Quick question, which nobody collects once the turn ends
+// (specs--completed/stop-hook-misses-ask-tab/DIAGNOSIS-20261230.md).
+test("stop hook: a mid-run page waiting with no card, no finish and only a notice or nothing up is still their turn", (t) => {
+  for (const items of [[], [{ id: "q1", kind: "choice", status: "answered" }], [{ id: "n1", kind: "notice", status: "open" }]]) {
+    const { home, project } = scratch(t);
+    waitedSession(home, project, { state: { workflow: "quick-task", items } });
+    assert.equal(JSON.parse(stop(home).stdout || "{}").decision, "block", JSON.stringify(items));
+  }
+});
+
 test("stop hook: it stays silent whenever ending the turn is right", (t) => {
   const quiet = {
     "a helper or a background wait is running": [{}, { background_tasks: [{ id: "b1", type: "bash", status: "running" }] }],
@@ -287,8 +298,7 @@ test("stop hook: it stays silent whenever ending the turn is right", (t) => {
     "another agent took the page over": [{ waiter: { claude: "" } }, {}],
     "a wait is running": [{ waiter: { pid: process.pid } }, {}],
     "the agent is working": [{ state: { agent: { status: "working" } } }, {}],
-    "nothing is open": [{ state: { items: [{ id: "q1", kind: "choice", status: "answered" }] } }, {}],
-    "only a notice is up": [{ state: { items: [{ id: "n1", kind: "notice", status: "open" }] } }, {}],
+    "the agent is working with nothing open": [{ state: { workflow: "quick-task", agent: { status: "working" }, items: [] } }, {}],
     "the session ended": [{ state: { ended: { by: "done" } } }, {}],
     "it is paused": [{ state: { finish: { headline: "Paused for now" } } }, {}],
     "a loop drives the page": [{ state: { loop: { driving: true } } }, {}],
