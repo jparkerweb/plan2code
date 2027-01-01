@@ -28,14 +28,12 @@ test("npm test and npm run test:games together run every scripts/test-*.mjs file
   assert.deepEqual([...main, ...games].sort(), onDisk, "every test file is named once, in one of the two");
 });
 
-test("every skill with scripts ships common.mjs and version.json; the dashboard ships only Learning's", () => {
-  const withScripts = skillNames().filter((s) => fs.existsSync(path.join(SKILLS, s, "scripts")));
-  assert.ok(withScripts.length >= 11, `expected most skills to carry scripts, got ${withScripts.join(", ")}`);
-  for (const s of withScripts) {
-    for (const f of ["common.mjs", "version.json"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
+test("every skill ships board.mjs, common.mjs and version.json; the dashboard adds only Learning's", () => {
+  for (const s of skillNames()) {
+    for (const f of ["board.mjs", "common.mjs", "version.json"]) assert.ok(fs.existsSync(path.join(SKILLS, s, "scripts", f)), `${s}/scripts/${f}`);
   }
-  // The dashboard runs the approval step (lessons.mjs, with its secret list) and nothing else.
-  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["common.mjs", "glob.mjs", "lessons.mjs", "secrets.mjs", "test-map.mjs", "version.json"]);
+  // The dashboard runs the approval step (lessons.mjs, with its secret list), board.mjs as every skill does, and nothing else.
+  assert.deepEqual(fs.readdirSync(path.join(SKILLS, "plan2code", "scripts")).sort(), ["board.mjs", "common.mjs", "glob.mjs", "lessons.mjs", "secrets.mjs", "test-map.mjs", "version.json"]);
   const agentList = (...p) => fs.readFileSync(path.join(...p, "agents.json"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(agentList(SKILLS, "plan2code-init-update", "scripts"), agentList(ROOT, "src", "launcher"), "the memory step ships the agent list as it is");
   const v = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).version;

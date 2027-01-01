@@ -9,6 +9,8 @@ The console points here the first time a Quick question reaches you. The person 
 ```
 Quick question (12): Where does the export go?
   About: Export format
+  Board: File format options (id 3f2b9c1e7a4d5e60, /home/sam/.plan2code/boards/<key>/File format options.canvas)
+  Selected: Open questions (0a1b2c3d4e5f6071), Formats (1b2c3d4e5f607182)
   Image: /home/sam/.plan2code/console/sessions/<sid>/uploads/3f2b9c1e.jpg (shot.png)
   File: /home/sam/.plan2code/console/sessions/<sid>/uploads/9e4b2d7a.json (config.json)
 Declined (14): edit r7
@@ -19,6 +21,7 @@ New conversation started. Treat earlier chat as closed.
 
 - Open every `Image:` and `File:` path with your file-read tool before you answer.
 - `About:` is set only when the person attached that context; without it the question is general, not about the card on screen.
+- `Board:` means the person typed the question beside that canvas board, with the `Selected:` cards selected: read `references/board.md` and use `board.mjs` with that id. With no `Board:` line a question is not about a board; when it seems to be about one and none is named, ask which.
 - After "New conversation started" treat earlier chat as closed and do not raise it unless they do.
 - `node "<CONSOLE>" chat --session <sid>` checks now and never sleeps: exit 0 with the same `reply` and `chat`, 10 nothing waiting, 20 server gone. It never reads card sends.
 

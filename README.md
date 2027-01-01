@@ -13,7 +13,7 @@
 
 Plan2Code is a spec-driven workflow for AI coding agents. You work through it on a page in your browser: the dashboard lists every step as a card, and each step's questions, progress and sign-offs arrive on that same page while your agent does the work. An approved plan becomes phase documents, and the agent builds to them one phase at a time.
 
-Version 3.5.0 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
+Version 3.6.0 · Apache 2.0 · 📖 [plan2code.jparkerweb.com](https://plan2code.jparkerweb.com)
 
 ---
 
@@ -59,7 +59,7 @@ Needs Node.js 18+ and Git (details under [Before you start](#before-you-start)).
 - **Ways in.** `plan2code` (Claude Code, Devin or Codex), or type `/plan2code` in your agent (`$plan2code` in Codex).
 - **No agent yet?** Install Claude Code, Codex or Devin first, or let the `plan2code` command's setup page walk you through it.
 
-Installation needs network access and runs through the [skills CLI](https://skills.sh). The command installs the newest release: `#release` is a branch that moves to each release as it is published, so you never get unfinished work from `main`. To update, run `plan2code update`: it installs the newest release too, prints `Updating <old> -> <new>` (or `Already on <new>` and stops; `plan2code update --force` reinstalls anyway), and `plan2code update --main` takes the newest work on `main` instead. **Go back to a release** with `plan2code update --tag v3.0.2` (any release tag works). To remove everything, run `plan2code uninstall`: it asks first, then asks whether your own data in `~/.plan2code/` (notebooks, handoffs, settings) goes too. `--yes` skips the questions and keeps your data; add `--purge` to delete it.
+Installation needs network access and runs through the [skills CLI](https://skills.sh). The command installs the newest release: `#release` is a branch that moves to each release as it is published, so you never get unfinished work from `main`. To update, run `plan2code update`: it installs the newest release too, prints `Updating <old> -> <new>` (or `Already on <new>` and stops; `plan2code update --force` reinstalls anyway), and `plan2code update --main` takes the newest work on `main` instead. **Go back to a release** with `plan2code update --tag v3.0.2` (any release tag works). To remove everything, run `plan2code uninstall`: it asks first, then asks whether your own data in `~/.plan2code/` (canvas boards, notebooks, handoffs, settings) goes too. `--yes` skips the questions and keeps your data; add `--purge` to delete it.
 
 ```bash
 npx --allow-git=all git+https://github.com/jparkerweb/plan2code.git#release
@@ -173,11 +173,16 @@ next check-in, and it never holds up your answers.
   <img src="docs/screenshots/ask-light.webp" alt="The Ask tab: the question Where are tasks paged? and Plan2Code's answer naming the file.">
 </picture>
 
+**Lay it out on a board.** **Canvas** in the top bar opens boards of cards, notes, pictures and arrows
+that you and your agent both work on, with an Undo for what the agent did. Boards stay on your
+machine unless you keep one with the project ([the Canvas guide](.readme/canvas.md)).
+
 There is more on the page when you need it. Notes on any question can carry screenshots and
 documents. The folder label in the bottom bar opens your workspace, where you add other folders
 as read-only context and point at them by `@name`. The **Notebook** in the top bar is a private pad of your own for the
 folder, in Markdown with pictures, that the agent reads only when you start a skill from one of its tabs on
-the dashboard and send the box it fills. The **die** beside it opens **Activities**,
+the dashboard and send the box it fills, or when you send a tab to a
+board, which the agent can read. The **die** beside it opens **Activities**,
 thirteen small games to play through a long wait, which pause the moment it is your turn. **Visual overview**, in the
 second row and shown only when there is something to draw, draws the work in front of you as an explanatory page with tabs, diagrams and an optional glossary,
 saved with the work and opened in your browser. It is offered in Pathfinder, Plan, Revise plan, X-ray and Diagnose, and in Implement, Implement + Review
@@ -295,7 +300,7 @@ web console) my default". Add `--web` (`/plan2code-1-plan --web plan a REST API 
 
 ## Themes
 
-A theme changes how the console page and the desktop app's own window look, without moving anything on the page. It is one data-only JSON file: colors, fonts, corners, spacing density, a color or gradient background, optional SVG art (the page background, a repeating pattern, Planny's column, waiting screens, a corner figure) and the sky behind Planny. Fifty-two come built in: **Default** (today's look), **Campfire**, **Arcade**, **Pixel Garden** and forty-eight more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen, Groove, Mirage, Blueprint and Skyline), nature ones (Meadow, Tidepool, Canopy, Maplewood, Bamboo Grove and Harbor Day), cozy ones (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber Duck, Toadstool, Lo-Fi, Up and Away, Lanterns and Moonlit Apothecary) and fantasy ones (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower, Alchemist, Crypt, Faerie Ring, Tavern and Old Map) to livelier ones (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora, Orbit, Outrun, South Beach and Sunset Limited). The first time you open the console, the Welcome offers a short setup: Light or dark, then a theme you can try on live, then the card width (Ultra wide by default), then your highlight color, Moving art, sounds and whether to skip the wake-up intro; skip it and Default stays. After each update, a **What's new** note on the first dashboard says what changed.
+A theme changes how the console page and the desktop app's own window look, without moving anything on the page. It is one data-only JSON file: colors, fonts, corners, spacing density, a color or gradient background, optional SVG art (the page background, a repeating pattern, Planny's column, waiting screens, a corner figure) and the sky behind Planny. Fifty-two come built in: **Default** (today's look), **Campfire**, **Arcade**, **Pixel Garden** and forty-eight more, from quiet ones (Slate, Graphite, Paper, Solstice, Fjord, Evergreen, Groove, Mirage, Blueprint and Skyline), nature ones (Meadow, Tidepool, Canopy, Maplewood, Bamboo Grove and Harbor Day), cozy ones (Honeybee, Winter Wonderland, Book Nook, Sweater Weather, Boba, Rubber Duck, Toadstool, Lo-Fi, Up and Away, Lanterns and Moonlit Apothecary) and fantasy ones (Warcamp, Dragon Hoard, Elvenwood, Deep Forge, Wizard Tower, Alchemist, Crypt, Faerie Ring, Tavern and Old Map) to livelier ones (Ink Wave, Rosewood, Macaron, Sakura, Nightshade, Deep Sea, Aurora, Orbit, Outrun, South Beach and Sunset Limited). The first time you open the console, the Welcome offers a short setup: Light or dark, then a theme you can try on live, then the card width (Ultra wide by default), then your highlight color, Moving art, sounds, **Ask for suggestions automatically** (checked for a new person) and whether to skip the wake-up intro; skip it and Default stays. After each update, a **What's new** note on the first dashboard says what changed.
 
 Pick one in User Preferences (the gear), Appearance, in the **Theme** section: a card drawn in each theme, grouped Built-in then Yours. A click applies and saves it at once, with Undo. A theme that lets you pick the highlight color starts it at its own default; a few bring a locked one instead. A theme that fails the safety checks (body text under 3:1 contrast, art the rules refuse) shows as broken with its reason and is never applied. A **Moving art** switch holds theme art still.
 
@@ -355,7 +360,7 @@ edits out through the skills CLI.
 Core reference:
 
 - **[.readme/](.readme/README.md)**: the index of the long guides
-- **[.readme/web-console.md](.readme/web-console.md)**: the guide to the web console, from the dashboard to the last sign-off, including the private Notebook, with [Activities](.readme/activities.md) and the [internals](.readme/web-console-internals.md) in their own files
+- **[.readme/web-console.md](.readme/web-console.md)**: the guide to the web console, from the dashboard to the last sign-off, including the private Notebook, with the [Canvas](.readme/canvas.md), [Activities](.readme/activities.md) and the [internals](.readme/web-console-internals.md) in their own files
 - **[QUICK-REFERENCE.md](QUICK-REFERENCE.md)** — the one-page card: commands, inputs, outputs, decision tree
 - **[.readme/walkthrough.md](.readme/walkthrough.md)** — one feature from a sentence to archived specs, session by session
 - **[AGENTS.md](AGENTS.md)** — architecture and contributor guide for this repo

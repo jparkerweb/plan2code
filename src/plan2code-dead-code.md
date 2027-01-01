@@ -50,6 +50,7 @@ Read `./AGENTS.md` when it exists: its commands, its `## Test map` and anything 
 - **Never partial without saying so.** A narrowed or stopped run says what was and was not checked, and is never called complete.
 - **Record honestly.** A check that did not run is never reported as passed.
 - US English. No em dashes in any text you write (report, keep reasons, page text). Plain words: name the file, the item and the command.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Helpers
 

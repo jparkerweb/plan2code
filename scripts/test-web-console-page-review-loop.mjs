@@ -9,12 +9,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
+import { spawnSync } from "node:child_process";
+import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
 import { MODELS_DIR } from "./web-console-test-helpers.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 const PROJECT = {
   "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
@@ -34,17 +36,25 @@ function installShippedModels() {
   fs.copyFileSync(path.join(ROOT, "src", "launcher", "models.json"), shipped);
 }
 
-async function openReview(t, { spec = null } = {}) {
+// PROJECT committed to a git repository, with one new board beside it.
+function projectWithBoard() {
+  const dir = tempProject(PROJECT);
+  const g = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).status, 0, a.join(" "));
+  g("init", "-q", "-b", "feature/x");
+  g("add", "-A");
+  g("commit", "-q", "-m", "first");
+  fs.mkdirSync(path.join(dir, ".plan2code", "boards"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".plan2code", "boards", "a.canvas"), "{}\n");
+  return dir;
+}
+const ONE_BOARD = "1 board has uncommitted changes. The loop leaves boards alone and never commits them.";
+
+async function openReview(t, { spec = null, project = tempProject(PROJECT) } = {}) {
   installShippedModels();
   const browser = await suite.browser();
-  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT) });
+  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project });
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   const answer = await frameInFakeApp(s);
   await s.page.evaluate(async (pick) => {
     const m = await import(new URL("screens/review-loop-setup.js", document.baseURI).href);
@@ -158,11 +168,22 @@ test("turning commits off drops the tick, and the app is told the work needs no 
   assert.equal(sent.setup.preRunCommitAgreed, false);
 });
 
+test("a changed board is said on the setup screen, with commits on or off, needs no tick and leaves Start lit", async (t) => {
+  const s = await openReview(t, { project: projectWithBoard() });
+  await s.answer({ plan2code: "review-loop-facts", facts: FACTS });
+  await s.page.waitForFunction(() => !document.getElementById("review-loop-start").disabled);
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#review-loop-agree").count(), 0, "nothing the loop would commit first");
+  await s.page.locator("#review-loop-commit").uncheck();
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#review-loop-start").isDisabled(), false);
+});
+
 test("the hands-off line and the reviewer note are on the screen", async (t) => {
   const s = await openReview(t);
   const main = await textOf(s.page.locator(".review-loop-setup"));
   assert.ok(main.includes("Please do not edit this project's files while rounds run: anything changed goes into the round."));
-  assert.ok(main.includes("Each round's reviewer runs fresh, whatever the Subagents switch says; the switch still governs other helpers."));
+  assert.ok(main.includes("Each round's reviewer runs fresh, whatever the Subagents setting says; the setting still governs other helpers."));
 });
 
 test("an agent with no strengths mapped grays the strength choice and links to Agents & models", async (t) => {
@@ -255,6 +276,18 @@ test("the end screen heads each reason in words, with the line under it and the 
   await s.page.getByText("Two rounds ran.").waitFor();
 });
 
+test("the end screen says how many boards are left to commit, before and after sign-off, and nothing with none", async (t) => {
+  const s = await openEnd(t, { ...END, boards: 2 });
+  await s.page.getByText("2 boards have changes left for you to commit.", { exact: true }).waitFor();
+  s.post({ loopEnd: { ...END, signedOff: true, line: "All signed off", boards: 1 } });
+  await s.page.getByText("1 board has changes left for you to commit.", { exact: true }).waitFor();
+  for (const boards of [0, undefined]) {
+    s.post({ loopEnd: { ...END, line: `Boards: ${boards}`, boards } });
+    await s.page.getByText(`Boards: ${boards}`).waitFor();
+    assert.doesNotMatch(await textOf(s.page.locator(".review-end")), /left for you to commit/);
+  }
+});
+
 test("an ending with no Critical or Warning never says clean and says a quiet round is not proof", async (t) => {
   const s = await openEnd(t, END);
   const card = s.page.locator(".review-end");
@@ -284,6 +317,50 @@ test("Continue shows only when allowed, says Run one more round at the cap, and 
   await s.answer({ plan2code: "review-loop-continue-result", ok: false, error: "A loop is already running." });
   await s.page.getByText("A loop is already running.").waitFor();
   assert.equal(await s.page.locator("#review-end-continue").isDisabled(), false, "an error gives the button back");
+});
+
+test("the top bar's Back to the dashboard opens with the sign-off, and Stop is gone", async (t) => {
+  const s = await openEnd(t, END);
+  const home = s.page.locator("#btn-home");
+  assert.equal(await s.page.locator("#btn-stop").isVisible(), false);
+  await home.click({ force: true }); // locked, and still answers a press
+  assert.match(await textOf(s.page.locator(".lock-pop")), /^Sign off first/);
+  assert.equal((await told(s, "loop-dashboard")).length, 0);
+
+  s.post({ loopEnd: { ...END, signedOff: true } });
+  await s.page.locator("#review-end-dashboard").waitFor();
+  await home.click();
+  assert.equal((await told(s, "loop-dashboard")).length, 1);
+  assert.equal(await s.page.locator("#review-end-dashboard").isDisabled(), true, "one press holds both");
+});
+
+// The run is kept through Continue, so its next ending can read the same as the last.
+test("a Continue whose run ends before a page opens gives the buttons back, even on the same ending", async (t) => {
+  const end = { ...END, reason: "failed", line: "Failed in round 1: the agent never opened its page.", canContinue: true };
+  const s = await openEnd(t, end);
+  await s.answer({ plan2code: "agent-state", state: "idle", generation: 4 });
+  const go = s.page.locator("#review-end-continue");
+  await go.click();
+  await s.answer({ plan2code: "review-loop-continue-result", ok: true, error: null });
+  await s.answer({ plan2code: "agent-state", state: "running", generation: 5 });
+  s.post({ loopEnd: end });
+  assert.equal(await go.isDisabled(), true);
+  await s.answer({ plan2code: "agent-state", state: "ended", generation: 6, reason: "Failed in round 1: the agent never opened its page" });
+  await s.page.locator(".review-end-error").waitFor();
+  assert.equal(await go.isDisabled(), false);
+});
+
+test("a Review Loop that ends before it opens a page says why on the setup screen, and Start works again", async (t) => {
+  const s = await openReview(t);
+  await s.answer({ plan2code: "review-loop-facts", facts: FACTS });
+  await s.answer({ plan2code: "agent-state", state: "running", generation: 2 });
+  await s.answer({ plan2code: "review-loop-start-result", ok: true, started: true, error: null });
+  await s.page.getByText("The Review Loop is starting...").waitFor();
+  await s.answer({ plan2code: "agent-state", state: "ended", generation: 3, reason: "Stopped by you before a round finished" });
+  const line = s.page.locator(".loop-start .loop-error");
+  await line.waitFor();
+  assert.match(await textOf(line), /^The Review Loop ended before it opened a page\. Stopped by you before a round finished\. /);
+  assert.equal(await s.page.locator("#review-loop-start").isDisabled(), false);
 });
 
 test("after Stop now the partial diff, its stats, Keep and Discard show and Continue is hidden", async (t) => {

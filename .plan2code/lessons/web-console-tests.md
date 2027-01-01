@@ -1,6 +1,12 @@
 # Web console tests
 Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/web-console-test-helpers.mjs
 
+### A canvas page test that waits with until() on a board listing asserts the listing it waited for, never a second one.
+- Kind: correction
+- About: scripts/test-web-console-page-canvas.mjs
+- Why: A second listing can miss a board while its file is being renamed, and the test failed 2 runs in 4.
+- Noted: 2026-12-31, implement-review
+
 ### A new route in src/web-console/routes.mjs's ROUTES list also joins ROUTE_ORDER in scripts/test-web-console-shape.mjs, at the same position.
 - Kind: convention
 - About: src/web-console/routes.mjs, scripts/test-web-console-shape.mjs
@@ -82,12 +88,6 @@ Paths: scripts/test-web-console-*.mjs, scripts/page-test-helpers.mjs, scripts/we
 - Kind: how-it-works
 - About: scripts/page-test-helpers.mjs
 - Noted: 2026-12-13, implement-review
-
-### themeCard() in themes/store.mjs reads a checked theme, so a test hands it checkTheme(...).theme, never a raw theme object that leaves fonts out.
-- Kind: correction
-- About: src/web-console/themes/store.mjs, scripts/test-web-console-themes.mjs
-- Why: A raw one-half theme passed to themeCard() threw on theme.fonts.headings and failed the themes suite.
-- Noted: 2026-12-13, quick-task
 
 ### With no looks.json saved, the page's first saveLooks() posts its whole looks as { looks }, not { set }, so a page test using noSavedLooks reads both shapes.
 - Kind: how-it-works

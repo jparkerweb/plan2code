@@ -631,6 +631,33 @@ fn agent_restart(state: State<'_, AppState>, leave_brief: bool) -> Result<(), St
         .restart(leave_brief)
 }
 
+/// Change agent while one has been started: end it and start the picked one.
+/// `leave_brief` is the person's answer about a handoff, as for New Session.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)] // one argument per key the frontend passes to invoke
+fn agent_change(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    model: Option<String>,
+    effort: Option<String>,
+    mode: String,
+    leave_brief: bool,
+) -> Result<(), String> {
+    refuse_while_looping(&state, "agent")?;
+    let kind = agents::find_agent(&kind).ok_or_else(|| format!("unknown agent: {kind}"))?;
+    let mode =
+        PermissionMode::from_id(&mode).ok_or_else(|| format!("unknown permission mode: {mode}"))?;
+    let agent = current_agent(&state).ok_or("no agent has been started")?;
+    sync_agent_env(&app);
+    agent.change(kind.clone(), model, effort, mode, leave_brief)?;
+    // A settings file that cannot be written must not stop the agent.
+    if let Some(file) = settings::settings_file() {
+        let _ = settings::save_last_agent(&file, kind.id());
+    }
+    Ok(())
+}
+
 /// The handoff New Session could leave for the console session the window is
 /// on, so its confirm can ask about it. `None` when there is nothing to offer.
 #[tauri::command]
@@ -2386,6 +2413,25 @@ fn loop_fix(state: State<'_, AppState>) -> Result<(), String> {
     loop_driver::start_with(&agent, &last.launch, loop_driver::fix_prompt(&last.spec))
 }
 
+/// Continue building makes the app forget the stop screen's session, and a run
+/// that then ends with no page leaves that screen up: remember it again, or the
+/// Ask agent's `open` would take the window to a page of its own.
+fn rejoin_shown_page(state: &AppState) {
+    let shown = state.console.lock().ok().and_then(|console| {
+        let session = console.as_ref()?.session();
+        Some(PageNotice {
+            url: session.url.clone(),
+            sid: session.sid.clone(),
+            workflow: "implement".to_string(),
+        })
+    });
+    if let (Some(notice), Ok(guard)) = (shown, state.announce.lock()) {
+        if let Some(server) = guard.as_ref() {
+            server.remember(notice);
+        }
+    }
+}
+
 // Ask a question: an ordinary agent on the stopped phase that changes nothing.
 // It starts without the forget step, so its `open` joins the stopped screen's
 // session and the Ask tab comes online beside the buttons.
@@ -2393,6 +2439,7 @@ fn loop_fix(state: State<'_, AppState>) -> Result<(), String> {
 fn loop_ask(state: State<'_, AppState>) -> Result<(), String> {
     let last = last_loop(&state)?;
     let agent = current_agent(&state).ok_or("No agent is available")?;
+    rejoin_shown_page(&state);
     loop_driver::start_asking(&agent, &last.launch, loop_driver::ask_prompt(&last.spec))
 }
 
@@ -2410,32 +2457,47 @@ fn loop_finalize(state: State<'_, AppState>) -> Result<(), String> {
 /// The loop end screen's way home: stop the session it ended on and open a
 /// fresh dashboard console in its place. Needs no agent: a dashboard session
 /// is only `console.mjs open --workflow dashboard`, which the supervisor runs
-/// itself.
+/// itself. No agent is started either: the loop's is offered again as one that
+/// ended, so New Session and Change agent are there for the person to press.
 #[tauri::command(async)]
 fn loop_dashboard(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let app = state.app.get().cloned().ok_or("no window yet")?;
-    let origin = window_origin(&app);
+    loop_dashboard_impl(&state, window_origin(&app))
+}
+
+fn loop_dashboard_impl(state: &AppState, origin: String) -> Result<serde_json::Value, String> {
     let dir = state
         .project
         .lock()
         .ok()
         .and_then(|p| p.as_ref().map(|p| p.dir.clone()))
         .ok_or("no project yet")?;
+    // Before anything is stopped, as for the setup page: a dashboard that cannot
+    // open leaves the end screen up, with its buttons.
+    let sup = ConsoleSupervisor::start(dir, origin)?;
     // An Ask or Fix agent started from the stopped screen would go on answering
     // a session that is about to end: stop it first.
-    if let Some(agent) = current_agent(&state) {
+    if let Some(agent) = current_agent(state) {
         agent.stop();
     }
-    settle_agent_ends(&state);
+    settle_agent_ends(state);
     let mut guard = state.console.lock().map_err(|e| e.to_string())?;
-    if let Some(mut sup) = guard.take() {
-        let _ = stop_supervised(&state, &mut sup);
+    if let Some(mut old) = guard.take() {
+        let _ = stop_supervised(state, &mut old);
     }
-    let sup = ConsoleSupervisor::start(dir, origin)?;
     let session = serde_json::to_value(sup.session()).map_err(|e| e.to_string())?;
+    // A New Session's page stops this console when it takes the window: a pick
+    // made here that no agent collected would otherwise keep it up for good.
+    #[cfg(unix)]
+    state.announced.leave(&sup.session().sid);
     *guard = Some(sup);
     drop(guard);
-    mark_window_session(&state);
+    mark_window_session(state);
+    if let Some(agent) = current_agent(state) {
+        // The desktop app is the host here: nothing starts, but New Session and
+        // Change agent show again, as for an agent that ended.
+        agent.offer_restart("the loop is over");
+    }
     Ok(session)
 }
 
@@ -2578,6 +2640,7 @@ fn main() {
             agent_input,
             agent_resize,
             agent_restart,
+            agent_change,
             restart_brief_offer,
             agent_reattach,
             app_state,
@@ -3217,6 +3280,11 @@ mod tests {
             "PLAN2CODE_CONSOLE_HOME",
             std::env::temp_dir().join(format!("p2c-main-test-home-{pid}")),
         );
+        // The console makes a boards folder for each project it opens.
+        std::env::set_var(
+            "PLAN2CODE_BOARDS_DIR",
+            std::env::temp_dir().join(format!("p2c-main-test-boards-{pid}")),
+        );
         std::env::set_var("PLAN2CODE_NO_BROWSER", "1");
         // Run inside the desktop app, the agent's in-app variables would have this
         // console announce itself to the live window and take it over.
@@ -3261,6 +3329,124 @@ mod tests {
         .unwrap();
         assert_eq!(on_disk["workflow"].as_str(), Some("setup"), "{on_disk}");
         let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    /// `cat` stands in for the agent: it waits at its terminal and says nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_dashboard_after_a_loop_offers_the_loops_agent_again_and_starts_none() {
+        let Some(_env) = console_test_env() else {
+            return;
+        };
+        let project =
+            std::env::temp_dir().join(format!("p2c-loop-dash-project-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let state = state_for("project-a");
+        state.project.lock().unwrap().as_mut().unwrap().dir = project;
+        let agent = agent_for_project(&state).unwrap();
+        std::env::set_var(agents::AGENT_BIN_ENV, "/bin/cat");
+        let started = agent.start(
+            agents::find_agent("claude").unwrap(),
+            Some("opus".into()),
+            None,
+            PermissionMode::Checked,
+            None,
+        );
+        std::env::remove_var(agents::AGENT_BIN_ENV);
+        started.unwrap();
+        // The loop ends its last agent, and its page is still the window's own.
+        agent.stop();
+        announce_page(&state, "loop-page");
+
+        let session = loop_dashboard_impl(&state, app_origin().to_string()).unwrap();
+
+        let seen = agent.snapshot();
+        assert!(
+            matches!(seen.state, AgentState::Ended { .. }),
+            "New Session shows for an ended agent only: {:?}",
+            seen.state
+        );
+        assert_eq!(seen.kind.as_deref(), Some("claude"));
+        assert_eq!(seen.model.as_deref(), Some("opus"));
+        assert!(!agent.is_active(), "the person starts it, not the app");
+        // The window's own page is the new dashboard, so an agent started from
+        // here joins it and not the loop's session.
+        let sid = session["sid"].as_str().unwrap().to_string();
+        let current = state.announce.lock().unwrap().as_ref().unwrap().current();
+        assert_eq!(
+            current.map(|page| page.sid),
+            Some(sid.clone()),
+            "an agent started from here must not join the loop's page"
+        );
+        // The next page to take the window stops this one.
+        assert_eq!(sid_followed(&state), sid);
+        let stopped = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&stopped);
+        state
+            .announced
+            .stop_left("new", move |sid| log.lock().unwrap().push(sid.into()));
+        state.announced.finish_stops();
+        assert_eq!(*stopped.lock().unwrap(), vec![sid]);
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    /// Continue building forgot the stop screen's session, and its run ended
+    /// before a page opened: that screen is still the window's own.
+    #[test]
+    fn asking_after_a_run_with_no_page_joins_the_stop_screen_still_up() {
+        let Some(_env) = console_test_env() else {
+            return;
+        };
+        let project = std::env::temp_dir().join(format!("p2c-rejoin-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let state = state_for("project-a");
+        announce_page(&state, "older-page");
+        let current = || {
+            let guard = state.announce.lock().unwrap();
+            guard.as_ref().unwrap().current().map(|notice| notice.sid)
+        };
+        let shown = ConsoleSupervisor::start(project, app_origin().to_string()).unwrap();
+        let sid = shown.session().sid.clone();
+        *state.console.lock().unwrap() = Some(shown);
+
+        rejoin_shown_page(&state);
+        assert_eq!(current().as_deref(), Some("older-page"), "never replaced");
+        forget_session_hook(&state)();
+        assert_eq!(current(), None);
+        rejoin_shown_page(&state);
+        assert_eq!(current(), Some(sid));
+        let _ = state.console.lock().unwrap().take().unwrap().stop();
+    }
+
+    /// The stop screen and its buttons are all the person has left then.
+    #[test]
+    fn a_dashboard_that_cannot_open_after_a_loop_leaves_the_end_screen_up() {
+        let Some(_env) = console_test_env() else {
+            return;
+        };
+        let pid = std::process::id();
+        let project = std::env::temp_dir().join(format!("p2c-loop-dash-fail-{pid}"));
+        let broken = std::env::temp_dir().join(format!("p2c-loop-dash-broken-{pid}"));
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("console.mjs"), "process.exit(1);\n").unwrap();
+        let state = state_for("project-a");
+        state.project.lock().unwrap().as_mut().unwrap().dir = project.clone();
+        let shown = ConsoleSupervisor::start(project, app_origin().to_string()).unwrap();
+        let sid = shown.session().sid.clone();
+        *state.console.lock().unwrap() = Some(shown);
+
+        let working = std::env::var("PLAN2CODE_CONSOLE_DIR").unwrap();
+        std::env::set_var("PLAN2CODE_CONSOLE_DIR", &broken);
+        let failed = loop_dashboard_impl(&state, app_origin().to_string());
+        std::env::set_var("PLAN2CODE_CONSOLE_DIR", working);
+
+        assert!(failed.is_err(), "the console could not open");
+        assert!(state.console.lock().unwrap().is_some(), "still followed");
+        assert_eq!(sid_followed(&state), sid);
+        let mut shown = state.console.lock().unwrap().take().unwrap();
+        assert!(shown.health(), "its server still answers");
+        let _ = shown.stop();
     }
 
     #[test]

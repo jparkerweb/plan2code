@@ -18,6 +18,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { applyPatch, blankState, validate, switchWorkflow, loopOutcomeProblems, ROUND_ROLES } from "../src/web-console/patches.mjs";
+import { boardsLeftLine, boardsPendingLine } from "../src/web-console/public/loop-parts.js";
+import { startBlock } from "../src/web-console/public/screens/loop-setup.js";
 import { ROOT, CONSOLE_CLI, ENV, HOME, MODELS_DIR, cli, readState, sessionUrl, payload } from "./web-console-test-helpers.mjs";
 
 const APP_VARS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN", "PLAN2CODE_CONSOLE_SID"];
@@ -609,6 +611,22 @@ test("loopEnd: bad review fields are refused, each named", () => {
   }
 });
 
+test("loopEnd: the count of boards left is optional and a whole number from 0, for every kind", () => {
+  const ends = [goodEnd, (extra) => goodEnd({ kind: "finished", can: ["finalize"], ...extra }), reviewEnd];
+  for (const end of ends) {
+    for (const boards of [0, 1, 12]) {
+      const { problems, next } = tryPatch(loopState(), { docs: [REPORT_DOC], loopEnd: end({ boards }) });
+      assert.deepEqual(problems, [], end().kind);
+      assert.equal(next.loopEnd.boards, boards);
+    }
+    assert.deepEqual(tryPatch(loopState(), { docs: [REPORT_DOC], loopEnd: end() }).problems, [], "an older app sends none");
+    for (const boards of [-1, 1.5, "2", null, true, [1]]) {
+      const { problems } = tryPatch(loopState(), { docs: [REPORT_DOC], loopEnd: end({ boards }) });
+      assert.deepEqual(problems, ["loopEnd.boards must be a non-negative integer when present"], JSON.stringify(boards));
+    }
+  }
+});
+
 test("loopEnd: an Implementation Loop end still needs its phases and uncommitted, and review ones never need evidence", () => {
   assert.deepEqual(tryPatch(loopState(), { loopEnd: goodEnd() }).problems, []);
   const { phases, ...noPhases } = goodEnd();
@@ -975,6 +993,47 @@ test("loop-setup: GET /loop-setup lists the phases left for a spec and refuses a
   }
 });
 
+test("loop-setup: changed boards are counted apart, said on the Start screen and never hold Start", async () => {
+  fs.rmSync(LOOP_SETUP_PATH, { force: true });
+  const cwd = tempProject("boards");
+  const g = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).status, 0, a.join(" "));
+  fs.mkdirSync(path.join(cwd, "specs", "demo"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, "specs", "demo", "overview.md"), "# Demo\n\n## Phase Checklist\n\n- [ ] **Phase 1:** One - [phase-1.md](phase-1.md)\n");
+  g("init", "-q");
+  g("add", "-A");
+  g("commit", "-q", "-m", "first");
+  fs.mkdirSync(path.join(cwd, ".plan2code", "boards"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, ".plan2code", "boards", "a.canvas"), "{}\n");
+
+  const opened = run(["open", "--workflow", "dashboard", "--no-open"], { cwd });
+  assert.equal(opened.status, 0, opened.stderr);
+  try {
+    const { base, cookie } = sessionUrl(opened.json.url);
+    const get = async (at) => (await fetch(base + at, { headers: { cookie, connection: "close" } })).json();
+    const answer = await get("/loop-setup?spec=specs/demo");
+    assert.deepEqual([answer.pending, answer.boardsPending], [0, 1]);
+    const review = await get("/review-loop-setup?facts=1");
+    assert.deepEqual([review.pending, review.boardsPending], [0, 1], "the Review Loop's screen is told the same");
+    const app = { permissionMode: "bypass", promptSupport: true };
+    for (const commit of [true, false]) assert.equal(startBlock({ commit }, { ...answer, spec: "specs/demo" }, app), "", `commits ${commit}`);
+    assert.equal("boardsPending" in (await get("/loop-setup")), false, "it is a fact of the moment, not part of the setup");
+  } finally {
+    cli(["stop", "--session", opened.json.sid, "--force"], { cwd, expectFail: true });
+  }
+});
+
+test("the boards lines: singular, plural, and nothing with none or from an older app", () => {
+  for (const [count, line] of [
+    [undefined, ""],
+    [0, ""],
+    [1, "1 board has uncommitted changes. The loop leaves boards alone and never commits them."],
+    [3, "3 boards have uncommitted changes. The loop leaves boards alone and never commits them."],
+  ]) assert.equal(boardsPendingLine(count), line);
+  assert.equal(boardsLeftLine(1), "1 board has changes left for you to commit.");
+  assert.equal(boardsLeftLine(2), "2 boards have changes left for you to commit.");
+  assert.deepEqual([boardsLeftLine(0), boardsLeftLine(undefined)], ["", ""]);
+});
+
 /* ------------------------------ phase strength: the setup's new fields */
 
 const specWith = (project, name, phases) => {
@@ -983,6 +1042,38 @@ const specWith = (project, name, phases) => {
   const rows = phases.map(([mark, n, title]) => `- [${mark}] **Phase ${n}:** ${title} - [phase-${n}.md](phase-${n}.md)`);
   fs.writeFileSync(path.join(dir, "overview.md"), ["# Demo", "", "## Phase Checklist", "", ...rows, ""].join("\n"));
 };
+
+// The dashboard after a loop has no agent to scan again, so a count taken when
+// it opened would hold Start for good once the person commits.
+test("loop-setup: both setup screens count the uncommitted files as they are now, not as the dashboard last saw them", async () => {
+  const cwd = tempProject("pending");
+  const git = (...args) => assert.equal(spawnSync("git", args, { cwd, env: ENV, encoding: "utf8" }).status, 0, args.join(" "));
+  fs.mkdirSync(path.join(cwd, "specs", "demo"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, "specs", "demo", "overview.md"), "# Demo\n\n## Phase Checklist\n\n- [ ] Phase 1: One\n");
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "commit.gpgsign", "false");
+  const opened = run(["open", "--workflow", "dashboard", "--no-open"], { cwd });
+  assert.equal(opened.status, 0, opened.stderr);
+  const { base, cookie } = sessionUrl(opened.json.url);
+  const counts = async () => {
+    const seen = [];
+    for (const at of ["loop-setup?spec=specs/demo", "review-loop-setup?facts=1"]) {
+      const res = await fetch(`${base}/${at}`, { headers: { cookie, connection: "close" } });
+      seen.push((await res.json()).pending);
+    }
+    return seen;
+  };
+  try {
+    assert.deepEqual(await counts(), [1, 1]);
+    git("add", "-A");
+    git("commit", "-q", "-m", "Settle");
+    assert.deepEqual(await counts(), [0, 0]);
+  } finally {
+    run(["stop", "--session", opened.json.sid, "--force"], { cwd });
+  }
+});
 
 test("loop-setup: the strength fields default off, and their bad values are named", () => {
   fs.rmSync(LOOP_SETUP_PATH, { force: true });

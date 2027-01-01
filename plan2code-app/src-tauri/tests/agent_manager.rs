@@ -168,6 +168,104 @@ fn a_second_start_while_running_is_refused() {
 }
 
 #[test]
+fn a_change_replaces_the_running_agent_and_restart_keeps_the_new_choice() {
+    let mut h = Harness::new();
+    let leaves = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&leaves);
+    h.manager.set_before_fresh(Arc::new(move |leave| {
+        seen.lock().unwrap().push(leave);
+        None
+    }));
+    h.start_and_wait_ready();
+    let generation = h.manager.snapshot().generation;
+
+    h.manager
+        .change(
+            Agent::Builtin(builtin_entry("codex").unwrap()),
+            Some("gpt-5".to_string()),
+            None,
+            PermissionMode::Checked,
+            true,
+        )
+        .expect("change to another agent");
+    h.wait_for_output(READY, 2);
+
+    let after = h.manager.snapshot();
+    assert_eq!(after.state, AgentState::Running);
+    assert_eq!(after.kind.as_deref(), Some("codex"));
+    assert_eq!(after.mode, Some(PermissionMode::Checked));
+    assert_eq!(after.model.as_deref(), Some("gpt-5"));
+    assert!(
+        after.generation > generation,
+        "a fresh agent was not started"
+    );
+    assert_eq!(
+        *leaves.lock().unwrap(),
+        vec![true],
+        "the handoff answer did not reach the hook"
+    );
+
+    h.manager.restart(false).unwrap();
+    h.wait_for_output(READY, 3);
+    assert_eq!(h.manager.snapshot().kind.as_deref(), Some("codex"));
+    h.manager.stop();
+}
+
+#[test]
+fn a_change_that_cannot_start_keeps_and_names_the_earlier_choice() {
+    let mut h = Harness::new();
+    h.start_and_wait_ready();
+
+    // Holding the harness keeps every other test off the variable meanwhile.
+    std::env::set_var(AGENT_BIN_ENV, "no-such-agent-here");
+    let changed = h.manager.change(
+        Agent::Builtin(builtin_entry("codex").unwrap()),
+        None,
+        None,
+        PermissionMode::Checked,
+        false,
+    );
+    std::env::set_var(AGENT_BIN_ENV, common::fake_agent());
+    assert!(changed.is_err(), "a program that is not there started");
+
+    let after = h.manager.snapshot();
+    assert_eq!(after.kind.as_deref(), Some("claude"));
+    assert_eq!(after.mode, Some(PermissionMode::Bypass));
+    let told = h.wait_state("the earlier agent, ended", |s| {
+        matches!(s.state, AgentState::Ended { .. }) && s.kind.as_deref() == Some("claude")
+    });
+    match &told.state {
+        AgentState::Ended { reason } => assert!(reason.contains("codex"), "reason was {reason:?}"),
+        other => panic!("expected Ended, got {other:?}"),
+    }
+
+    // The page is never told that the new agent ended: it never started.
+    let codex_ended = |s: &AgentSnapshot| {
+        matches!(s.state, AgentState::Ended { .. }) && s.kind.as_deref() == Some("codex")
+    };
+    assert!(!h.states.iter().any(codex_ended), "got {:?}", h.states);
+
+    h.manager.restart(false).unwrap();
+    h.wait_for_output(READY, 2);
+    assert_eq!(h.manager.snapshot().kind.as_deref(), Some("claude"));
+    h.manager.stop();
+}
+
+#[test]
+fn a_change_before_any_start_is_refused() {
+    let h = Harness::new();
+    let refused = h.manager.change(
+        Agent::Builtin(builtin_entry("codex").unwrap()),
+        None,
+        None,
+        PermissionMode::Checked,
+        false,
+    );
+    assert!(refused.is_err());
+    assert_eq!(h.manager.snapshot().state, AgentState::Idle);
+}
+
+#[test]
 fn restart_keeps_the_previous_agent_kind_mode_model_and_effort() {
     let mut h = Harness::new();
     h.manager
@@ -513,9 +611,11 @@ fn a_phase_start_runs_on_its_model_and_env_and_leaves_the_launch_choice_alone() 
     h.manager
         .start_phase_on(
             "/plan2code phase".to_string(),
-            "sonnet".to_string(),
-            Some("low".to_string()),
-            vec![("PLAN2CODE_LOOP_STRENGTH".to_string(), "thrifty".to_string())],
+            Some(("sonnet".to_string(), Some("low".to_string()))),
+            vec![
+                ("PLAN2CODE_LOOP_STRENGTH".to_string(), "thrifty".to_string()),
+                ("PLAN2CODE_UNATTENDED".to_string(), "1".to_string()),
+            ],
         )
         .expect("start the phase on its strength");
     h.wait_for_output(READY, 2);
@@ -523,6 +623,8 @@ fn a_phase_start_runs_on_its_model_and_env_and_leaves_the_launch_choice_alone() 
     // env only; the model is checked through the stored choice below.
     h.type_line("ENV PLAN2CODE_LOOP_STRENGTH");
     h.wait_for_output("ENV PLAN2CODE_LOOP_STRENGTH=thrifty", 1);
+    h.type_line("ENV PLAN2CODE_UNATTENDED");
+    h.wait_for_output("ENV PLAN2CODE_UNATTENDED=1", 1);
 
     // The stored choice, kind and mode are what they were.
     let (kind, model, effort, mode) = h.manager.launch_choice().unwrap();
@@ -531,13 +633,16 @@ fn a_phase_start_runs_on_its_model_and_env_and_leaves_the_launch_choice_alone() 
     assert_eq!(effort.as_deref(), Some("high"));
     assert_eq!(mode, PermissionMode::Checked);
 
-    // The next plain start runs on the original choice, with no strength.
+    // The next plain start runs on the original choice, with no strength and
+    // somebody there.
     h.manager
         .start_fresh("/plan2code next".to_string())
         .unwrap();
     h.wait_for_output(READY, 3);
     h.type_line("ENV PLAN2CODE_LOOP_STRENGTH");
     h.wait_for_output("ENV PLAN2CODE_LOOP_STRENGTH=\r", 1);
+    h.type_line("ENV PLAN2CODE_UNATTENDED");
+    h.wait_for_output("ENV PLAN2CODE_UNATTENDED=\r", 1);
     h.manager.stop();
 }
 
@@ -734,8 +839,80 @@ fn a_stop_right_after_a_restart_waits_for_the_replaced_agents_process_group() {
 #[test]
 fn a_phase_start_with_no_launch_choice_is_refused() {
     let h = Harness::new();
-    let refused = h
-        .manager
-        .start_phase_on("p".to_string(), "sonnet".to_string(), None, Vec::new());
+    let refused = h.manager.start_phase_on(
+        "p".to_string(),
+        Some(("sonnet".to_string(), None)),
+        Vec::new(),
+    );
     assert!(refused.is_err());
+}
+
+#[test]
+fn a_stopped_agent_can_be_offered_again_and_new_session_starts_it_on_its_own_choice() {
+    let mut h = Harness::new();
+    assert!(
+        !h.manager.offer_restart("the loop is over"),
+        "no agent was ever started, so there is none to offer"
+    );
+    assert_eq!(h.manager.snapshot().state, AgentState::Idle);
+
+    h.manager
+        .start(
+            Agent::Builtin(builtin_entry("claude").unwrap()),
+            Some("opus".to_string()),
+            Some("high".to_string()),
+            PermissionMode::Checked,
+            None,
+        )
+        .unwrap();
+    h.wait_for_output(READY, 1);
+    // The last thing a loop ran: a phase on a strength of its own.
+    h.manager
+        .start_phase_on(
+            "phase prompt".to_string(),
+            Some(("sonnet".to_string(), Some("low".to_string()))),
+            Vec::new(),
+        )
+        .unwrap();
+    h.wait_for_output(READY, 2);
+    assert!(
+        !h.manager.offer_restart("the loop is over"),
+        "a running agent is left alone"
+    );
+    assert!(h.manager.is_active());
+
+    // The loop stops it, and the way to the dashboard stops again.
+    h.manager.stop();
+    h.manager.stop();
+    let starts = h.seen.matches(READY).count();
+    assert!(h.manager.offer_restart("the loop is over"));
+    let offered = h.manager.snapshot();
+    assert_eq!(
+        offered.state,
+        AgentState::Ended {
+            reason: "the loop is over".to_string()
+        }
+    );
+    assert_eq!(offered.kind.as_deref(), Some("claude"));
+    assert_eq!(offered.mode, Some(PermissionMode::Checked));
+    assert_eq!(
+        h.manager.model_and_effort(),
+        (Some("opus".to_string()), Some("high".to_string())),
+        "the person's choice, not the phase's strength"
+    );
+    let told = h.wait_state("the offer reaching the bar", |s| {
+        matches!(s.state, AgentState::Ended { .. })
+    });
+    assert_eq!(told.generation, offered.generation);
+    h.pump_for(Duration::from_millis(500));
+    assert_eq!(
+        h.seen.matches(READY).count(),
+        starts,
+        "nothing starts until the person says so"
+    );
+
+    h.seen.clear();
+    h.manager.restart(false).expect("New Session");
+    h.wait_for_output(READY, 1);
+    assert!(h.manager.is_active());
 }

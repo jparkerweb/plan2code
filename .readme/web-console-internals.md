@@ -62,8 +62,9 @@ page is* tab says which halves are talking right now (and *When something
 looks stuck* covers what to check), and Planny stops looking busy once
 nothing is listening rather than spinning at you indefinitely.
 
-**State lives in three places**, and none of them is your repository (the one
-exception being the note attachments the agent keeps for a spec, above):
+**State lives in three places**, and none of them is your repository (the
+exceptions being the note attachments the agent keeps for a spec, above, and
+the canvas boards you keep with the project, under `.plan2code/boards/`):
 
 | Where | What | Survives |
 | --- | --- | --- |
@@ -72,9 +73,10 @@ exception being the note attachments the agent keeps for a spec, above):
 | `~/.plan2code/console/sessions/<id>/uploads/` | images and documents attached to notes and quick questions | 30 days after the session was last touched |
 | `~/.plan2code/handoffs/<id>.md`, `<id>.json` | each handoff's document, and which checkout, spec and skill it belongs to and whether it was picked up (`handoffs.mjs` is their one owner) | 30 days after it was last touched, picked up or not |
 | `~/.plan2code/notepads/<folder-name>-<12 hex>/` | your notebook for one folder: `meta.json`, `tabs.json` and, per tab, `tabs/<id>/note.md` and `tabs/<id>/images/` (`notepads.mjs` is their one owner; the agent never reads them, except a tab you send) | until you delete it through Cleanup, which offers it once its newest file is 30 days old |
+| `~/.plan2code/boards/<folder-name>-<12 hex>/` | your private canvas boards for one folder (a board kept with the project lives in `.plan2code/boards/` there, with its pictures, while its `.local/` records stay here), one `.canvas` file each, their pictures (`<board id>.pictures/`) and, in `.local/`, the locks, the record of the agent's last 20 sets of changes per board and which boards were open (`board-store.mjs` is their one owner, called by the server and the agent's `board.mjs`) | until you delete the board |
 | `~/.plan2code/console/looks.json` | your role, theme, colors, sounds and card width, the Show Activities and Play activity sounds switches (`hideActivities`, `activitySounds`), whether Finalize's "Rate this run" question is hidden (`hideRating`, which Finalize reads with `console.mjs prefs`), the last activity picked (`lastActivity`), best scores (flat `activityBest<Id>` keys: `activityBestSnake`, one per Mini golf course from `activityBestGolfPirate` to `activityBestGolfFrost`, `activityBestTrails`, `activityBestBugs`, `activityBestDrive`, `activityBestStack`, `activityBestBumper`, `activityBestRapids`, `activityBestFuse`, `activityBestHop`, `activityBestBounce`, `activityBestGhoul`, `activityBestFlock`) and each game's memo (`activityMemo<Id>`: Snake's surprises found, Light Trails' furthest arena, Bug Hunt's bugs, bosses and power-ups found, Sunset Drive's roads found, Stack Deploy's highest floor, Bumper Ring's furthest arena, Rapids Run's furthest dam, Hot Potato's furthest venue, Crossing Rush's furthest zone, Bounce Road's furthest stage, Ghoul Rush's most stages cleared in a run, Flock Dash's furthest stage) | always |
-| `~/.plan2code/console/subagents.json` | your Subagents switch, instruction and limit, per project folder and skill | always |
-| `~/.plan2code/console/sessions/<id>/subagents-setting.json`, `subagents-cursor.json` | this session's copy of the switch, and how far the agent has been told of it | with the session |
+| `~/.plan2code/console/subagents.json` | your Subagents setting (on or off, instruction, limit and strength), per project folder and skill | always |
+| `~/.plan2code/console/sessions/<id>/subagents-setting.json`, `subagents-cursor.json` | this session's copy of the setting, and how far the agent has been told of it | with the session |
 | `~/.plan2code/agents.json` | your custom agent CLIs (User Preferences → Agents & models), read by the `plan2code` command and the desktop app | always |
 | `~/.plan2code/themes/` | your theme files: the ones the picker lists under Yours (`*.json`), and `.previous/`, where a replaced or deleted theme goes (`themes/store.mjs` is their one owner; the built-ins ship inside the console) | always |
 | your system temp directory | the port, process id and session token | until reboot |
@@ -103,14 +105,18 @@ never the record, `specs/` in your project is.
 clean up** lists, with sizes, everything in `~/.plan2code/` that is not
 needed: sessions untouched for 30 days (never the one you are in), anything at
 the top of `~/.plan2code/console/` other than `sessions/`, `runtime/`,
-`looks.json`, `workspaces.json`, `loop-setup.json`, `loop-reports.json`,
-`subagents.json`, `pr-hosts.json`, `console-dir` and `update-check.json`, and
+`looks.json`, `interface.json`, `workspaces.json`, `loop-setup.json`,
+`loop-reports.json` (and its `loop-reports.lock`), `review-loop-setup.json`,
+`spec-carry.json`, `subagents.json`, `pr-hosts.json`, `console-dir`,
+`update-check.json`, the console's version folders and a running loop's mark, and
 anything at the top of `~/.plan2code/` other than `console/`, `bin/`,
 `launcher.json`, `install.json` (what you installed, which `plan2code update`
 reads), `models.json`, `handoffs/` (old handoffs go by age, above),
 `notepads/`, `app/` and `app.json` (the desktop app and its settings),
-`overviews/` (Visual overview pictures not yet saved with a spec) and
-`agents.json` (your custom agents). Each notebook whose newest file is 30 days old or
+`agents.json` (your custom agents), `boards/` (your canvas boards),
+`themes/`, `learning/`, `prototypes/` (UI Prototype drafts),
+`overviews/` (Visual overview pictures not yet saved with a spec), `xsi/` and
+`memory-backups/`. Each notebook whose newest file is 30 days old or
 more is listed as one item, *Notebook for* its folder, and goes whole; no
 automatic sweep ever removes one. It also lists each
 folder in the project's `specs--completed/` whose newest file is more than 30
@@ -126,7 +132,8 @@ only the rows you left ticked. A console running from another home
 
 ## Security
 
-It is a local dev server that reads files in your project (never writing to it)
+It is a local dev server that reads files in your project (never writing to it, except boards you keep,
+under `.plan2code/boards/`)
 and keeps its own state in your home folder, so it is built to be boring about
 this:
 
@@ -168,7 +175,7 @@ origin.
 | `GET /uploads/<id>.<ext>` | Serves an upload: an image as `image/jpeg` (the thumbnail after a reload), a document as `application/pdf` or `text/plain; charset=utf-8` with `nosniff` and, on text, `Content-Security-Policy: sandbox`. Only `<uuid>.<allowed ext>` names under `uploads/`; anything else is 404. |
 | `DELETE /uploads/<id>.<ext>` | Deletes an image or document removed before sending. 204, or 404 if it is not there. |
 | `POST /submit` | The Send. A note may carry `images` and `files`, each `[{ path, name }]`: at most 5 together, images in `images` and documents in `files`, every path inside this session's `uploads/`, otherwise 400. 409 `pending` while an earlier send is still uncollected, or `ended` once the session has ended (a Done press, or the agent's stop after a real finish), with nothing written. A `__done` press itself records the session as ended. |
-| `POST /chat` | A Quick question `{ text, about?, images?, files?, conversation }`, or `{ reset: true, conversation }` for New conversation. Appended to the session's `chat.ndjson`. 400 `too-long` (over 4,000 characters), `image`, `file` or `bad`; 409 `offline`, `stale`, `limit` (10 per conversation) or `ended` (the session has ended; nothing written). Never refused because a card send is still uncollected. |
+| `POST /chat` | A Quick question `{ text, about?, board?, images?, files?, conversation }` (`board`: the canvas board it was typed beside, `{ id, title, path, selected, selectedCount }`), or `{ reset: true, conversation }` for New conversation. Appended to the session's `chat.ndjson`. 400 `too-long` (over 4,000 characters), `image`, `file` or `bad`; 409 `offline`, `stale`, `limit` (10 per conversation) or `ended` (the session has ended; nothing written). Never refused because a card send is still uncollected. |
 | `POST /chat/decision` | Approve or Decline on an edit the agent proposed: `{ re, decision, text?, conversation }`. Once per proposal; does not count toward the 10. |
 | `GET /overview?spec=specs/<name>[&file=map\|draft]` | The Overview tab's read of `<spec>/overview.md` (or, with `file=`, the Map tab's `pathfinder/map.md` or the Plan draft tab's live `PLAN-DRAFT-*.md`), as `text/markdown` with `cache-control: no-store` and the file's spec-relative name, URL-encoded, in `x-spec-file`. A missing file is a 204. On the dashboard `spec` must be one of the scanned specs; elsewhere the session's own spec is used. The file's real path must stay inside the project, so `../`, absolute paths and symlinks pointing out all get the same 204 as a missing file, as does an unscanned `spec` or an unknown `file`. |
 | `GET /agents-doc[?file=<name>]` | The Dashboard's AGENTS.md tab: `AGENTS.md` (the default) or one `.agents-docs/<name>.md`, as `text/markdown` with `cache-control: no-store`. A dashboard only; any other file name, a missing file or a path that leaves the project is a 204. |
@@ -201,7 +208,8 @@ origin.
 | `POST /notepad/tab/last` | `{ id }`. Remembers the open tab; 404 `no-such-tab`. |
 | `POST /notepad/tab/sent` | `{ id, workflow, spec? }`. Records that the tab was sent (`workflow` one of `pathfinder`, `plan`, `quick-task`, `revise-plan`, `diagnose`, `ui-prototype`; `spec` like `specs/<name>`) as `sent: { workflow, spec?, at }` on its `tabs.json` entry, shown back in `GET /notepad`'s `tabs`. The page posts it only after the Send that carried the filled box; 400 `bad-sent`, 404 `no-such-tab`. |
 | `GET /notepad/images/<tab>/<uuid>.jpg`, `<uuid>.thumb.jpg` | Serves a picture or its thumbnail as `image/jpeg`, only by a tab id and a UUID name, a regular file (never a link) whose real path stays inside `~/.plan2code/notepads/`; anything else is 404. |
-| `POST /subagents` | `{ on, instruction, max }` (`instruction: null` for the shipped default). Saves the switch for this project and skill and answers `{ ok, setting }`; 400 `not-offered` on a skill without the switch, `bad`, `too-long` (over 2,000 characters) or `max` (outside 1 to 20). |
+| `GET /subagents` | `{ ok, project, rows }`: every skill that offers subagents with this project's setting, `{ workflow, on, max, strength, instruction, usesDefault }`. No project folder: `project` null and no rows. |
+| `POST /subagents` | `{ on, instruction, max, strength }` (`instruction: null` for the shipped default), with a `workflow` for another skill than the session's, or `{ all: { on, max, strength } }` for every skill, instructions kept. Saves it for this project and answers `{ ok, rows }`, plus `setting` when the session's own skill changed, the only one the agent hears of; 400 `not-offered` on a skill without the switch, `no-project`, `strength`, `bad`, `too-long` (over 2,000 characters) or `max` (outside 1 to 20). |
 | `GET /agents` | The agents view's data: your custom agents and the shipped built-ins and templates, each entry merged with its lookup result `{ state, path, where, folder }`: `state` is `found` (on PATH), `outside` (saved Windows PATH, npm's global folder or an install folder) or `missing`, and `where` says which search found it. Built-ins carry their `install` lines for the server's OS only. |
 | `POST /agents` | `{ agents, replace? }`. Saves the custom-agent list to `~/.plan2code/agents.json`, validated first (400 `{ error, index, field }`); 409 while the file holds entries `GET /agents` could not read, unless `replace: true`. |
 | `POST /agents/test` | `{ command }`. Where a command would run from (`{ found, path }`), for the form's Test button; never runs it. |
@@ -211,6 +219,7 @@ origin.
 | `POST /themes/copy`, `POST /themes/delete` | `{ id }`, origin-checked. `400 bad-id`, `403 builtin`, `404 not-found`, `409 broken`. A delete moves the file into `~/.plan2code/themes/.previous/` and, when it was the theme in use, switches the saved pick back to Default first. |
 | `GET /looks`, `POST /looks` | The saved looks (`looks.json`) as one object — role, theme, accent, card width, sounds, the activity switches and scores. The POST saves the keys it is given; a `themeId` saved with no `accent` applies that theme's named default accent too. |
 | `POST /handover` | Setup sessions only, and only with the session's setup token in `x-plan2code-token`: the new agent's `open` posts `{ url }` here, the server broadcasts a `move` event with it and the setup tab follows. 409 `moved` once it has happened. |
+| `GET /boards`, `GET /board`; `GET` and `POST /board/…` | The canvas's boards, pictures, record and view. Every route is listed in [the canvas architecture doc](../.agents-docs/AGENTS-architecture-canvas.md). |
 
 ## For maintainers
 

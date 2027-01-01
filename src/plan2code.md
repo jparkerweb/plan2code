@@ -141,6 +141,7 @@ You arrive here mid-conversation after a `__dashboard` press — from a finished
 
 ## While it waits
 
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"` (`<S>`: scripts/ beside this SKILL.md).
 - Bounded slices per console.md, using the longest safe slice: exit 10 → relay one line and immediately wait again — never end the turn after an arbitrary number of slices; exit 20 → `open --resume <sid>` (no `--workflow` — it stays `dashboard` until a launch overwrites it); exit 30 → they canceled, ask in the terminal what they want.
 - A `__stop` action is the person ending the session before picking: its finish says paused, with the command `/plan2code`.
 - The console keeps `agent.status` honest: collecting a pick sets `working`, and waiting on the menu sets `waiting`. Post an `activity` while a launch becomes a skill.

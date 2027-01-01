@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { reviewSetupBody, reviewStartBlock, reviewStartMessage } from "../src/web-console/public/screens/review-loop-setup.js";
 import { ROOT, ENV, HOME, cli, sessionUrl } from "./web-console-test-helpers.mjs";
 
 const APP_VARS = ["PLAN2CODE_IN_APP", "PLAN2CODE_EMBED_ORIGIN", "PLAN2CODE_APP_ANNOUNCE", "PLAN2CODE_APP_TOKEN", "PLAN2CODE_CONSOLE_SID", "PLAN2CODE_LOOP_STRENGTH"];
@@ -169,6 +170,8 @@ test("review-loop-setup: GET and POST /review-loop-setup, with ?spec= filling th
     const facts = await get("?facts=1");
     assert.equal(typeof facts.body.branch, "string");
     assert.ok("pending" in facts.body);
+    assert.equal(facts.body.boardsPending, 0, "no scan, no boards to speak of");
+    assert.equal("boardsPending" in (await get()).body, false, "a fact, never part of the setup");
 
     const good = { scope: "uncommitted", spec: "", cap: 4, commit: false, suggestions: true, strength: "balanced", silenceMinutes: 15, notifyRounds: true };
     const saved = await send(good);
@@ -196,4 +199,17 @@ test("review-loop-setup: GET and POST /review-loop-setup, with ?spec= filling th
   }
   assert.deepEqual(fs.readdirSync(cwd), [], "the route never wrote into the project");
   assert.equal(fs.existsSync(LOOP_SETUP_PATH), false, "and never touched the Implementation Loop's file");
+});
+
+test("changed boards never hold the Review Loop's Start, need no agreement and stay out of what is saved", () => {
+  const app = { running: false, promptSupport: true };
+  const facts = { pending: 0, boardsPending: 3 };
+  for (const commit of [true, false]) {
+    const form = { scope: "branch", spec: "", commit, agreeCommit: false, notifyUrl: "", notifyParam: "message", notifyKind: "query" };
+    assert.equal(reviewStartBlock(form, facts, app), "", `commits ${commit}`);
+    assert.equal(reviewStartMessage(form, facts).preRunCommitAgreed, false);
+    assert.equal("boardsPending" in reviewSetupBody(form), false);
+  }
+  const other = reviewStartBlock({ scope: "branch", commit: true }, { ...facts, pending: 1 }, app);
+  assert.match(other, /^1 uncommitted change needs your say-so/, "only the other files are counted");
 });

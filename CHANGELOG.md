@@ -4,6 +4,61 @@ All notable changes to Plan2Code will be documented in this file.
 
 <!-- Format `## vX.Y.Z (YYYY-MM-DD)` with the date from version.json; a minor release opens with a three-bullet `### Highlights`; sections run Added, Changed, Fixed; game changes sit under one Activities line; tooling and test lines go under "For contributors". -->
 
+## v3.6.0 (2026-12-31)
+
+### Highlights
+
+- Canvas: boards of cards, notes, pictures and arrows that you and your agent both work on, with Undo for what the agent did.
+- Keep a board with the repository, show your project's docs, pictures and HTML pages on it, or start one from a ready-made ask, a starter or a Notebook tab.
+- Pages that looked stuck: the page says when its agent has closed and offers New Session, and a button whose press went nowhere works again.
+
+### ✨ Added
+
+- **Canvas**: a new button in the top bar opens boards that you and your agent both add to and rearrange: Markdown cards and notes, pictures, arrows, tinted regions and web links. The agent changes a board only when you ask, and **Undo** takes back one set of its changes. Boards work with no agent running, and private boards stay in your home folder.
+- **Canvas**: **Keep with the project** moves a board and its pictures into `.plan2code/boards/` for you to commit, and **Stop keeping** moves it back. The Implementation Loop, the Review Loop and XSI leave boards out of their commits.
+- **Canvas**: a board can show the project's own Markdown docs, pictures and HTML pages as they are on disk. A page runs only when you press **Run**, in a locked frame with no way to the web or to the console. Where the lock has not held or been checked (Firefox, Safari's engine and Chromium older than 152), the card offers **Open in browser** instead.
+- **Desktop app**: switch agents without closing the app. The agent's menu lists the installed agents (pick one to switch) and **Model and options** for a different model, effort or permission checks; the New Session box offers **Use a different agent**. The app asks before it ends the running agent, with the same handoff offer as New Session.
+- **Canvas**: boards can link to each other, a finished feature's boards move under **Finished**, ready-made asks and three starters fill the Ask box without sending anything, and **Send to board** copies a Notebook tab, pictures included, onto a board.
+- **Activities**: each game now opens on a short how-to card (what it is, how it works and its controls), and a legend of its keys stays in the bottom bar while you play.
+
+### 🔄 Changed
+
+- **Web console**: the Subagents control moved from the top bar into User Preferences, on its own tab.
+- **Welcome**: the last setup step now offers **Ask for suggestions automatically**, checked for a new person. People who have already seen the Welcome keep their setting.
+- **Implementation Loop and Review Loop**: with commits on, neither loop starts, resumes or continues while a merge, rebase, cherry-pick or revert is open. It says which one, so you can finish it or abort it first.
+- **Web console**: Finalize's **Rate this run** question has a **Don't ask again** button, which ticks **Hide the "Rate this run" question** in User Preferences for you.
+- **Web console**: an answer you type in the terminal is recorded on the page too, so the question closes instead of staying open (Claude Code, Codex, Gemini CLI and Devin, through Plan2Code's prompt hook). A card you already sent from the page is left as it was.
+- **Web console**: "Still working on it" gives way to a line that says Plan2Code has gone quiet and where to look, after eight more minutes of silence on top of any quiet time the agent asked for.
+- **Web console**: when the agent waits while the page has nothing for you to answer, its `wait` now tells it so, so the two of you no longer wait on each other.
+- **Desktop app**: on a loop's end screen, Dashboard in the top bar does the same as the screen's own Back to the dashboard (locked in a Review Loop until you sign off), and Stop is no longer shown, since the loop has already ended its agent.
+- **Implementation Loop**: an answer you gave that the agent never picks up counts toward the silence limit, so the phase ends instead of waiting for good.
+
+### 🐛 Fixed
+
+- **Ask**: pressing a starter question no longer replaces what you had typed. It goes on the line below it.
+- **Implementation Loop and Review Loop**: a phase's commit no longer stops with a git error when the agent deleted a file with `git rm`.
+- **Desktop app**: when the agent closes, the page says so at once and offers New Session, instead of "Still working on it" or "Starting up" for good, or "Your turn" for minutes. Every button that needs an agent is off until a new one starts, and the page says why. A handoff's Loop box and the Git page's side by side view still work, since neither needs an agent, and the side by side view's commit tick says the agent has closed rather than that Plan2Code is working.
+- **Desktop app**: a running agent that has gone quiet is described as having stopped checking in, no longer as not running.
+- **Desktop app**: the continue web console button checks that its words reached the agent's prompt before it presses Enter. At a permission or trust question it presses nothing, opens the terminal and says so, and tells you to press Enter yourself if the words are waiting there.
+- **Desktop app**: New Session says so when its agent ends, or waits on something in its terminal, before the dashboard opens, instead of "The agent is restarting" for good.
+- **Desktop app**: Reconnect no longer fails with "no pid in output" when the console was running after all and only slow to answer.
+- **Desktop app**: the dashboard opened after a loop offers New Session and the agent menu (pick another agent, or **Model and options**), where before it had no agent and no way to start one. If that dashboard cannot open, the loop's end screen stays up.
+- **Desktop app**: a finished screen keeps its buttons when its server restarts after four hours.
+- **Desktop app**: a console the app starts no longer inherits an outer app window's variables, so an app started from another app's terminal never shows its pages in the wrong window.
+- **Implementation Loop and Review Loop**: a loop that ends before its agent opens a page says why on the setup screen, and Start the loop works again.
+- **Implementation Loop and Review Loop**: a button on the end screen works again when its agent ends first, or when no page comes within a few minutes.
+- **Web console**: a skill that is slow to start says it is taking longer than usual and where to look after three silent minutes, instead of "Starting up" for good.
+- **Web console**: Visual overview stops saying "Drawing…" once its agent has closed, has gone silent past its quiet time, or dropped the request. A large picture from an agent that keeps checking in is never cut short.
+- **Web console**: when the agent picks up a press (a skill's Start, Dashboard, Stop, a finish button, a delete or a Visual overview) and drops it, the page says so and the button works again.
+- **Web console**: a finished screen whose press the agent picked up and then went silent on always shows its way out (Start a New Session, or the command to run), where a redraw in between could leave it hidden.
+- **Web console**: in a loop's setup, the count of uncommitted files is read again each time the screen opens, so Start no longer stays off after you commit.
+- **Web console**: in User Preferences, Reset this tab keeps its Undo while an earlier change is still being saved, where that change's "Saved" could take its place. A reset that could not be saved now says so.
+- **Web console**: two settings changed in quick succession are both saved. The first could land last and put the second back, most likely the first time you change one. Changes whose saves were refused, even two in a row, are sent again with the next one.
+- **Web console**: Help no longer says that starting Plan2Code again picks up answers sent to an old session. They wait for the agent that opened the page, and a new session does not read them.
+- **Web console**: a message you send from the Ask tab while the agent is between questions is picked up, instead of waiting until you type something in the terminal: in Claude Code, Plan2Code's end-of-turn hook now sends the agent back to wait whenever the page is waiting for you, not only while a question is open.
+- **For contributors**: 35 page-test waits that used `waitForFunction` with an async check never waited, because Playwright takes the returned Promise as true at once. They now go through `waitInPage()`, and the shape test refuses new ones. One of them then caught a Copy report check that had never compared anything (the Windows clipboard hands text back with CRLF).
+- **For contributors**: page tests that failed at random on slow runners read a scroll, a box and a lessons dialog in one step, type only into a box still on the page, start the dashboard suites with What's New seen, and press the Mac key in the theme test on macOS.
+
 ## v3.5.0 (2026-12-28)
 
 ### Highlights

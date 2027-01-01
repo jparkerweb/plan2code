@@ -171,7 +171,7 @@ export function answerLines(item, v) {
   if (item && Array.isArray(v.ks) && v.ks.length === 0 && !v.skipped && startsTicked(item)) {
     out.push("None ticked");
   }
-  if (typeof v.yes === "boolean") out.push(v.yes ? item.yesLabel || "Yes" : item.noLabel || "No");
+  if (typeof v.yes === "boolean") out.push(v.dontAsk ? "Don't ask again" : v.yes ? item.yesLabel || "Yes" : item.noLabel || "No");
   if (typeof v.ok === "boolean") {
     out.push(v.ok ? item.yesLabel || "Yes, that is right" : item.noLabel || "Not quite");
   }
@@ -995,7 +995,9 @@ const NEXT_FOR_STATE = Object.fromEntries(
 
 const ON = { on: true };
 export const GIT_INIT_NOTE = "Not a git repository yet: it offers to start one";
-export const pendingNote = (n) => `${n} file${n === 1 ? "" : "s"} to commit`;
+const counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** The Git card's note: the files and, counted apart, the canvas boards to commit. */
+export const pendingNote = (n, boards = 0) => `${[n > 0 && counted(n, "file"), boards > 0 && counted(boards, "board")].filter(Boolean).join(" and ")} to commit`;
 const off = (reason) => ({ on: false, reason });
 // Pathfinder's and Plan's reason on a fixed bug, kept on skills.js.
 export { FIXED_REASON };
@@ -1068,7 +1070,7 @@ export function cardAvailability(entry, scan, sel, lookup = stateFor) {
   if (entry.skill === "plan2code-git") {
     // Never grayed: a clean tree still has branches to switch, pull and push.
     if (scan && scan.isGit === false) return { on: true, note: GIT_INIT_NOTE };
-    if (scan && Number.isInteger(scan.pending) && scan.pending > 0) return { on: true, note: pendingNote(scan.pending) };
+    if (scan?.pending > 0 || scan?.boardsPending > 0) return { on: true, note: pendingNote(scan.pending, scan.boardsPending) };
     return ON;
   }
 
@@ -1234,7 +1236,7 @@ export function localLaunchReply(entry, input) {
 /**
  * Deleting a spec from the picker. The page only names the folder; the agent
  * deletes it (`console.mjs delete-spec`, which runs scan.mjs's removeSpec() on
- * this same rule), because the console never writes into a project. A
+ * this same rule), because the console never writes into a project (kept boards aside). A
  * deletable dir is exactly `specs/<one name>`: no deeper path, no `.` or `..`,
  * no dotfolder, no backslash, never specs--completed/.
  */
@@ -1350,8 +1352,27 @@ export function deleteSummary(spec) {
 
 // `inApp`: the desktop app puts a Reconnect to agent button on the screen
 // (starting.js), so the hint points at it; a browser has only the terminal.
-export function staleLaunchFeedback(title, adrift, inApp = false) {
+// `closed`: the app saw the agent end, so the saved pick has nobody to collect it.
+export function staleLaunchFeedback(title, adrift, inApp = false, closed = false, collected = false) {
   if (!adrift) return null;
+  if (closed) {
+    return {
+      kicker: "Not started",
+      title: `${title || "Your skill"} did not start`,
+      quip: "The agent has closed.",
+      hint: "Press New Session below, then pick it again on the fresh dashboard.",
+    };
+  }
+  // Picked up, so nothing is saved for the agent to find: woken, it starts the
+  // skill or puts the menu back (dropPresses() in dropped-presses.js).
+  if (collected) {
+    return {
+      kicker: "Not started",
+      title: `${title || "Your skill"} has not started`,
+      quip: "Plan2Code took your pick, then stopped checking in.",
+      hint: `${inApp ? "Press Reconnect to agent below." : "Return to the terminal and type continue web console."} If the menu comes back, pick it again.`,
+    };
+  }
   return {
     kicker: "Saved",
     title: `${title || "Your skill"} is saved and waiting`,

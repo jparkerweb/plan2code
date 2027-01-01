@@ -21,6 +21,14 @@ import { hooks, page, saveNow, redraw } from "./state.js";
 import { CHAT_MAX_ATTACHMENTS } from "./chat.js";
 import { step } from "./notepad.js";
 
+// What became of an attachment. The chat's goes under its composer: beside a
+// board the banner is behind the canvas, where nobody sees it.
+function tell(itemId, text, kind) {
+  if (itemId !== CHAT_IMAGES) return hooks.banner(text, kind);
+  page.chatError = text;
+  redraw();
+}
+
 // The chat's images live under local.chat, not beside the notes: the card
 // send gathers every entry of local.images, and a chat picture is not a note.
 export const CHAT_IMAGES = "__chat";
@@ -194,16 +202,17 @@ const toJpeg = (canvas, quality) =>
 
 // The upload (a JPEG no longer than IMAGE_LONG_EDGE) and its thumbnail, as a
 // small data: URL for a tray (`thumb`) and as a JPEG for a server that keeps
-// one (`thumbBlob`, the Notebook's), from one decode.
+// one (`thumbBlob`, the Notebook's), from one decode. `width` and `height` are the upload's.
 export async function reencode(file) {
   const source = await decodeImage(file);
   try {
-    const blob = await toJpeg(drawScaled(source, IMAGE_LONG_EDGE), IMAGE_QUALITY);
-    if (blob.size > MAX_UPLOAD_BYTES) throw new Error("That image is too large even after shrinking it.");
+    const full = drawScaled(source, IMAGE_LONG_EDGE);
+    const blob = await toJpeg(full, IMAGE_QUALITY);
+    if (blob.size > MAX_UPLOAD_BYTES) throw Object.assign(new Error("That image is too large even after shrinking it."), { code: "tooBig" });
     const small = drawScaled(source, THUMB_EDGE);
     const thumb = small.toDataURL("image/jpeg", 0.7);
     const thumbBlob = await toJpeg(small, 0.7);
-    return { blob, thumb, thumbBlob };
+    return { blob, thumb, thumbBlob, width: full.width, height: full.height };
   } finally {
     if (typeof source.close === "function") source.close();
   }
@@ -283,7 +292,7 @@ async function uploadBlob(itemId, key, blob) {
     // The server read the file and said no: Retry would only fail again.
     setNoteImages(itemId, noteImages(itemId).filter((x) => x.key !== key));
     retryBlobs.delete(key);
-    hooks.banner(status === 413 ? tooLargeText(now.name) : notAllowedText(now.name), "warn");
+    tell(itemId, status === 413 ? tooLargeText(now.name) : notAllowedText(now.name), "warn");
   } else {
     now.status = "failed";
     retryBlobs.set(key, blob);
@@ -305,7 +314,8 @@ export async function attachFiles(itemId, files) {
     said.push(
       chat ? `Up to ${CHAT_MAX_ATTACHMENTS} attachments per question.` : `Up to ${MAX_ATTACHMENTS} attachments per note.`
     );
-  if (said.length) hooks.banner(said.join(" "), refused.length ? "warn" : "info");
+  if (chat) page.chatError = "";
+  if (said.length) tell(itemId, said.join(" "), refused.length ? "warn" : "info");
   await Promise.all(
     taken.map(async (file) => {
       const key = crypto.randomUUID();
@@ -332,7 +342,7 @@ export async function attachFiles(itemId, files) {
         setNoteImages(itemId, noteImages(itemId).filter((img) => img.key !== key));
         saveNow();
         redraw();
-        hooks.banner(err.message, "warn");
+        tell(itemId, err.message, "warn");
         return;
       }
       thumbs.set(key, encoded.thumb);
@@ -370,7 +380,7 @@ async function retryImage(itemId, key) {
   const blob = retryBlobs.get(key);
   if (blob) return uploadBlob(itemId, key, blob);
   await removeImage(itemId, key);
-  hooks.banner("Attach it again.", "info");
+  tell(itemId, "Attach it again.", "info");
 }
 
 // Every note with something in it — text, attachments, or both — as

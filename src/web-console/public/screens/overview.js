@@ -4,7 +4,8 @@
 // once by itself; defines only. Never named renderOverview: docs.js already
 // draws the spec's overview.md under that name.
 
-import { docs, finish, loadPrototypes } from "../selectors.js";
+import { agentAdrift, agentClosed, agentWorking, docs, finish, loadPrototypes, pressMark, workingSilent } from "../selectors.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
 import { hooks, page, redraw } from "../state.js";
 import { fetchOverviewList, localTime, openAndTell } from "../overviews.js";
 
@@ -58,7 +59,20 @@ export function overviewOffer() {
 const overviewState = () => (page.S && page.S.overview && typeof page.S.overview === "object" ? page.S.overview : null);
 
 // Drawing: asked here and not yet answered, or the agent said it is drawing.
-const drawingNow = () => Boolean(page.overviewAsked) || overviewState()?.state === "drawing";
+// Neither outlives the agent: one that closed, fell silent, or came back
+// without drawing owes no picture, and the button is free to ask again.
+export function drawingNow() {
+  const said = overviewState()?.state === "drawing";
+  if (agentClosed()) return false;
+  if (said) {
+    if ((page.S.helpers || []).some((h) => h && h.state === "running")) return true;
+    // No fixed cap: a big picture from an agent that keeps checking in is never
+    // cut off. One that works in silence past its allowance, or waits with no
+    // one there, owes no picture.
+    return agentWorking() ? !workingSilent() : !agentAdrift();
+  }
+  return Boolean(page.overviewAsked) && !(agentAdrift() && !page.pendingResult);
+}
 
 const activityLine = () => (page.S && page.S.agent && typeof page.S.agent.activity === "string" ? page.S.agent.activity.trim() : "");
 
@@ -142,7 +156,9 @@ function fillPop(picture) {
   const line = $("overview-drawing");
   line.hidden = !drawing;
   if (drawing) line.textContent = "Drawing now: " + (activityLine() || "the picture");
-  $("overview-draw").disabled = drawing;
+  const draw = $("overview-draw");
+  draw.disabled = drawing || agentClosed();
+  draw.title = agentClosed() ? AGENT_CLOSED_WHY : "";
   $("overview-later").hidden = !BUILD_FLOWS.includes(page.S && page.S.workflow);
   popExisting = existingFor(picture, popList);
   $("overview-existing").hidden = !popExisting;
@@ -185,7 +201,7 @@ export function overviewPhrase(picture, note) {
 
 async function sendOverview() {
   const offer = overviewOffer();
-  if (!offer.picture || drawingNow()) return;
+  if (!offer.picture || drawingNow() || agentClosed()) return;
   // The same guard Write a brief uses: two turns in flight is the one thing
   // this protocol will not do.
   if (page.gone || page.pendingResult) {
@@ -195,6 +211,8 @@ async function sendOverview() {
   const note = $("overview-note").value.trim();
   const go = $("overview-draw");
   go.disabled = true;
+  const mark = pressMark();
+  const was = JSON.stringify(overviewState());
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -208,7 +226,7 @@ async function sendOverview() {
     if (!res.ok) throw new Error(String(res.status));
     showPop(false);
     $("overview-note").value = "";
-    page.overviewAsked = { picture: offer.picture, at: Date.now() };
+    page.overviewAsked = { picture: offer.picture, at: Date.now(), mark, was };
     page.pendingResult = true;
     redraw();
   } catch (err) {

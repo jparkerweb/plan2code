@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use super::answers::AnswerRow;
 use super::{run_dir, Step};
+use crate::guard;
 use crate::rebuild::{run_file, runs_folder};
 use crate::settings::ProjectSettings;
 use crate::store::{read_json, write_json, Stored};
@@ -541,6 +542,13 @@ impl RunRecord {
             if !self.needs_version.contains(&entry) {
                 self.needs_version.push(entry);
             }
+        }
+    }
+
+    /// Note, once, the canvas boards XSI put back (`guard::put_back_boards`).
+    pub fn note_boards(&mut self, names: &[String]) {
+        if let Some(line) = guard::boards_note(names).filter(|line| !self.notes.contains(line)) {
+            self.notes.push(line);
         }
     }
 }

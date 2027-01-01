@@ -189,10 +189,11 @@ test("shape: no page module sets a style attribute from script", () => {
 // and WORKSPACE_EDITS for /workspace/add, /edit and /remove. The git board has
 // no routes of its own: its buttons are sends (`__git`), through /submit.
 const ROUTE_ORDER = [
-  "/health", "/s/", "/handover", "/", "SERVABLE", "/overview", "/agents-doc", "/prototypes", "/overviews", "/prototype", "/handoff", "/version", "/theme.css", "/draft-previews", "/state", "/events", "/draft",
-  "/looks", "/looks", "/themes", "/themes/copy", "/themes/delete", "/subagents", "/learning/pause", "/learning/tidy-quiet", "/learning/state", "/learning/lessons", "/pr-host", "/git-diff", "/models", "/models", "/agents", "/agents", "/agents/test", "/agents/use-path", "/cleanup", "/upload",
+  "/health", "/s/", "/handover", "/page/", "/", "SERVABLE", "/overview", "/agents-doc", "/prototypes", "/overviews", "/prototype", "/handoff", "/version", "/theme.css", "/draft-previews", "/state", "/events", "/draft",
+  "/looks", "/looks", "/themes", "/themes/copy", "/themes/delete", "/subagents", "/subagents", "/learning/pause", "/learning/tidy-quiet", "/learning/state", "/learning/lessons", "/pr-host", "/git-diff", "/models", "/models", "/agents", "/agents", "/agents/test", "/agents/use-path", "/cleanup", "/upload",
   "/notepad", "/notepad/text", "/notepad/image", "/notepad/thumb", "/notepad/image/delete", "/notepad/tab",
-  "/notepad/tab/rename", "/notepad/tab/delete", "/notepad/tab/order", "/notepad/tab/last", "/notepad/tab/sent", "/notepad/images/",
+  "/notepad/tab/rename", "/notepad/tab/delete", "/notepad/tab/order", "/notepad/tab/last", "/notepad/tab/sent", "/board/send-tab", "/notepad/images/",
+  "/boards", "/board", "/board/new", "/board/delete", "/board/move-group", "/board/keep", "/board/keep", "/board/unkeep", "/board/save-copy", "/board/ops", "/board/typed", "/board/picture", "/board/pictures/", "/board/undo", "/board/put-back", "/board/take-back", "/board/ui", "/board/files", "/board/find-file", "/board/doc", "/board/image", "/board/run", "/board/stop", "/board/blocked", "/board/open-page",
   "/attachments/", "/shots/", "/uploads/", "/submit", "/open-link", "/open-prototype", "/open-overview", "/open-spec-folder", "/chat", "/chat/decision", "/workspace",
   "WORKSPACE_EDITS", "/workspace/scope", "/workspace/browse", "/workspace/open", "/loop-setup", "/loop-setup", "/review-loop-setup", "/review-loop-setup", "/spec-carry", "/cancel", "/ping", "/bye",
 ];
@@ -201,8 +202,13 @@ test("shape: routes.mjs lists every URL the server answers, in order", () => {
   const routes = fs.readFileSync(path.join(CONSOLE_DIR, "routes.mjs"), "utf8");
   const start = routes.indexOf("const ROUTES = [");
   const list = routes.slice(start, routes.indexOf("\n];", start));
+  // The canvas board routes sit in their own file, spread in at their place.
+  const boards = fs.readFileSync(path.join(CONSOLE_DIR, "board-routes.mjs"), "utf8");
+  const boardStart = boards.indexOf("\n  return [");
+  const boardList = boards.slice(boardStart, boards.indexOf("\n  ];", boardStart));
   const entries = list
     .split("\n")
+    .flatMap((line) => (/^\s*\.\.\.boardRoutes\(/.test(line) ? boardList.split("\n") : [line]))
     .filter((line) => /^\s*\{/.test(line))
     .map((line) => (line.match(/path: "([^"]*)"|startsWith\("([^"]*)"\)|\b(SERVABLE|WORKSPACE_EDITS)\b/) || []).slice(1).find(Boolean));
   assert.deepEqual(entries, ROUTE_ORDER);
@@ -360,11 +366,17 @@ test("shape: the docs-table check names a file with no row, and passes one that 
 const RACY_STYLE = /(?<!\bpage)\.evaluate\(\s*\((\w+)\)\s*=>[^\n]*getComputedStyle\(\1\)/;
 const RACY_SCROLL = /(?<!\bpage)\.evaluate\(\s*\((\w+)\)\s*=>\s*\(?\s*\1\.scrollTop\s*=[^=]/;
 
+// page.waitForFunction takes the Promise an async check returns as truthy and
+// resolves at once, so `waitForFunction(async () => …)` never waits: 35 such
+// waits checked nothing until they went through waitInPage().
+const ASYNC_WAIT = /\.waitForFunction\(\s*async\b/;
+
 function racyPageReads(name, text) {
   const problems = [];
   text.split("\n").forEach((line, i) => {
     if (RACY_STYLE.test(line)) problems.push(`${name}:${i + 1}: read the style with styleOf() or stylesOf() from page-test-helpers.mjs`);
     if (RACY_SCROLL.test(line)) problems.push(`${name}:${i + 1}: scroll with scrollCard() from page-test-helpers.mjs`);
+    if (ASYNC_WAIT.test(line)) problems.push(`${name}:${i + 1}: wait on an async check with waitInPage() from page-test-helpers.mjs`);
   });
   return problems;
 }
@@ -381,10 +393,12 @@ test("shape: the redraw-safe check names a locator's style read and scroll, and 
   const racy = [
     'await card.evaluate((el) => (el.scrollTop = 400));',
     'const c = await chip.evaluate((b) => getComputedStyle(b).borderTopStyle);',
+    'await s.page.waitForFunction(async () => (await fetch("/looks")).ok);',
   ].join("\n");
   assert.deepEqual(racyPageReads("x.mjs", racy), [
     "x.mjs:1: scroll with scrollCard() from page-test-helpers.mjs",
     "x.mjs:2: read the style with styleOf() or stylesOf() from page-test-helpers.mjs",
+    "x.mjs:3: wait on an async check with waitInPage() from page-test-helpers.mjs",
   ]);
   const fine = [
     'await s.page.evaluate(() => { document.getElementById("main").scrollTop = 4000; });',

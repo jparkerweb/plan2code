@@ -1,4 +1,4 @@
-// Page tests for User Preferences: its four tabs, the saved looks (highlight
+// Page tests for User Preferences: its five tabs, the saved looks (highlight
 // and theme), the Agents & models tab (the launcher's model menus and the
 // person's agents) and Cleanup. Run with:
 // node --test scripts/test-web-console-page-prefs.mjs
@@ -11,9 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, textOf, drawn, styleOf, stylesOf, skipWake, sendAndCollect, itemCard } from "./page-test-helpers.mjs";
 import { HOME, MODELS_DIR, backdate, cli, until, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 import { formatBytes } from "../src/web-console/public/answers.js";
+import { SUBAGENT_WORKFLOWS } from "../src/web-console/public/subagents.js";
 
 const suite = pageSuite(test);
 
@@ -34,6 +35,13 @@ function noSavedLooks(t) {
 const root = (s, attr) => s.page.evaluate((a) => document.documentElement.getAttribute(a), attr);
 // The highlight the page paints with: an inline override while it is not the default.
 const accentVar = (s) => s.page.evaluate(() => document.documentElement.style.getPropertyValue("--accent"));
+// Waits until the looks saved on the server pass `check`. Polled from here:
+// waitForFunction() takes an async check's promise as true at once, so it would
+// wait for nothing.
+async function looksSaved(s, check) {
+  const read = () => s.page.evaluate(async () => (await (await fetch("/looks")).json()).looks || {});
+  assert.ok(await until(async () => check(await read()), 30000), `the server never held looks that pass ${check}`);
+}
 const swatch = (s, id) => s.page.locator(`#looks-swatches [data-accent="${id}"]`);
 
 // The page as the server first sends it, before any script has run: the saved
@@ -56,10 +64,7 @@ test("the violet highlight and dark theme chosen in preferences stick across a r
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "true");
   assert.equal(await accentVar(s), "#a785e2", "the dark violet is painted");
   // Saved on the server (looks.json), not only in this tab.
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.accent === "violet" && saved.theme === "dark";
-  });
+  await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
   await s.page.click("#looks-done");
 
   // What the server sends first, and what the page settles on, both keep the choice.
@@ -78,10 +83,7 @@ test("the violet highlight and dark theme chosen in preferences stick across a r
   assert.equal(await accentVar(s), "", "the chosen highlight is still painted");
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "false");
   assert.equal(await s.page.locator('input[name="looks-theme"][value="system"]').isChecked(), true);
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.theme === "system" && saved.accent !== "violet";
-  });
+  await looksSaved(s, (saved) => saved.theme === "system" && saved.accent !== "violet");
   assert.deepEqual(await firstPaintAttrs(s), { theme: null, accent: null }, "the first paint still carries the old looks");
 });
 
@@ -133,7 +135,7 @@ test("the text size buttons step the console's type up and down between the mega
   assert.equal(await root(s, "data-text-size"), "110");
   assert.equal(await s.page.locator("#btn-text-size").getAttribute("aria-label"), "Text size 110%, back to 100%", "a screen reader hears the size");
   assert.equal(await bodySize(s), "16.5px");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).textSize === 110);
+  await looksSaved(s, (saved) => saved.textSize === 110);
 
   // The first paint carries it, and so does a reload.
   const html = await (await s.context.request.get(s.url)).text();
@@ -157,7 +159,7 @@ test("the text size buttons step the console's type up and down between the mega
   for (let i = 0; i < 6; i++) if ((await s.page.locator("#btn-text-smaller").getAttribute("aria-disabled")) !== "true") await s.page.click("#btn-text-smaller");
   assert.equal(await sizeLabel(s), "80%");
   assert.equal(await bodySize(s), "12px");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).textSize === 80);
+  await looksSaved(s, (saved) => saved.textSize === 80);
 
   // Back to default in Preferences returns it too.
   await s.page.click("#btn-looks");
@@ -872,13 +874,13 @@ const selectedTab = (s) => s.page.evaluate(() => document.querySelector('#prefs-
 const focusedId = (s) => s.page.evaluate(() => document.activeElement?.id);
 const visiblePanels = (s) => s.page.evaluate(() => [...document.querySelectorAll("#prefs-panels [role=tabpanel]")].filter((p) => !p.hidden).map((p) => p.id));
 
-test("the gear opens User Preferences on Appearance, with four tabs in order and one panel shown", async (t) => {
+test("the gear opens User Preferences on Appearance, with five tabs in order and one panel shown", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.setViewportSize({ width: 1000, height: 800 });
   await s.page.click("#btn-looks");
   await s.page.locator("#looks-modal[open]").waitFor();
-  assert.deepEqual(await tabNames(s), ["Appearance", "Agents & models", "System", "Sounds & activities"]);
+  assert.deepEqual(await tabNames(s), ["Appearance", "Agents & models", "Subagents", "System", "Sounds & activities"]);
   assert.equal(await selectedTab(s), "prefs-tab-appearance");
   assert.equal(await focusedId(s), "prefs-tab-appearance", "focus is on the selected tab");
   assert.equal(await s.page.locator('#prefs-tabs [tabindex="0"]').count(), 1, "one tab in the tab order");
@@ -900,7 +902,8 @@ test("Preferences' tabs move with the arrow, Home and End keys, wrapping at the 
     assert.deepEqual(await visiblePanels(s), [want.replace("-tab-", "-panel-")]);
   };
   await press("ArrowDown", "prefs-tab-agents");
-  await press("ArrowRight", "prefs-tab-system");
+  await press("ArrowRight", "prefs-tab-subagents");
+  await press("ArrowDown", "prefs-tab-system");
   await press("End", "prefs-tab-sounds");
   await press("ArrowDown", "prefs-tab-appearance");
   await press("ArrowUp", "prefs-tab-sounds");
@@ -993,7 +996,7 @@ test("Set your role on the dashboard opens on Appearance with agents and models 
   assert.doesNotMatch(await s.page.locator("#agents-status").innerText(), /could not be loaded/);
 });
 
-test("Reset this tab resets only the tab on screen, and is hidden on Agents & models and System", async (t) => {
+test("Reset this tab resets only the tab on screen, and is hidden on Agents & models, Subagents and System", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
@@ -1005,6 +1008,8 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
 
   await s.page.click("#prefs-tab-agents");
   assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on Agents & models");
+  await s.page.click("#prefs-tab-subagents");
+  assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on Subagents");
   await s.page.click("#prefs-tab-system");
   assert.equal(await s.page.locator("#looks-reset").isHidden(), true, "hidden on System");
 
@@ -1023,10 +1028,7 @@ test("Reset this tab resets only the tab on screen, and is hidden on Agents & mo
   await s.page.locator("#looks-sound:checked").waitFor();
   assert.equal(await s.page.locator("#looks-activities").isChecked(), false, "the sounds reset puts Activities back off");
   assert.equal(await root(s, "data-theme"), "dark", "the sounds reset left the dark theme");
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.sound === true && saved.hideActivities === true && saved.theme === "dark";
-  });
+  await looksSaved(s, (saved) => saved.sound === true && saved.hideActivities === true && saved.theme === "dark");
 });
 
 test("a mode change shows Saved level with the Mode legend, outside the fieldset's grid", async (t) => {
@@ -1055,7 +1057,7 @@ test("the random-theme box saves with its own Saved mark, and Reset this tab unt
   const body = (await saved).postDataJSON();
   assert.equal((body.set || body.looks).randomTheme, true, "ticking saves the switch");
   await s.page.locator("#looks-random-each-row > .prefs-saved").filter({ hasText: "Saved" }).waitFor();
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+  await looksSaved(s, (saved) => saved.randomTheme === true);
 
   // Reset this tab: the box goes off, and its "Reset. Undo" sits on the panel's
   // first fieldset, Mode, never on the box's row.
@@ -1064,13 +1066,65 @@ test("the random-theme box saves with its own Saved mark, and Reset this tab unt
   const reset = s.page.locator('fieldset[data-section="mode"] > .prefs-saved.is-reset');
   await reset.waitFor();
   assert.equal(await s.page.locator("#looks-random-each-row .prefs-saved.is-reset").count(), 0, "the reset mark is not on the box's row");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === false);
+  await looksSaved(s, (saved) => saved.randomTheme === false);
   await reset.getByRole("button", { name: "Undo" }).click();
   await s.page.waitForFunction(() => document.getElementById("looks-random-each").checked);
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).randomTheme === true);
+  await looksSaved(s, (saved) => saved.randomTheme === true);
 });
 
-test("a save the server refuses shows its error in the Saved mark's place, until a save lands", async (t) => {
+test("two quick changes are both saved when the first one's save is slow to arrive", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // The first save ever carries every setting, so landing last it would put the
+  // second change back. Hold it, and let the second go ahead if it was sent.
+  const posts = [];
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts.push(route);
+    if (posts.length > 1) return route.continue();
+  });
+  await s.page.click("#btn-looks");
+  await swatch(s, "violet").click();
+  assert.ok(await until(() => posts.length === 1), "the highlight's save is on its way");
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  if (await until(() => posts.length > 1, 500)) await (await posts[1].request().response()).finished();
+  await posts[0].continue();
+  await looksSaved(s, (saved) => saved.accent === "violet" && saved.theme === "dark");
+});
+
+test("changes whose saves were refused, two in a row, are all sent with the next one that lands", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.click("#btn-looks");
+  // One save lands first, so each one after it sends only what changed.
+  await s.page.locator('input[name="looks-theme"][value="light"]').check();
+  await looksSaved(s, (saved) => saved.theme === "light");
+  // Hold the next save until the one after it is made, then refuse them both.
+  const held = [];
+  let refuse = true;
+  let refused = 0;
+  const full = (route) => {
+    refused += 1;
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Disk is full." }) });
+  };
+  await s.page.route("**/looks", (route) => {
+    if (route.request().method() !== "POST" || !refuse) return route.continue();
+    if (held.length) return full(route);
+    held.push(route);
+  });
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  assert.ok(await until(() => held.length === 1), "the mode's save is on its way");
+  await swatch(s, "violet").click();
+  await full(held[0]);
+  assert.ok(await until(() => refused === 2), "both saves were refused");
+  await s.page.locator("#looks-swatches").locator("xpath=ancestor::fieldset[1]").locator(".prefs-saved", { hasText: "Disk is full." }).waitFor();
+  refuse = false;
+  await s.page.click("#looks-done");
+  await s.page.click("#btn-text-larger");
+  await looksSaved(s, (saved) => saved.textSize === 110 && saved.theme === "dark" && saved.accent === "violet");
+});
+
+test("a save the server refuses shows its error in the Saved mark's place, until a save lands, and so does a refused reset", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   let refuse = true;
@@ -1088,45 +1142,126 @@ test("a save the server refuses shows its error in the Saved mark's place, until
   await s.page.locator('input[name="looks-theme"][value="light"]').check();
   await mark.filter({ hasText: "Saved" }).waitFor();
   assert.equal(await mark.evaluate((m) => m.classList.contains("error")), false, "the error clears once a save lands");
+
+  // Reset this tab saves too, so a refusal shows there in place of its Undo.
+  refuse = true;
+  await s.page.click("#looks-reset");
+  await mark.filter({ hasText: "Disk is full." }).waitFor();
+  assert.equal(await mark.evaluate((m) => m.classList.contains("error") && !m.classList.contains("is-reset")), true, "as an error, not as a reset");
 });
 
 test("a Preferences tab is named by its label alone, with the hint as its description", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
-  for (const name of ["Appearance", "Agents & models", "System", "Sounds & activities"]) {
+  for (const name of ["Appearance", "Agents & models", "Subagents", "System", "Sounds & activities"]) {
     assert.equal(await s.page.getByRole("tab", { name, exact: true }).count(), 1, `a tab named ${name}`);
   }
   const tab = s.page.locator("#prefs-tab-system");
   assert.equal(await textOf(s.page.locator("#" + (await tab.getAttribute("aria-describedby")))), "Cleanup, suggestions, desktop app");
 });
 
-// Read from the Subagents dialog at 1000 px before Preferences moved to tabs:
-// it borrows Preferences' .looks classes, and must not change with them.
-const SUBAGENTS_BEFORE = {
-  modal: { "max-width": "none", width: "900px" },
-  row: { display: "grid", "grid-template-columns": "repeat(2, minmax(0px, 1fr))", "margin-top": "0px" },
-  second: { "margin-top": "0px" },
-  actions: { display: "flex", "justify-content": "flex-end" },
-};
+// What GET /subagents answers, read by the page itself.
+const subagentRows = (s) => s.page.evaluate(async () => (await (await fetch("subagents")).json()).rows);
+const lineOf = (s, workflow) => s.page.locator(`.subs-line[data-workflow="${workflow}"]`);
 
-test("the Subagents dialog looks as it did before Preferences moved to tabs", async (t) => {
+test("Subagents: every skill that offers them is a row, the current one first and marked, and Save changes one row", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "review", payload: { agent: { status: "working", activity: "Reading" } } });
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  await lineOf(s, "review").waitFor();
+  assert.match(await textOf(s.page.locator("#subagents-project")), /^Project: ./);
+  const order = await s.page.locator(".subs-line").evaluateAll((lines) => lines.map((l) => l.dataset.workflow));
+  assert.deepEqual(order, ["review", ...Object.keys(SUBAGENT_WORKFLOWS).filter((w) => w !== "review")]);
+  assert.equal(await s.page.locator(".subs-now").count(), 1);
+  assert.match(await textOf(lineOf(s, "review")), /^Review \(now\)/);
+
+  const before = await subagentRows(s);
+  await lineOf(s, "plan").getByRole("button", { name: "Edit Plan", exact: true }).click();
+  const form = s.page.locator(".subagents-form");
+  await form.locator(".subagents-max").fill("99");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.locator(".prefs-saved.error").waitFor();
+  assert.equal(await textOf(form.locator(".prefs-saved")), "Pick a number from 1 to 20.", "a refused save keeps the row open");
+  await form.locator(".subagents-max").fill("6");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await lineOf(s, "plan").locator(".prefs-saved.is-saved").waitFor();
+  assert.equal(await form.count(), 0, "the row closes");
+  assert.equal(await lineOf(s, "plan").locator(".subs-edit").evaluate((b) => b === document.activeElement), true, "and focus is on its Edit");
+  assert.deepEqual(await lineOf(s, "plan").locator(".subs-value").allTextContents(), ["On", "6", "Balanced"]);
+  assert.deepEqual(await subagentRows(s), before.map((r) => (r.workflow === "plan" ? { ...r, max: 6 } : r)), "only Plan changed");
+
+  // An instruction of their own is kept, and Reset to default gives the shipped one back.
+  const planNow = async () => (await subagentRows(s)).find((r) => r.workflow === "plan");
+  const box = form.getByRole("textbox", { name: "Instruction" });
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  await box.fill("One subagent per module.");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.waitFor({ state: "detached" });
+  assert.deepEqual(await planNow(), { workflow: "plan", on: true, max: 6, strength: "balanced", instruction: "One subagent per module.", usesDefault: false });
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  assert.equal(await textOf(box), "One subagent per module.");
+  await form.getByRole("button", { name: "Reset to default" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.waitFor({ state: "detached" });
+  assert.deepEqual([(await planNow()).instruction, (await planNow()).usesDefault], [null, true]);
+
+  // A bad count left behind does not refuse Work alone, which grays it.
+  await lineOf(s, "plan").locator(".subs-edit").click();
+  await form.locator(".subagents-max").fill("");
+  await form.locator('input[name="subagents-on"][value="off"]').check();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await s.page.waitForFunction(() => document.querySelector('.subs-line[data-workflow="plan"] .subs-value').textContent === "Off");
+  assert.deepEqual(await lineOf(s, "plan").locator(".subs-value").allTextContents(), ["Off", "-", "-"]);
+  assert.equal((await planNow()).max, 6, "the saved count stands");
+});
+
+test("Subagents: Set all changes every row and leaves each instruction as it is", async (t) => {
   const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 2" } } });
-  await s.page.setViewportSize({ width: 1000, height: 800 });
-  const modal = s.page.locator("#subagents-modal");
-  await s.page.locator("#btn-subagents").click();
-  await modal.waitFor();
-  const got = {
-    modal: await stylesOf(modal, ["max-width", "width"]),
-    row: await stylesOf(modal.locator("fieldset.looks-row").first(), ["display", "grid-template-columns", "margin-top"]),
-    second: await stylesOf(modal.locator("fieldset.modal-ranges").nth(1), ["margin-top"]),
-    actions: await stylesOf(modal.locator(".modal-actions"), ["display", "justify-content"]),
-  };
-  // Chrome 158 reads `justify-content: flex-end` back as "flow-end"; older Chrome and Edge
-  // say "flex-end". The stylesheet is the same either way, so count them as one.
-  if (got.actions["justify-content"] === "flow-end") got.actions["justify-content"] = "flex-end";
-  if (process.env.P2C_PRINT_SUBAGENTS) console.log("SUBAGENTS " + JSON.stringify(got));
-  assert.deepEqual(got, SUBAGENTS_BEFORE);
+  await s.page.evaluate(() =>
+    fetch("subagents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workflow: "deps", on: false, max: 2, strength: "best", instruction: "One per package." }) })
+  );
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  const all = s.page.locator(".subs-all");
+  await all.getByLabel("Subagents").selectOption("off");
+  for (const label of ["At once", "Strength"]) assert.equal(await all.getByLabel(label).isEnabled(), true, `${label} is written under Off too, so it stays open`);
+  await all.getByLabel("Subagents").selectOption("on");
+  await all.getByLabel("At once").fill("5");
+  await all.getByLabel("Strength").selectOption("thrifty");
+  await all.getByRole("button", { name: "Apply to all skills" }).click();
+  await all.locator(".prefs-saved.is-saved").waitFor();
+  assert.equal(await s.page.locator(".prefs-saved.is-saved").count(), 1, "one Saved mark, on the Set all row");
+  for (const values of await s.page.locator(".subs-line").evaluateAll((lines) => lines.map((l) => [...l.querySelectorAll(".subs-value")].map((c) => c.textContent)))) {
+    assert.deepEqual(values, ["On", "5", "Thrifty"]);
+  }
+  const rows = await subagentRows(s);
+  assert.deepEqual(rows.filter((r) => !r.usesDefault).map((r) => [r.workflow, r.instruction]), [["deps", "One per package."]]);
+});
+
+test("Subagents: with nothing to list the tab says why and draws no table", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await s.page.route(/\/subagents$/, (route) => route.fulfill({ status: 500, body: "" }));
+  await s.page.click("#btn-looks");
+  await s.page.click("#prefs-tab-subagents");
+  await s.page.locator("#subagents-note:not([hidden])").waitFor();
+  assert.equal(await textOf(s.page.locator("#subagents-note")), "Subagents are set per project. Open Plan2Code in a project to change them.");
+  assert.equal(await s.page.locator(".subs-table, .subs-all").count(), 0);
+});
+
+test("Subagents: the settings are locked while the loop drives", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "implement", payload: { agent: { status: "working", activity: "Task 1 of 2" } } });
+  await s.page.click("#btn-looks");
+  // In one step with the press, so no frame from the server replaces it first.
+  await s.page.evaluate(async () => {
+    const { page } = await import("/state.js");
+    page.S = { ...page.S, loop: { driving: true } };
+    document.getElementById("prefs-tab-subagents").click();
+  });
+  await lineOf(s, "implement").waitFor();
+  assert.match(await textOf(s.page.locator("#subagents-note")), /The loop is running/);
+  assert.equal(await s.page.locator(".subs-edit:enabled").count(), 0);
+  assert.equal(await s.page.getByRole("button", { name: "Apply to all skills" }).isDisabled(), true);
 });
 
 // The sound picker: a select of the 19 files and a play button for each of the
@@ -1191,7 +1326,7 @@ test("the sound picker: a pick plays once and persists across a reload, and Play
   await pickSelect(s, "question").selectOption("sound-07");
   await s.page.waitForFunction(() => window.__played.length === 1);
   assert.match((await played(s))[0], /\/sounds\/sound-07\.mp3$/, "the pick played");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileQuestion === "sound-07");
+  await looksSaved(s, (saved) => saved.soundFileQuestion === "sound-07");
 
   await s.page.locator('[data-sound="question"]').uncheck();
   await s.page.locator('[data-sound-play="question"]').click();
@@ -1211,7 +1346,7 @@ test("the sound picker: Play sounds off disables the selects and play buttons, a
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await openSoundsTab(s);
   await pickSelect(s, "newTab").selectOption("sound-15");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileNewTab === "sound-15");
+  await looksSaved(s, (saved) => saved.soundFileNewTab === "sound-15");
 
   await s.page.locator("#looks-sound").uncheck();
   for (const event of PICK_EVENTS) {
@@ -1229,7 +1364,7 @@ test("the sound picker: Play sounds off disables the selects and play buttons, a
   for (const event of PICK_EVENTS) {
     assert.equal(await pickSelect(s, event).inputValue(), PICK_DEFAULTS[event], `${event} is back on its default`);
   }
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).soundFileNewTab !== "sound-15");
+  await looksSaved(s, (saved) => saved.soundFileNewTab !== "sound-15");
 });
 
 test("the sound picker: a preview is dropped behind a ranked cue that is still playing, and plays once it has stopped", async (t) => {
@@ -1342,11 +1477,61 @@ test("Hide the Rate this run question sits between Role and Intro, starts off, s
   assert.ok(await until(() => prefs() === false), "and the reset is saved too");
 });
 
+test("Don't ask again on the Rate this run card saves the hide setting and answers no, and another pick undoes it", async (t) => {
+  noSavedLooks(t);
+  const card = { id: "rate", kind: "confirm", title: "Rate this run", body: "Would you like to rate this run?", yesLabel: "Rate it", noLabel: "No thank you", dontAsk: "hideRating" };
+  const s = await openSession(await suite.browser(), { t, workflow: "finalize", payload: { items: [card], agent: { status: "waiting" } } });
+  const prefs = () => cli(["prefs"]).json.hideRating;
+  const button = (name) => itemCard(s.page, "rate").getByRole("button", { name, exact: true });
+  const labels = await itemCard(s.page, "rate").locator(".btn-row button").allTextContents();
+  assert.deepEqual(labels, ["Rate it", "No thank you", "Don't ask again"]);
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true), "saved on the click");
+  await button("Rate it").click();
+  assert.ok(await until(() => prefs() === false), "and undone by picking Rate it");
+
+  // Only the button picked is lit, and a second click or the other no undoes it.
+  const lit = () => itemCard(s.page, "rate").locator(".btn-row button.primary").allTextContents();
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  assert.deepEqual(await lit(), ["Don't ask again"]);
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === false), "undone by a second click");
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  await button("No thank you").click();
+  assert.ok(await until(() => prefs() === false), "undone by No thank you");
+  assert.deepEqual(await lit(), ["No thank you"]);
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  await s.page.click("#btn-clear");
+  assert.ok(await until(() => prefs() === false), "undone by Clear");
+  await s.page.getByRole("button", { name: "Undo", exact: true }).click();
+  assert.ok(await until(() => prefs() === true), "and Clear's Undo puts it back");
+  await s.page.click("#btn-clear");
+  assert.ok(await until(() => prefs() === false));
+
+  await button("Don't ask again").click();
+  assert.ok(await until(() => prefs() === true));
+  assert.match((await sendAndCollect(s)).reply, /Rate this run: no/);
+  assert.equal(prefs(), true, "still hidden after the send");
+  await itemCard(s.page, "rate").getByText("Don't ask again").first().waitFor();
+  assert.deepEqual(await itemCard(s.page, "rate").locator(".answered-values li").allTextContents(), ["Don't ask again"], "the record names the button pressed");
+});
+
+test("A confirm card that does not ask for it has no Don't ask again", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: { items: [{ id: "c1", kind: "confirm", title: "Keep going", body: "Continue?" }], agent: { status: "waiting" } } });
+  assert.deepEqual(await itemCard(s.page, "c1").locator(".btn-row button").allTextContents(), ["Yes", "No"]);
+});
+
 test("Reset this tab shows Reset with an Undo that puts the tab back, and the dialog says what saves itself", async (t) => {
   noSavedLooks(t);
   const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
   await s.page.click("#btn-looks");
-  assert.match(await textOf(s.page.locator("#prefs-lead")), /^Changes save as you make them\. Agents have their own Save\.$/);
+  assert.match(await textOf(s.page.locator("#prefs-lead")), /^Changes save as you make them\. Agents and subagents have their own Save\.$/);
   assert.equal(await textOf(s.page.locator("#looks-reset")), "Reset this tab");
   assert.match(await textOf(s.page.locator("#looks-skip-intro + span")), /^Skip the wake-up intro$/);
   await s.page.locator('input[name="looks-theme"][value="dark"]').check();
@@ -1360,8 +1545,36 @@ test("Reset this tab shows Reset with an Undo that puts the tab back, and the di
   await s.page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
   assert.equal(await swatch(s, "violet").getAttribute("aria-pressed"), "true", "the highlight is back too");
   assert.equal(await mark.count(), 0, "the Undo note is gone once used");
-  await s.page.waitForFunction(async () => {
-    const saved = (await (await fetch("/looks")).json()).looks || {};
-    return saved.theme === "dark" && saved.accent === "violet";
+  await looksSaved(s, (saved) => saved.theme === "dark" && saved.accent === "violet");
+});
+
+test("a save that lands after Reset this tab leaves its Undo up, and the next change's Saved takes its place", async (t) => {
+  noSavedLooks(t);
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  // Hold the first save back, as a busy server does, until the reset is on screen.
+  let held = null;
+  await s.page.route("**/looks", (route) => {
+    if (held || route.request().method() !== "POST") return route.continue();
+    held = route;
   });
+  await s.page.click("#btn-looks");
+  await s.page.locator('input[name="looks-theme"][value="dark"]').check();
+  assert.ok(await until(() => held), "the mode's save is on its way");
+  await s.page.click("#looks-reset");
+  const mark = s.page.locator('fieldset[data-section="mode"] > .prefs-saved');
+  await mark.filter({ hasText: "Reset. Undo" }).waitFor();
+  await held.continue();
+  await (await held.request().response()).finished();
+  // Two frames: the page has read the answer and drawn whatever it was going to.
+  await s.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await textOf(mark), "Reset. Undo", "the late save does not write over the Undo");
+  await mark.getByRole("button", { name: "Undo" }).click();
+  await s.page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
+
+  // A change made while the Undo is still offered shows as a plain Saved.
+  await s.page.click("#looks-reset");
+  await mark.filter({ hasText: "Reset. Undo" }).waitFor();
+  await s.page.locator('input[name="looks-theme"][value="light"]').check();
+  await mark.filter({ hasText: /^Saved$/ }).waitFor();
+  assert.equal(await mark.evaluate((m) => m.classList.contains("is-reset")), false, "and drops the reset's look");
 });

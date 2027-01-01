@@ -122,7 +122,8 @@ export function insideGitRepo(dir) {
 }
 
 // How many paths git would commit from `dir`: modified, staged, deleted and
-// untracked (an untracked folder counts once), from one bounded `git status`.
+// untracked (an untracked folder counts once), boards left out, from one
+// bounded `git status`.
 // null when git cannot say (not installed, not a repository, too slow), which
 // the page reads as "unknown", never as a clean tree. GIT_OPTIONAL_LOCKS=0 (set
 // by git-repo.mjs) keeps this background look from taking the index lock out
@@ -382,7 +383,7 @@ export const CONSOLE_VERSION_DIR = /^\d+\.\d+\.\d+$/;
 // The mark the desktop app leaves while a loop runs (loop_mark.rs), which XSI
 // reads: a loop can run for hours, so it is kept however old. The app removes it.
 export const LOOP_MARK_FILE = /^loop-running-\d+-\d+\.(lock|txt)$/;
-export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews", "xsi", "memory-backups"]);
+export const KEPT_PLAN2CODE_ENTRIES = new Set(["console", "bin", "launcher.json", "install.json", "models.json", "handoffs", "notepads", "app", "app.json", "agents.json", "prototypes", "learning", "themes", "overviews", "xsi", "memory-backups", "boards"]);
 // A stray must sit untouched this long before Cleanup lists it. The same
 // folders hold files that live for milliseconds -- a held
 // `workspaces.json.lock`, a `<file>.<pid>.tmp` between its write and its

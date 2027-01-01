@@ -14,7 +14,7 @@ When a spec is in scope, write the round record (`references/review-after-fixes.
 
 ## Role both
 
-1. Start one fresh read-only reviewer subagent with `reviewer-brief.md` filled in for the scope, whatever the Subagents switch says. It never sees this conversation.
+1. Start one fresh read-only reviewer subagent with `reviewer-brief.md` filled in for the scope, whatever the Subagents setting says. It never sees this conversation.
 2. Verify every finding it returns (`verification-protocol.md`), and drop what does not hold.
 3. Post the verified findings as one doc with id `report`, grouped Critical, Warning, Suggestion.
 4. Fix Critical and Warning only. List Suggestions without fixing them.

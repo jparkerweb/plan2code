@@ -348,6 +348,13 @@ test("a stale dashboard launch says the pick is saved and how to wake the agent"
     staleLaunchFeedback("Pathfinder", true, true).hint,
     "Press Reconnect to agent below. Plan2Code will collect this launch and continue here."
   );
+  // Collected, so there is nothing saved left to promise.
+  assert.deepEqual(staleLaunchFeedback("Pathfinder", true, true, false, true), {
+    kicker: "Not started",
+    title: "Pathfinder has not started",
+    quip: "Plan2Code took your pick, then stopped checking in.",
+    hint: "Press Reconnect to agent below. If the menu comes back, pick it again.",
+  });
   assert.equal(staleLaunchFeedback("Pathfinder", false), null);
 });
 
@@ -736,9 +743,9 @@ test("the favicon is served as an SVG with a PNG fallback and the page points at
 /* ---------------------------------------------------------------- help */
 
 
-test("help: 25 tabs with unique ids", () => {
-  assert.equal(HELP_TABS.length, 25);
-  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 25);
+test("help: 26 tabs with unique ids", () => {
+  assert.equal(HELP_TABS.length, 26);
+  assert.equal(new Set(HELP_TABS.map((t) => t.id)).size, 26);
   assert.ok(Object.isFrozen(HELP_TABS) && HELP_TABS.every((t) => Object.isFrozen(t)), "the tab list is frozen");
   const ids = HELP_TABS.map((t) => t.id);
   assert.equal(ids.indexOf("learning"), ids.indexOf("dashboard") + 1, "Learning comes right after The dashboard");
@@ -897,9 +904,9 @@ test("tabs: tabKeyTarget is Help's key rule, shared under both names", () => {
   assert.equal(tabKeyTarget("Enter", 1, n), -1);
 });
 
-test("prefs: four tabs in order, each section in exactly one", () => {
-  assert.deepEqual(PREFS_TABS.map((t) => t.id), ["appearance", "agents", "system", "sounds"]);
-  assert.deepEqual(PREFS_TABS.map((t) => t.label), ["Appearance", "Agents & models", "System", "Sounds & activities"]);
+test("prefs: five tabs in order, each section in exactly one", () => {
+  assert.deepEqual(PREFS_TABS.map((t) => t.id), ["appearance", "agents", "subagents", "system", "sounds"]);
+  assert.deepEqual(PREFS_TABS.map((t) => t.label), ["Appearance", "Agents & models", "Subagents", "System", "Sounds & activities"]);
   for (const t of PREFS_TABS) assert.ok(t.hint, `${t.id} has a hint`);
   const sections = PREFS_TABS.flatMap((t) => t.sections);
   assert.equal(new Set(sections).size, sections.length, "no section sits in two tabs");
@@ -911,7 +918,7 @@ test("prefs: the dialog opens on the tab asked for, else Appearance", () => {
   for (const asked of [undefined, "", "nope", "Appearance"]) assert.equal(prefsOpenTab(asked), "appearance", String(asked));
 });
 
-test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other two", () => {
+test("prefs: Back to default resets Appearance or Sounds & activities only, and nothing on the other three", () => {
   assert.deepEqual(prefsResetScope("appearance"), ["themeId", "theme", "movingArt", "randomTheme", "width", "textSize", "accent", "role", "hideRating", "skipIntro"]);
   const sounds = prefsResetScope("sounds");
   assert.deepEqual(sounds, ["sound", ...Object.keys(SOUND_EVENTS).map(soundKey), ...PICKABLE_SOUNDS.map(soundFileKey), "hideActivities", "activitySounds", "gameMusic"]);
@@ -1020,7 +1027,7 @@ test("help: every number the help quotes matches the code", () => {
   const panels = new Map(
     [...tpl.matchAll(/<section class="help-panel" data-tab="([^"]+)">([\s\S]*?)<\/section>/g)].map((m) => [m[1], m[2]])
   );
-  const firstEight = HELP_TABS.slice(0, 8).map((t) => panels.get(t.id)).join("\n");
+  const firstNine = HELP_TABS.slice(0, 9).map((t) => panels.get(t.id)).join("\n");
   const used = [
     "closedTabMinutes",
     "maxLifeHours",
@@ -1032,7 +1039,7 @@ test("help: every number the help quotes matches the code", () => {
     "maxUploadMb",
     "cleanupDays",
   ];
-  for (const key of used) assert.ok(firstEight.includes(`data-fact="${key}"`), `tabs 1 to 8 quote ${key}`);
+  for (const key of used) assert.ok(firstNine.includes(`data-fact="${key}"`), `tabs 1 to 9 quote ${key}`);
 });
 
 /* ---------------------------------------------------------- image uploads */

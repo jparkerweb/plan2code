@@ -123,9 +123,9 @@ me** under **User Preferences → System → Desktop app** (shown only inside th
 [plan2code-app/README.md](../plan2code-app/README.md#agents-and-the-taskbar).
 
 A slim top bar reads, left to right: the project folder's name, a menu holding its full path and
-**Change project**; **New Session**, whenever an agent exists; the agent's own menu, with a dot for its
-state, the model (and effort, when it takes one) it was started on, when you picked one, an amber **checks off** badge while permission checks are off, and **Change agent** once it has
-ended; a short line (why the agent ended, a New Session's brief, or what went wrong); and, at the right
+**Change project**; **New Session**, whenever an agent is running or has ended, also on the dashboard a loop's end screen opens and after a loop that ended before it opened a page; the agent's own menu, with a dot for its
+state, the model (and effort, when it takes one) it was started on, when you picked one, an amber **checks off** badge while permission checks are off, and in that menu the installed agents and
+**Model and options** (see [Change agent](#change-agent)); a short line (why the agent ended, a New Session's brief, or what went wrong); and, at the right
 end, the one next step for the console or the skills when there is one (**Reconnect the console**,
 **Update skills**), with "+N more" if anything else is waiting behind it. The console itself, opening inside the
 window (not only the dashboard — every console page, including Ask, Workspace, Notebook, Help,
@@ -152,6 +152,15 @@ app (see "Keep it up to date" below). A slash command still offered to continue 
 exactly as it would in a terminal: paste it into the app's own terminal panel, which runs the real
 agent CLI.
 
+## Change agent
+
+While an agent is running (or after it has ended), open its menu beside **New Session** to switch.
+
+- **Pick an agent in the list** to switch to it. It starts on its own default model and effort, with permission checks as the agent in use has them. The tick marks the one running.
+- **Model and options** opens a dialog to choose the agent, model, effort and permission checks. Nothing ends until you press **Switch agent** and confirm. The same dialog opens from **Use a different agent** in New Session's box.
+
+The app asks before it ends a running agent, and offers a handoff on the same terms as New Session. A custom agent added since the app started, or a CLI installed into a folder already on PATH, shows the next time you open the menu. If the new agent cannot start, the app says so and **New Session** starts the earlier one again. Switching is off while a loop runs.
+
 ## Implementation Loop
 
 The Implementation Loop builds every remaining phase of a documented spec for you, one after another,
@@ -169,7 +178,8 @@ Loop**. Answer a short setup, press **Start the loop**, and the app confirms it 
 conversation. The app, not the agent, decides when a phase counts: it reads the spec's marks, runs the
 quick check, marks the phase done and commits it. With commits on, it commits to the branch you are on, and it
 pushes only with **Push and wait for checks** on. With commits on, Start needs a clean working tree (the setup offers the Git board when it is
-not), so your own edits never end up inside a phase's commit.
+not), so your own edits never end up inside a phase's commit. Canvas boards under
+`.plan2code/boards/` are left alone: they do not count as changes, and no phase commit holds one.
 
 **The setup.** The fields and their defaults:
 
@@ -185,7 +195,8 @@ not), so your own edits never end up inside a phase's commit.
 - **Quick check**: a command run after each phase, pre-filled from the project (for example
   `npm run build`). Clearing it still lets you start; the setup warns that nothing is checked.
 - **If a phase crashes or goes quiet**: **Retry it once** (on), and how many minutes with no file changes, in the project or the agent's
-  session, count the agent as stuck (20). Waiting on your answer does not count.
+  session, count the agent as stuck (20). Waiting on your answer does not count; once you have answered, the minutes run again, so an
+  agent that never picks the answer up still ends the phase.
 - **Send a notification** (no address, so off): a message from the loop when it waits on your answer or
   ends. Send it to a Discord, Slack, Microsoft Teams or Google Chat webhook, or to any `http` or `https`
   address with the message in its query string or a JSON body. With an address set, **Also tell me when each
@@ -269,7 +280,9 @@ evidence, when:
 
 A crashed or silent agent gets exactly one retry per phase when the retry tick is on, and none when it is off.
 It never retries a real failure. On a stop screen, **Ask a question** (first in the row, offered whenever Continue building is) wakes an ordinary agent on the stopped phase on the same page, so the Ask tab answers; it starts no loop and changes nothing, and **Continue building** is still there afterwards (pressing Ask again only opens the Ask tab). **Continue building** carries on unattended from the stopped
-phase and **Fix together with an agent** opens an ordinary Implement session on it. The stop screen leads with a short reason, puts one line under each button saying what it does, and highlights one: Continue building after a crash, a silence or your own stop, Fix together after a failed check, a blocked task, a refused commit or a question. The phase list and uncommitted files sit under **Details**.
+phase and **Fix together with an agent** opens an ordinary Implement session on it. The stop screen leads with a short reason, puts one line under each button saying what it does, and highlights one: Continue building after a crash, a silence or your own stop, Fix together after a failed check, a blocked task, a refused commit or a question. The phase list and uncommitted files sit under **Details**. The top bar's **Dashboard** does what the screen's own **Back to the dashboard** does, and Stop is not shown: the loop has already ended its agent.
+
+A loop that ends before its agent opens a page has no stop screen to show. The setup screen says why it ended and its **Start the loop** works again, with **New Session** in the bar; after **Continue building**, the stop screen you pressed it on gives its buttons back the same way. The Review Loop does the same.
 
 **The report.** One report follows the whole build, across stops and Continue building. For every phase it says what
 was built and committed, the tests, the findings fixed, the findings it chose not to fix and why, the
@@ -331,7 +344,8 @@ passed, and no Critical or Warning left.
 - **Round cap** (3, from 1 to 6): the run stops after this many rounds.
 - **Commit each round to the current branch** (on). With uncommitted changes in the tree, tick **Commit my
   current changes first as Work before Review Loop** so your own work stays out of round 1's commit. It
-  never pushes.
+  never pushes. Canvas boards under `.plan2code/boards/` stay out of every one of these commits, and
+  **Discard** leaves your board edits alone.
 - **Suggestions**: **Apply Suggestions on their own** (off) lists them in the report for you to pick; on, they
   are applied in one last pass after the rounds, followed by a final check.
 - **Strength for every round**, as in the Implementation Loop. A retried round goes one step up for that
@@ -360,7 +374,7 @@ not proof: use the change for real before you rely on it. From there:
 - **Sign off** finishes the run, with or without picks. For a spec's work the report is also saved as
   `specs/<feature>/REVIEW-LOOP-<date>.md`.
 - Then **PR Prep**, or **Fix what's left by hand** (a Quick task with the open findings), or back to the
-  dashboard.
+  dashboard, from the screen or from **Dashboard** in the top bar, which stays locked until you sign off.
 
 ## Keep it up to date
 
@@ -383,7 +397,7 @@ skills**, which brings the skills level with the app's own version when you pres
 single click, because it never has to replace the app. Nothing updates on its own.
 
 To remove the app along with the skills and the command, run `plan2code uninstall`. It asks first,
-then asks whether your own data in `~/.plan2code/` (notebooks, handoffs, settings) goes too.
+then asks whether your own data in `~/.plan2code/` (canvas boards, notebooks, handoffs, settings) goes too.
 `--yes` skips both questions and keeps that data; add `--purge` to delete it. Close the app first:
 Windows cannot delete a running file.
 

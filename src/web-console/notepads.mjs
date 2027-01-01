@@ -6,6 +6,7 @@
 //   ~/.plan2code/notepads/<folder-name>-<12 hex>/
 //     meta.json          { v: 2, folder, created }
 //     tabs.json          { v: 1, order: [id], last: id|null, tabs: { id: { name, created, sent? } } }
+//                        sent: { workflow, spec?, at } or { board, title, at }
 //     tabs/<id>/note.md             the tab's text, UTF-8, written atomically
 //     tabs/<id>/images/<uuid>.jpg          a picture, JPEG from the page
 //     tabs/<id>/images/<uuid>.thumb.jpg    its thumbnail, when the page sent one
@@ -16,9 +17,10 @@
 // every step safe to run again after a crash.
 //
 // This module is the only code that names, reads, writes, lists and removes
-// them. The page reaches it through the /notepad routes; the agent CLI never
-// imports it, so a tab leaves it only through a send the person starts on the
-// dashboard (a test checks the imports). Reading never
+// them. The page reaches it through the /notepad routes; the agent CLI and the
+// board modules never import it, so a tab leaves it only through a send the
+// person starts, on the dashboard or with Send to board (tests check the
+// imports). Reading never
 // creates or touches a file, so only a person's own edits age a notepad.
 // PLAN2CODE_NOTEPADS_DIR moves the folder, for tests.
 //
@@ -116,10 +118,15 @@ const isFile = (p) => {
 // plan send names.
 export const SENT_WORKFLOWS = ["pathfinder", "plan", "quick-task", "revise-plan", "diagnose", "ui-prototype"];
 const SENT_SPEC_RE = /^specs\/[A-Za-z0-9._-]+$/;
+const SENT_BOARD_RE = /^[0-9a-f]{16}$/;
+
+const isSentBoard = (board, title) => typeof board === "string" && SENT_BOARD_RE.test(board) && typeof title === "string" && title.trim() !== "";
 
 // A tab's `sent` record as stored, or null when it does not hold up.
 function readSent(sent) {
-  if (!sent || typeof sent !== "object" || !SENT_WORKFLOWS.includes(sent.workflow) || typeof sent.at !== "string") return null;
+  if (!sent || typeof sent !== "object" || typeof sent.at !== "string") return null;
+  if (sent.board !== undefined) return isSentBoard(sent.board, sent.title) ? { board: sent.board, title: sent.title, at: sent.at } : null;
+  if (!SENT_WORKFLOWS.includes(sent.workflow)) return null;
   if (sent.spec !== undefined && !(typeof sent.spec === "string" && SENT_SPEC_RE.test(sent.spec))) return null;
   return { workflow: sent.workflow, ...(sent.spec ? { spec: sent.spec } : {}), at: sent.at };
 }
@@ -393,7 +400,7 @@ export function defaultTabId(folder) {
 /**
  * What the page shows:
  * `{ tabs: [{ id, name, sent? }], last, tab: { id, text, savedAt, images } | null }`
- * (`sent` is `{ workflow, spec?, at }`, the tab's last send from the dashboard)
+ * (`sent` is the tab's last send, `{ workflow, spec?, at }` or `{ board, title, at }`)
  * for the tab asked for (else the default one), plus that tab's `text`,
  * `savedAt` and `images` at the top, where the first page read them. A named
  * tab that does not exist is a `no-such-tab` refusal. Never creates or writes
@@ -480,6 +487,19 @@ export function markTabSent(folder, tab, { workflow, spec } = {}) {
       throw new NotepadError("bad-sent", 400);
     }
     const sent = { workflow, ...(spec ? { spec } : {}), at: nowIso() };
+    index.tabs[tab].sent = sent;
+    commit(dir, index);
+    return { id: tab, sent };
+  });
+}
+
+/** Record that a tab was sent to a board, replacing any earlier record. Resolves to `{ id, sent }`. */
+export function markTabSentToBoard(folder, tab, { board, title } = {}) {
+  requireTab(folder, tab);
+  return withNotepad(folder, (dir, index) => {
+    if (!Object.hasOwn(index.tabs, tab)) throw new NotepadError("no-such-tab", 404);
+    if (!isSentBoard(board, title)) throw new NotepadError("bad-sent", 400);
+    const sent = { board, title, at: nowIso() };
     index.tabs[tab].sent = sent;
     commit(dir, index);
     return { id: tab, sent };

@@ -24,6 +24,7 @@ The FIRST thing you do, before anything else in this file — before reading a s
 
 - Follow `./AGENTS.md` if it exists
 - **Lessons:** then read `references/lessons.md` and follow its Start and While working sections (`node "<S>/lessons.mjs"`).
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 - **Visual overview:** on a `__overview` send, follow `references/visual-overview.md` (picture `build`); it arrives on the person's turn, never mid-task.
 - Implement specs EXACTLY - no creative additions
 - ONE phase per conversation (default)

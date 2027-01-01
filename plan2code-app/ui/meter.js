@@ -44,7 +44,8 @@ export function releaseAfterCheck(current, result) {
 
 /**
  * What the console page's **continue web console** button types into the
- * agent's terminal, one write each: the phrase, then Enter. The console
+ * agent's terminal, one write each: the phrase, then Enter (sent only by
+ * wakeAgent() below, once the phrase shows on the screen). The console
  * contract (console.md) tells every agent to check the console for a saved
  * send first when it reads those words. Claude Code holds typed text as a
  * queued message while its turn is busy, and the button only shows once the
@@ -58,6 +59,67 @@ export function continueKeys(kind) {
   if (kind === 'claude') keys.push('\x18\x13');
   return keys;
 }
+
+/** How long wakeAgent() leaves between its writes and its looks at the screen. */
+export const WAKE_STEP_MS = 120;
+/** How many looks it takes for the phrase before it gives up (about 2 seconds). */
+export const WAKE_LOOKS = 16;
+
+// How often the phrase stands on a screen, whatever an agent's input box does
+// to it: a narrow one breaks it over two lines, between its own border marks.
+function timesShown(screen, phrase) {
+  const bare = (text) => String(text).replace(/[\s\u2500-\u257f|]+/g, '');
+  return bare(screen).split(bare(phrase)).length - 1;
+}
+
+/**
+ * Types continueKeys() into an agent's terminal, and presses Enter only once
+ * the phrase shows there. An agent that stopped checking in may be standing on
+ * a trust or permission prompt, where Enter takes the marked choice: pressed
+ * blind, it trusted a folder under Devin and closed Claude Code. A menu shows
+ * nothing of what is typed at it and an input box does, so the phrase on the
+ * screen is the sign that Enter will send it. It goes in as a paste when the
+ * agent takes one, because typed letters are keys to a menu (the "e" of
+ * "continue" opened Devin's command for editing).
+ *
+ * `screen()` is the terminal's text now, `bracketed()` whether the agent asked
+ * for marked pastes, `type(data)` one write to it, `wait(ms)` a pause, and
+ * `current()` false once that agent is gone. Resolves to 'sent', 'held' (the
+ * phrase never showed, so nothing was pressed) or 'gone'.
+ */
+export async function wakeAgent({ kind, screen, bracketed, type, wait, current }) {
+  const [phrase, ...keys] = continueKeys(kind);
+  // Two looks, the higher count: one can catch the agent halfway through a redraw.
+  let before = timesShown(screen(), phrase);
+  await wait(WAKE_STEP_MS);
+  before = Math.max(before, timesShown(screen(), phrase));
+  if (!current()) return 'gone';
+  await type(bracketed() ? `\x1b[200~${phrase}\x1b[201~` : phrase);
+  let shown = 0;
+  for (let look = 0; look < WAKE_LOOKS && shown < 2; look += 1) {
+    await wait(WAKE_STEP_MS);
+    shown = timesShown(screen(), phrase) > before ? shown + 1 : 0;
+  }
+  if (shown < 2) return current() ? 'held' : 'gone';
+  // One write each, a moment apart, so an agent that reads one burst of input
+  // as a paste still reads the Enter as a submit.
+  for (const [i, key] of keys.entries()) {
+    if (i) await wait(WAKE_STEP_MS);
+    if (!current()) return 'gone';
+    await type(key);
+  }
+  return 'sent';
+}
+
+/** What the bar says when the button is pressed with no agent running to wake. */
+export const WAKE_NO_AGENT_TEXT = 'No agent is running, so there is nothing to wake. Press New Session in the bar to start a fresh one.';
+
+/**
+ * What the bar says when wakeAgent() held its Enter back. The phrase is already
+ * typed, so an agent that hides pasted text (it never shows on the screen) still
+ * needs only the Enter the person presses in the terminal that opens with this.
+ */
+export const WAKE_HELD_TEXT = 'Enter was not pressed for you: the agent may be asking a permission or trust question, so nothing was accepted. Answer it in the terminal, or, if continue web console is waiting there, press Enter.';
 
 /**
  * Which agent the launch card starts on, from `agent_availability`'s list
@@ -721,8 +783,9 @@ export const STILL_WAITING_TEXT = 'Still waiting. The agent may be asking you so
  * sit on its own prompt: trust this folder, a login, an update notice). An agent that already
  * ended gets its own line at once, with Change agent beside the terminal button.
  */
-export function waitingView({ waitedMs = 0, agentState = 'running' } = {}) {
-  if (agentState === 'ended') {
+export function waitingView({ waitedMs = 0, agentState = 'running', stale = false } = {}) {
+  // `stale`: that state is still the agent New Session is replacing.
+  if (agentState === 'ended' && !stale) {
     return { still: true, text: 'The agent ended before it opened the dashboard.', showTerminal: true, changeAgent: true };
   }
   if (waitedMs >= STILL_WAITING_MS) return { still: true, text: STILL_WAITING_TEXT, showTerminal: true, changeAgent: false };
@@ -800,6 +863,40 @@ export function confirmButtons({ safeFirst = true, secondary = false } = {}) {
 export function newSessionAsk({ running, offer }) {
   if (offer) return 'handoff';
   return running ? 'plain' : 'none';
+}
+
+/**
+ * The agent menu's rows: one per installed agent, in the list's order. `current` is the agent
+ * running now (an ended one is not ticked, since picking it starts it again).
+ */
+export function agentMenuRows({ agents, kind, model, running }) {
+  return agents
+    .filter((entry) => entry.installed)
+    .map((entry) => {
+      const current = running && entry.id === kind;
+      return {
+        id: entry.id,
+        label: entry.label || entry.id,
+        current,
+        detail: current ? (model ? `Running now · ${model}` : 'Running now') : 'Installed',
+      };
+    });
+}
+
+/**
+ * The words of Change agent's confirm, from the agent in use (`from`) to the picked one (`to`),
+ * both by name. The same name means only its settings change.
+ */
+export function switchWords({ from, to }) {
+  const same = from === to;
+  return {
+    title: same ? `Start ${to} again?` : `Switch to ${to}?`,
+    ends: same ? `${from} ends and starts again with these settings.` : `${from} ends when ${to} starts.`,
+    line: same
+      ? `${from} starts again with these settings, on a fresh context window. Your work so far stays as it is.`
+      : `${from} ends and ${to} starts on a fresh context window. Your work so far stays as it is.`,
+    primary: same ? 'Start again' : 'Switch agent',
+  };
 }
 
 // Card titles that do not read as the subject of a sentence, with the skill's short name.

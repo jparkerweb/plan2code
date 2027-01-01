@@ -112,6 +112,8 @@ struct Inner {
     /// What a Restart starts again: the choice and its brief (the prompt a
     /// restart runs again, never a transient first prompt).
     last_start: Option<(StartChoice, Option<String>)>,
+    /// The choice the last `stop` took from `last_start`, for `offer_restart`.
+    stopped: Option<StartChoice>,
     size: (u16, u16),
     brief_note: Option<String>,
     /// Cleared when a fresh agent starts; see `REPLAY_LIMIT`.
@@ -165,6 +167,7 @@ impl AgentManager {
                     state: AgentState::Idle,
                     running: None,
                     last_start: None,
+                    stopped: None,
                     size: (80, 24),
                     brief_note: None,
                     replay: Vec::new(),
@@ -267,26 +270,24 @@ impl AgentManager {
         )
     }
 
-    /// `start_transient` for a loop phase that runs on its own strength after
-    /// the agent was stopped: the stored launch choice is `kind`, `model`,
-    /// `effort` and `mode` (so a later New Session or phase runs on it), while
-    /// this one launch runs on `phase_model` and `phase_effort` with
-    /// `extra_env` added.
+    /// `start_transient` for a loop session after the agent was stopped: the
+    /// stored launch choice is `launch` (so a later New Session or phase runs on
+    /// it), while this one launch adds `extra_env` and, with `on`, runs on that
+    /// model and effort.
     pub fn start_transient_on(
         &self,
         launch: (Agent, Option<String>, Option<String>, PermissionMode),
         prompt: String,
-        phase_model: String,
-        phase_effort: Option<String>,
+        on: Option<(String, Option<String>)>,
         extra_env: Vec<(String, String)>,
     ) -> Result<(), String> {
         let (kind, model, effort, mode) = launch;
-        let on = StartChoice {
+        let on = on.map(|(model, effort)| StartChoice {
             kind: kind.clone(),
-            model: Some(phase_model),
-            effort: phase_effort,
+            model: Some(model),
+            effort,
             mode,
-        };
+        });
         self.begin(
             StartChoice {
                 kind,
@@ -296,7 +297,7 @@ impl AgentManager {
             },
             None,
             prompt,
-            Some(on),
+            on,
             extra_env,
         )
     }
@@ -345,17 +346,16 @@ impl AgentManager {
         self.fresh(prompt, None, Vec::new())
     }
 
-    /// Like `start_fresh`, but the agent runs on `model` and `effort` for this
-    /// launch alone, with `extra_env` added to its environment: the loop's way
-    /// to start a phase on its strength. The agent kind and permission mode
+    /// Like `start_fresh`, with `extra_env` added to the agent's environment for
+    /// this launch alone and, with `on`, that model and effort: the loop's way
+    /// to start a phase. The agent kind and permission mode
     /// stay the stored launch choice's, and the stored choice itself is never
     /// written, so a later `start_fresh`, New Session or Restart runs on the
     /// original model and effort without `extra_env`.
     pub fn start_phase_on(
         &self,
         prompt: String,
-        model: String,
-        effort: Option<String>,
+        on: Option<(String, Option<String>)>,
         extra_env: Vec<(String, String)>,
     ) -> Result<(), String> {
         let stored = lock(&self.shared.inner)
@@ -363,12 +363,12 @@ impl AgentManager {
             .as_ref()
             .map(|(choice, _)| choice.clone())
             .ok_or("no agent has been started")?;
-        let choice = StartChoice {
+        let choice = on.map(|(model, effort)| StartChoice {
             model: Some(model),
             effort,
             ..stored
-        };
-        self.fresh(prompt, Some(choice), extra_env)
+        });
+        self.fresh(prompt, choice, extra_env)
     }
 
     /// The kill-then-spawn body `start_fresh` and `start_phase_on` share.
@@ -485,13 +485,53 @@ impl AgentManager {
         if inner.state == AgentState::Idle {
             return Err("no agent has been started".to_string());
         }
-        self.shared.replace(&mut inner, leave_brief)
+        let restarted = self.shared.replace(&mut inner, leave_brief);
+        if let Err(error) = &restarted {
+            self.shared
+                .never_started(&mut inner, format!("could not start the agent: {error}"));
+        }
+        restarted
+    }
+
+    /// Change agent: end the agent and start one on a new choice, on the
+    /// dashboard. Like Restart it runs the brief hook with `leave_brief`, and
+    /// a later Restart runs the new choice. A start that fails leaves the
+    /// earlier choice in place, so New Session brings that agent back.
+    pub fn change(
+        &self,
+        kind: Agent,
+        model: Option<String>,
+        effort: Option<String>,
+        mode: PermissionMode,
+        leave_brief: bool,
+    ) -> Result<(), String> {
+        let mut inner = lock(&self.shared.inner);
+        if inner.state == AgentState::Idle {
+            return Err("no agent has been started".to_string());
+        }
+        let target = kind.id().to_string();
+        let choice = StartChoice {
+            kind,
+            model,
+            effort,
+            mode,
+        };
+        let previous = inner.last_start.replace((choice, None));
+        let changed = self.shared.replace(&mut inner, leave_brief);
+        if let Err(error) = &changed {
+            // Say it under the choice a Restart will start, not the one that failed.
+            inner.last_start = previous;
+            self.shared
+                .never_started(&mut inner, format!("could not switch to {target}: {error}"));
+        }
+        changed
     }
 
     /// End the agent for good (quitting). Nothing starts afterwards, and the
     /// agent's process, with what is left of its process group on macOS and
     /// Linux, is gone when this returns. So is the group of an agent replaced
-    /// a moment before, whose grace may still be running.
+    /// a moment before, whose grace may still be running. Only `offer_restart`
+    /// can bring its launch choice back.
     pub fn stop(&self) {
         let host = {
             let mut inner = lock(&self.shared.inner);
@@ -499,7 +539,9 @@ impl AgentManager {
             self.shared.generation.fetch_add(1, Ordering::SeqCst);
             let host = inner.running.take().map(|r| r.host);
             inner.state = AgentState::Idle;
-            inner.last_start = None;
+            if let Some((choice, _)) = inner.last_start.take() {
+                inner.stopped = Some(choice);
+            }
             self.shared.emit(&inner);
             host
         };
@@ -512,6 +554,29 @@ impl AgentManager {
         }
         #[cfg(unix)]
         self.shared.finish_ends();
+    }
+
+    /// Offer the agent a `stop` ended for New Session again, on the launch
+    /// choice it had, with `reason` for the bar: the dashboard a loop's end
+    /// screen opens has no agent behind it, nor has the page a loop leaves up
+    /// when it ends before opening one of its own, and an idle manager gives
+    /// the person no way to start one. Nothing starts here. False, and nothing
+    /// changes, when an agent is there already or none was ever stopped.
+    pub fn offer_restart(&self, reason: &str) -> bool {
+        let mut inner = lock(&self.shared.inner);
+        if inner.state != AgentState::Idle {
+            return false;
+        }
+        let Some(choice) = inner.stopped.take() else {
+            return false;
+        };
+        inner.last_start = Some((choice, None));
+        // The bar puts the reason inside a sentence of its own.
+        inner.state = AgentState::Ended {
+            reason: reason.trim_end_matches('.').to_string(),
+        };
+        self.shared.emit(&inner);
+        true
     }
 }
 
@@ -719,16 +784,13 @@ impl Shared {
                     .unwrap_or_else(|| choice.kind.default_prompt().to_string())
             })
             .ok_or("no agent has been started")?;
-        match self.spawn(inner, prompt, None, Vec::new()) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                inner.state = AgentState::Ended {
-                    reason: format!("could not start the agent: {e}"),
-                };
-                self.emit(inner);
-                Err(e)
-            }
-        }
+        self.spawn(inner, prompt, None, Vec::new())
+    }
+
+    /// A replacement that could not start leaves no agent: tell the page why.
+    fn never_started(&self, inner: &mut Inner, reason: String) {
+        inner.state = AgentState::Ended { reason };
+        self.emit(inner);
     }
 
     /// The agent's process ended. Stale if a newer agent has replaced it, or

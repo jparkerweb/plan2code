@@ -116,23 +116,6 @@
 }
 .brief-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
 
-/* Subagents: hollow outline unlit, filled with the highlight color when lit. */
-.subagents-btn { border-color: var(--rule-2); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; }
-.btn.subagents-btn { padding: 0 calc(6px * var(--density)); align-self: stretch; }
-.subagents-btn[hidden] { display: none; }
-.subagents-btn svg { width: 16px; height: 16px; display: block; }
-.subagents-btn .sa-link, .subagents-btn .sa-hub, .subagents-btn .sa-node { fill: none; stroke: var(--ink-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.subagents-btn[data-on="true"] .sa-hub,
-.subagents-btn[data-on="true"] .sa-node { fill: var(--accent); stroke: var(--accent); }
-.subagents-btn[data-on="true"] .sa-link { stroke: var(--accent); }
-.subagents-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
-.subagents-btn:hover:not(:disabled) .sa-link,
-.subagents-btn:hover:not(:disabled) .sa-hub,
-.subagents-btn:hover:not(:disabled) .sa-node { stroke: var(--accent); }
-.subagents-btn:disabled .sa-link,
-.subagents-btn:disabled .sa-hub,
-.subagents-btn:disabled .sa-node { stroke: var(--ink-3); fill: none; }
-
 .ident { display: flex; align-items: baseline; gap: calc(12px * var(--density)); min-width: 0; }
 
 /* The session meter: a ring that fills with the points, in the level's color
@@ -801,6 +784,3 @@ button.waiting-jump:hover { text-decoration-color: var(--accent); }
 .banner .banner-dismiss { margin-left: calc(10px * var(--density)); padding: calc(2px * var(--density)); border: 0; background: none; color: inherit; cursor: pointer; vertical-align: middle; }
 .banner .banner-dismiss svg { width: 14px; height: 14px; display: block; }
 .banner .banner-dismiss:focus-visible { outline: 2px solid var(--focus); outline-offset: var(--focus-offset); }
-
-/* The Subagents button names itself beside its icon, as Notebook does; the narrow strip keeps the icon alone. */
-.subagents-btn .topbar-label { margin-left: calc(6px * var(--density)); font-size: var(--fs-sm); line-height: 1; }

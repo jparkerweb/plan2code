@@ -21,6 +21,7 @@ use chrono::Utc;
 use plan2code_app_lib::agents::Agent;
 use plan2code_app_lib::loop_driver::Strength;
 use plan2code_app_lib::models::StrengthRow;
+use plan2code_app_lib::{board_files, loop_tools};
 use serde_json::Value;
 
 use super::answers::{
@@ -1801,9 +1802,17 @@ pub fn commit_changes(
             add.push(format!(":(exclude){path}"));
         }
     }
+    // A board is never XSI's to commit, not even one already in the index.
+    add.push(board_files::EXCLUDE.into());
     // Never onto a branch of the person's.
     back_on_branch(copy)?;
     git::git(copy, &add).map_err(|e| e.to_string())?;
+    if let Some(run) = loop_tools::git_unstage_boards(copy).filter(|run| !run.ok) {
+        return Err(format!(
+            "The canvas boards could not be left out of the commit: {}",
+            run.output.trim()
+        ));
+    }
     let staged = !git::yes(copy, &["diff", "--cached", "--quiet"]).map_err(|e| e.to_string())?;
     if !staged && !allow_empty {
         return Ok(None);
@@ -1812,12 +1821,17 @@ pub fn commit_changes(
     if !staged {
         args.push("--allow-empty");
     }
-    git::git_with(
+    let before = loop_tools::git_head_now(copy)?;
+    let done = git::git_with(
         copy,
         &args,
         &git::Options::limit(COMMIT_LIMIT).with_stdin(message.as_bytes().to_vec()),
-    )
-    .map_err(|e| format!("The commit was refused: {e}"))?;
+    );
+    // One of the project's hooks may have staged a board since.
+    let clean = loop_tools::keep_boards_out(copy, before.as_deref(), allow_empty, COMMIT_LIMIT);
+    let _ = loop_tools::git_unstage_boards(copy);
+    clean.map_err(|e| format!("The commit was refused: {e}"))?;
+    done.map_err(|e| format!("The commit was refused: {e}"))?;
     git::text(copy, &["rev-parse", "HEAD"])
         .map(Some)
         .map_err(|e| e.to_string())
@@ -1828,6 +1842,13 @@ pub fn commit_changes(
 const NOT_IN_FIX: [&str; 2] = ["specs", ARCHIVE_DIR];
 
 impl Drive<'_> {
+    /// Put changed canvas boards back before a commit, and note it on the run.
+    fn put_back_boards(&mut self) -> Result<(), String> {
+        let names = guard::put_back_boards(self.copy, &self.record.settings)?;
+        self.record.note_boards(&names);
+        Ok(())
+    }
+
     fn checks_output(&self, name: &str) -> PathBuf {
         self.run_dir().join(format!("{name}.txt"))
     }
@@ -1924,6 +1945,7 @@ impl Drive<'_> {
         let Some(base) = self.record.build.base.clone() else {
             return Err("The build's first commit is not known.".into());
         };
+        self.put_back_boards()?;
         let guard = guard::check_copy(self.copy, &self.record.settings, &base)?;
         if !guard.passed() {
             // The step goes again: it did not finish after all.
@@ -2070,6 +2092,7 @@ impl Drive<'_> {
                 files.join(", ")
             ));
         }
+        self.put_back_boards()?;
         let own = format!("{XSI_SPEC_DIR}/");
         let changed: Vec<guard::Changed> = guard::changed_files(self.copy)?
             .into_iter()

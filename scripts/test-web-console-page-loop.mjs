@@ -9,10 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake } from "./page-test-helpers.mjs";
-import { ENV, MODELS_DIR, until } from "./web-console-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, frameInFakeApp, skipWake, seeFirstRunDialogs } from "./page-test-helpers.mjs";
+import { ENV, MODELS_DIR, cli, until } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
+seeFirstRunDialogs();
 
 const PROJECT = {
   "AGENTS.md": "# AGENTS.md\n\nA small demo project.\n",
@@ -23,17 +24,25 @@ const PROJECT = {
 
 const MENU = { menu: { note: "Ready when you are." }, agent: { status: "waiting" } };
 
-async function openSetup(t, { clock = false } = {}) {
+// PROJECT committed to a git repository, with one new board beside it.
+function projectWithBoard() {
+  const dir = tempProject(PROJECT);
+  const g = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8" }).status, 0, a.join(" "));
+  g("init", "-q", "-b", "feature/x");
+  g("add", "-A");
+  g("commit", "-q", "-m", "first");
+  fs.mkdirSync(path.join(dir, ".plan2code", "boards"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".plan2code", "boards", "a.canvas"), "{}\n");
+  return dir;
+}
+const ONE_BOARD = "1 board has uncommitted changes. The loop leaves boards alone and never commits them.";
+
+async function openSetup(t, { clock = false, project = tempProject(PROJECT) } = {}) {
   const browser = await suite.browser();
-  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project: tempProject(PROJECT), clock });
-  // Past Planny's wake-up and, on a first run, the Welcome.
+  const s = await openSession(browser, { t, workflow: "dashboard", payload: MENU, project, clock });
+  // Past Planny's wake-up.
   await skipWake(s.page);
   await s.page.locator("#main").getByRole("heading", { name: "What are we doing today?" }).waitFor();
-  const welcomeDone = s.page.getByRole("button", { name: "Start building" });
-  if (await welcomeDone.isVisible()) {
-    await welcomeDone.click();
-    await welcomeDone.waitFor({ state: "hidden" });
-  }
   await s.page.evaluate(async () => {
     const m = await import(new URL("screens/loop-setup.js", document.baseURI).href);
     await m.openLoopSetup({ dir: "specs/ready" });
@@ -504,6 +513,93 @@ test("a pressed Finalize shows a spinner and stays busy after the app's ok answe
   assert.deepEqual(seen.told, ["loop-finalize"]);
 });
 
+// The press started an agent, and that agent closed before it opened a page:
+// the buttons used to stay off for good.
+test("an end screen's press gives its buttons back when the agent it started has closed, and not for an older one", async (t) => {
+  const s = await openSetup(t);
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "ended", generation: 4 });
+  const read = (end, name) =>
+    s.page.evaluate(
+      async ([end, name]) => {
+        const m = await import(new URL(name === "loop" ? "screens/ending.js" : "review-loop-end.js", document.baseURI).href);
+        const card = (name === "loop" ? m.renderLoopEnd : m.renderReviewLoopEnd)(end);
+        window.__card = card;
+        const b = card.querySelector(name === "loop" ? ".loop-end-actions button" : ".review-end-continue, #review-end-continue");
+        return { disabled: b.disabled, busy: b.classList.contains("is-busy"), error: card.querySelector(".loop-error")?.textContent || "" };
+      },
+      [end, name]
+    );
+  const REVIEW_END = { kind: "review", reason: "cap", line: "Stopped after 3 rounds.", canContinue: true, signedOff: false };
+  for (const [name, end, result] of [
+    ["loop", FINISHED, "loop-finalize-result"],
+    ["review", REVIEW_END, "review-loop-continue-result"],
+  ]) {
+    await read(end, name);
+    await s.page.evaluate((sel) => window.__card.querySelector(sel).click(), name === "loop" ? ".loop-end-actions button" : "#review-end-continue");
+    await tell({ plan2code: result, ok: true });
+    assert.deepEqual(await read(end, name), { disabled: true, busy: true, error: "" }, `${name}: the older agent's end is not this one's`);
+    const next = name === "loop" ? 5 : 6;
+    await tell({ plan2code: "agent-state", state: "running", generation: next });
+    assert.equal((await read(end, name)).disabled, true, `${name}: started, and on its way`);
+    await tell({ plan2code: "agent-state", state: "ended", generation: next });
+    const after = await read(end, name);
+    assert.deepEqual([after.disabled, after.busy], [false, false], `${name}: free again`);
+    assert.match(after.error, /^The agent closed before it opened a page\./);
+  }
+});
+
+// Alive and stopped at a sign-in or a trust question, so no page ever comes.
+test("an end screen's press that opens no page gives its buttons back after a while, and Sign off never does", async (t) => {
+  const s = await openSetup(t);
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "running", generation: 1 });
+  const seen = await s.page.evaluate(async (FINISHED) => {
+    const load = (name) => import(new URL(name, document.baseURI).href);
+    const loop = await load("screens/ending.js");
+    const review = await load("review-loop-end.js");
+    const { page } = await load("state.js");
+    const now = Date.now;
+    const read = (card, sel) => {
+      const b = card.querySelector(sel);
+      return [b.disabled, card.querySelector(".loop-error")?.textContent || ""];
+    };
+    const run = (draw, sel, set, minutes) => {
+      draw().querySelector(sel).click();
+      set();
+      const out = [];
+      for (const m of minutes) {
+        Date.now = () => now() + m * 60_000;
+        out.push(read(draw(), sel));
+        Date.now = now;
+      }
+      return out;
+    };
+    const loopOk = (kind) => () => (page.loopAction = { kind, ok: true, error: null });
+    const reviewOk = (kind) => () => (page.reviewAction = { kind, ok: true, error: null });
+    const STOP = { ...FINISHED, kind: "stopped", line: "Phase 2 stopped.", can: ["resume", "fix"] };
+    const CAP = { kind: "review", reason: "cap", line: "Stopped after 3 rounds.", canContinue: true, signedOff: false };
+    const OUT = { kind: "review", reason: "clean", line: "Clean.", signedOff: true };
+    const nth = (n) => `.loop-end-choice:nth-child(${n}) button`;
+    const got = {
+      resume: run(() => loop.renderLoopEnd(STOP), nth(1), loopOk("loop-resume-result"), [2, 4, 8]),
+    };
+    loop.forgetLoopEnd();
+    got.fix = run(() => loop.renderLoopEnd(STOP), nth(2), loopOk("loop-fix-result"), [2, 4]);
+    got.next = run(() => review.renderReviewLoopEnd(OUT), "#review-end-pr-prep", reviewOk("review-loop-next-result"), [2, 4]);
+    got.signOff = run(() => review.renderReviewLoopEnd(CAP), "#review-end-signoff", reviewOk("review-loop-sign-off-result"), [2, 30]);
+    return got;
+  }, FINISHED);
+  const quiet = /^No page has opened yet\./;
+  for (const [name, waits] of [["resume", 2], ["fix", 1], ["next", 1], ["signOff", 2]]) {
+    seen[name].forEach(([disabled, error], i) => {
+      assert.equal(disabled, i < waits, `${name}, look ${i + 1}`);
+      if (i < waits) assert.equal(error, "", `${name}, look ${i + 1}`);
+      else assert.match(error, quiet);
+    });
+  }
+});
+
 // A real loop session: `open --loop` under the app's signal stamps the lock.
 async function openLoopPage(t) {
   return openSession(await suite.browser(), {
@@ -559,6 +655,129 @@ test("a stopped loop that asked nothing still says how to ask", async (t) => {
   const aside = await asideOf(s);
   assert.ok(aside.text.includes(ASK_HINT), aside.text);
   assert.equal(aside.boxes, 0);
+});
+
+// Seen in the real app: the bar's button sent to the loop's agent, which is
+// gone, so nothing followed its confirm, and Stop did the same.
+test("on a loop's end screen the top bar's Back to the dashboard is the screen's own button, and Stop is gone", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  const home = s.page.locator("#btn-home");
+  const told = () => s.page.evaluate(() => window.__told.filter((m) => m.plan2code === "loop-dashboard").length);
+  for (const [i, end] of [STOPPED, { ...STOPPED, kind: "finished", line: "All phases done", can: ["finalize", "dashboard"] }].entries()) {
+    s.post({ loopEnd: end, agent: { status: "waiting" } });
+    await s.page.locator(".loop-end").getByText(end.line).first().waitFor();
+    assert.equal(await s.page.locator("#btn-stop").isVisible(), false);
+    assert.equal(await home.getAttribute("aria-disabled"), null);
+    await home.click();
+    assert.equal(await told(), i + 1, "the app is asked, as the screen's own button asks it");
+    assert.equal(await s.page.locator("#home-modal").isVisible(), false, "nothing is left to save");
+    assert.equal(await home.getAttribute("aria-disabled"), "true", "held while the app opens it");
+    await s.page.locator(".loop-end button", { hasText: "Opening the dashboard…" }).waitFor();
+    await app({ plan2code: "loop-dashboard-result", ok: false, error: "The console did not start." });
+    await s.page.getByText("The console did not start.").waitFor();
+    assert.equal(await home.getAttribute("aria-disabled"), null, "an error gives it back");
+  }
+  assert.equal(s.wait(1).code, 10, "nothing was sent to an agent that is gone");
+
+  // Pressed from another tab, it goes to the screen that says how it went.
+  await s.page.evaluate(async () => {
+    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+    page.view = "ask";
+    redraw();
+  });
+  await s.page.locator(".loop-end").waitFor({ state: "detached" });
+  await home.click();
+  await s.page.locator(".loop-end button", { hasText: "Opening the dashboard…" }).waitFor();
+});
+
+// The loop ended its own agent, so the app has none to wake and no New Session
+// to point at: Reconnect to agent was a button that led nowhere.
+test("on a loop's end screen the Ask tab offers no agent to reconnect to, and one there brings it back", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  const ask = s.page.locator(".ask-pane");
+  for (const [end, words] of [
+    [STOPPED, ASK_HINT],
+    [{ ...STOPPED, kind: "finished", line: "All phases done", can: ["finalize", "dashboard"] }, "No agent is running, so nobody can answer here."],
+  ]) {
+    s.post({ loopEnd: end, agent: { status: "waiting" } });
+    await app({ plan2code: "agent-state", state: "idle", generation: 4 });
+    await s.page.evaluate(async () => {
+      const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+      page.view = "ask";
+      redraw();
+    });
+    await ask.getByText(words).waitFor();
+    assert.equal(await ask.locator(".ask-reconnect").count(), 0);
+  }
+  await app({ plan2code: "agent-state", state: "running", generation: 5 });
+  await ask.getByText("No agent is running").waitFor({ state: "detached" });
+});
+
+test("canceling Continue building in the app's confirm gives the stop screen its buttons back", async (t) => {
+  const s = await openLoopPage(t);
+  const app = await frameInFakeApp(s);
+  s.post({ loopEnd: STOPPED, agent: { status: "waiting" } });
+  const go = s.page.locator(".loop-end button", { hasText: "Continue building" });
+  await go.click();
+  await s.page.locator(".loop-end button", { hasText: "Continuing…" }).waitFor();
+  await app({ plan2code: "loop-resume-result", ok: true, started: false, error: null });
+  await go.waitFor();
+  assert.equal(await go.isDisabled(), false);
+  assert.equal(await s.page.locator("#btn-home").getAttribute("aria-disabled"), null);
+  assert.equal(await s.page.locator(".loop-end .loop-error").count(), 0);
+});
+
+test("a loop that ends before it opens a page says why on the setup screen, and Start works again", async (t) => {
+  const s = await openStrengthSetup(t);
+  const app = await frameInFakeApp(s);
+  const start = s.page.locator("#loop-start");
+  await app({ plan2code: "agent-state", state: "running", generation: 2 });
+  await app({ plan2code: "loop-start-result", ok: true, started: true, error: null });
+  await s.page.getByText("The loop is starting...").waitFor();
+  assert.equal(await start.isDisabled(), true);
+  await app({ plan2code: "agent-state", state: "idle", generation: 3 });
+  await app({ plan2code: "agent-state", state: "ended", generation: 3, reason: "Phase 1 stopped: the agent never opened the console after one retry" });
+  const line = s.page.locator(".loop-start .loop-error");
+  await line.waitFor();
+  assert.match(await textOf(line), /^The loop ended before it opened a page\. Phase 1 stopped: the agent never opened the console after one retry\. /);
+  assert.equal(await s.page.getByText("The loop is starting...").count(), 0);
+  assert.equal(await start.isDisabled(), false);
+  await s.page.locator("#agent-text").getByRole("button", { name: "New Session" }).waitFor();
+});
+
+// After extra review rounds the window shows the last round's page, so that is
+// where the app posts how the loop ended.
+test("a loop that stops after an extra review round draws its stop screen on the round's page, and keeps it when the server is started again", async (t) => {
+  const project = tempProject(PROJECT);
+  const scope = path.join(project, "scope.md");
+  fs.writeFileSync(scope, "Review the previous round's changes.\n");
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "review",
+    open: ["--loop", "--round", "2", "--role", "both", "--scope-file", scope],
+    env: { PLAN2CODE_IN_APP: "1" },
+    payload: { title: "Phase 2 review, round 2", agent: { status: "waiting" } },
+    project,
+  });
+  s.post({
+    docs: [{ id: "evidence", title: "Why the loop stopped, and the report so far", blocks: [{ id: "body", state: "settled", md: "# Phase 2 stopped" }] }],
+    loopEnd: { ...STOPPED, evidence: "evidence" },
+  });
+  const stopScreen = async () => {
+    await s.page.locator(".loop-end-actions").waitFor();
+    assert.deepEqual(await s.page.locator(".loop-end-actions button").allInnerTexts(), ["Ask a question", "Continue building", "Fix together with an agent", "Back to the dashboard"]);
+    assert.match(await textOf(s.page.locator("#main")), /Phase 2 stopped/);
+  };
+  await stopScreen();
+
+  // The app starts a dead console again with a plain resume: no --loop, no workflow.
+  cli(["stop", "--session", s.sid, "--force", "--keep-live"], { cwd: project });
+  const again = cli(["open", "--resume", s.sid, "--no-open"], { cwd: project, env: { PLAN2CODE_IN_APP: "1" } });
+  s.url = again.json.url;
+  await s.page.goto(s.url, { waitUntil: "domcontentloaded" });
+  await stopScreen();
 });
 
 test("a finished loop and a stop with no Ask keep the notes panel's old words", async (t) => {
@@ -952,6 +1171,23 @@ test("a posted suggestion fills the rows with a reason each, frees the field, an
   assert.equal(await s.page.locator(".loop-strength-why").count(), 0, "Set all to replaces every pick, and every reason with it");
 });
 
+test("the setup's Open the Git board is off once the agent has closed, with the reason", async (t) => {
+  const s = await openStrengthSetup(t);
+  const app = await frameInFakeApp(s);
+  await s.page.evaluate(async () => {
+    const { page, redraw } = await import(new URL("state.js", document.baseURI).href);
+    page.loopSetup.facts.pending = 2;
+    redraw();
+  });
+  const git = s.page.getByRole("button", { name: "Open the Git board" });
+  await git.waitFor();
+  assert.equal(await git.isDisabled(), false);
+  await app({ plan2code: "agent-state", state: "ended", generation: 1, reason: "the loop is over" });
+  await s.page.locator("#agent-text").getByRole("button", { name: "New Session" }).waitFor();
+  assert.equal(await git.isDisabled(), true);
+  assert.match(await git.getAttribute("title"), /^The agent has closed/);
+});
+
 test("an answer for an older request, or for another spec, is never applied", async (t) => {
   const s = await openSuggestSetup(t);
   await suggestButton(s).click();
@@ -1193,4 +1429,39 @@ test("both end screens link each phase's checks, leave a phase without them blan
   await sent;
   await until(() => opened.length > 0);
   assert.deepEqual(opened, [RUN_URL]);
+});
+
+/* ------------------------------------------------------------- boards */
+
+test("a changed board is said on the setup screen, with commits on or off, and Start stays lit", async (t) => {
+  const s = await openSetup(t, { project: projectWithBoard() });
+  const answer = await frameInFakeApp(s);
+  await answer({ plan2code: "loop-facts", facts: { permissionMode: "skip", promptSupport: true } });
+  await s.page.getByText(ONE_BOARD, { exact: true }).waitFor();
+  await s.page.waitForFunction(() => !document.getElementById("loop-start").disabled);
+  assert.equal(await textOf(s.page.locator(".loop-fact", { hasText: "Uncommitted changes" }).locator("dd")), "0");
+  await s.page.locator("#loop-commit").uncheck();
+  assert.equal(await s.page.getByText(ONE_BOARD, { exact: true }).count(), 1);
+  assert.equal(await s.page.locator("#loop-start").isDisabled(), false);
+
+  await s.page.locator("#loop-start").click();
+  await s.page.waitForFunction(() => window.__told.some((m) => m.plan2code === "loop-start"));
+  const saved = await s.page.evaluate(async () => (await fetch("/loop-setup")).json());
+  assert.equal(saved.remembered, true);
+  assert.equal("boardsPending" in saved, false, "the count is never saved with the setup");
+});
+
+test("both ends say how many boards are left to commit, and nothing with none or from an older app", async (t) => {
+  const s = await openSetup(t);
+  const seen = await s.page.evaluate(async (stop) => {
+    const m = await import(new URL("screens/ending.js", document.baseURI).href);
+    const finish = { kind: "finished", line: "All 1 phases built", phases: [], uncommitted: [], can: ["finalize", "dashboard"] };
+    const said = (end, boards) => {
+      const line = [...m.renderLoopEnd({ ...end, boards }).children].find((c) => /changes left for you to commit/.test(c.textContent));
+      return line ? line.textContent : null;
+    };
+    return [stop, finish].map((end) => [2, 1, 0, undefined].map((boards) => said(end, boards)));
+  }, HARD_STOP);
+  const lines = ["2 boards have changes left for you to commit.", "1 board has changes left for you to commit.", null, null];
+  assert.deepEqual(seen, [lines, lines]);
 });

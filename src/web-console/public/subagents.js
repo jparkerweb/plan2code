@@ -34,7 +34,8 @@ export const HELPER_STATES = Object.freeze(["running", "done", "failed"]);
 // The person's Helper strength profile, applied on top of helper-strength.md's table.
 export const STRENGTHS = Object.freeze(["balanced", "thrifty", "best", "session"]);
 export const DEFAULT_STRENGTH = "balanced";
-// The line under the dialog's strength radios for the picked one.
+export const STRENGTH_LABELS = Object.freeze({ balanced: "Balanced", thrifty: "Thrifty", best: "Best", session: "Match my session" });
+// The line under a row's strength radios for the picked one.
 export const STRENGTH_HELP = Object.freeze({
   balanced: "Each subagent gets the strength its job needs: light for lookups, stronger for reviews and design work.",
   thrifty: "One step lighter everywhere to save cost; reviews stay at standard or above.",
@@ -199,23 +200,25 @@ export function checkHelpers(list) {
 
 /* ------------------------------------------------------------ the page */
 
-// The page's rules for the button, the modal and the tab, kept here so they
-// are tested without a browser. `frame` is the state frame's `subagents`
+// The page's rules for the Subagents tab beside Ask, kept here so they are
+// tested without a browser. `frame` is the state frame's `subagents`
 // block; app.js only renders what these say.
 
 export const CHECKIN_LINE = "Helpers report through Plan2Code, so their progress is shown as it checks in, not live.";
 
 const STATE_LABELS = Object.freeze({ running: "Running", done: "Done", failed: "Failed" });
 
-// The switch shows only where the skill opts in AND the agent's console copy
-// said it can deliver it (FR-3).
-export function showSwitch(frame) {
+// The tab shows from the start, only where the skill opts in AND the agent's
+// console copy said it can deliver the setting (FR-3). Independent of on / off,
+// so Pathfinder's research helpers show even with the switch off (FR-11, FR-12).
+export function showTab(frame) {
   return Boolean(frame && frame.offered && frame.supported);
 }
 
-// The button's tooltip and accessible name (FR-2).
-export function switchLabel(frame) {
-  return frame && frame.on ? "Subagents: on" : "Subagents: off";
+// The line at the top of the tab: what this skill is set to.
+export function statusLine(setting) {
+  if (!setting || !setting.on) return "Subagents: off.";
+  return `Subagents: on, ${STRENGTH_LABELS[setting.strength] || STRENGTH_LABELS[DEFAULT_STRENGTH]}, at most ${setting.max} at once.`;
 }
 
 // What the Subagents tab draws: the working-alone note, or one row per helper
@@ -268,10 +271,4 @@ function strengthLine(strength, effort) {
   if (effort) parts.push(`${effort} effort`);
   const line = parts.join(", ");
   return line && line[0].toUpperCase() + line.slice(1);
-}
-
-// Never an empty tab. Independent of on / off, so Pathfinder's research
-// helpers show even with the switch off (FR-11, FR-12).
-export function showTab(frame, helpers) {
-  return showSwitch(frame) && Array.isArray(helpers) && helpers.length > 0;
 }

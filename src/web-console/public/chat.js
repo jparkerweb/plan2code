@@ -57,19 +57,22 @@ export function chatView(frameChat, ui = {}) {
       rows.push({
         kind: "agent",
         id: m.id,
+        at: m.at,
         md: m.md,
         proposal: m.proposal || null,
         changed: m.changed || null,
         decided: decisions.get(m.id) || null,
       });
     } else if (m.kind === "decision") {
-      rows.push({ kind: "decision", decision: m.decision, text: m.text || "", re: m.re, done: Boolean(answered.get(m.seq)) });
+      rows.push({ kind: "decision", at: m.at, decision: m.decision, text: m.text || "", re: m.re, done: Boolean(answered.get(m.seq)) });
     } else if (m.kind === "message") {
       const row = {
         kind: "person",
         seq: m.seq,
+        at: m.at,
         text: m.text,
         about: m.about || null,
+        board: m.board || null,
         images: m.images || [],
         files: m.files || [],
       };
@@ -105,6 +108,7 @@ export function chatView(frameChat, ui = {}) {
       tempId: p.tempId,
       text: p.text,
       about: p.about || null,
+      board: p.board || null,
       images: p.images || [],
       files: p.files || [],
       failed: Boolean(p.failed),
@@ -118,6 +122,22 @@ export function chatView(frameChat, ui = {}) {
     typed: chat.typed,
     limit: chat.limit,
   };
+}
+
+/**
+ * The conversation's rows with the agent's board changes (each with its `at`)
+ * between them by time. A row with no time of its own has the last one's; a
+ * send still on its way is newer than any change.
+ */
+export function withChanges(rows, changes) {
+  let last = -Infinity;
+  const times = rows.map((r) => (last = r.pending ? Infinity : Date.parse(r.at) || last));
+  const out = [...rows];
+  for (const change of [...changes].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))) {
+    const next = times.findIndex((t) => t > Date.parse(change.at));
+    out.splice(next < 0 ? rows.length : next, 0, change);
+  }
+  return out;
 }
 
 /**

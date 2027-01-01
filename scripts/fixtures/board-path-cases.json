@@ -1,0 +1,25 @@
+{
+  "$comment": "The one rule for a board file (anything below a .plan2code/boards/ folder at any depth, whole path parts, exact case) as cases both the Node suite (scripts/test-git-repo.mjs, isBoardPath in src/web-console/git-repo.mjs) and cargo test (is_board_path in plan2code-app/src-tauri/src/board_files.rs) load. `path` is as git prints it: forward slashes, from the repository's top folder. Both suites also put every path in a repository and check that git's own answer (the pathspecs) agrees.",
+  "cases": [
+    { "path": ".plan2code/boards/ideas.canvas", "board": true },
+    { "path": ".plan2code/boards/0123456789abcdef.pictures/fedcba9876543210.jpg", "board": true },
+    { "path": "apps/web/.plan2code/boards/a.canvas", "board": true },
+    { "path": "apps/web/.plan2code/boards/0123456789abcdef.pictures/0123456789abcdef.jpg", "board": true },
+    { "path": ".plan2code/boards/Release plan, week 2.canvas", "board": true },
+    { "path": ".plan2code/boards/Überblick é 計画.canvas", "board": true },
+    { "path": "Kundenprojekt für Müller/.plan2code/boards/a b.canvas", "board": true },
+    { "path": ".plan2code/boards/notes.txt", "board": true },
+    { "path": ".plan2code/boards-old/x", "board": false },
+    { "path": "my.plan2code/boards/x", "board": false },
+    { "path": ".plan2code/my boards/x.canvas", "board": false },
+    { "path": ".plan2code/old/boards/x.canvas", "board": false },
+    { "path": "apps/api/.plan2code/Boards/x.canvas", "board": false },
+    { "path": ".plan2code/lessons/general.md", "board": false },
+    { "path": ".plan2code/settings.json", "board": false },
+    { "path": "docs/diagram.canvas", "board": false },
+    { "path": "boards/a.canvas", "board": false },
+    { "path": "docs/plan2code/boards/a.canvas", "board": false },
+    { "path": "libs/core/.plan2code/boards", "board": false },
+    { "path": "src/größe und maß.txt", "board": false }
+  ]
+}

@@ -176,6 +176,9 @@ first when two are close. If none is good enough, the run stops.
 Before every commit, XSI also refuses secrets (by file name and by known key patterns), your private
 files, files over 5 MB and links that point out of the copy.
 
+Canvas boards under `.plan2code/boards/` are not changed in a run: XSI puts a changed board back,
+notes it on the run and never commits one. A change to an off-limits file is still reported.
+
 ### Step 4. When it runs
 
 Choose **At set times** (days and times, **Add a time** for more) or **Repeat every** (hours or

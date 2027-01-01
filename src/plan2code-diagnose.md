@@ -50,6 +50,7 @@ Check if `./AGENTS.md` exists:
 - **No git writes.** Read-only git (`log`, `show`, `diff`, and `bisect` as Step 3 says) is fine; never commit, stash, reset or switch the person's branch.
 - Plain words. Name the files and functions; skip jargon the person did not use.
 - **Visual overview:** on a `__overview` send, follow `references/visual-overview.md`.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Helpers
 

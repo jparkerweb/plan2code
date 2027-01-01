@@ -23,3 +23,9 @@ Paths: src/web-console/themes/**, src/plan2code-themes-scripts/**, src/web-conso
 - About: src/web-console/themes/build.mjs, plan2code-app/ui/meter.js
 - Why: A see-through value that skips shellColor() is silently dropped by the app shell.
 - Noted: 2026-12-06, implement-review
+
+### themeCard() in themes/store.mjs reads a checked theme, so a test hands it checkTheme(...).theme, never a raw theme object that leaves fonts out.
+- Kind: correction
+- About: src/web-console/themes/store.mjs, scripts/test-web-console-themes.mjs
+- Why: A raw one-half theme passed to themeCard() threw on theme.fonts.headings and failed the themes suite.
+- Noted: 2026-12-13, quick-task

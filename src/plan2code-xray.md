@@ -53,6 +53,7 @@ Check if `./AGENTS.md` exists:
 - **The counts are leads, not verdicts.** A script ranks; you read the code and judge.
 - Plain words. Name the files and functions; skip jargon the person did not use.
 - **Visual overview:** on a `__overview` send, follow `references/visual-overview.md`; its answer file and data file are allowed writes outside `specs/`. Run `node "<S>/overview.mjs" move --spec specs/<name> --area <slug>` after saving the answer.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ## Helpers
 

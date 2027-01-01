@@ -32,20 +32,15 @@ pub struct SessionStart {
     pub effort: Option<String>,
 }
 
-/// Start a fresh agent on `prompt`. With `strength` (the word and its row) the
-/// agent starts on that row's model and effort with `PLAN2CODE_LOOP_STRENGTH`
-/// set; without it, on the agent's launch choice.
+/// Start a fresh agent on `prompt`, marked as unattended. With `strength` (the
+/// word and its row) the agent starts on that row's model and effort with
+/// `PLAN2CODE_LOOP_STRENGTH` set; without it, on the agent's launch choice.
 pub fn start_session(
     ctx: &Ctx,
     prompt: &str,
     strength: Option<(Strength, &StrengthRow)>,
 ) -> Result<SessionStart, String> {
-    match strength {
-        Some((word, row)) => {
-            loop_driver::start_phase_with(&ctx.agent, &ctx.launch, prompt.to_string(), row, word)?
-        }
-        None => loop_driver::start_with(&ctx.agent, &ctx.launch, prompt.to_string())?,
-    }
+    loop_driver::start_phase_with(&ctx.agent, &ctx.launch, prompt.to_string(), strength)?;
     let snapshot = ctx.agent.snapshot();
     Ok(SessionStart {
         generation: snapshot.generation,

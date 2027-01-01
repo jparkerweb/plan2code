@@ -48,6 +48,27 @@
     <link rel="modulepreload" href="screens/workspace.js" />
     <link rel="modulepreload" href="screens/ask.js" />
     <link rel="modulepreload" href="screens/notepad.js" />
+    <link rel="modulepreload" href="screens/canvas.js" />
+    <link rel="modulepreload" href="canvas/arrow-geometry.js" />
+    <link rel="modulepreload" href="canvas/arrows.js" />
+    <link rel="modulepreload" href="canvas/asks.js" />
+    <link rel="modulepreload" href="canvas/board-core.js" />
+    <link rel="modulepreload" href="canvas/board-list.js" />
+    <link rel="modulepreload" href="canvas/cards.js" />
+    <link rel="modulepreload" href="canvas/context.js" />
+    <link rel="modulepreload" href="canvas/events.js" />
+    <link rel="modulepreload" href="canvas/file-cards.js" />
+    <link rel="modulepreload" href="canvas/input.js" />
+    <link rel="modulepreload" href="canvas/keep.js" />
+    <link rel="modulepreload" href="canvas/layer.js" />
+    <link rel="modulepreload" href="canvas/ops.js" />
+    <link rel="modulepreload" href="canvas/page-cards.js" />
+    <link rel="modulepreload" href="canvas/pictures.js" />
+    <link rel="modulepreload" href="canvas/record.js" />
+    <link rel="modulepreload" href="canvas/regions.js" />
+    <link rel="modulepreload" href="canvas/selection.js" />
+    <link rel="modulepreload" href="canvas/store.js" />
+    <link rel="modulepreload" href="canvas/unsaved.js" />
     <link rel="modulepreload" href="screens/activities.js" />
     <link rel="modulepreload" href="screens/setup.js" />
     <link rel="modulepreload" href="activities.js" />
@@ -64,6 +85,7 @@
     <link rel="modulepreload" href="starters.js" />
     <link rel="modulepreload" href="workspace.js" />
     <link rel="modulepreload" href="meter.js" />
+    <link rel="modulepreload" href="subagents-table.js" />
     <link rel="modulepreload" href="subagents.js" />
     <link rel="modulepreload" href="mentions.js" />
     <link rel="modulepreload" href="favicon.js" />
@@ -75,6 +97,7 @@
     <link rel="modulepreload" href="vendor/marked.esm.js" />
     <link rel="modulepreload" href="notepad.js" />
     <link rel="modulepreload" href="notepad-tabs.js" />
+    <link rel="modulepreload" href="notepad-send.js" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png" />
   </head>
@@ -260,18 +283,11 @@
           <button type="button" class="btn ghost sm brief-btn" id="btn-brief" hidden>
             Write a brief
           </button>
-          <!-- Subagents: opted-in skills only. Lit while helpers are on; a click
-               opens the Subagents dialog and never toggles them itself. -->
-          <button type="button" class="btn ghost sm subagents-btn" id="btn-subagents" aria-haspopup="dialog" hidden>
-            <!-- An orchestrator and its helpers: one larger node linked to three smaller ones. -->
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path class="sa-link" d="M9.7 10.3l5.9-4.2M10 12h5.8M9.7 13.7l5.9 4.2" />
-              <circle cx="6.5" cy="12" r="3.5" class="sa-hub" />
-              <circle cx="18" cy="4.5" r="2.2" class="sa-node" />
-              <circle cx="18" cy="12" r="2.2" class="sa-node" />
-              <circle cx="18" cy="19.5" r="2.2" class="sa-node" />
-            </svg>
-            <span class="topbar-label" id="subagents-label">Subagents: off</span>
+          <!-- Canvas: every screen, the agent-less setup page included, and never
+               disabled: boards work with no agent. -->
+          <button type="button" class="btn ghost sm cv-open" id="btn-canvas" title="Canvas: boards for this project" aria-label="Canvas">
+            <svg class="mark-icon" aria-hidden="true" focusable="false"><use href="#ci-canvas" /></svg>
+            <span>Canvas</span>
           </button>
           <!-- Notebook: every screen, never hidden. The person's private notes for this
                folder; a tab reaches the agent only through a send the person
@@ -566,6 +582,42 @@
       </symbol>
       <symbol id="ci-close" viewBox="0 0 24 24" fill="none">
         <path d="M6 6l12 12M18 6L6 18" />
+      </symbol>
+      <!-- Canvas: two cards on a board, joined by an arrow. -->
+      <symbol id="ci-canvas" viewBox="0 0 24 24" fill="none">
+        <rect x="2.5" y="3.5" width="9" height="7" rx="1.5" />
+        <rect x="12.5" y="13.5" width="9" height="7" rx="1.5" />
+        <path d="M7 10.5V17h5.5" />
+      </symbol>
+      <!-- The canvas's tools: a card with lines of text, a note with a folded corner, a picture, a dashed region, an arrow, two links of a chain, a board with an arrow. -->
+      <symbol id="ci-card" viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M7 10h10M7 14h6" />
+      </symbol>
+      <symbol id="ci-note" viewBox="0 0 24 24" fill="none">
+        <path d="M5 4h14v10l-6 6H5zM19 14h-6v6" />
+      </symbol>
+      <symbol id="ci-picture" viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="4.5" width="18" height="15" rx="2" />
+        <circle cx="8.5" cy="9.5" r="1.6" />
+        <path d="M4 18l5.5-5 3.5 3 3.5-4 4 4.5" />
+      </symbol>
+      <symbol id="ci-region" viewBox="0 0 24 24" fill="none">
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2" stroke-dasharray="3.4 2.6" />
+        <path d="M7 8.5h5" />
+      </symbol>
+      <symbol id="ci-arrow" viewBox="0 0 24 24" fill="none">
+        <path d="M5 19L19 5M10 5h9v9" />
+      </symbol>
+      <symbol id="ci-link" viewBox="0 0 24 24" fill="none">
+        <path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" />
+      </symbol>
+      <symbol id="ci-file" viewBox="0 0 24 24" fill="none">
+        <path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5" />
+      </symbol>
+      <symbol id="ci-board" viewBox="0 0 24 24" fill="none">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M8.5 15.5l7-7M10 8.5h5.5V14" />
       </symbol>
     </svg>
 
@@ -1133,6 +1185,11 @@
           <circle cx="12" cy="12" r="9" />
           <path d="M15.5 8.5l-2 5-5 2 2-5z" />
         </symbol>
+        <symbol id="hi-canvas" viewBox="0 0 24 24" fill="none">
+          <rect x="2.5" y="3.5" width="9" height="7" rx="1.5" />
+          <rect x="12.5" y="13.5" width="9" height="7" rx="1.5" />
+          <path d="M7 10.5V17h5.5" />
+        </symbol>
         <symbol id="hi-workspace" viewBox="0 0 24 24" fill="none">
           <path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h13" />
           <path d="M6 5.5a1.5 1.5 0 0 1 1.5-1.5h3l2 2h6A1.5 1.5 0 0 1 20 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 6 14.5z" />
@@ -1333,11 +1390,16 @@
           question to reach you or an answer to reach it.
         </p>
         <p id="about-live" class="about-live"></p>
-        <p>
-          <strong>If it stops.</strong> Press Send anyway. Answers are written to
-          disk the moment they leave this page and are held until something
-          collects them, so starting Plan2Code again picks them up where you
-          left off. <span data-app="Nothing is lost by closing the window either.">Nothing is lost by closing this tab either.</span>
+        <p id="help-about-stops">
+          <strong>If it goes quiet.</strong> Press Send anyway. Answers are written
+          to disk the moment they leave this page and are held for the agent that
+          opened it, which picks them up once it is woken with <strong>continue
+          web console</strong>. A new session opens a page of its own and does not
+          read them, so copy anything you want to keep before you start one.
+          <span class="for-browser">Closing this tab loses nothing: the link
+          brings the page back.</span>
+          <span class="for-app">Once the agent has closed, nothing can read what
+          you send, so Send is off until you press New Session.</span>
         </p>
       </section>
 
@@ -1402,7 +1464,7 @@
               running? If yes, look at the terminal, which may be waiting for
               your permission, finished or errored. Either way, and in every
               other case, answering anyway is safe, because what you send is
-              held until Plan2Code collects it.
+              held for the agent that opened this page.
             </desc>
             <defs>
               <marker id="hd-stuck-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
@@ -1433,10 +1495,10 @@
             <path class="hd-line" d="M546 50 H554 V231 H474" marker-end="url(#hd-stuck-arrow)" />
             <rect class="hd-accent" x="90" y="210" width="380" height="44" rx="8" />
             <text class="hd-label hd-accent" x="280" y="229" text-anchor="middle">Answering anyway is safe:</text>
-            <text class="hd-label" x="280" y="246" text-anchor="middle">what you send is held until it is collected</text>
+            <text class="hd-label" x="280" y="246" text-anchor="middle">what you send is held for that agent</text>
             <path class="hd-flow" d="M202 50 H256 M546 50 H554 V231 H474" />
           </svg>
-          <figcaption>Whatever you find, nothing you have typed is lost.</figcaption>
+          <figcaption>What you send waits for the agent that opened this page. A new session does not read it.</figcaption>
         </figure>
         <h4>Not running, or not connected?</h4>
         <ul>
@@ -1477,10 +1539,13 @@
           may still need you.
         </p>
         <h4>Answering anyway</h4>
-        <p>
-          You can keep answering and press Send while Plan2Code is not running.
-          What you send is written to disk and held until something collects it,
-          so starting Plan2Code again picks it up where you left off.
+        <p id="help-stuck-answering">
+          You can keep answering and press Send while Plan2Code is quiet. What
+          you send is written to disk and held for the agent that opened this
+          page, which picks it up once it is woken with <strong>continue web
+          console</strong>. A new session does not read it: copy anything you want
+          to keep before you start one. <span class="for-app">Once the agent has
+          closed, Send is off until you press New Session.</span>
         </p>
         <h4 id="help-stuck-reconnect-title">Getting a new link</h4>
         <p>The program behind this page shuts itself down:</p>
@@ -1588,9 +1653,9 @@
           </li>
           <li>
             The gear button opens <strong>User Preferences</strong>, and the
-            <strong>?</strong> button beside it opens this Help. Preferences has four tabs:
+            <strong>?</strong> button beside it opens this Help. Preferences has five tabs:
             your theme, card width, colors and role, then agents and models,
-            cleanup, and sounds and whether Activities shows.
+            subagents, cleanup, and sounds and whether Activities shows.
           </li>
           <li class="for-browser">
             The <strong>megaphone</strong> button opens GitHub in a
@@ -1609,6 +1674,10 @@
           <li>
             The <strong>die</strong> beside it opens <strong>Activities</strong>,
             small games to play while you wait. See "Activities".
+          </li>
+          <li>
+            <strong>Canvas</strong> opens boards of cards, notes and arrows that
+            you and your agent both work on. See "Canvas".
           </li>
           <li>
             <strong>Stop</strong> ends the session and saves your place. Once
@@ -1667,7 +1736,7 @@
         <h4>Your notebook</h4>
         <p>
           The <strong>Notebook</strong> button, a small notebook with an elastic
-          band, sits beside Stop on every screen. It opens a notebook of
+          band, sits in the top bar on every screen. It opens a notebook of
           your own for this folder, somewhere to jot things down as you go.
         </p>
         <ul>
@@ -1709,7 +1778,8 @@
           <li>
             It is private to this machine and never sent to Plan2Code.
             Private: the agent never reads your Notebook. A tab reaches it only
-            when you start a skill with it.
+            when you start a skill with it, or send it to a board, which the
+            agent can read.
           </li>
           <li>
             A lit card's confirm pane can offer <strong>Start with a note from
@@ -1731,7 +1801,58 @@
         </ul>
       </section>
 
-      <!-- Tab 4: Your workspace -->
+      <!-- Tab 4: Canvas -->
+      <section class="help-panel" data-tab="canvas">
+        <h3>Canvas</h3>
+        <p class="help-lead">
+          Boards that you and your agent both add to: Markdown cards and sticky
+          notes, pictures, arrows, tinted regions, web links, your project's
+          own files and links to other boards.
+        </p>
+        <p>
+          The <strong>Canvas</strong> button in the top bar, left of Notebook,
+          opens them full screen, and <strong>&lt; Console</strong> goes back.
+          Boards work with no agent running.
+        </p>
+        <h4>Moving around</h4>
+        <ul>
+          <li>Drag an empty spot, or turn the wheel, to pan.</li>
+          <li><kbd>Ctrl</kbd> (<kbd>&#8984;</kbd> on a Mac) with the wheel, or a pinch, zooms toward the pointer. <strong>Fit</strong> frames everything.</li>
+          <li><kbd>Shift</kbd> and drag draws a selection box.</li>
+          <li>The strip on the left adds cards, notes, pictures, regions, arrows, web links, project files (<strong>Project file</strong>) and links to other boards (<strong>Link to a board</strong>). Double-click a card or note to type in it.</li>
+        </ul>
+        <h4>The agent and Undo</h4>
+        <ul>
+          <li>The agent changes a board only when you ask. <strong>Ask</strong>, at the top right of the canvas, tells it which board you mean and what you have selected.</li>
+          <li>While it applies changes, you can read but not edit. If a board stays busy, <strong>Take the board back</strong> appears after 20 seconds.</li>
+          <li>Each set of its changes gets a notice with <strong>Show me</strong> and <strong>Undo</strong>. Undo takes back that set only, and keeps a card you changed since. <strong>Put it back</strong> returns it.</li>
+          <li>Your own changes have no Undo on the board, and deleting a private board cannot be undone.</li>
+        </ul>
+        <h4>Project files on a board</h4>
+        <ul>
+          <li>Markdown docs and pictures show as they are on disk now.</li>
+          <li>An HTML page runs only when you press <strong>Run</strong>, in a locked frame that cannot reach the web or the console. <strong>Done</strong> gives the mouse and keys back to the board, and <strong>Stop</strong> ends the page.</li>
+          <li><strong>Run</strong> needs Chrome, Edge or another Chromium browser from version 152, or the desktop app on Windows. Elsewhere (Firefox and Safari's engine included) the card offers <strong>Open in browser</strong>.</li>
+        </ul>
+        <h4>Getting started</h4>
+        <ul>
+          <li>Ready-made asks and three starters only fill the Ask box. Nothing is sent until you send it.</li>
+          <li><strong>Send to board</strong>, in the Notebook, copies a tab and its pictures onto a board, with no agent needed.</li>
+          <li>Boards can link to each other. A finished feature's boards are listed under <strong>Finished</strong>.</li>
+        </ul>
+        <h4>Where boards live</h4>
+        <p>
+          Private boards stay with this folder on this machine, under
+          <code>~/.plan2code/boards/</code>, never in your project.
+          <strong>Keep with the project</strong>, under a board's <strong>&#8943;</strong>,
+          moves it and its pictures into <code>.plan2code/boards/</code> for you
+          to commit, and <strong>Stop keeping</strong> moves it back. Others do
+          not have a kept board until you commit and push it. The loops and XSI
+          leave boards out of their commits.
+        </p>
+      </section>
+
+      <!-- Tab 5: Your workspace -->
       <section class="help-panel" data-tab="workspace">
         <h3>Your workspace</h3>
         <p class="help-lead">
@@ -1828,7 +1949,7 @@
         </ul>
       </section>
 
-      <!-- Tab 5: Reading Planny -->
+      <!-- Tab 6: Reading Planny -->
       <section class="help-panel" data-tab="planny">
         <h3>Reading Planny</h3>
         <p class="help-lead">
@@ -1876,7 +1997,7 @@
         </p>
       </section>
 
-      <!-- Tab 6: Answering questions -->
+      <!-- Tab 7: Answering questions -->
       <section class="help-panel" data-tab="answering">
         <h3>Answering questions</h3>
         <p class="help-lead">
@@ -1945,7 +2066,7 @@
         </p>
       </section>
 
-      <!-- Tab 7: Sending and what happens next -->
+      <!-- Tab 8: Sending and what happens next -->
       <section class="help-panel" data-tab="sending">
         <h3>Sending and what happens next</h3>
         <p class="help-lead">
@@ -2035,7 +2156,7 @@
         </ol>
       </section>
 
-      <!-- Tab 8: Notes and attachments -->
+      <!-- Tab 9: Notes and attachments -->
       <section class="help-panel" data-tab="notes">
         <h3>Notes and attachments</h3>
         <p class="help-lead">
@@ -2112,7 +2233,7 @@
         </p>
       </section>
 
-      <!-- Tab 9: Documents and printing -->
+      <!-- Tab 10: Documents and printing -->
       <section class="help-panel" data-tab="docs">
         <h3>Documents and printing</h3>
         <p class="help-lead">
@@ -2198,7 +2319,7 @@
         </p>
       </section>
 
-      <!-- Tab 10: The dashboard -->
+      <!-- Tab 11: The dashboard -->
       <section class="help-panel" data-tab="dashboard">
         <h3>The dashboard</h3>
         <p class="help-lead">
@@ -2349,7 +2470,7 @@
         </p>
       </section>
 
-      <!-- Tab 11: Learning -->
+      <!-- Tab 12: Learning -->
       <section class="help-panel" data-tab="learning">
         <h3>Learning</h3>
         <p class="help-lead">
@@ -2462,7 +2583,7 @@
         </table>
       </section>
 
-      <!-- Tab 12: Session meter -->
+      <!-- Tab 13: Session meter -->
       <section class="help-panel" data-tab="meter">
         <h3>Session meter</h3>
         <p class="help-lead">
@@ -2517,7 +2638,7 @@
         </p>
       </section>
 
-      <!-- Tab 13: Watching a build -->
+      <!-- Tab 14: Watching a build -->
       <section class="help-panel" data-tab="build">
         <h3>Watching a build</h3>
         <p class="help-lead">
@@ -2670,7 +2791,7 @@
         </p>
         <h4>What is locked while it runs</h4>
         <p>
-          Answers, sign-offs, launches, Workspace, Subagents and
+          Answers, sign-offs, launches, Workspace, the Subagents settings and
           <strong>Back</strong> are read-only, starting a new session is held
           back, and Ask is off, except for a question the loop is waiting on. Still
           open: Activities, Notebook, Help, Preferences, the docs and the code
@@ -2833,7 +2954,7 @@
         <ul>
           <li>
             Each round has a <strong>fresh reviewer</strong>, whatever the
-            Subagents switch says, and the findings are fixed in the same round.
+            Subagents setting says, and the findings are fixed in the same round.
             An agent that cannot start helpers runs a reviewer session, then a
             fixer session.
           </li>
@@ -2879,7 +3000,7 @@
         </p>
       </section>
 
-      <!-- Tab 14: The git board -->
+      <!-- Tab 15: The git board -->
       <section class="help-panel" data-tab="git">
         <h3>The git board</h3>
         <p class="help-lead">
@@ -3092,7 +3213,7 @@
         </p>
       </section>
 
-      <!-- Tab 15: Update dependencies -->
+      <!-- Tab 16: Update dependencies -->
       <section class="help-panel" data-tab="deps">
         <h3>Update dependencies</h3>
         <p>
@@ -3139,41 +3260,49 @@
         </p>
       </section>
 
-      <!-- Tab 16: Subagents -->
+      <!-- Tab 17: Subagents -->
       <section class="help-panel" data-tab="subagents">
         <h3>Subagents</h3>
         <p>
-          On most skills (all but the dashboard, Finalize, Changelog, Git and
-          Handoff), Plan2Code
-          can hand independent pieces of work to subagents while it
-          keeps the conversation with you. The <strong>Subagents</strong> button in the top bar, after
-          Stop, is lit while subagents are on.
+          On most skills (all but the dashboard, Changelog, Git, Handoff, UI
+          Prototype and Themes), Plan2Code can hand independent pieces of work
+          to subagents while it keeps the conversation with you.
         </p>
-        <h4>The switch</h4>
+        <h4>The setting</h4>
         <ul>
           <li>
-            Clicking the button opens the <strong>Subagents</strong> dialog; it
-            never switches subagents on or off by itself. Pick <strong>Use
-            subagents</strong> or <strong>Work alone</strong>, edit the instruction
-            Plan2Code follows (<strong>Reset to default</strong> puts the
-            shipped one back), and say how many may run at once.
+            It lives in <strong>User Preferences</strong> (the gear), on the
+            <strong>Subagents</strong> tab: one row for each skill that uses
+            subagents, with the skill you are in on top. From a skill,
+            <strong>Change</strong> on the Subagents tab beside Ask opens that
+            skill's row.
           </li>
           <li>
-            It is on until you turn it off, and saved for this project and this skill, so
-            the next session of the same skill here starts the same way.
+            <strong>Edit</strong> opens a row. Pick <strong>Use
+            subagents</strong> or <strong>Work alone</strong>, say how many may
+            run at once, and edit the instruction Plan2Code follows
+            (<strong>Reset to default</strong> puts the shipped one back).
           </li>
           <li>
-            The change reaches Plan2Code at its next check-in, as a setting,
-            not as something you typed. How many subagents it can really start is
-            up to your agent; some have no subagents at all.
+            <strong>Set all</strong>, above the table, sets on or off, the count
+            and the strength for every skill at once. It leaves each skill's
+            instruction as it is.
           </li>
-          <li>The button only appears on skills that use subagents, and only when Plan2Code can pass the setting on.</li>
+          <li>
+            It is on until you turn it off, and saved for this project and each
+            skill, so the next session of the same skill here starts the same way.
+          </li>
+          <li>
+            A change to the skill you are in reaches Plan2Code at its next
+            check-in, as a setting, not as something you typed. How many
+            subagents it can really start is up to your agent; some have no
+            subagents at all.
+          </li>
         </ul>
         <h4>Subagent strength</h4>
         <p>
-          Under Subagents, the dialog also asks how strong the subagents should be.
-          Like the rest of the dialog it is saved for this project and this
-          skill, and it does nothing under <strong>Work alone</strong>.
+          Each row also says how strong the subagents should be. Like the rest of
+          the row it is saved for this project and that skill, and it does nothing under <strong>Work alone</strong>.
         </p>
         <ul>
           <li>
@@ -3197,8 +3326,9 @@
         <h4>The Subagents tab</h4>
         <ul>
           <li>
-            With the first subagent, a <strong>Subagents</strong> tab appears before
-            Ask: one row each, with what it was asked, whether it is running, done
+            On a skill that uses subagents, a <strong>Subagents</strong> tab sits
+            before Ask, as long as Plan2Code can pass the setting on. It says
+            what the skill is set to, then shows one row for each subagent, with what it was asked, whether it is running, done
             or failed, and a one-line result at the end. The number on the tab is
             how many are still running.
           </li>
@@ -3220,13 +3350,13 @@
           </li>
           <li>
             Pathfinder always uses subagents for its research questions, whatever
-            the switch says, and they show here too.
+            the setting says, and they show here too.
           </li>
-          <li>The tab clears when you go back to the dashboard.</li>
+          <li>The rows clear when you go back to the dashboard.</li>
         </ul>
       </section>
 
-      <!-- Tab 17: Ask a quick question -->
+      <!-- Tab 18: Ask a quick question -->
       <section class="help-panel" data-tab="ask">
         <h3>Ask a quick question</h3>
         <p class="help-lead">
@@ -3330,7 +3460,7 @@
         </p>
       </section>
 
-      <!-- Tab 18: Activities -->
+      <!-- Tab 19: Activities -->
       <section class="help-panel" data-tab="activities">
         <h3>Activities</h3>
         <p class="help-lead">
@@ -3799,7 +3929,7 @@
         </p>
       </section>
 
-      <!-- Tab 19: Stopping and finishing -->
+      <!-- Tab 20: Stopping and finishing -->
       <section class="help-panel" data-tab="finishing">
         <h3>Stopping and finishing</h3>
         <p class="help-lead">
@@ -3923,7 +4053,7 @@
         </p>
       </section>
 
-      <!-- Tab 20: Keyboard and preferences -->
+      <!-- Tab 21: Keyboard and preferences -->
       <section class="help-panel" data-tab="prefs">
         <h3>Keyboard and preferences</h3>
         <p class="help-lead">
@@ -3976,7 +4106,7 @@
         <h4>Your preferences</h4>
         <p>
           The gear button at the top, beside <strong>?</strong>, opens
-          <strong>User Preferences</strong>, always on its first tab. Its four
+          <strong>User Preferences</strong>, always on its first tab. Its five
           tabs sit in a side list, or in a strip along the top on a narrow
           window:
         </p>
@@ -3990,6 +4120,10 @@
             <strong>Agents &amp; models</strong>: the agents you can start and
             the models each one offers. Each agent is a card; open one to edit
             it in a side drawer.
+          </li>
+          <li>
+            <strong>Subagents</strong>: whether each skill hands work to
+            subagents, for this project. See "Subagents".
           </li>
           <li>
             <strong>System</strong>: Cleanup<span class="for-app">, and Desktop
@@ -4043,7 +4177,8 @@
           <li>
             <strong>Feedback</strong>: <strong>Hide the "Rate this run"
             question</strong> (off by default) makes Finalize skip that question,
-            on this page and in the terminal.
+            on this page and in the terminal. <strong>Don't ask again</strong> on
+            Finalize's card ticks it for you.
           </li>
           <li>
             <strong>Intro</strong>: <strong>Skip the wake-up intro</strong> (off
@@ -4110,7 +4245,8 @@
             folder is usually gitignored) is kept, with the reason shown. It
             shows each one with its size, and <strong>Delete these</strong>
             removes exactly that list. Your preferences, saved folders, models,
-            the launcher and the session you are in always stay, and the
+            the launcher, your canvas boards and the session you are in always
+            stay, and the
             <code>handoffs/</code> folder is Plan2Code's own, so it is never
             offered for removal.
           </li>
@@ -4186,7 +4322,7 @@
         </ul>
       </section>
 
-      <!-- Tab 21: Themes -->
+      <!-- Tab 22: Themes -->
       <section class="help-panel" data-tab="themes">
         <h3>Themes</h3>
         <p class="help-lead">
@@ -4220,8 +4356,9 @@
           still change it. <strong>Mode</strong> (Follow my
           system, Light or Dark) is a separate choice above it. The first time
           you open the console, the Welcome walks you through Mode, a theme,
-          the card width, your highlight color, Moving art, sounds and whether
-          to skip the wake-up intro; Help's <strong>Show the welcome
+          the card width, your highlight color, Moving art, sounds, whether to
+          <strong>Ask for suggestions automatically</strong> (checked for a
+          new person) and whether to skip the wake-up intro; Help's <strong>Show the welcome
           again</strong>, or <strong>Run the guided setup</strong> at the top
           of Appearance, brings that back. <strong>Random</strong> beside it
           rolls Light or Dark and another theme each press, with Undo for the
@@ -4312,7 +4449,7 @@
         </ul>
       </section>
 
-      <!-- Tab 22: Setting up an agent -->
+      <!-- Tab 23: Setting up an agent -->
       <section class="help-panel" data-tab="setup">
         <h3>Setting up an agent</h3>
         <p class="help-lead">
@@ -4364,7 +4501,7 @@
         </p>
       </section>
 
-      <!-- Tab 23: Privacy and where things are saved -->
+      <!-- Tab 24: Privacy and where things are saved -->
       <section class="help-panel" data-tab="privacy">
         <h3>Privacy and where things are saved</h3>
         <p class="help-lead">
@@ -4402,7 +4539,8 @@
         <h4>What is kept, and where</h4>
         <p>
           Everything lives in your home folder, under
-          <code>~/.plan2code/console/</code> unless noted:
+          <code>~/.plan2code/console/</code> unless noted (a canvas board you
+          keep with the project moves into the project):
         </p>
         <ul>
           <li>
@@ -4421,8 +4559,14 @@
             scores, in <code>looks.json</code>;
           </li>
           <li>
-            your Subagents switch for each project and skill, in
+            your Subagents settings for each project and skill, in
             <code>subagents.json</code>;
+          </li>
+          <li>
+            your canvas boards and their pictures, in
+            <code>~/.plan2code/boards/</code>, one folder per project folder
+            (a board you keep is in your project's <code>.plan2code/boards/</code>
+            instead);
           </li>
           <li>
             handoffs you save when you stop or with the Handoff skill, in
@@ -4459,7 +4603,7 @@
 
     <dialog class="modal looks prefs" id="looks-modal" aria-labelledby="looks-title">
       <h2 id="looks-title">User Preferences</h2>
-      <p class="prefs-lead" id="prefs-lead">Changes save as you make them. Agents have their own Save.</p>
+      <p class="prefs-lead" id="prefs-lead">Changes save as you make them. Agents and subagents have their own Save.</p>
       <div class="prefs-body">
         <div class="prefs-layout">
           <div id="prefs-tabs" class="prefs-tabs" role="tablist" aria-orientation="vertical" aria-label="Preference groups"></div>
@@ -4561,7 +4705,7 @@
               <fieldset data-section="feedback" class="modal-ranges">
                 <legend>Feedback</legend>
                 <label><input type="checkbox" id="looks-hide-rating" /> <span>Hide the "Rate this run" question</span></label>
-                <p class="help">Finalize asks if you want to rate the run before it archives the spec. Tick this to skip that question every time.</p>
+                <p class="help">Finalize asks if you want to rate the run before it archives the spec. Tick this to skip that question every time. <strong>Don't ask again</strong> on the question ticks it too.</p>
               </fieldset>
               <fieldset data-section="intro" class="modal-ranges">
                 <legend>Intro</legend>
@@ -4584,13 +4728,27 @@
                 <div class="agents-chooser" id="agents-chooser" data-av="chooser" hidden></div>
               </div>
             </section>
+            <!-- Filled by screens/prefs-dialog.js from GET /subagents each time the
+                 tab shows: the one tab whose values belong to one project. -->
+            <section class="prefs-panel" data-tab="subagents">
+              <div class="subs" data-section="subagents">
+                <div class="subs-head">
+                  <h3>Subagents</h3>
+                  <p class="help" id="subagents-project"></p>
+                </div>
+                <p class="help">Let Plan2Code hand independent work to subagents, skill by skill. Saved for this project on this machine.</p>
+                <p class="help" id="subagents-note" role="status" hidden></p>
+                <div id="subagents-all"></div>
+                <div id="subagents-table"></div>
+              </div>
+            </section>
             <section class="prefs-panel" data-tab="system">
               <fieldset data-section="cleanup" class="modal-ranges">
                 <legend>Cleanup</legend>
                 <p class="help">Finds sessions nobody has opened for 30 days, stray files in your <code>~/.plan2code</code> folder, Notebooks untouched for a month and this project's <code>specs--completed/</code> folders untouched for 30 days. You see the list and tick what to delete before anything goes.</p>
                 <details class="cleanup-kept-note">
                   <summary>What is kept</summary>
-                  <p class="help">Your preferences, saved folders, models, the launcher and this session always stay. A completed spec is deleted only when git tracks it, so git can restore it; one git does not track (the folder is usually gitignored) is kept, with the reason shown. A Notebook starts unticked, since it is your own writing.</p>
+                  <p class="help">Your preferences, saved folders, models, the launcher, your canvas boards and this session always stay. A completed spec is deleted only when git tracks it, so git can restore it; one git does not track (the folder is usually gitignored) is kept, with the reason shown. A Notebook starts unticked, since it is your own writing.</p>
                 </details>
                 <div class="cleanup-list" id="cleanup-list" aria-label="What would be deleted"></div>
                 <div class="models-actions">
@@ -4681,69 +4839,63 @@
       </div>
     </dialog>
 
-    <!-- Subagents: the switch for this skill, filled from the frame's
-         `subagents` by app.js and saved through POST /subagents. It borrows
-         the User Preferences dialog's classes, so it needs no dialog styles of
-         its own, only a themed number box. -->
-    <dialog class="modal looks subagents" id="subagents-modal" aria-labelledby="subagents-title">
-      <h2 id="subagents-title">Subagents</h2>
-      <p class="modal-blurb">
-        Let Plan2Code hand independent work to subagents in this skill. Saved for this
-        project and this skill.
-      </p>
-      <!-- On a wide dialog the switch and the cap share a row, and the four
-           strengths sit side by side, so the dialog stays short. -->
-      <div class="subagents-top">
-        <fieldset class="modal-ranges looks-row">
-          <legend>Subagents</legend>
-          <label><input type="radio" name="subagents-on" value="on" /> <span>Use subagents</span></label>
-          <label><input type="radio" name="subagents-on" value="off" checked /> <span>Work alone</span></label>
+    <!-- One skill's Subagents fields: subagents-table.js clones them under the
+         row being edited in User Preferences' Subagents tab. -->
+    <template id="subagents-row-fields">
+      <div class="subagents-form">
+        <!-- With room the switch and the cap share a row, and the four
+             strengths sit side by side, so the form stays short. -->
+        <div class="subagents-top">
+          <fieldset class="modal-ranges looks-row">
+            <legend>Subagents</legend>
+            <label><input type="radio" name="subagents-on" value="on" /> <span>Use subagents</span></label>
+            <label><input type="radio" name="subagents-on" value="off" checked /> <span>Work alone</span></label>
+          </fieldset>
+          <fieldset class="modal-ranges">
+            <legend>At most</legend>
+            <label>
+              <input type="number" class="subagents-max" step="1" aria-label="At most this many subagents at once" />
+              <span>subagents at once</span>
+            </label>
+            <p class="help">Advisory: your agent's own limit still applies.</p>
+          </fieldset>
+        </div>
+        <!-- Each strength wears the Subagents tab's badge for the rank it leans
+             to: Thrifty light, Balanced standard, Best strongest, and the
+             session's own model with no rank. -->
+        <fieldset class="modal-ranges looks-row subagents-strengths">
+          <legend>Subagent strength</legend>
+          <label><input type="radio" name="subagents-strength" value="thrifty" /> <span class="sa-badge lvl-1"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i></i><i></i></span>Thrifty</span></label>
+          <label><input type="radio" name="subagents-strength" value="balanced" checked /> <span class="sa-badge lvl-2"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Balanced</span></label>
+          <label><input type="radio" name="subagents-strength" value="best" /> <span class="sa-badge lvl-3"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>Best</span></label>
+          <label><input type="radio" name="subagents-strength" value="session" /> <span class="sa-badge lvl-0">Match my session</span></label>
+          <p class="help subagents-strength-help"></p>
         </fieldset>
         <fieldset class="modal-ranges">
-          <legend>At most</legend>
-          <label>
-            <input type="number" id="subagents-max" min="1" max="20" step="1" aria-label="At most this many subagents at once" />
-            <span>subagents at once</span>
-          </label>
-          <p class="help">Advisory: your agent's own limit still applies.</p>
+          <legend>Instruction</legend>
+          <div class="subagents-instruction-slot"></div>
+          <div class="models-actions">
+            <button type="button" class="btn sm ghost subagents-default">Reset to default</button>
+            <span class="help">Passed to the agent as written, at its next check-in.</span>
+          </div>
         </fieldset>
-      </div>
-      <!-- Each strength wears the Subagents tab's badge for the rank it leans
-           to: Thrifty light, Balanced standard, Best strongest, and the
-           session's own model with no rank. -->
-      <fieldset class="modal-ranges looks-row" id="subagents-strength-row">
-        <legend>Subagent strength</legend>
-        <label><input type="radio" name="subagents-strength" value="thrifty" /> <span class="sa-badge lvl-1"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i></i><i></i></span>Thrifty</span></label>
-        <label><input type="radio" name="subagents-strength" value="balanced" checked /> <span class="sa-badge lvl-2"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Balanced</span></label>
-        <label><input type="radio" name="subagents-strength" value="best" /> <span class="sa-badge lvl-3"><span class="sa-bars" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>Best</span></label>
-        <label><input type="radio" name="subagents-strength" value="session" /> <span class="sa-badge lvl-0">Match my session</span></label>
-        <p class="help" id="subagents-strength-help"></p>
-      </fieldset>
-      <fieldset class="modal-ranges">
-        <legend>Instruction</legend>
-        <div id="subagents-instruction"></div>
-        <div class="models-actions">
-          <button type="button" class="btn sm ghost" id="subagents-default">Reset to default</button>
-          <span class="help">Passed to the agent as written, at its next check-in.</span>
+        <p class="help subagents-checkin"></p>
+        <p class="help subagents-research" hidden></p>
+        <div class="subagents-actions">
+          <button type="button" class="btn sm ghost subagents-cancel">Cancel</button>
+          <button type="button" class="btn sm primary subagents-save">Save</button>
         </div>
-      </fieldset>
-      <p class="help" id="subagents-checkin"></p>
-      <p class="help" id="subagents-research" hidden></p>
-      <p class="help" id="subagents-status" role="status"></p>
-      <div class="modal-actions">
-        <button type="button" class="btn ghost" id="subagents-cancel">Cancel</button>
-        <button type="button" class="btn primary" id="subagents-save">Save</button>
       </div>
-    </dialog>
+    </template>
 
     <!-- The Notebook: the person's own notes for this folder, autosaved under
          ~/.plan2code/notepads/ by the /notepad routes. Never part of the
          session, and the agent CLI never imports the store: a tab leaves it
-         only through a send the person starts on the dashboard. screens/notepad.js
-         fills the editor on open. -->
+         only through a send the person starts, on the dashboard or with Send
+         to board. screens/notepad.js fills the editor on open. -->
     <dialog class="modal notepad" id="notepad-modal" aria-labelledby="notepad-title">
       <h2 id="notepad-title">Notebook</h2>
-      <p class="modal-blurb">A private space to keep track of notes and uploaded pictures related to your in-progress work on this project. Saved on this machine. <strong class="private-note">Private</strong>: the agent never reads your Notebook. A tab reaches it only when you start a skill with it.</p>
+      <p class="modal-blurb">A private space to keep track of notes and uploaded pictures related to your in-progress work on this project. Saved on this machine. <strong class="private-note">Private</strong>: the agent never reads your Notebook. A tab reaches it only when you start a skill with it, or send it to a board, which the agent can read.</p>
       <div class="notepad-tabbar">
         <div class="notepad-tabs" id="notepad-tabs" role="tablist" aria-label="Notebook tabs"></div>
         <button type="button" class="btn sm ghost notepad-tab-new" id="notepad-tab-new">+ New tab</button>
@@ -4757,6 +4909,8 @@
         <p class="help notepad-sent" id="notepad-sent" hidden></p>
         <div class="notepad-images" id="notepad-images">
           <button type="button" class="btn sm ghost notepad-add" id="notepad-add">Add picture</button>
+          <button type="button" class="btn sm ghost notepad-send-open" id="notepad-send-open" aria-expanded="false" aria-controls="notepad-send">Send to board</button>
+          <div class="notepad-send" id="notepad-send" role="group" aria-label="Send to board" hidden></div>
           <input type="file" accept="image/*" multiple id="notepad-file" hidden />
           <ul class="notepad-strip" id="notepad-strip" role="list" aria-label="Notebook pictures"></ul>
         </div>
@@ -4765,6 +4919,61 @@
         <p class="help notepad-status" id="notepad-status" aria-live="polite"></p>
         <button type="button" class="btn sm ghost" id="notepad-retry" hidden>Try again</button>
         <button type="button" class="btn ghost" id="notepad-close">Close</button>
+      </div>
+    </dialog>
+
+    <!-- Canvas: the project's boards, full screen (screens/canvas.js draws the
+         tabs, the Boards panel and what a board shows). It sits outside #main, so
+         an agent post never redraws it. The lock strip, the tools, the zoom
+         buttons and the Ask panel are holders that later parts fill. -->
+    <dialog class="modal cv-screen" id="canvas-modal" aria-label="Canvas">
+      <div class="cv-bar">
+        <button type="button" class="btn ghost sm" id="canvas-back" title="Back to the console">&lt; Console</button>
+        <button type="button" class="btn ghost sm" id="canvas-boards" aria-expanded="false" aria-controls="canvas-list">Boards</button>
+        <div class="cv-strip" id="canvas-strip">
+          <div class="cv-tabs" id="canvas-tabs" role="tablist" aria-label="Open boards"></div>
+          <div class="cv-more" id="canvas-more"></div>
+        </div>
+        <button type="button" class="btn ghost sm cv-plus" id="canvas-new" title="New board" aria-label="New board">+</button>
+        <div class="cv-ask-slot" id="canvas-ask-slot">
+          <button type="button" class="btn ghost sm" id="canvas-ask-open" aria-expanded="false" aria-controls="canvas-ask">Ask</button>
+        </div>
+      </div>
+      <div class="cv-lock" id="canvas-lock" hidden></div>
+      <div class="cv-body">
+        <div class="cv-tools" id="canvas-tools" role="toolbar" aria-label="Add to the board" aria-orientation="vertical"></div>
+        <div class="cv-board" id="canvas-board" role="tabpanel" aria-label="Board" tabindex="0">
+          <div class="cv-over" id="canvas-over"></div>
+          <div class="cv-empty" id="canvas-empty"></div>
+          <div class="cv-top">
+            <div class="cv-sets" id="canvas-sets" role="region" aria-label="What the agent did" aria-live="polite"></div>
+            <p class="cv-note cv-board-note" id="canvas-note" role="status"></p>
+          </div>
+          <div class="cv-zoom" id="canvas-zoom">
+            <button type="button" class="btn ghost xs" id="canvas-zoom-out" aria-label="Zoom out" disabled>&minus;</button>
+            <span class="cv-zoom-at" id="canvas-zoom-at">100%</span>
+            <button type="button" class="btn ghost xs" id="canvas-zoom-in" aria-label="Zoom in" disabled>+</button>
+            <button type="button" class="btn ghost xs" id="canvas-fit" disabled>Fit</button>
+          </div>
+        </div>
+        <div class="cv-ask" id="canvas-ask" role="region" aria-label="Ask" hidden>
+          <div class="cv-ask-top">
+            <h2 class="cv-ask-name">Ask</h2>
+            <button type="button" class="cv-ask-fold" id="canvas-ask-fold" title="Fold Ask away" aria-label="Fold Ask away"><svg class="mark-icon" aria-hidden="true" focusable="false"><use href="#ci-close" /></svg></button>
+          </div>
+          <div class="cv-ask-body" id="canvas-ask-body"></div>
+        </div>
+      </div>
+      <div class="cv-list" id="canvas-list" role="region" aria-label="Boards" hidden>
+        <div class="cv-find">
+          <input type="text" class="is-compact" id="canvas-search" placeholder="Search all boards" aria-label="Search all boards" autocomplete="off" spellcheck="false" />
+          <div class="cv-filter" id="canvas-filter" role="group" aria-label="Show boards" hidden></div>
+        </div>
+        <div class="cv-groups" id="canvas-groups"></div>
+        <div class="cv-list-foot">
+          <div class="cv-new" id="canvas-list-new"></div>
+          <p class="cv-note" id="canvas-list-note" role="status"></p>
+        </div>
       </div>
     </dialog>
 
@@ -4823,7 +5032,10 @@
       <div class="activities-stage" id="activities-stage">
         <div class="activities-board" id="activities-board" tabindex="-1">
           <canvas id="activities-canvas"></canvas>
-          <div class="activities-overlay" id="activities-overlay"></div>
+          <div class="activities-center">
+            <div class="activities-intro" id="activities-intro" hidden></div>
+            <div class="activities-overlay" id="activities-overlay"></div>
+          </div>
         </div>
         <aside class="activities-rail" id="activities-rail" aria-label="Game" hidden>
           <p class="activities-rail-title" id="activities-rail-title"></p>
@@ -4837,6 +5049,7 @@
       <p class="help activities-note" id="activities-note" aria-live="polite" hidden></p>
       <div class="modal-actions">
         <button type="button" class="btn ghost activities-back" id="activities-back" hidden>All games</button>
+        <span class="activities-legend" id="activities-legend" role="group" aria-label="Controls" hidden></span>
         <label class="activities-music" id="activities-music" title="This game's music volume" hidden><span>Music</span><input type="range" id="activities-music-level" min="0" max="100" step="5" aria-label="Music volume" /></label>
         <button type="button" class="btn ghost" id="activities-full" aria-pressed="false" title="Full screen (F)" hidden>Full screen</button>
         <button type="button" class="btn ghost" id="activities-reset">Reset best scores</button>
@@ -5037,6 +5250,7 @@
         <div class="welcome-ready-toggles">
           <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-moving-art" /> <span>Let the theme's art move</span></label>
           <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-sound" /> <span>Play sounds, such as a chime when it is my turn</span></label>
+          <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-auto-suggest" /> <span>Ask for suggestions automatically<br /><small>Your agent recommends an answer on each question with options.</small></span></label>
           <label class="welcome-ready-toggle"><input type="checkbox" id="welcome-skip-intro" /> <span>Skip the wake-up intro from now on</span></label>
         </div>
         <p class="welcome-setup-note">Change any of this later: the gear in the top bar opens User Preferences, where Appearance holds every theme, your highlight color and more.</p>

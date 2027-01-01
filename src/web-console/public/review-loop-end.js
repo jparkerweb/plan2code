@@ -1,9 +1,9 @@
 // Plan2Code Web Console - how a Review Loop run ends: the stop screens, the sign-off and the finished screen; defines only.
 
 import { el } from "./render.js";
-import { field, toggle } from "./loop-parts.js";
+import { boardsLeftLine, field, toggle } from "./loop-parts.js";
 import { blockBody } from "./doc-files.js";
-import { docs } from "./selectors.js";
+import { agentDiedSince, agentGeneration, docs, PRESS_DIED_LINE, PRESS_LOOP_MS, PRESS_PAGE_MS, PRESS_QUIET_LINE } from "./selectors.js";
 import { tellApp } from "./app-bridge.js";
 import { page, redraw } from "./state.js";
 
@@ -12,6 +12,7 @@ import { page, redraw } from "./state.js";
 //   report  a doc on the page holding the Markdown report
 //   partial after Stop now: the partial diff doc and its stats, until Keep or Discard
 //   suggestions, canSquash, canContinue, open, signedOff, note
+//   boards  how many boards have changes left for the person to commit
 // Before sign-off the card offers Continue (when allowed), the Suggestions pick,
 // the squash switch and Sign off; after it, the finished screen's three ways on.
 
@@ -28,7 +29,7 @@ const HEADINGS = {
 // What the card remembers across redraws, keyed by the ending it belongs to:
 // the ticked Suggestions, the squash switch, and which press is waiting on the app.
 let ticks = { key: null, picks: new Set(), squash: false };
-let pressed = { key: null, what: "" };
+let pressed = { key: null, what: "", generation: 0, at: 0 };
 let lastKey = null;
 
 // The ending a press belongs to. Keep or Discard reposts the same ending without
@@ -76,6 +77,53 @@ function where(item) {
   return item.line ? `${item.file}:${item.line}` : item.file;
 }
 
+// The presses that open a page, and how long each waits for it. Keep, Discard
+// and Sign off are the app's own work (a last pass can run long), so they wait
+// for its answer.
+const PAGE_WAIT = { "pr-prep": PRESS_PAGE_MS, "quick-task": PRESS_PAGE_MS, continue: PRESS_LOOP_MS };
+
+/** True once a press that should open a page has waited too long for one. */
+export const reviewPressQuiet = () => Boolean(page.reviewAction && page.reviewAction.ok && PAGE_WAIT[pressed.what]) && Date.now() - pressed.at > PAGE_WAIT[pressed.what];
+
+// How the press made on this ending stands: waiting on the app or on its page
+// (`busy`), or over with `failed` saying why, so the buttons work again.
+function pressState(key) {
+  // The press started an agent, and that agent is gone or no page has come from it.
+  const died = pressed.key === key ? (agentDiedSince(pressed.generation) ? PRESS_DIED_LINE : reviewPressQuiet() ? PRESS_QUIET_LINE : "") : "";
+  const failed =
+    page.reviewAction && !page.reviewAction.ok ? page.reviewAction.error : page.loopAction && !page.loopAction.ok ? page.loopAction.error : died;
+  return { failed, busy: pressed.key === key && !failed };
+}
+
+function pressEnd(key, what, kind, extra) {
+  if (page.gone || pressState(key).busy) return;
+  pressed = { key, what, generation: agentGeneration(), at: Date.now() };
+  page.reviewAction = null;
+  page.loopAction = null;
+  tellApp(kind, extra);
+  redraw();
+}
+
+const goHome = (key) => pressEnd(key, "dashboard", "loop-dashboard");
+
+/**
+ * The top bar's Back to the dashboard on this screen: the finished card's own
+ * button, so it opens once the run is signed off. `why` is what holds it.
+ */
+export function reviewEndHome(end) {
+  const key = endKey(end);
+  const { busy } = pressState(key);
+  let why = "";
+  if (!end.signedOff) why = end.partial ? "Keep or discard the partial changes and sign off first. The dashboard opens from there." : "Sign off first. The dashboard opens from there.";
+  else if (busy) why = pressed.what === "dashboard" ? "Opening the dashboard…" : "Your choice on this page is on its way.";
+  const press = () => {
+    // On the end screen itself, which is where a refusal is said.
+    page.view = "questions";
+    goHome(key);
+  };
+  return { why, press };
+}
+
 /** How a Review Loop run ended, drawn from the app's `loopEnd`. */
 export function renderReviewLoopEnd(end) {
   const key = endKey(end);
@@ -85,18 +133,9 @@ export function renderReviewLoopEnd(end) {
   }
   const ticked = tickKey(end);
   if (ticks.key !== ticked) ticks = { key: ticked, picks: new Set(), squash: false };
-  const failed =
-    page.reviewAction && !page.reviewAction.ok ? page.reviewAction.error : page.loopAction && !page.loopAction.ok ? page.loopAction.error : "";
-  const busy = pressed.key === key && !failed;
+  const { failed, busy } = pressState(key);
   busyWhat = busy ? pressed.what : "";
-  const press = (what, kind, extra) => {
-    if (page.gone || busy) return;
-    pressed = { key, what };
-    page.reviewAction = null;
-    page.loopAction = null;
-    tellApp(kind, extra);
-    redraw();
-  };
+  const press = (what, kind, extra) => pressEnd(key, what, kind, extra);
 
   const card = el("article", "card handoff loop-end review-end");
   card.appendChild(el("p", "card-kicker", end.signedOff ? "Review Loop finished" : "Review Loop ended"));
@@ -105,6 +144,8 @@ export function renderReviewLoopEnd(end) {
   if (end.line) card.appendChild(el("p", "loop-line review-end-line", end.line));
   if (end.reason === "clean") card.appendChild(el("p", "loop-line review-end-not-proof", NOT_PROOF));
   if (end.note) card.appendChild(el("p", "callout is-info review-end-note", end.note));
+  const boards = boardsLeftLine(end.boards);
+  if (boards) card.appendChild(el("p", "loop-line", boards));
 
   const report = docs().find((d) => d.id === end.report);
   if (report) {
@@ -204,13 +245,13 @@ function drawFinished(card, end, busy, press) {
       press("quick-task", "review-loop-next", { next: "quick-task" }), "quick-task"
     );
   }
-  add("Back to the dashboard", "review-end-dashboard", "Leave this screen and pick another skill. Your work stays as it is.", false, () => press("dashboard", "loop-dashboard"), "dashboard");
+  add("Back to the dashboard", "review-end-dashboard", "Leave this screen and pick another skill. Your work stays as it is.", false, () => goHome(endKey(end)), "dashboard");
   card.appendChild(actions);
 }
 
 /** The end card is no longer drawn (Continue started another round): a press and
  * the ending it belonged to are over, so the next ending starts with live buttons. */
 export function forgetReviewEnd() {
-  pressed = { key: null, what: "" };
+  pressed = { key: null, what: "", generation: 0, at: 0 };
   lastKey = null;
 }

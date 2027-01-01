@@ -12,9 +12,9 @@
 // are adopted as a constructed stylesheet instead; notepad-editor.css is that
 // root's one stylesheet.
 //
-// The editor is an object with four methods, plus destroy(), so
+// The editor is an object with five methods, plus destroy(), so
 // screens/notepad.js does not care which editor is behind it: getValue(),
-// setValue(text), setReadOnly(on) and focus(). setValue() is not reported
+// setValue(text), setReadOnly(on), caret() and focus(). setValue() is not reported
 // through onChange, and clears the undo history (it is a different note, not
 // an edit). Line endings: CodeMirror reads CRLF as LF, so a note stored with
 // CRLF is saved back with LF on its first edit (OverType's textarea did too).
@@ -226,6 +226,8 @@ export function makeCodeMirrorEditor(parent, { onChange, label }) {
       readOnly = Boolean(on);
       view.dispatch({ effects: access.reconfigure(accessOf(readOnly)) });
     },
+    // The caret's offset in the text, as focus() takes it.
+    caret: () => view.state.selection.main.head,
     // `at`, when given, is the caret's offset in the text.
     focus(at) {
       if (Number.isInteger(at)) {

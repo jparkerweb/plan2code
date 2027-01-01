@@ -1,6 +1,6 @@
 [package]
 name = "plan2code-xsi"
-version = "3.5.0"
+version = "3.6.0"
 description = "XSI, Plan2Code's unattended self-improvement program"
 edition = "2021"
 publish = false

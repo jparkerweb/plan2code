@@ -48,6 +48,7 @@ Check for `./AGENTS.md` first:
 - Cause unclear or the fix big? Stop and suggest `/plan2code-diagnose`.
 - Read `references/building-habits.md` when the ask is a bug fix or a test fails unexpectedly, after a yes to "Write the test first?", and before a change meant to alter no behavior; follow it.
 - Read `references/test-runs.md` before the first test run: run the tests covering the changed files, and offer the full suite at sign-off when the change touched shared ground.
+- **Boards:** when the person asks for something on a canvas board, read `references/board.md` first; change a board only through `node "<S>/board.mjs"`.
 
 ```
 ⋅

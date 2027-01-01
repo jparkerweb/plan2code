@@ -12,7 +12,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pageSuite, openSession, tempProject, textOf, scrollCard, scrollTopOf, styleOf } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, tempProject, textOf, scrollCard, scrollTopOf, styleOf, frameInFakeApp } from "./page-test-helpers.mjs";
+import { AGENT_CLOSED_WHY } from "../src/web-console/public/labels.js";
 import { HOME, cli, until } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -712,6 +713,21 @@ test("the tick waits while the agent works, and a file that leaves the list says
   await inWin(page, "Next file").click();
   await win(page).getByText("two", { exact: true }).waitFor();
   assert.equal(await titleOf(page), "b.js");
+});
+
+test("with the agent closed the open window's tick is off and says the agent has closed, until a fresh agent is there", async (t) => {
+  const s = await openBoard(t, project({ "a.js": CODE, "b.js": "one\n" }, { "a.js": CODE_NOW, "b.js": "two\n" }), { env: { PLAN2CODE_IN_APP: "1" } });
+  const { page } = s;
+  const tell = await frameInFakeApp(s);
+  await tell({ plan2code: "agent-state", state: "running", generation: 1 });
+  await openFile(page, "a.js");
+  await until(() => tick(page).isEnabled(), 8000);
+  await tell({ plan2code: "agent-state", state: "ended", generation: 1, reason: "exited with code 0" });
+  await until(() => tick(page).isDisabled(), 8000);
+  assert.equal(await textOf(why(page)), AGENT_CLOSED_WHY);
+  await tell({ plan2code: "agent-state", state: "running", generation: 2 });
+  await until(() => tick(page).isEnabled(), 8000);
+  assert.equal(await textOf(why(page)), "");
 });
 
 test("once the Git page has gone, the open window says so and its tick and file buttons are off", async (t) => {

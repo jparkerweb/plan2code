@@ -11,11 +11,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffWords, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS } from "../plan2code-app/ui/meter.js";
+import { looksFromMessage, themeValuesFrom, THEME_VALUE_NAMES, CORNER_RADII, terminalFontStep, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, splitterFraction, splitterAria, terminalTitle, barFit, terminalAnsi, TERMINAL_ANSI, hexToRgba, helloRetryAction, retryLabel, RETRY_AFTER_SECONDS, attentionSignal, commandSegments, plainCommandText, menuStep, pageNotShownView, pageDetailsLine, redactSessionUrl, barNextSteps, continueKeys, defaultRightFraction, folderName, folderPickerRows, pickDefaultAgent, taskbarSwitch, windowTitleFor, deadConsoleAction, ENDED_SESSION_TEXT, loopBanner, loopRunText, loopLocks, loopStopLabels, loopWindowTitle, CONSOLE_ASIDE_BREAKPOINT_PX, NEXT_STEP_LABELS, NEW_RELEASE_COMMAND, STILL_WAITING_MS, STILL_WAITING_TEXT, waitingView, friendlyError, endedView, confirmButtons, newSessionAsk, handoffWords, handoffChoice, trapTab, SHORTCUTS, shortcutAction, shortcutLabel, tipWithShortcut, shortcutFromMessage, clipboardAction, releaseAfterCheck, releaseNotesUrl, reasonSentence, UPDATE_RECHECK_MS, wakeAgent } from "../plan2code-app/ui/meter.js";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { resolveHalf, buildTheme as buildConsoleTheme, CORNER_STEPS, APP_VALUE_NAMES } from "../src/web-console/themes/build.mjs";
 import { checkTheme } from "../src/web-console/themes/check.mjs";
 import { xsiUpdateAsk, xsiUpdateChoice } from "../plan2code-app/ui/meter.js";
+import { agentMenuRows, switchWords } from "../plan2code-app/ui/meter.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(HERE, "../plan2code-app/ui/index.html");
@@ -166,10 +167,146 @@ test("continueKeys types continue web console and Enter, and under Claude Code a
   }
 });
 
-test("app.js types the continue button's keystrokes through continueKeys, for the running agent's kind", () => {
-  const typeContinue = APP_JS.slice(APP_JS.indexOf("function typeContinue"), APP_JS.indexOf("function typeContinue") + 800);
-  assert.match(typeContinue, /continueKeys\(agent\.kind\)/, "the keystrokes come from continueKeys");
-  assert.doesNotMatch(typeContinue, /data: 'continue'/, "no hand-typed word left beside it");
+// A stand-in terminal for wakeAgent: `box` is an agent with an input box (what
+// is typed shows), otherwise a menu that swallows it. `lines` is what is on
+// the screen already, `cols` folds the box as a narrow terminal does.
+function fakeTerminal({ box = true, lines = [], cols = 200, bracketed = true, currentFor = Infinity, shows = (text) => text } = {}) {
+  const typed = [];
+  let input = "";
+  let looks = 0;
+  return {
+    typed,
+    io: {
+      screen: () => {
+        looks += 1;
+        const rows = [];
+        for (let at = 0; at < Math.max(input.length, 1); at += cols) rows.push(`\u2502 ${input.slice(at, at + cols)} \u2502`);
+        return [...lines, ...rows].join("\n");
+      },
+      bracketed: () => bracketed,
+      type: async (data) => {
+        typed.push(data);
+        if (box && data.length > 3) input += shows(data.replace(/\x1b\[20[01]~/g, ""));
+      },
+      wait: async () => {},
+      current: () => looks <= currentFor,
+    },
+  };
+}
+const PASTED = "\x1b[200~continue web console\x1b[201~";
+
+test("wakeAgent presses Enter once the phrase shows in the agent's input box", async () => {
+  const claude = fakeTerminal();
+  assert.equal(await wakeAgent({ kind: "claude", ...claude.io }), "sent");
+  assert.deepEqual(claude.typed, [PASTED, "\r", "\x18\x13"]);
+  const devin = fakeTerminal();
+  assert.equal(await wakeAgent({ kind: "devin", ...devin.io }), "sent");
+  assert.deepEqual(devin.typed, [PASTED, "\r"]);
+});
+
+// Seen with the real agents: a bare Enter here trusted a folder under Devin,
+// and picked "No, exit" under Claude Code.
+test("wakeAgent never presses Enter at a menu, which shows nothing of what is typed", async () => {
+  for (const bracketed of [true, false]) {
+    for (const kind of ["claude", "devin", "codex", "my-aider"]) {
+      const menu = fakeTerminal({ box: false, bracketed, lines: ["Do you trust the authors of this directory?", "\u276d 1 Yes, trust", "  2 No, exit"] });
+      assert.equal(await wakeAgent({ kind, ...menu.io }), "held", kind);
+      assert.deepEqual(menu.typed, [bracketed ? PASTED : "continue web console"], `${kind}: no Enter, no chord`);
+    }
+  }
+});
+
+test("wakeAgent does not take the phrase of an earlier press for this one", async () => {
+  const lines = ["\u276f continue web console", "Allow this command?", "\u276d Allow"];
+  const menu = fakeTerminal({ box: false, lines });
+  assert.equal(await wakeAgent({ kind: "devin", ...menu.io }), "held");
+  const idle = fakeTerminal({ lines: lines.slice(0, 1) });
+  assert.equal(await wakeAgent({ kind: "devin", ...idle.io }), "sent");
+});
+
+// Devin's "e" key opens the waiting command for editing, so typed plainly only
+// the rest of the phrase shows, at the end of that command.
+test("wakeAgent holds the Enter when only part of the phrase shows", async () => {
+  const edit = fakeTerminal({ bracketed: false, shows: (text) => text.slice(text.indexOf("e") + 1) });
+  assert.equal(await wakeAgent({ kind: "devin", ...edit.io }), "held");
+  assert.deepEqual(edit.typed, ["continue web console"]);
+});
+
+test("wakeAgent finds the phrase folded by a narrow input box", async () => {
+  const narrow = fakeTerminal({ cols: 11 });
+  assert.equal(await wakeAgent({ kind: "claude", ...narrow.io }), "sent");
+});
+
+test("wakeAgent stops typing when that agent is gone", async () => {
+  const before = fakeTerminal({ currentFor: 1 });
+  assert.equal(await wakeAgent({ kind: "claude", ...before.io }), "gone");
+  assert.deepEqual(before.typed, []);
+  const after = fakeTerminal({ currentFor: 3 });
+  assert.equal(await wakeAgent({ kind: "claude", ...after.io }), "gone");
+  assert.deepEqual(after.typed, [PASTED], "no Enter into whatever runs next");
+});
+
+// The real terminal.js on the vendored xterm: what wakeAgent reads must hold
+// with the panel collapsed (display: none) and lines scrolled off the top.
+// ui/vendor/ is not in git: plan2code-app's `npm install` and scripts/vendor.mjs
+// put xterm there, so a checkout without the app's packages skips this.
+const VENDORED_XTERM = path.join(HERE, "../plan2code-app/ui/vendor/xterm.js");
+test("the terminal shows wakeAgent an input box's echo and a menu's silence, with the panel collapsed", { skip: (!findBrowser() && "needs Chrome or Edge") || (!fs.existsSync(VENDORED_XTERM) && "needs plan2code-app/ui/vendor/xterm.js (npm install, then node scripts/vendor.mjs, in plan2code-app)") }, async () => {
+  const UI = path.join(HERE, "../plan2code-app/ui");
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    const TYPES = { ".js": "text/javascript", ".css": "text/css" };
+    await page.route("http://app.test/**", (route) => {
+      const name = new URL(route.request().url()).pathname;
+      if (name === "/") {
+        return route.fulfill({ contentType: "text/html", body: '<link rel="stylesheet" href="/vendor/xterm.css"><div id="term" style="width:640px;height:200px"></div><script src="/vendor/xterm.js"></script><script src="/vendor/addon-fit.js"></script>' });
+      }
+      const file = path.join(UI, name);
+      if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body: fs.readFileSync(file) });
+    });
+    await page.goto("http://app.test/");
+    const run = (agent) =>
+      page.evaluate(async ({ echo, mark }) => {
+        window.__TAURI__ = { core: { invoke: async () => ({ os: "macos" }) } };
+        const { mountTerminal } = await import("/terminal.js");
+        const { wakeAgent } = await import("/meter.js");
+        const host = document.getElementById("term");
+        host.replaceChildren();
+        host.style.display = "";
+        const terminal = await mountTerminal(host, { onInput() {}, onResize() {} });
+        const write = (text) => new Promise((done) => { terminal.write(text); setTimeout(done, 60); });
+        await write(`${mark ? "\x1b[?2004h" : ""}${"an old line\r\n".repeat(60)}\u276d continue web console\r\n\u276d `);
+        host.style.display = "none";
+        const typed = [];
+        const outcome = await wakeAgent({
+          kind: "devin",
+          screen: terminal.screenText,
+          bracketed: terminal.bracketedPaste,
+          type: async (data) => {
+            typed.push(data);
+            if (echo) terminal.write(data.replace(/\x1b\[20[01]~/g, ""));
+          },
+          wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+          current: () => true,
+        });
+        return { outcome, typed };
+      }, agent);
+    assert.deepEqual(await run({ echo: true, mark: true }), { outcome: "sent", typed: [PASTED, "\r"] });
+    assert.deepEqual(await run({ echo: false, mark: true }), { outcome: "held", typed: [PASTED] });
+    assert.deepEqual(await run({ echo: false, mark: false }), { outcome: "held", typed: ["continue web console"] });
+  } finally {
+    await browser.close();
+  }
+});
+
+test("app.js presses the continue button's Enter only through wakeAgent, and opens the terminal when it was held back", () => {
+  const typeContinue = APP_JS.slice(APP_JS.indexOf("async function typeContinue"), APP_JS.indexOf("// The theme and highlight color, as the console page"));
+  assert.match(typeContinue, /await wakeAgent\(\{/, "the keystrokes come from wakeAgent");
+  assert.doesNotMatch(APP_JS, /continueKeys/, "nothing types them around it");
+  assert.match(typeContinue, /agent\.generation === generation/, "a fresh agent is never typed at for the old one");
+  assert.match(typeContinue, /outcome === 'held'\) \{\s+setAgentStatus\(WAKE_HELD_TEXT, \{ error: true \}\);\s+showTerminal\(\);/);
 });
 
 // The console page's What to check lines make "terminal" a button while the
@@ -273,6 +410,37 @@ test("the Restart confirmation is the shell modal, with New Session as its dange
   assert.match(INDEX_HTML, /<svg id="dashboard-state-planny" class="is-plain"[^>]*>/, "the plain Planny is in the markup, visible");
   assert.doesNotMatch(INDEX_HTML, /<svg id="dashboard-state-planny"[^>]*hidden>/);
   assert.match(INDEX_HTML, /<div id="dashboard-state">\s*[\s\S]*?<p id="dashboard-state-text">Starting Plan2Code<\/p>/, "visible from the first frame, saying so");
+});
+
+test("the agent menu lists the installed agents and ticks the one running", () => {
+  const agents = [{ id: "claude", label: "Claude Code", installed: true }, { id: "codex", label: "Codex", installed: true }, { id: "devin", label: "Devin", installed: false }];
+  assert.deepEqual(agentMenuRows({ agents, kind: "claude", model: "opus", running: true }), [
+    { id: "claude", label: "Claude Code", current: true, detail: "Running now · opus" },
+    { id: "codex", label: "Codex", current: false, detail: "Installed" },
+  ]);
+  // An ended agent is not ticked: picking it starts it again.
+  assert.equal(agentMenuRows({ agents, kind: "claude", model: null, running: false })[0].current, false);
+});
+
+test("Change agent asks in words that name both agents, and the same agent as a restart", () => {
+  const other = switchWords({ from: "Claude Code", to: "Codex" });
+  assert.equal(other.title, "Switch to Codex?");
+  assert.equal(other.ends, "Claude Code ends when Codex starts.");
+  assert.equal(other.primary, "Switch agent");
+  const same = switchWords({ from: "Codex", to: "Codex" });
+  assert.deepEqual([same.title, same.primary], ["Start Codex again?", "Start again"]);
+});
+
+test("switching agents asks before it ends one, and writes a handoff only on a yes", () => {
+  const switchAgent = APP_JS.slice(APP_JS.indexOf("async function switchAgent"), APP_JS.indexOf("function openSwitchDialog"));
+  assert.match(switchAgent, /invoke\('restart_brief_offer'\)/);
+  assert.match(switchAgent, /let leaveBrief = false;/);
+  assert.match(switchAgent, /if \(picked === null\) return;/);
+  assert.match(switchAgent, /if \(!yes\) return;[\s\S]*invoke\('agent_change', \{ \.\.\.choice, leaveBrief \}\)/);
+  // The old agent's end must not cancel the wait for the new one.
+  assert.match(switchAgent, /beginWait\(`Starting [^`]*`, \{ replacing: agent\.generation \}\);/);
+  assert.match(INDEX_HTML, /<div id="agent-list" role="group"/);
+  assert.match(INDEX_HTML, /<button id="launch-cancel" type="button" hidden>Cancel<\/button>/);
 });
 
 test("defaultRightFraction gives the terminal a roomy width when the window has space for it, down to the floor when it does not", () => {
@@ -793,7 +961,7 @@ test("main.rs guards the window's agent and project commands, and registers loop
     assert.ok(at > 0, `${name} exists`);
     return rust.slice(at, rust.indexOf("\n}\n", at));
   };
-  for (const [name, what] of [["agent_start", "agent"], ["agent_restart", "agent"], ["change_project", "project"], ["pick_project_folder", "project"], ["open_recent_folder", "project"]]) {
+  for (const [name, what] of [["agent_start", "agent"], ["agent_restart", "agent"], ["agent_change", "agent"], ["change_project", "project"], ["pick_project_folder", "project"], ["open_recent_folder", "project"]]) {
     assert.ok(body(name).includes(`refuse_while_looping(&state, "${what}")?;`), `${name} refuses while a loop runs`);
   }
   assert.ok(!body("agent_input").includes("refuse_while_looping"), "typing stays open for a trust or login prompt");
@@ -1407,6 +1575,49 @@ test("waitingView: quiet for 12 s, then says where to look; an ended agent says 
   assert.deepEqual([ended.still, ended.showTerminal, ended.changeAgent], [true, true, true], "no need to wait 12 s for an agent that is gone");
 });
 
+test("waitingView does not take the end of the agent New Session replaces for the fresh agent's", () => {
+  assert.equal(waitingView({ waitedMs: 500, agentState: "ended", stale: true }).still, false);
+  assert.deepEqual(waitingView({ waitedMs: STILL_WAITING_MS, agentState: "ended", stale: true }).text, STILL_WAITING_TEXT);
+});
+
+test("app.js gives New Session a timed wait, for an agent that had already ended too", () => {
+  const confirmRestart = APP_JS.slice(APP_JS.indexOf("async function confirmRestart"), APP_JS.indexOf("function showTerminal"));
+  assert.match(confirmRestart, /beginWait\('The agent is restarting[^']*', \{ replacing: agent\.generation \}\);\s+onYes\(leave\);\s+\}/);
+  assert.doesNotMatch(confirmRestart, /if \(!running\) \{/, "no early way out that leaves the old page up");
+  assert.match(APP_JS, /stale: agent\.generation === waitReplacing/);
+});
+
+// Run for real, on stand-ins: a new agent that joins the session on screen
+// announces the same address, and its page says hello only once.
+test("a page announced at the address already showing takes the waiting box down, and one still loading keeps it", () => {
+  const source = APP_JS.slice(APP_JS.indexOf("function showAnnounced"), APP_JS.indexOf("window.__TAURI__.event.listen('console-page'"));
+  const run = (currentUrl, frameReady, url) =>
+    new Function(
+      "currentUrl",
+      "frameReady",
+      "url",
+      `let restarting = true, reconnects = 1, autoReconnected = true, consoleKnown = true, pollTimer = 1, pageFailures = 1;
+       const did = [], endWait = () => {}, markConsoleAlive = () => {}, hideState = () => did.push("hide"), showState = () => did.push("box"), loadFrame = (u) => did.push("load " + u);
+       ${source}
+       showAnnounced({ url });
+       return did;`
+    )(currentUrl, frameReady, url);
+  assert.deepEqual(run("http://a", true, "http://a"), ["hide"]);
+  assert.deepEqual(run("http://a", false, "http://a"), [], "its hello takes the box down");
+  assert.deepEqual(run("http://a", true, "http://b"), ["box", "load http://b"]);
+});
+
+// The page cannot see the agent's process: without this it calls a closed
+// agent quiet, and offers a wake button that reaches nothing.
+test("app.js tells the page its agent's state on the hello and on every change, never a loop's own turnover", () => {
+  assert.match(APP_JS, /tellTerminalState\(true\);\s+tellAgentState\(true\);/, "on the hello");
+  const apply = APP_JS.slice(APP_JS.indexOf("function applyAgentState"), APP_JS.indexOf("let toldAgent"));
+  assert.match(apply, /updateBadge\(\);\s+tellAgentState\(\);\s+\}/, "on every change");
+  const tell = APP_JS.slice(APP_JS.indexOf("function tellAgentState"), APP_JS.indexOf("function tellAgentState") + 600);
+  assert.match(tell, /loopRunning && agent\.state === 'ended' \? 'running' : agent\.state/);
+  assert.match(APP_JS, /if \(!agentActive\(\)\) \{\s+setAgentStatus\(WAKE_NO_AGENT_TEXT, \{ error: true \}\);/, "a wake with no agent says why");
+});
+
 test("friendlyError maps each known raw message to a sentence with a next step and keeps the raw text for Details", () => {
   const cases = [
     ["console open printed no JSON: Error: spawn", /did not start properly.*Reconnect the console/],
@@ -1463,11 +1674,11 @@ test("app.js shows raw errors through friendlyError, never as 'Could not ...: ${
 
 test("one busy style for every wait, and the wait timer: waits start through beginWait and end when the page arrives", () => {
   assert.match(APP_JS, /const busy = options\.busy !== undefined \? options\.busy : !buttonLabel && !onCancel;/);
-  assert.match(APP_JS, /beginWait\('Waiting for the agent to open the dashboard\.\.\.'\)/);
+  assert.match(APP_JS, /beginWait\('Waiting for the agent to open the dashboard\.\.\.', \{ replacing: agent\.generation \}\)/);
   assert.match(APP_JS, /beginWait\('Starting the agent\.\.\.'\)/);
   assert.match(APP_JS, /function showAnnounced\(notice\) \{\s*endWait\(\);/);
   const tick = APP_JS.slice(APP_JS.indexOf("function tickWait"), APP_JS.indexOf("function hideState"));
-  assert.match(tick, /waitingView\(\{ waitedMs: Date\.now\(\) - waitStartedAt, agentState: agent\.state \}\)/);
+  assert.match(tick, /waitingView\(\{ waitedMs: Date\.now\(\) - waitStartedAt, agentState: agent\.state, stale: agent\.generation === waitReplacing \}\)/);
   assert.match(tick, /'Show the terminal', showTerminal/);
   assert.match(tick, /label: 'Change agent'/);
   for (const line of ["Reconnecting to the console...", "Opening the page...", "Reloading the page...", "Opening the dashboard...", "The console stopped. Reconnecting..."]) {

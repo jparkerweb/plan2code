@@ -14,6 +14,7 @@ A rule stated in six files is read six times and still skipped. The console sees
 - **Print then stamp.** `wait` prints a result and only then marks it collected (`advanceCursor`). A kill between the two repeats a delivery and never loses one. That is why "handle it once" is in `console-trouble.md`, and why `thread` (which appends) needs care on a repeat.
 - **Bounded slices.** A wait runs for a limited number of seconds sized under the agent's shell timeout, so the command returns by itself. A killed wait loses nothing. People step away for hours, so there is no cap on the number of slices.
 - **Every turn ends on a `wait`.** The page tells the person "the next question will appear here on its own". A turn that ends on text leaves that promise unkept and strands their next click. The console cannot see this slip, which is why the card states it.
+- **An answer typed in the terminal is recorded on its card.** The page hears nothing typed in the terminal, so the card stays up and can be answered a second time, differently. `answer` alone closes the card, because a card that shows an answer and still asks for one is never what the agent meant; the prompt hook repeats the rule at the moment it applies, when a question is open and no send is waiting.
 - **Three open questions at most.** More than three open cards turns the page into a form to fill in, not a conversation, and people answer the first three and skip the rest. The server enforces the cap.
 - **`settle`.** The server records a send on an item but only the agent decides it is final (a pick that still owes its recap is not). `settle` marks cards answered in the same post that moves on; a card left open stays on the page as a question still owed.
 - **Defaults are filled by the console** (`status`, `required`, `allowOther`, empty `options` and `thread`, option keys by position, doc `version` and `stale`): an obvious default costs tokens every patch and carries no decision. A default the console fills is the only thing the card may leave out.
@@ -62,7 +63,7 @@ Added folders are read-only reference because the person added them as context, 
 
 ## console-subagents.md
 
-The setting arrives as a standing instruction only when it changes, so a long session is not repeated at. Pathfinder research always uses helpers whatever the switch says; the switch governs recon and lookups. Questions for the person stay with the agent, because a helper has no way to ask and an answer only reaches the agent holding the session. Helpers add no session meter points.
+The setting arrives as a standing instruction only when it changes, so a long session is not repeated at. Pathfinder research always uses helpers whatever the setting says; the setting governs recon and lookups. Questions for the person stay with the agent, because a helper has no way to ask and an answer only reaches the agent holding the session. Helpers add no session meter points.
 
 ## building.md and building-review.md
 
@@ -70,7 +71,7 @@ A build is mostly the agent working, so each task's checkbox write is posted at 
 
 ## console-launches.md and console-trouble.md
 
-A session handed over by the dashboard is resumed, never re-opened, because a fresh `open` strands the page the person is watching. The console never writes into a project, so deletes go through `delete-spec` and `delete-handoff`, which refuse links and anything outside `specs/<name>`.
+A session handed over by the dashboard is resumed, never re-opened, because a fresh `open` strands the page the person is watching. The console never writes into a project, except boards the person keeps, under `.plan2code/boards/`, so deletes go through `delete-spec` and `delete-handoff`, which refuse links and anything outside `specs/<name>`.
 
 ## console-meter.md
 

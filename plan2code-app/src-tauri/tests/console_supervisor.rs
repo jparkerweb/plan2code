@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use plan2code_app_lib::console_supervisor::{
-    app_origin, stop_console_session, ConsoleSupervisor, SESSION_ENDED,
+    app_origin, stop_console_session, ConsoleSupervisor, SESSION_ENDED, SETUP,
 };
 
 fn have_node() -> bool {
@@ -43,6 +43,8 @@ fn setup() -> Option<PathBuf> {
     );
     std::env::set_var("PLAN2CODE_CONSOLE_DIR", &console);
     std::env::set_var("PLAN2CODE_CONSOLE_HOME", temp_dir("home"));
+    // The console makes a boards folder for each project it opens.
+    std::env::set_var("PLAN2CODE_BOARDS_DIR", temp_dir("boards"));
     std::env::set_var("PLAN2CODE_NO_BROWSER", "1");
     // Run inside the desktop app, the agent's in-app variables would have this
     // console announce itself to the live window and take it over.
@@ -174,7 +176,8 @@ fn state_in_app(url: &str) -> Option<bool> {
 #[test]
 fn a_console_the_app_starts_or_restarts_says_it_is_in_the_app() {
     let Some(project) = setup() else { return };
-    let mut sup = ConsoleSupervisor::start(project, app_origin().to_string()).expect("start");
+    let origin = app_origin().to_string();
+    let mut sup = ConsoleSupervisor::start(project.clone(), origin.clone()).expect("start");
     assert!(until_health(&sup, true), "the console URL never answered");
     assert_eq!(
         state_in_app(&sup.session().url),
@@ -199,6 +202,32 @@ fn a_console_the_app_starts_or_restarts_says_it_is_in_the_app() {
         Some(true),
         "the restarted console still serves the app's window, so the Loop boxes stay on"
     );
+    sup.stop().expect("stop");
+
+    let mut setup_page = ConsoleSupervisor::start_with_workflow(project, origin, SETUP)
+        .expect("start the setup page");
+    assert!(
+        until_health(&setup_page, true),
+        "the setup page never answered"
+    );
+    assert_eq!(
+        state_in_app(&setup_page.session().url),
+        Some(true),
+        "and so does the setup page, though no agent stands behind it"
+    );
+    setup_page.stop().expect("stop the setup page");
+}
+
+#[test]
+fn reopening_a_console_that_is_still_up_keeps_it() {
+    let Some(project) = setup() else { return };
+    let mut sup = ConsoleSupervisor::start(project, app_origin().to_string()).expect("start");
+    assert!(until_health(&sup, true), "the console URL never answered");
+    let (url, port) = (sup.session().url.clone(), sup.session().port);
+    // What a health check that gave up on a busy machine leads to.
+    sup.reopen()
+        .expect("a running console is joined, not an error");
+    assert_eq!((&sup.session().url, sup.session().port), (&url, port));
     sup.stop().expect("stop");
 }
 

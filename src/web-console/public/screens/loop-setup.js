@@ -11,7 +11,9 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
-import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
+import { agentClosed } from "../selectors.js";
+import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, boardsPendingLine, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 let justPicked = ""; // the strength node picked a moment ago, which alone plays its grow
 // Suggest for me was pressed and has just come back (answer, time-out or failed
@@ -79,7 +81,7 @@ export async function openLoopSetup(spec, handoff = "") {
     redraw();
     return;
   }
-  const { phasesLeft, branch, pending, suggestedQuickCheck, remembered, saved, picks, resolved, ...setup } = answer;
+  const { phasesLeft, branch, pending, boardsPending, suggestedQuickCheck, remembered, saved, picks, resolved, ...setup } = answer;
   mine.form = {
     review: setup.review !== false,
     reviewRounds: Number.isInteger(setup.reviewRounds) && setup.reviewRounds >= 0 && setup.reviewRounds <= 6 ? setup.reviewRounds : 2,
@@ -109,6 +111,7 @@ export async function openLoopSetup(spec, handoff = "") {
     phasesLeft: Array.isArray(phasesLeft) ? phasesLeft : [],
     branch: typeof branch === "string" ? branch : "",
     pending: Number.isInteger(pending) ? pending : null,
+    boardsPending: Number.isInteger(boardsPending) ? boardsPending : 0,
     // The loop agent's strengths: undefined until the app has named the agent
     // and the console has answered, then null (no such agent) or { word: { model, effort? } }.
     resolved: undefined,
@@ -262,7 +265,7 @@ export function renderLoopSetup(main) {
 }
 
 /**
- * The rising-bar badge of the Subagents tab for a strength level: bars up to
+ * The rising-bar badge the Subagents settings and tab wear for a strength level: bars up to
  * `level` (1 to 3) are on. Level 0 (Match my session) has no rank, so it draws
  * three flat bars with the middle one lighter. `text` adds the name after the bars.
  */
@@ -360,7 +363,7 @@ function watchStrengthLine(grid) {
  * phase files and posts `loopSuggest` back, which applySuggestion() fills in.
  */
 async function askForSuggestion(s, words) {
-  if (s.suggest || page.pendingResult || page.gone) return;
+  if (s.suggest || page.pendingResult || page.gone || agentClosed()) return;
   const id = "ls-" + Date.now().toString(36);
   const mine = { id, timer: 0 };
   s.suggest = mine;
@@ -478,8 +481,8 @@ export function strengthField(s, redo) {
   suggest.type = "button";
   suggest.id = "loop-strength-suggest";
   suggest.dataset.keepFocus = "true"; // a redraw keeps its focus, as a field's (withFocus)
-  suggest.title = "The agent reads each phase and picks a strength for it";
-  suggest.disabled = busy || page.pendingResult || page.gone || !s.facts.phasesLeft.length;
+  suggest.title = agentClosed() ? AGENT_CLOSED_WHY : "The agent reads each phase and picks a strength for it";
+  suggest.disabled = busy || page.pendingResult || page.gone || agentClosed() || !s.facts.phasesLeft.length;
   suggest.addEventListener("click", () => askForSuggestion(s, words));
   all.appendChild(suggest);
   if (refocusSuggest && !busy) {
@@ -588,6 +591,8 @@ function drawBody(pane, s) {
   factRow(facts, "Branch", s.facts.branch || "unknown");
   factRow(facts, "Uncommitted changes", s.facts.pending === null ? "unknown" : String(s.facts.pending));
   pane.appendChild(facts);
+  const boards = boardsPendingLine(s.facts.boardsPending);
+  if (boards) pane.appendChild(el("p", "loop-line", boards));
 
   // The fields (FR-2, FR-4).
   const form = el("div", "loop-form");
@@ -733,6 +738,8 @@ function pushParts(box, f, redo) {
 function gitButton() {
   const b = el("button", "btn", "Open the Git board");
   b.type = "button";
+  b.disabled = agentClosed();
+  if (b.disabled) b.title = AGENT_CLOSED_WHY;
   b.addEventListener("click", () => {
     const entry = SKILL_CATALOG.find((e) => e.skill === "plan2code-git");
     if (entry) hooks.launchSkill(entry);

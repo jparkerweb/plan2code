@@ -104,12 +104,13 @@ export function makeMdField({ id, className, value = "", placeholder: hint, labe
     // which is the difference a textarea's own disabled attribute shows.
     const extensions = [
       history(),
+      // Ahead of the keymap: CodeMirror asks its handlers in this order.
+      EditorView.domEventHandlers(Object.fromEntries(HANDLED.map((type) => [type, (event) => fire(type, event)]))),
       keymap.of([{ key: "Mod-Shift-z", run: redo, preventDefault: true }, ...defaultKeymap, ...historyKeymap]),
       markdown({ base: markdownLanguage }),
       livePreview,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ "aria-label": label || "Markdown text", "aria-multiline": "true", spellcheck: "true" }),
-      EditorView.domEventHandlers(Object.fromEntries(HANDLED.map((type) => [type, (event) => fire(type, event)]))),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) fire("input");
       }),

@@ -121,6 +121,22 @@ const QUESTION_FIELDS = ["kind", "title", "body", "options", "steps", "rows", "f
 // What the person answers on a card, as against its wording: new values here
 // under an answered card's id are a new question (dropStaleSubmissions()).
 // A sort card's answer is its picks on `rows` and its spot picks on `spots`.
+/**
+ * An `answer` the agent sends is its record of what the person said (typed in
+ * the terminal, say), so it closes an open card unless the patch says
+ * otherwise. Left open, the page went on asking for an answer it already
+ * showed. A card the person sent from the page is left to `settle`, and a
+ * null `answer` takes one away and closes nothing.
+ */
+function closeAnswered(patchList, before) {
+  return patchList.map((entry) => {
+    if (!isPlainObject(entry) || entry.answer == null || "status" in entry) return entry;
+    const prev = (before || []).find((x) => x && x.id === entry.id);
+    if (prev && prev.submitted) return entry;
+    return { ...entry, status: "answered" };
+  });
+}
+
 const ANSWER_FIELDS = ["options", "steps", "rows", "firstAsk", "summary", "doc", "verdicts", "spots"];
 
 /**
@@ -345,12 +361,25 @@ function asksSomething(patchItems, before) {
   });
 }
 
+// The patch records an answer of the agent's own on an open card and leaves the
+// person nothing to answer: they said it in the terminal, so the turn is the agent's.
+function closesLastCard(patchItems, before, after) {
+  const closed = (patchItems || []).some((e) => {
+    if (!isPlainObject(e) || e.answer == null) return false;
+    const prev = (before || []).find((x) => x && x.id === e.id);
+    const now = (after || []).find((x) => x && x.id === e.id);
+    return Boolean(prev && now && isOpen(prev) && !isOpen(now));
+  });
+  return closed && !(after || []).some((i) => isPlainObject(i) && i.kind !== "notice" && isOpen(i));
+}
+
 /**
  * The agent block after a patch, with the rule kept here rather than in every
  * prompt: a patch that asks a question and says nothing of the status hands
- * the turn over (a question stops the work). `quietMinutes` stays put: the
- * page only counts it while working, and a build that asked a question goes
- * back to the same long tasks once it is answered.
+ * the turn over (a question stops the work), and one that records the last
+ * open card's answer takes it back, as collecting a send does. `quietMinutes`
+ * stays put: the page only counts it while working, and a build that asked a
+ * question goes back to the same long tasks once it is answered.
  */
 function settleAgent(next, patch, before) {
   const said = isPlainObject(patch.agent) ? patch.agent : null;
@@ -360,6 +389,10 @@ function settleAgent(next, patch, before) {
   const finishes = isPlainObject(patch.finish);
   if (!saidStatus && (finishes || asksSomething(patch.items, before.items))) {
     next.agent = { ...(next.agent || {}), status: "waiting" };
+  } else if (!saidStatus && next.finish == null && next.agent?.status === "waiting" && closesLastCard(patch.items, before.items, next.items)) {
+    // The activity line belonged to the work before the question, as in markWorking().
+    const { activity: _stale, ...agent } = next.agent;
+    next.agent = { ...agent, ...(said && "activity" in said ? { activity: next.agent.activity } : {}), status: "working" };
   }
   return next;
 }
@@ -647,7 +680,7 @@ export function applyPatch(state, patch) {
             const { stands: _stands, ...rest } = entry;
             return rest;
           });
-          next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(list), state.items), stands);
+          next.items = dropStaleSubmissions(next.items, state.items, normalizeThreads(letterOptions(closeAnswered(list, state.items)), state.items), stands);
           if (state.workflow === "git") dropOldGitOp(next.items, list);
           break;
         }
@@ -858,6 +891,8 @@ function stampTimes(before, next) {
     if (changed) next.agent = { ...next.agent, since: now };
     else if (!next.agent.since) next.agent = { ...next.agent, since: before.agent?.since || now };
   }
+  // The page places the agent's board changes between the replies by time.
+  for (const r of next.chat?.replies ?? []) if (!r.at) r.at = now;
   if (Array.isArray(next.items)) {
     for (const entry of next.items) {
       if (Array.isArray(entry.thread)) {
@@ -2170,6 +2205,7 @@ function reviewLoopEndProblems(e, state) {
     if (!oneLine(e.note, 200)) bad("note", "must be one line of 1 to 200 characters");
     else prose("note", e.note);
   }
+  if (e.boards !== undefined && !isNonNegInt(e.boards)) bad("boards", "must be a non-negative integer when present");
   if (!Array.isArray(e.can) || !e.can.every((c) => LOOP_CAN.includes(c))) {
     bad("can", `must be an array with entries from ${LOOP_CAN.join(", ")}`);
   }
@@ -2276,6 +2312,8 @@ export function loopEndProblems(e, state) {
     else prose("reason", e.reason);
   }
   if (e.phase !== undefined && !isPosInt(e.phase)) bad("phase", "must be a positive integer");
+  // `boards`: how many boards the loop left for the person to commit.
+  if (e.boards !== undefined && !isNonNegInt(e.boards)) bad("boards", "must be a non-negative integer when present");
   // `advice`: what the person should do next, drawn under the reason on a stop.
   if (e.advice !== undefined) {
     if (!oneLine(e.advice, 300)) bad("advice", "must be one line of 1 to 300 characters");

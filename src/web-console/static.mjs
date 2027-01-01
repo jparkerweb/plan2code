@@ -57,11 +57,13 @@ export const SERVABLE = new Set([
   "starters.js",
   "workspace.js",
   "meter.js",
+  "subagents-table.js",
   "subagents.js",
   "mentions.js",
   "favicon.js",
   "app-bridge.js",
   "continue-button.js",
+  "dropped-presses.js",
   "git-board.js",
   "git-board-view.js",
   "git-save-view.js",
@@ -127,6 +129,27 @@ export const SERVABLE = new Set([
   "screens/workspace.js",
   "screens/ask.js",
   "screens/notepad.js",
+  "screens/canvas.js",
+  "canvas/arrow-geometry.js",
+  "canvas/arrows.js",
+  "canvas/asks.js",
+  "canvas/board-core.js",
+  "canvas/board-list.js",
+  "canvas/cards.js",
+  "canvas/context.js",
+  "canvas/events.js",
+  "canvas/file-cards.js",
+  "canvas/input.js",
+  "canvas/keep.js",
+  "canvas/layer.js",
+  "canvas/ops.js",
+  "canvas/page-cards.js",
+  "canvas/pictures.js",
+  "canvas/record.js",
+  "canvas/regions.js",
+  "canvas/selection.js",
+  "canvas/store.js",
+  "canvas/unsaved.js",
   "screens/activities.js",
   "screens/setup.js",
   "activities.js",
@@ -330,6 +353,7 @@ export const SERVABLE = new Set([
   "tones.js",
   "music.js",
   "notepad-tabs.js",
+  "notepad-send.js",
   "net.js",
   "notepad.js",
   "notepad-editor.js",
@@ -346,7 +370,7 @@ export const SERVABLE = new Set([
 // Layers first, then one file per screen, then responsive and print last so
 // its overrides still come after everything they override. The files are not
 // on SERVABLE: they reach the page only through /app.css.
-export const CSS_ORDER = ["tokens.css", "shell.css", "planny.css", "pieces.css", "dashboard.css", "learning.css", "sort.css", "poses.css", "docs.css", "diff.css", "ask.css", "ending.css", "help.css", "looks.css", "prefs.css", "agents.css", "notepad.css", "activities.css", "git.css", "git-diff.css", "responsive.css"];
+export const CSS_ORDER = ["tokens.css", "shell.css", "planny.css", "pieces.css", "dashboard.css", "learning.css", "sort.css", "poses.css", "docs.css", "diff.css", "ask.css", "ending.css", "help.css", "looks.css", "prefs.css", "agents.css", "notepad.css", "activities.css", "canvas.css", "git.css", "git-diff.css", "responsive.css"];
 
 // The files joined with one newline between them (each file's own last newline
 // is that one), as the server serves them before the accent rules. The test

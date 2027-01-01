@@ -149,8 +149,9 @@ export function writeJsonAtomic(file, data, mode) {
 
 // The same write for plain text, as UTF-8 (a Buffer is written as is): a temp
 // file beside the target, fsync, then a rename, retried while Windows still
-// holds the old file.
-export function writeTextAtomic(file, text, mode) {
+// holds the old file. `beforeRename` runs once the temp file is whole; what it
+// throws leaves the old file as it was.
+export function writeTextAtomic(file, text, mode, beforeRename) {
   const tmp = file + "." + process.pid + ".tmp";
   let lastErr;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -162,6 +163,7 @@ export function writeTextAtomic(file, text, mode) {
       } finally {
         fs.closeSync(fd);
       }
+      beforeRename?.();
       fs.renameSync(tmp, file);
       return;
     } catch (err) {

@@ -11,11 +11,24 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, itemCard, textOf , fillBox, boxValue, sendAsk, settled } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, itemCard, textOf , fillBox, boxValue, sendAsk, settled, waitInPage } from "./page-test-helpers.mjs";
 import { HOME, reportedHelper, until } from "./web-console-test-helpers.mjs";
 import { readChat } from "../src/web-console/inbox.mjs";
 
 const suite = pageSuite(test);
+
+// The Subagents tab beside Ask, and a skill's row on User Preferences' tab of
+// the same name, reached through the gear.
+const subagentsTab = (s) => s.page.locator("nav").getByRole("button", { name: /^Subagents/ });
+const subagentsRow = (s, workflow) => ({
+  form: s.page.locator(".subagents-form"),
+  open: async () => {
+    await s.page.click("#btn-looks");
+    await s.page.click("#prefs-tab-subagents");
+    await s.page.locator(`[data-workflow="${workflow}"] .subs-edit`).click();
+    await s.page.locator(".subagents-form").waitFor();
+  },
+});
 
 // A plan session on the person's turn: one text question, the agent listening.
 const PLAN_QUESTION = {
@@ -83,6 +96,22 @@ test("a Quick question typed in Ask reaches the agent under chat, and the agent'
   await reply.getByText("It lives in").waitFor();
   assert.match(await textOf(reply), /exports\//);
   assert.match(await textOf(s.page.locator(".ask-counter")), /1/);
+});
+
+// What a person sees break: the box says Ctrl + Enter sends, and the editor
+// took the key for itself and added an empty line.
+test("Ctrl + Enter sends the question, and Enter alone starts a new line", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  await openAsk(s);
+  await s.page.locator("#ask-input .cm-content").click();
+  await s.page.keyboard.type("One");
+  await s.page.keyboard.press("Enter");
+  await s.page.keyboard.type("Two");
+  assert.equal(await boxValue(s.page.locator("#ask-input")), "One\nTwo");
+  await s.page.keyboard.press("Control+Enter");
+  await s.page.locator(".ask-row.person").waitFor();
+  assert.equal(messages(collect(s))[0].text, "One\nTwo");
+  assert.equal(await boxValue(s.page.locator("#ask-input")), "");
 });
 
 // What a person hears break: every redraw rewrote the Ask log and the footer
@@ -173,6 +202,17 @@ test("an empty Ask offers starters, a click only fills the box, and nothing is s
   assert.deepEqual(messages(collect(s)).map((e) => e.text), [first]);
   // With a question in the list the starters are gone.
   await s.page.locator(".ask-starters").waitFor({ state: "detached" });
+});
+
+test("a starter question keeps what is already typed, on the line above", async (t) => {
+  const s = await openSession(await suite.browser(), { t, workflow: "plan", payload: PLAN_QUESTION });
+  const box = await openAsk(s);
+  await box.click();
+  await s.page.keyboard.type("My own words");
+  const starter = s.page.locator(".ask-starters .ask-starter").first();
+  const words = (await textOf(starter)).trim();
+  await starter.click();
+  assert.equal(await boxValue(box), `My own words\n${words}`);
 });
 
 // What a person sees break: a question lost when the network hiccups, or
@@ -303,16 +343,44 @@ test("a picture thumbnail opens the picview from the note tray and a sent Ask me
   await s.page.waitForFunction(() => !document.getElementById("picview").open);
 });
 
-// What a person sees break: the Subagents tab missing once helpers are
-// reported, or showing the wrong state.
-test("posting helpers adds a Subagents tab that lists each with its state and result", async (t) => {
+// What a person sees break: no way from a skill to its Subagents setting, or
+// the tab not saying what the skill is set to until a helper runs.
+test("the Subagents tab is there before any helper, says what the skill is set to, and Change opens its row", async (t) => {
+  const s = await openSession(await suite.browser(), {
+    t,
+    workflow: "implement",
+    payload: { agent: { status: "working", activity: "Task 1 of 2" } },
+  });
+  await subagentsTab(s).click();
+  const card = s.page.locator("#main .sa-card");
+  assert.equal(await textOf(card.locator(".sa-status > span")), "Subagents: on, Balanced, at most 3 at once.");
+  assert.equal(await textOf(card.locator(".sa-none")), "No subagents started yet.");
+
+  await card.getByRole("button", { name: "Change the Subagents setting" }).click();
+  await s.page.locator("#looks-modal[open]").waitFor();
+  assert.equal(await s.page.locator("#prefs-tab-subagents").getAttribute("aria-selected"), "true");
+  const form = s.page.locator(".subagents-form");
+  await form.waitFor();
+  assert.equal(await s.page.locator(".subs-line.is-open").getAttribute("data-workflow"), "implement");
+
+  await form.locator('input[name="subagents-on"][value="off"]').check();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await form.waitFor({ state: "detached" });
+  await s.page.click("#looks-done");
+  await s.page.waitForFunction(() => document.querySelector(".sa-status > span").textContent === "Subagents: off.");
+  // Focus is back on Change, though the save redrew it.
+  await s.page.waitForFunction(() => document.activeElement.id === "subagents-change");
+});
+
+// What a person sees break: a reported helper missing from the Subagents tab,
+// or showing the wrong state.
+test("posting helpers lists each on the Subagents tab with its state and result", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "implement",
     payload: { agent: { status: "working", activity: "Task 1 of 2" }, items: PLAN_QUESTION.items },
   });
-  const tab = s.page.locator("nav").getByRole("button", { name: /^Subagents/ });
-  assert.equal(await tab.count(), 0, "no tab before any helper is reported");
+  const tab = subagentsTab(s);
 
   s.post({
     helpers: [
@@ -334,82 +402,86 @@ test("posting helpers adds a Subagents tab that lists each with its state and re
   assert.match(await textOf(running), /Find the callers of applyPatch/);
 });
 
-// What a person sees break: the strength they saved not shown when the dialog
+// What a person sees break: the strength they saved not shown when the row
 // opens again, a help line that ignores their pick, or Save dropping it.
-test("the Subagents dialog shows the saved strength, explains the picked one, goes inert under Work alone and saves it", async (t) => {
+test("a skill's Subagents row shows the saved strength, explains the picked one, goes inert under Work alone and saves it", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "implement",
     payload: { agent: { status: "working", activity: "Task 1 of 2" } },
   });
-  const modal = s.page.locator("#subagents-modal");
-  const radio = (value) => modal.locator(`input[name="subagents-strength"][value="${value}"]`);
-  const help = modal.locator("#subagents-strength-help");
-  const open = async () => {
-    await s.page.locator("#btn-subagents").click();
-    await modal.waitFor();
-  };
+  const { form, open } = subagentsRow(s, "implement");
+  const radio = (value) => form.locator(`input[name="subagents-strength"][value="${value}"]`);
+  const help = form.locator(".subagents-strength-help");
 
   await open();
   assert.equal(await radio("balanced").isChecked(), true, "an unsaved strength opens as Balanced");
   assert.match(await textOf(help), /light for lookups/);
   await radio("thrifty").check();
   assert.match(await textOf(help), /One step lighter everywhere/);
-  await modal.locator('input[name="subagents-on"][value="off"]').check();
+  await form.locator('input[name="subagents-on"][value="off"]').check();
   for (const value of ["balanced", "thrifty", "best", "session"]) assert.equal(await radio(value).isDisabled(), true, `${value} is inert under Work alone`);
-  await modal.locator('input[name="subagents-on"][value="on"]').check();
+  await form.locator('input[name="subagents-on"][value="on"]').check();
   assert.equal(await radio("thrifty").isEnabled(), true);
 
   const posted = s.page.waitForRequest((r) => r.url().endsWith("/subagents") && r.method() === "POST");
-  await modal.getByRole("button", { name: "Save", exact: true }).click();
-  assert.equal(JSON.parse((await posted).postData()).strength, "thrifty");
-  await modal.waitFor({ state: "hidden" });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  const body = JSON.parse((await posted).postData());
+  assert.deepEqual([body.workflow, body.strength, body.instruction], ["implement", "thrifty", null], "an untouched instruction stays the shipped one");
+  await form.waitFor({ state: "detached" });
 
-  // The next frame carries the saved strength; the dialog opens on it.
-  await s.page.waitForFunction(async () => (await (await fetch("/state")).json()).subagents.strength === "thrifty");
+  // The session's own setting carries it too, and the row opens on it again.
+  await waitInPage(s.page, async () => (await (await fetch("/state")).json()).subagents.strength === "thrifty");
+  await s.page.click("#looks-done");
   await open();
   assert.equal(await radio("thrifty").isChecked(), true, "the saved strength is checked");
   assert.match(await textOf(help), /One step lighter everywhere/);
 });
 
-// An unsaved edit never leaves the dialog silently: Cancel, Esc or a click
-// outside ask first, in Preferences' order, with focus on Keep editing.
-test("the Subagents dialog asks before it drops an edit, in Preferences' order, and closes at once when nothing changed", async (t) => {
+// An unsaved edit never leaves the row silently: Cancel, Esc, Close, another
+// tab or another row ask first, in Preferences' order, with focus on Keep editing.
+test("a Subagents row asks before it drops an edit, in Preferences' order, and closes at once when nothing changed", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "implement",
     payload: { agent: { status: "working", activity: "Task 1 of 2" } },
   });
-  const modal = s.page.locator("#subagents-modal");
-  const ask = modal.locator("#subagents-unsaved");
-  const open = async () => {
-    await s.page.locator("#btn-subagents").click();
-    await modal.waitFor();
-  };
+  const { form, open } = subagentsRow(s, "implement");
+  const ask = s.page.locator("#subagents-unsaved");
+  const best = form.locator('input[name="subagents-strength"][value="best"]');
 
   await open();
-  await modal.getByRole("button", { name: "Cancel", exact: true }).click();
-  await modal.waitFor({ state: "hidden" });
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await form.waitFor({ state: "detached" });
 
-  await open();
-  await modal.locator('input[name="subagents-strength"][value="best"]').check();
-  await modal.getByRole("button", { name: "Cancel", exact: true }).click();
+  await s.page.locator('[data-workflow="implement"] .subs-edit').click();
+  await best.check();
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
   await ask.waitFor();
   assert.match(await textOf(ask), /Discard your changes?/);
   assert.deepEqual(await ask.getByRole("button").allTextContents(), ["Keep editing", "Discard", "Save"]);
   assert.equal(await s.page.evaluate(() => document.activeElement.id), "subagents-unsaved-keep", "focus starts on Keep editing");
   await ask.getByRole("button", { name: "Keep editing" }).click();
-  await ask.waitFor({ state: "hidden" });
-  assert.equal(await modal.evaluate((d) => d.open), true, "Keep editing leaves the dialog open");
-  assert.equal(await modal.locator('input[name="subagents-strength"][value="best"]').isChecked(), true, "and the edit stays");
+  await ask.waitFor({ state: "detached" });
+  assert.equal(await best.isChecked(), true, "Keep editing leaves the edit");
 
-  await s.page.keyboard.press("Escape");
-  await ask.waitFor();
+  const review = s.page.locator('[data-workflow="review"] .subs-edit');
+  const leaving = { Esc: () => s.page.keyboard.press("Escape"), Close: () => s.page.click("#looks-done"), "another tab": () => s.page.click("#prefs-tab-system"), "another row": () => review.click() };
+  for (const [name, leave] of Object.entries(leaving)) {
+    await leave();
+    await ask.waitFor();
+    await s.page.keyboard.press("Escape");
+    await ask.waitFor({ state: "detached" });
+    assert.equal(await best.isChecked(), true, `${name}: Esc in the prompt keeps the edit`);
+  }
+
+  await review.click();
   await ask.getByRole("button", { name: "Discard" }).click();
-  await modal.waitFor({ state: "hidden" });
-
-  await open();
-  assert.equal(await modal.locator('input[name="subagents-strength"][value="balanced"]').isChecked(), true, "Discard dropped the edit");
+  await s.page.locator('[data-workflow="review"].is-open').waitFor();
+  assert.equal(await form.count(), 1, "one row open at a time");
+  await s.page.locator('[data-workflow="implement"] .subs-edit').click();
+  await s.page.locator('[data-workflow="implement"].is-open').waitFor();
+  assert.equal(await form.locator('input[name="subagents-strength"][value="balanced"]').isChecked(), true, "Discard dropped the edit");
 });
 
 // What a person sees break: the strength a helper ran with missing from the
@@ -426,9 +498,7 @@ test("the Subagents tab shows a reported helper's strength line and none for a h
       reportedHelper("h2", { title: "Check the tests" }),
     ],
   });
-  const tab = s.page.locator("nav").getByRole("button", { name: /^Subagents/ });
-  await tab.waitFor();
-  await tab.click();
+  await subagentsTab(s).click();
   const rows = s.page.locator("#main .sa-card .sa-row");
   await rows.first().waitFor();
   const strength = rows.filter({ hasText: "Read the store helpers" }).locator(".sa-strength");
@@ -503,7 +573,7 @@ test("Ask for suggestions sends one flagged note and leaves every staged pick st
   await itemCard(s.page, "c2").getByLabel("Slack").check();
   await goTo(s, "c1", "Export format");
   await itemCard(s.page, "c1").getByLabel("JSON").check();
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return page.local.staged.c1 && page.local.staged.c2;
   });
@@ -582,7 +652,7 @@ test("Ask for suggestions automatically asks each open card once, one at a time,
 
   await s.page.click("#btn-looks");
   await s.page.getByRole("tab", { name: "System", exact: true }).click();
-  await s.page.getByLabel("Ask for suggestions automatically").check();
+  await s.page.locator("#looks-auto-suggest").check();
   assert.ok(
     await until(() => fs.existsSync(looksFile) && (JSON.parse(fs.readFileSync(looksFile, "utf8")).looks || {}).autoSuggest === true, 5000),
     "the switch was saved"
@@ -603,7 +673,7 @@ test("Ask for suggestions automatically asks each open card once, one at a time,
   assert.equal(asked(collect(s)), "c2", "the text card is skipped and the next choice is asked");
 
   s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     const c2 = (page.S.items || []).find((i) => i.id === "c2");
     return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
@@ -637,7 +707,7 @@ test("Ask for suggestions automatically, saved on: asks at load, waits out a typ
   // c2 holds a note being typed when c1's reply lands: it is not asked yet.
   await goTo(s, "c2", "Where it goes");
   await fillBox(s.page.locator("#thread-c2"), "Half a thought");
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return page.local.drafts["thread-c2"] === "Half a thought";
   });
@@ -652,7 +722,7 @@ test("Ask for suggestions automatically, saved on: asks at load, waits out a typ
   assert.equal(got.actions[0].text, "");
 
   s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     const c2 = (page.S.items || []).find((i) => i.id === "c2");
     return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
@@ -730,7 +800,7 @@ test("a re-post that removes a staged multi option clears only that pick and say
   const card = itemCard(s.page, "m1");
   await card.getByLabel("Date").check();
   await card.getByLabel("Action").check();
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return (page.local.staged.m1?.ks || []).length === 2;
   });
@@ -763,10 +833,9 @@ test("the Ask for suggestions chip stays away while the loop drives, even on a c
   assert.equal(await chipOf(s).count(), 0, "no chip while the loop drives");
 });
 
-// The top bar names its tools: the gear says User Preferences, and the home and
-// Subagents buttons carry a text label beside the icon above the narrow
-// breakpoint. The Subagents button opens a dialog, so it is not a toggle.
-test("the top bar names User Preferences, Dashboard and Subagents, and Subagents opens a dialog instead of toggling", async (t) => {
+// The top bar names its tools: the gear says User Preferences, and the home
+// button carries a text label. Subagents left it for User Preferences.
+test("the top bar names User Preferences and Dashboard, and holds no Subagents button", async (t) => {
   const s = await openSession(await suite.browser(), {
     t,
     workflow: "implement",
@@ -776,13 +845,6 @@ test("the top bar names User Preferences, Dashboard and Subagents, and Subagents
   const gear = s.page.locator("#btn-looks");
   assert.equal(await gear.getAttribute("title"), "User Preferences");
   assert.equal(await gear.getAttribute("aria-label"), "User Preferences");
-  const subs = s.page.locator("#btn-subagents");
-  await subs.waitFor();
-  assert.match(await textOf(subs), /^Subagents: (on|off)$/, "a text label beside the icon");
-  assert.equal(await subs.getAttribute("aria-haspopup"), "dialog");
-  assert.equal(await subs.getAttribute("aria-pressed"), null, "not a toggle");
-  assert.match((await subs.getAttribute("aria-label")) || "", /^Subagents: (on|off)$/, "the state is in the label");
+  assert.equal(await s.page.locator(".topbar-row.second .row-left").getByRole("button", { name: /subagents/i }).count(), 0);
   assert.match(await textOf(s.page.locator("#btn-home")), /^Dashboard$/, "the way home is named");
-  await s.page.setViewportSize({ width: 600, height: 800 });
-  await s.page.waitForFunction(() => getComputedStyle(document.querySelector("#btn-subagents .topbar-label")).display === "none");
 });

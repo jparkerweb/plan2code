@@ -185,6 +185,7 @@ test("Step 5 asks one question first, with a No thank you, on the page and in th
   const opening = row.indexOf('`confirm` "Rate this run"');
   assert.ok(opening !== -1, "the row opens on the Rate this run card");
   assert.match(row, /`noLabel` "No thank you"/);
+  assert.match(row, /`dontAsk` "hideRating"/, "the card asks for Don't ask again");
   assert.ok(opening < row.indexOf("rating as `choice`"), "the opening card comes before the rating card");
   assert.ok(row.indexOf("No thank you") < row.indexOf("rating as `choice`"), "the way out comes before the rating card");
   assert.match(row, /No: Step 6, no more cards/, "No thank you ends the questions on the page");

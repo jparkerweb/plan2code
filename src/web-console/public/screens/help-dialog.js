@@ -3,7 +3,7 @@
 import { looksReady, looks, saveLooks } from "../looks.js";
 import { skyStars, themeSky } from "../art.js";
 import { hooks, page } from "../state.js";
-import { isDashboard, finish, agentAdrift } from "../selectors.js";
+import { isDashboard, finish, agentAdrift, agentClosed } from "../selectors.js";
 import { releasesLink, el, copyButton, lightDismiss } from "../render.js";
 import { HELP_TABS, helpGroupStart, helpTabFor } from "../help.js";
 import { wireTabs } from "../tabs.js";
@@ -88,6 +88,9 @@ function renderAbout() {
     line.textContent = page.inApp
       ? "Right now: this page cannot reach that program. Either it has stopped, or the machine went to sleep. The app's own bar notices and offers to reconnect it."
       : "Right now: this page cannot reach that program. Either it has stopped, or the machine went to sleep. The link from the terminal will bring it back.";
+  } else if (agentClosed()) {
+    line.classList.add("is-bad");
+    line.textContent = "Right now: this page is fine, but the agent has closed, so nothing can answer it. Press New Session in the app's bar to start a fresh one.";
   } else if (agentAdrift()) {
     line.classList.add("is-bad");
     line.textContent = page.inApp

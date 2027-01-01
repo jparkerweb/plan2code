@@ -93,7 +93,7 @@ test("stress: 200 posts interleaved with 200 chat messages lose no message from 
 
 const personMsg = (seq, text, extra = {}) => ({ from: "person", kind: "message", conversation: 1, seq, text, ...extra });
 const agentReply = (id, re, extra = {}) => ({ from: "agent", id, re, conversation: 1, md: `Answer ${id}`, ...extra });
-const decisionMsg = (seq, re, decision, text) => ({ from: "person", kind: "decision", conversation: 1, seq, re, decision, text });
+const decisionMsg = (seq, re, decision, text, extra = {}) => ({ from: "person", kind: "decision", conversation: 1, seq, re, decision, text, ...extra });
 const frameOf = (messages, extra = {}) => ({
   conversation: 1,
   messages,
@@ -107,7 +107,7 @@ test("chatView keeps the frame's order and marks each kind of row", () => {
   const frame = frameOf([
     personMsg(2, "Where is the config?", { about: { kind: "card", id: "q1", label: "Export format" } }),
     agentReply("r1", 2, { proposal: { summary: "Move it", files: ["a.md"] } }),
-    decisionMsg(4, "r1", "decline", "Not now"),
+    decisionMsg(4, "r1", "decline", "Not now", { at: "2026-12-31T10:00:00.000Z" }),
     agentReply("r2", 4, { changed: [{ file: "a.md", added: 1, removed: 0 }] }),
     personMsg(5, "And the tests?"),
   ]);
@@ -118,7 +118,7 @@ test("chatView keeps the frame's order and marks each kind of row", () => {
   assert.equal(v.rows[1].decided, "decline", "a decision naming the reply marks it decided");
   assert.equal(v.rows[3].decided, null);
   assert.deepEqual(v.rows[3].changed, [{ file: "a.md", added: 1, removed: 0 }]);
-  assert.deepEqual(v.rows[2], { kind: "decision", decision: "decline", text: "Not now", re: "r1", done: true }, "a reply after the decision means it was acted on");
+  assert.deepEqual(v.rows[2], { kind: "decision", at: "2026-12-31T10:00:00.000Z", decision: "decline", text: "Not now", re: "r1", done: true }, "a reply after the decision means it was acted on");
   assert.equal(v.rows[4].waiting, true);
   assert.equal(v.rows[4].waitingText, CHAT_WAITING_TEXT);
   assert.equal(v.rows[4].activity, "Task 3 of 9: the router");
