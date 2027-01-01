@@ -19,11 +19,17 @@ All notable changes to Plan2Code will be documented in this file.
 - **Canvas**: a board can show the project's own Markdown docs, pictures and HTML pages as they are on disk. A page runs only when you press **Run**, in a locked frame with no way to the web or to the console. Where the lock has not held or been checked (Firefox, Safari's engine and Chromium older than 152), the card offers **Open in browser** instead.
 - **Desktop app**: switch agents without closing the app. The agent's menu lists the installed agents (pick one to switch) and **Model and options** for a different model, effort or permission checks; the New Session box offers **Use a different agent**. The app asks before it ends the running agent, with the same handoff offer as New Session.
 - **Canvas**: boards can link to each other, a finished feature's boards move under **Finished**, ready-made asks and three starters fill the Ask box without sending anything, and **Send to board** copies a Notebook tab, pictures included, onto a board.
+- **Activities**: each game now opens on a short how-to card (what it is, how it works and its controls), and a legend of its keys stays in the bottom bar while you play.
 
 ### 🔄 Changed
 
 - **Web console**: the Subagents control moved from the top bar into User Preferences, on its own tab.
 - **Welcome**: the last setup step now offers **Ask for suggestions automatically**, checked for a new person. People who have already seen the Welcome keep their setting.
+
+### 🐛 Fixed
+
+- **Ask**: pressing a starter question no longer replaces what you had typed. It goes on the line below it.
+- **Implementation Loop and Review Loop**: a phase's commit no longer stops with a git error when the agent deleted a file with `git rm`.
 
 ## v3.5.0 (2026-12-28)
 

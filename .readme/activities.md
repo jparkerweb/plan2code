@@ -19,6 +19,13 @@ paused round, and picking a different game ends it. While a game is on screen,
 the header shows its best, such as **Activities · Snake best: 12**, or
 **Snake: no best yet**.
 
+While a game waits to start, a **how-to card** over the board says what it is,
+how it works and which keys it uses, with the line that starts it underneath.
+While a game is open, a **controls legend** beside **All games** keeps those
+keys in view (in full screen it moves into the side panel). On a narrow window
+the legend shows just the key caps, and hides if even they would take room from
+the board.
+
 Every game has its own soundscape, all made in the browser with no audio
 files: engines that rev and shift gears with your speed, outboard motors,
 rivers, wind, light-cycle drones and the moans of nearby monsters run for as long as

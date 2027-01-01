@@ -48,6 +48,12 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: A single-component check still let "..." through to remove_dir_all on the whole projects folder.
 - Noted: 2026-12-19, implement-review
 
+### Before git restore puts back a file in XSI's copy, remove a folder standing at its name with remove_dir_all: git on Windows deletes through a junction inside it.
+- Kind: correction
+- About: plan2code-app/xsi/src/guard.rs
+- Why: A review showed a restore deleting files outside the copy through such a junction.
+- Noted: 2026-12-31, implement-review
+
 ### Code that moves the app window to another console session must also update the announce server's current page, or the next agent's open joins the old one.
 - Kind: correction
 - About: plan2code-app/src-tauri/src/main.rs
@@ -129,6 +135,11 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - About: plan2code-app/src-tauri/src/round_boundary.rs, plan2code-app/src-tauri/src/loop_driver.rs
 - Why: Under load, git fixtures fail (unable to write new index file) and loop_driver, review_loop and round_boundary tests fail that pass alone.
 - Noted: 2026-12-19, implement-review
+
+### Taking a staged file out of the index before a loop's commit loses the other side's change while a merge is open, since that commit ends the merge: call refuse_open_merge() before a loop starts.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/loop_tools.rs
+- Noted: 2026-12-31, implement-review
 
 ### Tests under xsi/tests/ cannot reach agent_runner's crate-private fake_agent_tests: build fake-agent with env!("CARGO") and drive it through agent_runner::start_with.
 - Kind: how-it-works

@@ -1,5 +1,10 @@
 # General
 
+### A console server can move to another worktree while it runs (open --resume from there), so anything it keeps per folder must follow sessionWorktree(), not read it once at start.
+- Kind: how-it-works
+- About: src/web-console/server.mjs
+- Noted: 2026-12-31, implement-review
+
 ### A file the app or XSI keeps in ~/.plan2code/console/ for over an hour needs a keep rule in sessions.mjs (KEPT_CONSOLE_ENTRIES or a pattern like LOOP_MARK_FILE), or Cleanup offers to delete it.
 - Kind: convention
 - About: src/web-console/sessions.mjs
@@ -16,6 +21,12 @@
 - About: src/plan2code-2-document.md, src/shared-references/review-after-fixes.md
 - Why: A check written as an Acceptance Criteria bullet is never counted or named, and the Implementation Loop refuses a phase holding a [!] task, so Document puts them after the last phase's build tasks.
 - Noted: 2026-12-24, implement-review
+
+### A new exported function in src/web-console/board-store.mjs must also be called in the every-function test of scripts/test-board-places.mjs, on a kept board.
+- Kind: convention
+- About: src/web-console/board-store.mjs, scripts/test-board-places.mjs
+- Why: Two exports added without it left that test failing for a later phase to find.
+- Noted: 2026-12-31, implement-review
 
 ### A new scripts/test-*.mjs file goes in one list of scripts/test-lanes.json and in package.json's test script (a game test in test:games), or check-test-lanes.mjs or test-skill-scripts.mjs fails.
 - Kind: correction
@@ -52,16 +63,16 @@
 - About: scripts/browser.mjs
 - Noted: 2026-12-14, quick-task
 
+### git check-ignore refuses git's --literal-pathspecs option, so a call that asks which files are ignored must leave that option out.
+- Kind: command
+- About: src/web-console/project-files.mjs
+- Noted: 2026-12-31, implement-review
+
 ### In a node:test file, start fixtures such as a test server in a root before hook, never with a top-level await after the first test(), which lets the runner run after hooks early
 - Kind: correction
 - About: scripts/test-script-deps.mjs
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
-
-### In Git Bash, give --test-name-pattern plain words, never a /regex/ that starts with a slash: the shell rewrites it to a file path and the filter picks the wrong tests.
-- Kind: command
-- About: scripts/node-test.mjs
-- Noted: 2026-12-28, implement-review
 
 ### Never tailor anything in Plan2Code to one AI agent: a feature works for every agent, reads what differs from the agent list, and has a plain fallback when an agent lacks it.
 - Kind: convention
@@ -73,6 +84,11 @@
 - Kind: how-it-works
 - About: src/plan2code-init-update-scripts/agent-memory.mjs
 - Noted: 2026-12-23, review
+
+### Put --test-name-pattern before the file name, as plain words: node-test.mjs ignores it after the file, and Git Bash rewrites a /regex/ into a file path.
+- Kind: command
+- About: scripts/node-test.mjs, scripts/run-page-tests.mjs
+- Noted: 2026-12-28, implement-review
 
 ### The US English test reads only files git tracks (git ls-files), so check a new, unadded file for spelling by hand.
 - Kind: how-it-works
@@ -91,10 +107,10 @@
 - About: src/web-console/notes/git.md, src/web-console/patches.mjs
 - Noted: 2026-12-23, implement-review
 
-### To run part of a test file, put --test-name-pattern before the file name: node-test.mjs and npm run test:page ignore it after the file and run everything.
-- Kind: command
-- About: scripts/node-test.mjs, scripts/run-page-tests.mjs
-- Noted: 2026-12-23, implement-review
+### To tell a removed and remade folder from the old one, compare its creation time (birthtimeNs) as well as dev and ino: ext4 gives a new folder the inode number of one just removed.
+- Kind: how-it-works
+- About: src/web-console/board-watch.mjs
+- Noted: 2026-12-31, review
 
 ### To trace a console session after the fact, read events.ndjson in its ~/.plan2code/console/sessions/<sid>/ folder: each open, post, submit and consume with its time, so a resume no agent ran shows.
 - Kind: how-it-works
@@ -107,3 +123,8 @@
 - About: src/plan2code-deps.md, src/web-console/notes/deps.md
 - Why: A review fix widened the code-changes card in the prompt only, and the re-check found the notes still listing the old rows.
 - Noted: 2026-11-14, implement-review
+
+### With encoding buffer, git() in git-repo.mjs needs its input as a Buffer too: a string input makes execFileSync throw, and git() then reports it as a failed git call.
+- Kind: how-it-works
+- About: src/web-console/git-repo.mjs
+- Noted: 2026-12-31, implement-review
