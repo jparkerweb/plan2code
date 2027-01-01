@@ -218,7 +218,7 @@ test("find gives an agent its status, and a cloud agent its page only when it is
   write(b.bin, WINDOWS ? "copilot.cmd" : "copilot", "");
   write(b.home, ".plan2code/agents.json", JSON.stringify({ schema: 1, agents: [
     { id: "mine", name: "My Agent", command: "mine" },
-    { id: "cursor-cli", name: "Cursor again", command: "agent" },
+    { id: "cursor-cli", name: "Cursor again", command: "grok" },
   ] }));
   const agents = b.find().agents;
   const by = (id) => agents.find((a) => a.id === id);

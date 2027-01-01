@@ -32,6 +32,10 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: when the agent waits while the page has nothing for you to answer, its `wait` now tells it so, so the two of you no longer wait on each other.
 - **Desktop app**: on a loop's end screen, Dashboard in the top bar does the same as the screen's own Back to the dashboard (locked in a Review Loop until you sign off), and Stop is no longer shown, since the loop has already ended its agent.
 - **Implementation Loop**: an answer you gave that the agent never picks up counts toward the silence limit, so the phase ends instead of waiting for good.
+- **launcher**: Devin's model menu offers Claude Sonnet 5.6 and Claude Opus 5.6 at Medium and High in place of 5.5, and its Fusion model now pairs Claude Opus 5.6 Medium with SWE-2.1 Medium.
+- **launcher**: Devin's Balanced and Best choices map to Claude Sonnet 5.6 Medium and Claude Opus 5.6 Medium, at the same prices as the 5.5 models they replace.
+- **launcher**: Codex's model menu adds GPT-6.3 Astra.
+- **launcher**: the Cursor CLI starter template is now Grok Build, its new name, and starts with `grok`. If you still have the old CLI, run `cursor-agent update --channel grok` first.
 
 ### 🐛 Fixed
 
@@ -56,6 +60,7 @@ All notable changes to Plan2Code will be documented in this file.
 - **Web console**: two settings changed in quick succession are both saved. The first could land last and put the second back, most likely the first time you change one. Changes whose saves were refused, even two in a row, are sent again with the next one.
 - **Web console**: Help no longer says that starting Plan2Code again picks up answers sent to an old session. They wait for the agent that opened the page, and a new session does not read them.
 - **Web console**: a message you send from the Ask tab while the agent is between questions is picked up, instead of waiting until you type something in the terminal: in Claude Code, Plan2Code's end-of-turn hook now sends the agent back to wait whenever the page is waiting for you, not only while a question is open.
+- **launcher**: the npm install line for Claude Code asks for Node.js 18 or later, as its docs do, not 22.
 - **For contributors**: 35 page-test waits that used `waitForFunction` with an async check never waited, because Playwright takes the returned Promise as true at once. They now go through `waitInPage()`, and the shape test refuses new ones. One of them then caught a Copy report check that had never compared anything (the Windows clipboard hands text back with CRLF).
 - **For contributors**: page tests that failed at random on slow runners read a scroll, a box and a lessons dialog in one step, type only into a box still on the page, start the dashboard suites with What's New seen, and press the Mac key in the theme test on macOS.
 

@@ -17,15 +17,15 @@
         "win": [
           { "label": "PowerShell", "run": "irm https://claude.ai/install.ps1 | iex" },
           { "label": "CMD", "run": "curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd" },
-          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 22 or later" }
+          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 18 or later" }
         ],
         "mac": [
           { "label": "Terminal", "run": "curl -fsSL https://claude.ai/install.sh | bash" },
-          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 22 or later" }
+          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 18 or later" }
         ],
         "linux": [
           { "label": "Terminal", "run": "curl -fsSL https://claude.ai/install.sh | bash" },
-          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 22 or later" }
+          { "label": "npm", "run": "npm install -g @anthropic-ai/claude-code@latest", "note": "Needs Node.js 18 or later" }
         ]
       },
       "installDirs": {
@@ -211,15 +211,16 @@
     },
     {
       "id": "cursor",
-      "name": "Cursor CLI",
+      "name": "Grok Build (formerly Cursor CLI)",
       "kind": "template",
-      "command": "agent",
+      "command": "grok",
       "helpers": false,
       "memory": { "where": "local", "root": "~/.grok/memory-v2/workspaces", "rootEnv": "GROK_HOME", "naming": "grok-origin", "notes": "topics", "index": "generated" },
       "prompt": "/plan2code",
       "args": ["{model}", "{prompt}"],
-      "bypassArgs": ["--force"],
-      "modelArgs": ["--model", "{model}"]
+      "bypassArgs": ["--always-approve"],
+      "modelArgs": ["--model", "{model}"],
+      "note": "Cursor CLI is now Grok Build. To move an older install to the grok command, run: cursor-agent update --channel grok"
     }
   ]
 }
