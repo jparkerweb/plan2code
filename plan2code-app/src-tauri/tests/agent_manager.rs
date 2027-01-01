@@ -739,3 +739,74 @@ fn a_phase_start_with_no_launch_choice_is_refused() {
         .start_phase_on("p".to_string(), "sonnet".to_string(), None, Vec::new());
     assert!(refused.is_err());
 }
+
+#[test]
+fn a_stopped_agent_can_be_offered_again_and_new_session_starts_it_on_its_own_choice() {
+    let mut h = Harness::new();
+    assert!(
+        !h.manager.offer_restart("the loop is over"),
+        "no agent was ever started, so there is none to offer"
+    );
+    assert_eq!(h.manager.snapshot().state, AgentState::Idle);
+
+    h.manager
+        .start(
+            Agent::Builtin(builtin_entry("claude").unwrap()),
+            Some("opus".to_string()),
+            Some("high".to_string()),
+            PermissionMode::Checked,
+            None,
+        )
+        .unwrap();
+    h.wait_for_output(READY, 1);
+    // The last thing a loop ran: a phase on a strength of its own.
+    h.manager
+        .start_phase_on(
+            "phase prompt".to_string(),
+            "sonnet".to_string(),
+            Some("low".to_string()),
+            Vec::new(),
+        )
+        .unwrap();
+    h.wait_for_output(READY, 2);
+    assert!(
+        !h.manager.offer_restart("the loop is over"),
+        "a running agent is left alone"
+    );
+    assert!(h.manager.is_active());
+
+    // The loop stops it, and the way to the dashboard stops again.
+    h.manager.stop();
+    h.manager.stop();
+    let starts = h.seen.matches(READY).count();
+    assert!(h.manager.offer_restart("the loop is over"));
+    let offered = h.manager.snapshot();
+    assert_eq!(
+        offered.state,
+        AgentState::Ended {
+            reason: "the loop is over".to_string()
+        }
+    );
+    assert_eq!(offered.kind.as_deref(), Some("claude"));
+    assert_eq!(offered.mode, Some(PermissionMode::Checked));
+    assert_eq!(
+        h.manager.model_and_effort(),
+        (Some("opus".to_string()), Some("high".to_string())),
+        "the person's choice, not the phase's strength"
+    );
+    let told = h.wait_state("the offer reaching the bar", |s| {
+        matches!(s.state, AgentState::Ended { .. })
+    });
+    assert_eq!(told.generation, offered.generation);
+    h.pump_for(Duration::from_millis(500));
+    assert_eq!(
+        h.seen.matches(READY).count(),
+        starts,
+        "nothing starts until the person says so"
+    );
+
+    h.seen.clear();
+    h.manager.restart(false).expect("New Session");
+    h.wait_for_output(READY, 1);
+    assert!(h.manager.is_active());
+}

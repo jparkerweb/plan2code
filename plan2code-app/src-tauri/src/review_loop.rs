@@ -283,6 +283,9 @@ pub struct ReviewRun {
     pub step: ReviewStep,
     pub sid: Option<String>,
     pub last_sid: Option<String>,
+    /// An agent's page has opened since the last Start, Continue or Sign off.
+    /// Until one has, the screen that was pressed is still up, waiting.
+    pub page_opened: bool,
     pub generation: u64,
     pub started_at: Instant,
     pub started_at_ms: u64,
@@ -416,6 +419,7 @@ impl ReviewRun {
             step: ReviewStep::Starting,
             sid: None,
             last_sid: None,
+            page_opened: false,
             generation: 0,
             started_at: now,
             started_at_ms: epoch_ms(),
@@ -1119,6 +1123,10 @@ pub fn start_review_loop_with(
     if let Err(e) = start_stage(&rc, first, 1) {
         *lock(slot) = None;
         (rc.ctx.hooks.emit)(LoopStateEvent::ended());
+        // The setup screen says what went wrong, but its agent is gone.
+        rc.ctx
+            .agent
+            .offer_restart("the Review Loop could not start");
         return Err(e);
     }
     if watch {
@@ -1352,10 +1360,12 @@ pub fn note_page(slot: &ReviewSlot, workflow: &str, sid: &str, state: &Value) {
         if page_is_this_round(state, run.round, run.stage.role()) {
             run.sid = Some(sid.to_string());
             run.last_sid = Some(sid.to_string());
+            run.page_opened = true;
             run.last_activity = SystemTime::now();
             run.page_candidate = None;
         } else if state.is_object() && state.get("roundOutcome").is_none_or(Value::is_null) {
             run.page_candidate = Some(sid.to_string());
+            run.page_opened = true;
         }
     }
 }
@@ -1971,10 +1981,26 @@ pub fn finish_run(rc: &RoundCtx, reason: StopReason, evidence: Option<String>) {
         complete_sign_off(rc);
     }
     show_end(rc);
+    offer_agent_again(rc, signing);
     if !signing {
         if let Some(words) = stop_words(&reason, round, open).filter(|_| !url.trim().is_empty()) {
             send_notice(rc, kind, url, param, format!("Review Loop {words}"));
         }
+    }
+}
+
+/// A run that ended before any page opened leaves the screen that was pressed
+/// waiting for one: the setup screen, which is told nothing, or the end screen,
+/// whose ending can read the same as the last. Say why in the bar and offer the
+/// agent again there, which also gives that screen its buttons back.
+fn offer_agent_again(rc: &RoundCtx, signing: bool) {
+    let why = with_run(rc, |run| {
+        let problem = run.signoff.as_ref().and_then(|s| s.problem.clone());
+        let line = problem.filter(|_| signing).unwrap_or_else(|| end_line(run));
+        (!run.page_opened).then_some(line)
+    });
+    if let Some(why) = why.flatten() {
+        rc.ctx.agent.offer_restart(&why);
     }
 }
 
@@ -2533,6 +2559,7 @@ pub fn sign_off(
         if !picked.is_empty() {
             run.signing = true;
             run.running = true;
+            run.page_opened = false;
             // A neutral sentinel: the check then ends the fix with Clean, so a
             // Person or Failed reason can only come from this fix itself.
             run.pending_stop = Some(StopReason::Clean);
@@ -2899,6 +2926,7 @@ pub fn continue_run(
             }
         }
         run.running = true;
+        run.page_opened = false;
         run.stop_reason = None;
         run.stop_evidence = None;
         run.stop_now = false;
@@ -3624,6 +3652,40 @@ mod tests {
         );
         assert!(rig.repo.join("p.txt").exists());
         assert!(snap(&rig).partial.is_some_and(|p| !p.pending));
+        done(&rig);
+    }
+
+    /// The setup screen, or the end screen Continue was pressed on, is still up
+    /// then: without an ended agent the window has no New Session to press.
+    #[test]
+    fn a_run_that_ends_before_any_page_opens_offers_its_agent_again_and_says_why() {
+        let Some(rig) = one_session("no-page", ReviewSetup::default()) else {
+            return;
+        };
+        let reason = || match rig.rc.ctx.agent.snapshot().state {
+            AgentState::Ended { reason } => Some(reason),
+            _ => None,
+        };
+        let failed = || StopReason::Failed("the agent never opened its page".into());
+        finish_run(&rig.rc, failed(), None);
+        let line = "Failed in round 1: the agent never opened its page";
+        assert_eq!(reason().as_deref(), Some(line), "no page since Start");
+
+        // Round 1 opens its page and then fails: that page is told.
+        go_on(&rig).unwrap();
+        note_page(
+            &rig.rc.slot,
+            "review",
+            "s1",
+            &json!({ "workflow": "review" }),
+        );
+        finish_run(&rig.rc, failed(), None);
+        assert_eq!(reason(), None, "its page has its own buttons");
+
+        // Continue, and no page comes: the same ending is offered again.
+        go_on(&rig).unwrap();
+        finish_run(&rig.rc, failed(), None);
+        assert_eq!(reason().as_deref(), Some(line), "no page since Continue");
         done(&rig);
     }
 

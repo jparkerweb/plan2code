@@ -871,17 +871,19 @@ pub fn console_resume(console_dir: &Path, sid: &str, workflow: &str) -> ToolRun 
 /// The command `console_resume` runs. A server it starts serves the app's
 /// window, as one the console supervisor starts does: it allows the app's
 /// frame (`app_origin()`, the origin a release window has) and reports
-/// `inApp`, so the Loop boxes stay on. `PLAN2CODE_APP_SERVER` reaches only the
-/// server; `open` ignores it and announces nothing.
+/// `inApp`, so the Loop boxes stay on. `console_env` sets what the server
+/// reads and takes the agent's own variables off, so `open` announces nothing.
 fn resume_command(console_dir: &Path, sid: &str, workflow: &str) -> Command {
     let mut cmd = Command::new("node");
-    cmd.arg(console_dir.join("console.mjs"))
-        .args(["open", "--resume", sid, "--no-open", "--workflow", workflow])
-        .env(
-            "PLAN2CODE_EMBED_ORIGIN",
-            crate::console_supervisor::app_origin(),
-        )
-        .env("PLAN2CODE_APP_SERVER", "1");
+    cmd.arg(console_dir.join("console.mjs")).args([
+        "open",
+        "--resume",
+        sid,
+        "--no-open",
+        "--workflow",
+        workflow,
+    ]);
+    crate::console_supervisor::console_env(&mut cmd, crate::console_supervisor::app_origin());
     cmd
 }
 

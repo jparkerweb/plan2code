@@ -10,7 +10,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, waitInPage } from "./page-test-helpers.mjs";
 
 const suite = pageSuite(test);
 
@@ -82,7 +82,7 @@ test("a stacked Notes panel has a handle that drags its height, keeps it and res
 
   // Kept with the saved looks, so the next session opens at this height.
   const saved = async () => s.page.evaluate(async () => (await (await fetch("/looks")).json()).looks?.asideHeight);
-  await s.page.waitForFunction(async (h) => (await (await fetch("/looks")).json()).looks?.asideHeight === h, shorter);
+  await waitInPage(s.page, async (h) => (await (await fetch("/looks")).json()).looks?.asideHeight === h, shorter);
   assert.equal(await saved(), shorter, "the height is kept in the saved looks");
 
   await grip.dblclick();

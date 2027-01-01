@@ -5,12 +5,13 @@ import {
   GIT_TABS, BRANCH_TYPES, busyMode, cardShowsFiles, cleanupGroups, commitAction, formSpent, commitLanded, createSources, gitReply, nextStep, pickTab, resultText,
   saveForm, tabBadges,
 } from "../git-board.js";
-import { finish, agentWorking, agentAdrift, gitAwaiting, isGitBoard, myTurn, byId, activity } from "../selectors.js";
+import { finish, agentWorking, agentAdrift, agentClosed, gitAwaiting, isGitBoard, myTurn, byId, activity } from "../selectors.js";
 import { drawGitBoard, activeTab } from "../git-board-view.js";
 import { opensDiff } from "../git-save-view.js";
 import { el, md, copyButton } from "../render.js";
 import { helpKeyTarget } from "../help.js";
 import { postJson } from "../net.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
 
 // The git board: drawn from state.git, which only console.mjs writes. A click
 // never runs git here. It sends one `__git` action through /submit, and the
@@ -145,9 +146,10 @@ const persistBoard = () => {
 // locked for good. A question card of the agent's open in the card slot holds
 // the board too: the card is the turn, and a board click sent beside it went
 // alone while the staged answer waited for some later, unrelated send.
+// An agent that has closed takes no click, so the board is as good as offline.
 const gitMode = () =>
   busyMode({
-    gone: page.gone,
+    gone: page.gone || agentClosed(),
     pending: page.pendingResult,
     running: Boolean(finish()) || (agentWorking() && !agentAdrift()) || gitAwaiting(),
     cardWaiting: myTurn().some((i) => i.kind !== "notice"),
@@ -158,7 +160,7 @@ const gitLocked = () => gitMode() !== "idle";
 // `wording` only shapes the sentence (the operation an Abort names, say); it
 // is not part of the action. True once it went out.
 async function sendGit(op, fields = {}, wording = {}) {
-  if (page.gone || finish()) return false;
+  if (page.gone || agentClosed() || finish()) return false;
   if (page.pendingResult) {
     page.pendingBannerUp = hooks.banner("Your last click is still being picked up. One moment.", "info");
     return false;
@@ -318,11 +320,13 @@ const diffHost = {
     const listed = view.groups.some((group) => group.rows.some((row) => row.path === path));
     const why = !listed
       ? "This file is no longer in the list."
-      : gitLocked()
-        ? "Plan2Code is working; the tick waits."
-        : page.S.git.inProgress
-          ? "An operation is stopped part-way, so the tick is off."
-          : "";
+      : agentClosed()
+        ? AGENT_CLOSED_WHY
+        : gitLocked()
+          ? "Plan2Code is working; the tick waits."
+          : page.S.git.inProgress
+            ? "An operation is stopped part-way, so the tick is off."
+            : "";
     return { checked: view.ticks.has(path), enabled: !why, why };
   },
   setTick: (path, on) => {
@@ -385,7 +389,7 @@ export function renderGitBoard(main, card = null, pager = null) {
     form: formView(),
     now: Date.now(),
     mode: gitMode(),
-    offlineReason: page.gone ? "gone" : page.pendingResult ? "pending" : null,
+    offlineReason: page.gone ? "gone" : agentClosed() ? "closed" : page.pendingResult ? "pending" : null,
     step,
     badges: tabBadges(git),
     notice: gitResult(),

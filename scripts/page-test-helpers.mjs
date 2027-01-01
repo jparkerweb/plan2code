@@ -9,7 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { cli, payload, until, HOME, REMEMBERED } from "./web-console-test-helpers.mjs";
+import { cli, payload, until, CONSOLE_VERSION, HOME, REMEMBERED } from "./web-console-test-helpers.mjs";
 import { launchBrowser } from "./browser.mjs";
 
 // `test` is node:test's test function (or any context with .after): the
@@ -23,6 +23,33 @@ export function pageSuite(test) {
   return {
     browser: () => (launching ??= launchBrowser()),
   };
+}
+
+/**
+ * Starts the console home as one that has seen the Welcome and What's New, for a file whose tests
+ * work the dashboard. Closing the Welcome by hand is not enough: the page saves that at once but
+ * marks What's New only after asking for the version, so a test that ended first left What's New
+ * over the dashboard of every later one.
+ */
+export function seeFirstRunDialogs() {
+  fs.mkdirSync(HOME, { recursive: true });
+  fs.writeFileSync(path.join(HOME, "looks.json"), JSON.stringify({ looks: { welcomeSeen: true, whatsNewSeen: CONSOLE_VERSION } }));
+}
+
+/**
+ * Waits until `fn`, run in the page, resolves truthy; throws after `timeout` ms. Use it in place of
+ * page.waitForFunction for an async check (a fetch, an import, the clipboard): waitForFunction takes
+ * the Promise an async function returns as truthy and resolves at once, so such a wait never waits.
+ */
+export async function waitInPage(page, fn, arg, { timeout = 15000 } = {}) {
+  const end = Date.now() + timeout;
+  let last;
+  while (Date.now() < end) {
+    last = await page.evaluate(fn, arg).catch(() => undefined);
+    if (last) return last;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`waitInPage: ${fn} never held within ${timeout} ms (last: ${JSON.stringify(last)})`);
 }
 
 // Past the dashboard's wake-up by Escape, which works on a first run too, when
@@ -196,8 +223,9 @@ export const itemCard = (page, id) => page.locator(`[data-item="${id}"]`).first(
 // A locator's visible text, trimmed.
 export const textOf = async (locator) => (await locator.innerText()).trim();
 
-// The scroll offset of the first element matching `selector`.
-export const scrollTopOf = (page, selector) => page.$eval(selector, (el) => el.scrollTop);
+// The scroll offset of the first element matching `selector`, found and read in
+// one step: a redraw between the two leaves a card off the page, which reads 0.
+export const scrollTopOf = (page, selector) => page.evaluate((want) => document.querySelector(want).scrollTop, selector);
 
 // Scrolls what `locator` names to `top` ("end" for its bottom), or as far as
 // it goes when that is less, and returns where it landed. A redraw can replace
@@ -245,15 +273,22 @@ export async function fillBox(locator, text) {
   // A field is drawn disabled until the page knows the agent's state (the Ask box, for one),
   // and a disabled field drops what is typed into it, leaving Send off for good: give it a
   // moment to open, on whichever element the box is by then.
+  // Checked and filled in one step: the locator finds the box first and runs this
+  // after, and a redraw in between leaves it holding a box that is off the page,
+  // whose field is ended and drops the text without a word.
   for (let i = 0; i < 200; i++) {
-    const open = await box.evaluate((n) => n.isConnected && !n.classList.contains("is-disabled")).catch(() => false);
-    if (open) break;
+    const filled = await box
+      .evaluate((n, t) => {
+        if (!n.isConnected || n.classList.contains("is-disabled")) return false;
+        n.field.value = t;
+        n.field.emitInput();
+        return true;
+      }, text)
+      .catch(() => false);
+    if (filled) return;
     await new Promise((r) => setTimeout(r, 50));
   }
-  await box.evaluate((n, t) => {
-    n.field.value = t;
-    n.field.emitInput();
-  }, text);
+  throw new Error("the text box never opened for typing");
 }
 
 // Waits until nothing inside the element has changed for `quietMs`. A late redraw (state that

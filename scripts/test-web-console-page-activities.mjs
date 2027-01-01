@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, drawn, itemCard, boxValue, fillBox, skipWake, waitInPage } from "./page-test-helpers.mjs";
 import { until, HOME, CONSOLE_VERSION } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -1333,7 +1333,7 @@ test("Play activity sounds in User Preferences silences the games and the countd
   const box = s.page.locator("#looks-activity-sounds");
   assert.equal(await box.isChecked(), true, "on by default");
   await box.uncheck();
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).activitySounds === false);
+  await waitInPage(s.page, async () => ((await (await fetch("/looks")).json()).looks || {}).activitySounds === false);
   await s.page.locator("#looks-sound").uncheck();
   assert.equal(await box.isDisabled(), true, "Play sounds off grays it out");
   await s.page.locator("#looks-sound").check();
@@ -1348,11 +1348,11 @@ test("Play activity sounds in User Preferences silences the games and the countd
   const tune = s.page.locator("#looks-game-music");
   assert.equal(await tune.isChecked(), true, "game music is on by default");
   await tune.uncheck();
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).gameMusic === false);
+  await waitInPage(s.page, async () => ((await (await fetch("/looks")).json()).looks || {}).gameMusic === false);
   await s.page.click("#looks-reset");
   await s.page.locator("#looks-activity-sounds:checked").waitFor();
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).gameMusic === true);
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).activitySounds === true);
+  await waitInPage(s.page, async () => ((await (await fetch("/looks")).json()).looks || {}).gameMusic === true);
+  await waitInPage(s.page, async () => ((await (await fetch("/looks")).json()).looks || {}).activitySounds === true);
 });
 
 test("a game with music has its own Music slider, at its default until moved, kept once moved, and dimmed while Play activity music is off", async (t) => {
@@ -1369,7 +1369,7 @@ test("a game with music has its own Music slider, at its default until moved, ke
   assert.equal(await boxValue(slider), "65", "at its default");
   assert.equal(await slider.isDisabled(), false);
   await fillBox(slider, "80");
-  await s.page.waitForFunction(async () => ((await (await fetch("/looks")).json()).looks || {}).activityMusicGhoul === 80);
+  await waitInPage(s.page, async () => ((await (await fetch("/looks")).json()).looks || {}).activityMusicGhoul === 80);
   assert.equal((await pageLooks(s)).activityMusicDrive, 70, "another game keeps its own");
   await s.page.keyboard.press("Escape");
   await s.page.waitForFunction(() => !document.getElementById("activities-modal").open);

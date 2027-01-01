@@ -62,6 +62,7 @@ export const SERVABLE = new Set([
   "favicon.js",
   "app-bridge.js",
   "continue-button.js",
+  "dropped-presses.js",
   "git-board.js",
   "git-board-view.js",
   "git-save-view.js",

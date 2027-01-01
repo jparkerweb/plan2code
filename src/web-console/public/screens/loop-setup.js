@@ -11,6 +11,8 @@ import { hooks, page, redraw, saveNow } from "../state.js";
 import { SKILL_CATALOG } from "../answers.js";
 import { postJson } from "../net.js";
 import { tellApp, wireLoopMessages } from "../app-bridge.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
+import { agentClosed } from "../selectors.js";
 import { DEFAULT_NOTIFY_PARAM, MATCH_SESSION, NOTIFY_KINDS, STRENGTH_WORDS, field, hasMapping, notifyFields, notifyProblem, radios, select, silenceField, toggle } from "../loop-parts.js";
 
 let justPicked = ""; // the strength node picked a moment ago, which alone plays its grow
@@ -360,7 +362,7 @@ function watchStrengthLine(grid) {
  * phase files and posts `loopSuggest` back, which applySuggestion() fills in.
  */
 async function askForSuggestion(s, words) {
-  if (s.suggest || page.pendingResult || page.gone) return;
+  if (s.suggest || page.pendingResult || page.gone || agentClosed()) return;
   const id = "ls-" + Date.now().toString(36);
   const mine = { id, timer: 0 };
   s.suggest = mine;
@@ -478,8 +480,8 @@ export function strengthField(s, redo) {
   suggest.type = "button";
   suggest.id = "loop-strength-suggest";
   suggest.dataset.keepFocus = "true"; // a redraw keeps its focus, as a field's (withFocus)
-  suggest.title = "The agent reads each phase and picks a strength for it";
-  suggest.disabled = busy || page.pendingResult || page.gone || !s.facts.phasesLeft.length;
+  suggest.title = agentClosed() ? AGENT_CLOSED_WHY : "The agent reads each phase and picks a strength for it";
+  suggest.disabled = busy || page.pendingResult || page.gone || agentClosed() || !s.facts.phasesLeft.length;
   suggest.addEventListener("click", () => askForSuggestion(s, words));
   all.appendChild(suggest);
   if (refocusSuggest && !busy) {
@@ -733,6 +735,8 @@ function pushParts(box, f, redo) {
 function gitButton() {
   const b = el("button", "btn", "Open the Git board");
   b.type = "button";
+  b.disabled = agentClosed();
+  if (b.disabled) b.title = AGENT_CLOSED_WHY;
   b.addEventListener("click", () => {
     const entry = SKILL_CATALOG.find((e) => e.skill === "plan2code-git");
     if (entry) hooks.launchSkill(entry);

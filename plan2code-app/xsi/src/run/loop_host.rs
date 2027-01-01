@@ -743,6 +743,7 @@ impl BuildRun<'_> {
                 None => line,
             }),
             warnings_go_on: true,
+            library_host: true,
         };
 
         let part = self

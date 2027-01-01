@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, itemCard, textOf , fillBox, boxValue, sendAsk, settled } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, itemCard, textOf , fillBox, boxValue, sendAsk, settled, waitInPage } from "./page-test-helpers.mjs";
 import { HOME, reportedHelper, until } from "./web-console-test-helpers.mjs";
 import { readChat } from "../src/web-console/inbox.mjs";
 
@@ -366,7 +366,7 @@ test("the Subagents dialog shows the saved strength, explains the picked one, go
   await modal.waitFor({ state: "hidden" });
 
   // The next frame carries the saved strength; the dialog opens on it.
-  await s.page.waitForFunction(async () => (await (await fetch("/state")).json()).subagents.strength === "thrifty");
+  await waitInPage(s.page, async () => (await (await fetch("/state")).json()).subagents.strength === "thrifty");
   await open();
   assert.equal(await radio("thrifty").isChecked(), true, "the saved strength is checked");
   assert.match(await textOf(help), /One step lighter everywhere/);
@@ -503,7 +503,7 @@ test("Ask for suggestions sends one flagged note and leaves every staged pick st
   await itemCard(s.page, "c2").getByLabel("Slack").check();
   await goTo(s, "c1", "Export format");
   await itemCard(s.page, "c1").getByLabel("JSON").check();
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return page.local.staged.c1 && page.local.staged.c2;
   });
@@ -603,7 +603,7 @@ test("Ask for suggestions automatically asks each open card once, one at a time,
   assert.equal(asked(collect(s)), "c2", "the text card is skipped and the next choice is asked");
 
   s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     const c2 = (page.S.items || []).find((i) => i.id === "c2");
     return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
@@ -637,7 +637,7 @@ test("Ask for suggestions automatically, saved on: asks at load, waits out a typ
   // c2 holds a note being typed when c1's reply lands: it is not asked yet.
   await goTo(s, "c2", "Where it goes");
   await fillBox(s.page.locator("#thread-c2"), "Half a thought");
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return page.local.drafts["thread-c2"] === "Half a thought";
   });
@@ -652,7 +652,7 @@ test("Ask for suggestions automatically, saved on: asks at load, waits out a typ
   assert.equal(got.actions[0].text, "");
 
   s.post({ items: [{ id: "c2", stands: true, thread: [{ who: "agent", text: "I would pick Slack." }] }], agent: { status: "waiting" } });
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     const c2 = (page.S.items || []).find((i) => i.id === "c2");
     return Boolean(c2 && (c2.thread || []).some((m) => m.text === "I would pick Slack."));
@@ -730,7 +730,7 @@ test("a re-post that removes a staged multi option clears only that pick and say
   const card = itemCard(s.page, "m1");
   await card.getByLabel("Date").check();
   await card.getByLabel("Action").check();
-  await s.page.waitForFunction(async () => {
+  await waitInPage(s.page, async () => {
     const { page } = await import("/state.js");
     return (page.local.staged.m1?.ks || []).length === 2;
   });

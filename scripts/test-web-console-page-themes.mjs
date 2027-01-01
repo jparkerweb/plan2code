@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageSuite, openSession, drawn, styleOf, stylesOf } from "./page-test-helpers.mjs";
+import { pageSuite, openSession, drawn, styleOf, stylesOf, waitInPage } from "./page-test-helpers.mjs";
 import { HOME, THEMES_DIR, cli } from "./web-console-test-helpers.mjs";
 
 const suite = pageSuite(test);
@@ -179,23 +179,23 @@ test("Use Default and the key work under an unreadable theme", async (t) => {
   const note = s.page.locator("#theme-note");
   await note.filter({ hasText: "Switched to Default." }).waitFor();
   assert.deepEqual(await stylesOf(note, Object.keys(fixed)), fixed, "the note is drawn in fixed colors");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
   assert.equal(await card(s, "yours/faint-ink.json").locator(".theme-card-broken").count(), 0, "the theme is never marked broken");
 
   // Undo brings the theme back.
   await note.getByRole("button", { name: "Undo" }).click();
   await s.page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(138, 138, 138)");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/faint-ink.json");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/faint-ink.json");
 
   // The key, from anywhere on the page.
   await s.page.click("#looks-done");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   assert.equal(await pageBg(s), defaultBg, "the key lands on Default");
   const toast = s.page.locator("#theme-toast");
   await toast.filter({ hasText: "Switched to Default." }).waitFor();
   assert.deepEqual(await stylesOf(toast, Object.keys(fixed)), fixed, "the page note is drawn in fixed colors");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
 
   // The key on another Preferences tab: the note shows over the page, Undo reachable.
   await toast.getByRole("button", { name: "Undo" }).click();
@@ -203,17 +203,17 @@ test("Use Default and the key work under an unreadable theme", async (t) => {
   await s.page.click("#btn-looks");
   await s.page.locator("#looks-modal[open]").waitFor();
   await s.page.click("#prefs-tab-sounds");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   await toast.filter({ hasText: "Switched to Default." }).waitFor();
   await toast.getByRole("button", { name: "Undo" }).click();
   await s.page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(138, 138, 138)");
   await s.page.click("#looks-done");
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color !== "rgb(138, 138, 138)");
   await toast.filter({ hasText: "Switched to Default." }).waitFor();
   // Pressed again on Default, it says so and offers nothing to undo.
-  await s.page.keyboard.press("Control+Shift+D");
+  await s.page.keyboard.press("ControlOrMeta+Shift+D");
   await toast.filter({ hasText: "Already on Default." }).waitFor();
   assert.equal(await toast.getByRole("button", { name: "Undo" }).count(), 0);
 
@@ -222,7 +222,7 @@ test("Use Default and the key work under an unreadable theme", async (t) => {
   await card(s, "yours/faint-ink.json").click();
   await s.page.click("#looks-done");
   await s.page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(138, 138, 138)");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/faint-ink.json");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/faint-ink.json");
   const ran = cli(["theme", "default", "--session", s.sid], { cwd: s.project });
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(ran.json, { ok: true, sessions: 1 });
@@ -242,7 +242,7 @@ test("a card click applies with Undo", async (t) => {
 
   await card(s, "yours/forest.json").click();
   assert.equal(await bgBecomes(s, "rgb(227, 238, 220)"), "rgb(227, 238, 220)", "the page wears Forest's light page color");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
   assert.equal(savedThemeId(), "yours/forest.json");
   assert.equal(await card(s, "yours/forest.json").getAttribute("aria-checked"), "true");
   const note = s.page.locator("#theme-note");
@@ -250,7 +250,7 @@ test("a card click applies with Undo", async (t) => {
 
   await note.getByRole("button", { name: "Undo" }).click();
   assert.equal(await bgBecomes(s, defaultBg), defaultBg, "Default is back on the page");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "builtin/default");
   assert.equal(savedThemeId(), "builtin/default");
   assert.equal(await card(s, "builtin/default").getAttribute("aria-checked"), "true");
 
@@ -265,7 +265,7 @@ test("a card click applies with Undo", async (t) => {
   assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "yours/forest.json");
   await s.page.keyboard.press("Enter");
   await bgBecomes(s, "rgb(227, 238, 220)");
-  await s.page.waitForFunction(async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
+  await waitInPage(s.page, async () => (await (await fetch("/looks")).json()).looks.themeId === "yours/forest.json");
   await s.page.waitForFunction(() => document.activeElement && document.activeElement.dataset.themeId === "yours/forest.json");
   await s.page.keyboard.press("ArrowLeft");
   assert.equal(await s.page.evaluate(() => document.activeElement.dataset.themeId), "builtin/ink-wave", "the arrows still work after the redraw");
@@ -293,7 +293,7 @@ test("the random roll's note offers Undo, which saves the highlight from before 
   const saved = s.page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/looks"));
   await note.getByRole("button", { name: "Undo" }).click();
   assert.deepEqual((await saved).postDataJSON().set, { themeId: "builtin/default", accent: "violet" }, "the Undo sends the highlight even though it did not change");
-  await s.page.waitForFunction(async () => (await (await fetch("looks")).json()).looks.themeId === "builtin/default");
+  await waitInPage(s.page, async () => (await (await fetch("looks")).json()).looks.themeId === "builtin/default");
   assert.equal(JSON.parse(fs.readFileSync(LOOKS_FILE, "utf8")).looks.accent, "violet", "the highlight from before the roll is kept, not Default's own");
 });
 

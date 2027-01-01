@@ -16,6 +16,8 @@ import { RESET_UNDO_MS } from "../prefs.js";
 import { el } from "../render.js";
 import { launchReply, workflowTitle } from "../answers.js";
 import { skillByName } from "../skills.js";
+import { AGENT_CLOSED_WHY } from "../labels.js";
+import { agentClosed, pressMark } from "../selectors.js";
 import { bootData, page, redraw, saveNow } from "../state.js";
 import { lessonsWorking, LESSONS_WORKING } from "../selectors.js";
 
@@ -610,6 +612,11 @@ function launchAskNode() {
 async function sendThemesLaunch(task, theme) {
   const entry = skillByName(THEMES_SKILL);
   if (!entry) return;
+  if (agentClosed()) {
+    launchError = AGENT_CLOSED_WHY;
+    drawDetail();
+    return;
+  }
   if (page.gone || page.pendingResult || page.local.launching) {
     launchError = "Your last send is still being picked up. Try again in a moment.";
     drawDetail();
@@ -626,6 +633,7 @@ async function sendThemesLaunch(task, theme) {
   const action = { i: "__launch", type: "launch", skill: entry.skill, workflow: entry.workflow, title, task };
   if (theme) action.theme = theme;
   const what = theme ? `${task} ${theme}` : task;
+  const mark = pressMark();
   try {
     const res = await fetch("submit", {
       method: "POST",
@@ -640,7 +648,7 @@ async function sendThemesLaunch(task, theme) {
   }
   // On the dashboard the page shows its "Waking up" line until the resume
   // lands, as a card's launch does; elsewhere the skill's own send is pending.
-  if (page.S && page.S.workflow === "dashboard") page.local.launching = { skill: entry.skill, title, at: Date.now() };
+  if (page.S && page.S.workflow === "dashboard") page.local.launching = { skill: entry.skill, title, at: Date.now(), mark };
   page.pendingResult = true;
   saveNow();
   const dialog = $("looks-modal");
