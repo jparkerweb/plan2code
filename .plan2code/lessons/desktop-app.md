@@ -102,11 +102,6 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: The pin looks accidental, so a routine update would move versions the app is locked to, and the script run with no arguments prints only its usage.
 - Noted: 2026-12-17, implement-review
 
-### LNK1104 on a test program under plan2code-app/target means another cargo test run, often another session's, still has it open: wait for that run to end, then build again.
-- Kind: command
-- About: plan2code-app/xsi/tests
-- Noted: 2026-12-26, quick-task
-
 ### Match an agent's trust question (trust.sees in agents.json) on words that stay the same everywhere: Claude Code says 'this repository' in a git worktree such as XSI's copy and 'this folder' elsewhere.
 - Kind: how-it-works
 - About: src/launcher/agents.json, plan2code-app/xsi/src/agent_entry.rs
@@ -124,9 +119,15 @@ Paths: plan2code-app/**, scripts/test-app-*.mjs, scripts/capture-app-shots.mjs
 - Why: A doubled PATH plus npm's node_modules/.bin folders crossed the limit and npm ci's install script could not find node in XSI's first real run.
 - Noted: 2026-12-18, implement
 
-### Run cargo test --workspace in plan2code-app only while npm test is not running; if loop_driver asking_* tests still fail with no agent prompt seen, rerun it with -- --test-threads=4.
+### Put work that must follow a loop's start in the desktop app (main.rs), not in the page's loop-start-result handler: the start can end the agent and the page's server with it.
+- Kind: how-it-works
+- About: plan2code-app/src-tauri/src/main.rs, src/web-console/public/app-bridge.js
+- Why: Marking a handoff picked up from the page could reach a server that is already gone, so handoff::mark_used runs in the app.
+- Noted: 2026-12-28, quick-task
+
+### Run cargo test in plan2code-app only while no other test run goes: loop_driver asking_* tests fail under load (retry --test-threads=4); LNK1104 on a target/ test program means one holds it.
 - Kind: command
-- About: plan2code-app/src-tauri/src/round_boundary.rs, plan2code-app/src-tauri/src/loop_driver.rs
+- About: plan2code-app
 - Why: Under load, git fixtures fail (unable to write new index file) and loop_driver, review_loop and round_boundary tests fail that pass alone.
 - Noted: 2026-12-19, implement-review
 

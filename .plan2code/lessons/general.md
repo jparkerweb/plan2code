@@ -52,16 +52,16 @@
 - About: scripts/browser.mjs
 - Noted: 2026-12-14, quick-task
 
+### Give --test-name-pattern before the file name, as plain words: node-test.mjs and npm run test:page ignore it after the file, and Git Bash rewrites a /regex/ that starts with a slash into a file path.
+- Kind: command
+- About: scripts/node-test.mjs, scripts/run-page-tests.mjs
+- Noted: 2026-12-28, implement-review
+
 ### In a node:test file, start fixtures such as a test server in a root before hook, never with a top-level await after the first test(), which lets the runner run after hooks early
 - Kind: correction
 - About: scripts/test-script-deps.mjs
 - Why: test-script-deps.mjs awaited its server mid-file and 7 tests failed on Ubuntu and macOS CI only.
 - Noted: 2026-11-15, Failure log
-
-### In Git Bash, give --test-name-pattern plain words, never a /regex/ that starts with a slash: the shell rewrites it to a file path and the filter picks the wrong tests.
-- Kind: command
-- About: scripts/node-test.mjs
-- Noted: 2026-12-28, implement-review
 
 ### Never tailor anything in Plan2Code to one AI agent: a feature works for every agent, reads what differs from the agent list, and has a plain fallback when an agent lacks it.
 - Kind: convention
@@ -89,11 +89,6 @@
 ### To give the git board back after a two-card question, settle the answered card and _delete the unanswered one: settle refuses a card nothing was sent for, and one left open keeps the board locked.
 - Kind: how-it-works
 - About: src/web-console/notes/git.md, src/web-console/patches.mjs
-- Noted: 2026-12-23, implement-review
-
-### To run part of a test file, put --test-name-pattern before the file name: node-test.mjs and npm run test:page ignore it after the file and run everything.
-- Kind: command
-- About: scripts/node-test.mjs, scripts/run-page-tests.mjs
 - Noted: 2026-12-23, implement-review
 
 ### To trace a console session after the fact, read events.ndjson in its ~/.plan2code/console/sessions/<sid>/ folder: each open, post, submit and consume with its time, so a resume no agent ran shows.
