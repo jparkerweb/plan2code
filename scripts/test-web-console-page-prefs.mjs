@@ -1462,7 +1462,7 @@ test("Don't ask again on the Rate this run card saves the hide setting and answe
   assert.match((await sendAndCollect(s)).reply, /Rate this run: no/);
   assert.equal(prefs(), true, "still hidden after the send");
   await itemCard(s.page, "rate").getByText("Don't ask again").first().waitFor();
-  assert.doesNotMatch(await textOf(itemCard(s.page, "rate")), /No thank you\s*$/, "the record names the button pressed");
+  assert.deepEqual(await itemCard(s.page, "rate").locator(".answered-values li").allTextContents(), ["Don't ask again"], "the record names the button pressed");
 });
 
 test("A confirm card that does not ask for it has no Don't ask again", async (t) => {
